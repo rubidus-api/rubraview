@@ -183,6 +183,7 @@ typedef struct ff_api {
     int (*avio_closep)(AVIOContext**);
     /* avcodec */
     unsigned (*avcodec_version)(void);
+    const char *(*avcodec_license)(void);   /* RV-342 (R385): asked by the probe, LGPL only */
     const AVCodec *(*avcodec_find_decoder)(enum AVCodecID);
     AVCodecContext *(*avcodec_alloc_context3)(const AVCodec*);
     void (*avcodec_free_context)(AVCodecContext**);
@@ -342,6 +343,7 @@ static bool bind_all(HMODULE fmt, HMODULE codec, HMODULE util, HMODULE sws, HMOD
     BIND(util, av_dict_get); BIND(codec, avcodec_get_name);
 #define BIND_OPTIONAL(module, name) g_ff.name = (void*)GetProcAddress(module, #name)
     BIND_OPTIONAL(util, av_strerror);
+    BIND_OPTIONAL(codec, avcodec_license);
     BIND_OPTIONAL(codec, avcodec_profile_name); BIND_OPTIONAL(codec, avcodec_descriptor_get);
     BIND_OPTIONAL(util, av_get_pix_fmt_name); BIND_OPTIONAL(util, av_get_sample_fmt_name);
     BIND_OPTIONAL(util, av_color_range_name); BIND_OPTIONAL(util, av_color_primaries_name);
@@ -2796,6 +2798,23 @@ int rubraview_pal_ffmpeg_place(void) {
 
 rubraview_ffmpeg_refusal_t rubraview_pal_ffmpeg_refused(void) {
     return rubraview_pal_ffmpeg_remote() ? rubraview_mhost_remote_refused() : rubraview_ffmpeg_local_refused();
+}
+
+/* RV-341 (R384): the release whose DLLs these headers name. FFmpeg 9.x is avcodec 63; a change of headers changes both. */
+_Static_assert(LIBAVCODEC_VERSION_MAJOR == 63, "the FFmpeg release fetched (rubraview_pal_ffmpeg_release_major) follows the headers");
+int32_t rubraview_pal_ffmpeg_release_major(void) { return 9; }
+
+int rubraview_pal_ffmpeg_probe_main(const wchar_t *dir) {
+    char utf8[MAX_PATH * 3];
+    if (!dir || WideCharToMultiByte(CP_UTF8, 0, dir, -1, utf8, (int)sizeof utf8, NULL, NULL) <= 0) return 2;
+    rubraview_pal_ffmpeg_set_folders(PROVEN_LIT(""), proven_u8str_view_from_cstr(utf8));
+    int state = rubraview_ffmpeg_local_jxl_state();   /* loads it, here, as the viewer would */
+    if (state == 0) return 1;
+    if (rubraview_ffmpeg_local_place() != 3) return 3;   /* another FFmpeg (beside the program) was taken first */
+    /* RV-342 (R385, owner 2026-11-29: "lgpl만 지원"): what Rubraview installs is an LGPL build; a GPL or nonfree one
+       says so in its configuration's licence ("GPL version 2 or later", "nonfree and unredistributable"). */
+    const char *licence = g_ff.avcodec_license ? g_ff.avcodec_license() : NULL;
+    return licence && licence[0] == 'L' && licence[1] == 'G' && licence[2] == 'P' && licence[3] == 'L' ? 0 : 4;
 }
 
 int rubraview_pal_ffmpeg_jxl_state(void) {

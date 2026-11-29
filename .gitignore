@@ -19,8 +19,10 @@
 !/docs/
 /docs/*
 !/docs/manual/
-# RV-242: the web site GitHub Pages serves from main:/docs
+# RV-242: the web site (served from gh-pages, made from docs/); RV-343: the kit's home and its screenshots
 !/docs/index.html
+!/docs/ko.html
+!/docs/shots/
 !/docs/en/
 !/docs/ko/
 !/docs/assets/

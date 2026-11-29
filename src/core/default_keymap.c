@@ -73,6 +73,7 @@ static const char *const KEYMAP_PARTS[] = {
     "open_recent_list = \"Ctrl+Shift+R\"\n"   /* the owner (2026-10-17): the recent files in a list window */
     /* §3.13 / §3.10 / §3.11 */
     "open_edit = \"E\"\n"
+    "pick_colour = \"Shift+K\"\n"   /* RV-331: the colour picker */
     "quick_export = \"Ctrl+E\"\n"
     "save_as = \"Ctrl+Shift+S\"\n"
     "open_batch = \"Ctrl+B\"\n"

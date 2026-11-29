@@ -1254,3 +1254,14 @@ size_t rubraview_picker_carry_ticks(proven_arena_t *scratch, const rubraview_fs_
     }
     return carried;
 }
+
+size_t rubraview_picker_refind(const rubraview_fs_listing_t *listing, proven_u8str_view_t path, size_t was, bool *found) {
+    if (found) *found = false;
+    if (!listing || listing->count == 0) return 0;
+    for (size_t i = 0; path.size > 0 && i < listing->count; ++i) {
+        if (!proven_u8str_view_eq(listing->entries[i].path, path)) continue;
+        if (found) *found = true;
+        return i;
+    }
+    return was < listing->count ? was : listing->count - 1;
+}

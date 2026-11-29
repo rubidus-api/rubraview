@@ -3,6 +3,7 @@
  * and the one-of-many list (RV-163, D-197: moved from main.c as it was).
  */
 #include "app.h"
+#include "rubraview/plugfetch.h"
 #include "rubraview/keyboard.h"
 #include "settingslook.h"
 #include "settings_keys.h"
@@ -44,6 +45,10 @@ void settings_read_file(app_state_t *app) {
                                                  rubraview_pal_fs_exists(portable_ini));
     app->config_beside = beside;
     app->packaged = rubraview_pal_process_packaged(app->package_family, sizeof(app->package_family));
+    if (app->packaged) {   /* RV-341, D-418, R385.4: the Store's copy fetches no code; an archive the user has it installs */
+        (void)rubraview_settings_document_drop_action(PROVEN_LIT("video.ffmpeg_release"));
+        (void)rubraview_settings_document_drop_action(PROVEN_LIT("ffmpeg.install"));
+    }
     app->other_copies = rubraview_pal_shell_other_copies();
 
     proven_u8str_view_t appdata = PROVEN_LIT(".");
@@ -1511,9 +1516,15 @@ void settings_event(app_state_t *app, rubraview_settings_event_t event) {
                 rubraview_pal_shell_open_default_apps();
             } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("ffmpeg.download"))) {
                 /* The owner (2026-10-17): where to get FFmpeg, one press away. */
-                settings_say(app, rubraview_pal_shell_open_web("https://github.com/BtbN/FFmpeg-Builds/releases")
+                settings_say(app, rubraview_pal_shell_open_web(RUBRAVIEW_FFMPEG_RELEASE_PAGE)   /* RV-341: BtbN's builds moved there */
                                       ? T("the FFmpeg download page is opening in the browser")
                                       : T("the browser could not be started"));
+            } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("ffmpeg.install"))) {   /* RV-341 */
+                ffmpegget_install(app);
+            } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("ffmpeg.archive"))) {   /* RV-342 */
+                ffmpegget_archive(app);
+            } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("ffmpeg.remove"))) {
+                ffmpegget_remove(app);
             } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("gmic.download"))) {
                 /* RFC-0009 C: G'MIC's makers' page; nothing is fetched by us */
                 settings_say(app, rubraview_pal_shell_open_web("https://gmic.eu/download.html")

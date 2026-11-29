@@ -1,4 +1,5 @@
 #include "rubraview/lyricsearch.h"
+#include "rubraview/jsonscan.h"
 #include "rubraview/path.h"
 #include "proven/sha2.h"
 
@@ -254,188 +255,58 @@ size_t rubraview_lrclib_search_url(const rubraview_lyrics_query_t *q, proven_u8s
 
 /* ---- the answer: JSON, only as much as LRCLIB writes ---- */
 
-typedef struct js { const uint8_t *p; size_t n, at; proven_arena_t *arena; int depth; } js_t;
-
-static void js_space(js_t *j) { while (j->at < j->n && (j->p[j->at] == ' ' || j->p[j->at] == '\n' || j->p[j->at] == '\r' || j->p[j->at] == '\t')) j->at++; }
-
-static bool js_take(js_t *j, char c) {
-    js_space(j);
-    if (j->at < j->n && j->p[j->at] == c) { j->at++; return true; }
-    return false;
-}
-
 static int hexv(uint8_t c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
-
-static bool js_hex4(js_t *j, uint32_t *v) {
-    if (j->at + 4 > j->n) return false;
-    *v = 0;
-    for (int i = 0; i < 4; ++i) { int h = hexv(j->p[j->at + (size_t)i]); if (h < 0) return false; *v = *v << 4 | (uint32_t)h; }
-    j->at += 4;
-    return true;
-}
-
-static size_t put_utf8(uint8_t *o, uint32_t cp) {
-    if (cp < 0x80) { o[0] = (uint8_t)cp; return 1; }
-    if (cp < 0x800) { o[0] = (uint8_t)(0xC0 | cp >> 6); o[1] = (uint8_t)(0x80 | (cp & 63)); return 2; }
-    if (cp < 0x10000) { o[0] = (uint8_t)(0xE0 | cp >> 12); o[1] = (uint8_t)(0x80 | ((cp >> 6) & 63)); o[2] = (uint8_t)(0x80 | (cp & 63)); return 3; }
-    o[0] = (uint8_t)(0xF0 | cp >> 18); o[1] = (uint8_t)(0x80 | ((cp >> 12) & 63)); o[2] = (uint8_t)(0x80 | ((cp >> 6) & 63)); o[3] = (uint8_t)(0x80 | (cp & 63));
-    return 4;
-}
-
-/* A string; its text into the arena when `keep` (no longer than it was written, so its length is room enough). */
-static bool js_string(js_t *j, bool keep, proven_u8str_view_t *out) {
-    js_space(j);
-    if (j->at >= j->n || j->p[j->at] != '"') return false;
-    size_t start = ++j->at, end = start;
-    while (end < j->n && j->p[end] != '"') end += j->p[end] == '\\' ? 2 : 1;
-    if (end >= j->n) return false;
-    uint8_t *o = NULL;
-    if (keep) {
-        proven_result_mem_mut_t r = rubraview_arena_alloc_array(j->arena, end - start + 1, 1);
-        if (!proven_is_ok(r.err)) return false;
-        o = (uint8_t *)r.value.ptr;
-    }
-    size_t w = 0;
-    while (j->at < end) {
-        uint8_t c = j->p[j->at++];
-        if (c != '\\') { if (o) o[w++] = c; continue; }
-        uint8_t e = j->p[j->at++];
-        uint32_t cp = 0;
-        switch (e) {
-            case 'n': cp = '\n'; break;
-            case 'r': cp = '\r'; break;
-            case 't': cp = '\t'; break;
-            case 'b': cp = 8; break;
-            case 'f': cp = 12; break;
-            case 'u':
-                if (!js_hex4(j, &cp)) return false;
-                if (cp >= 0xD800 && cp < 0xDC00 && j->at + 6 <= end && j->p[j->at] == '\\' && j->p[j->at + 1] == 'u') {
-                    uint32_t lo = 0;
-                    j->at += 2;
-                    if (!js_hex4(j, &lo) || lo < 0xDC00 || lo > 0xDFFF) return false;
-                    cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
-                } else if (cp >= 0xD800 && cp < 0xE000) {
-                    cp = 0xFFFD;
-                }
-                break;
-            default: cp = e; break;   /* \" \\ \/ */
-        }
-        if (o) {
-            uint8_t tmp[4];
-            size_t k = put_utf8(tmp, cp);
-            if (w + k > end - start) return false;   /* "A" is longer written than made: never short */
-            proven_sys_mem_copy(o + w, tmp, k);
-            w += k;
-        }
-    }
-    j->at = end + 1;
-    if (o) { o[w] = 0; *out = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)o, .size = w }; }
-    return true;
-}
-
-static bool js_number(js_t *j, double *v) {
-    js_space(j);
-    size_t s = j->at;
-    bool neg = false;
-    if (j->at < j->n && j->p[j->at] == '-') { neg = true; j->at++; }
-    double x = 0.0, scale = 0.0;
-    bool any = false;
-    while (j->at < j->n) {
-        uint8_t c = j->p[j->at];
-        if (c >= '0' && c <= '9') { any = true; if (scale > 0.0) { x += (c - '0') * scale; scale /= 10.0; } else x = x * 10.0 + (c - '0'); }
-        else if (c == '.' && scale == 0.0) scale = 0.1;
-        else if (c == 'e' || c == 'E' || c == '+' || (c == '-' && j->at > s)) { /* an exponent: LRCLIB writes none; read past it */ }
-        else break;
-        j->at++;
-    }
-    if (v) *v = neg ? -x : x;
-    return any;
-}
-
-static bool js_skip(js_t *j);
-
-static bool js_skip_container(js_t *j, char close) {
-    if (++j->depth > 32) return false;
-    if (js_take(j, close)) { j->depth--; return true; }
-    for (;;) {
-        if (close == '}') { if (!js_string(j, false, NULL) || !js_take(j, ':')) return false; }
-        if (!js_skip(j)) return false;
-        if (js_take(j, ',')) continue;
-        if (js_take(j, close)) { j->depth--; return true; }
-        return false;
-    }
-}
-
-static bool js_word(js_t *j, const char *w) {
-    size_t n = clen(w);
-    if (j->at + n > j->n || proven_sys_mem_cmp(j->p + j->at, w, n) != 0) return false;
-    j->at += n;
-    return true;
-}
-
-static bool js_skip(js_t *j) {
-    js_space(j);
-    if (j->at >= j->n) return false;
-    uint8_t c = j->p[j->at];
-    if (c == '"') return js_string(j, false, NULL);
-    if (c == '{') { j->at++; return js_skip_container(j, '}'); }
-    if (c == '[') { j->at++; return js_skip_container(j, ']'); }
-    if (c == 't') return js_word(j, "true");
-    if (c == 'f') return js_word(j, "false");
-    if (c == 'n') return js_word(j, "null");
-    return js_number(j, NULL);
-}
 
 static bool key_is(proven_u8str_view_t k, const char *name) {
     size_t n = clen(name);
     return k.size == n && proven_sys_mem_cmp(k.ptr, name, n) == 0;
 }
 
-static bool js_record(js_t *j, rubraview_lrclib_hit_t *h) {
+static bool js_record(rubraview_js_t *j, rubraview_lrclib_hit_t *h) {
     proven_sys_mem_set(h, 0, sizeof *h);
-    if (!js_take(j, '{')) return false;
-    if (js_take(j, '}')) return true;
+    if (!rubraview_js_take(j, '{')) return false;
+    if (rubraview_js_take(j, '}')) return true;
     for (;;) {
         proven_u8str_view_t key = { 0 };
-        if (!js_string(j, true, &key) || !js_take(j, ':')) return false;
-        js_space(j);
+        if (!rubraview_js_string(j, true, &key) || !rubraview_js_take(j, ':')) return false;
+        rubraview_js_space(j);
         bool is_null = j->at < j->n && j->p[j->at] == 'n';
         proven_u8str_view_t *text = key_is(key, "trackName") ? &h->track : key_is(key, "artistName") ? &h->artist
                                   : key_is(key, "albumName") ? &h->album : key_is(key, "plainLyrics") ? &h->plain
                                   : key_is(key, "syncedLyrics") ? &h->synced : NULL;
         if (text && !is_null) {
-            if (!js_string(j, true, text)) return false;
+            if (!rubraview_js_string(j, true, text)) return false;
         } else if (key_is(key, "id") && !is_null) {
             double v = 0;
-            if (!js_number(j, &v)) return false;
+            if (!rubraview_js_number(j, &v)) return false;
             h->id = (int64_t)v;
         } else if (key_is(key, "duration") && !is_null) {
-            if (!js_number(j, &h->seconds)) return false;
+            if (!rubraview_js_number(j, &h->seconds)) return false;
         } else if (key_is(key, "instrumental") && !is_null) {
-            if (js_word(j, "true")) h->instrumental = true;
-            else if (!js_word(j, "false")) return false;
-        } else if (!js_skip(j)) {
+            if (rubraview_js_word(j, "true")) h->instrumental = true;
+            else if (!rubraview_js_word(j, "false")) return false;
+        } else if (!rubraview_js_skip(j)) {
             return false;
         }
-        if (js_take(j, ',')) continue;
-        return js_take(j, '}');
+        if (rubraview_js_take(j, ',')) continue;
+        return rubraview_js_take(j, '}');
     }
 }
 
 size_t rubraview_lrclib_parse(proven_arena_t *arena, proven_u8str_view_t json, rubraview_lrclib_hit_t *out, size_t cap) {
     if (!arena || !out || cap == 0 || json.size == 0) return 0;
-    js_t j = { .p = (const uint8_t *)json.ptr, .n = json.size, .at = 0, .arena = arena };
+    rubraview_js_t j = { .p = (const uint8_t *)json.ptr, .n = json.size, .at = 0, .arena = arena };
     if (j.n >= 3 && j.p[0] == 0xEF && j.p[1] == 0xBB && j.p[2] == 0xBF) j.at = 3;
-    js_space(&j);
+    rubraview_js_space(&j);
     if (j.at < j.n && j.p[j.at] == '{') return js_record(&j, &out[0]) ? 1 : 0;
-    if (!js_take(&j, '[')) return 0;
+    if (!rubraview_js_take(&j, '[')) return 0;
     size_t n = 0;
-    if (js_take(&j, ']')) return 0;
+    if (rubraview_js_take(&j, ']')) return 0;
     for (;;) {
-        js_space(&j);
+        rubraview_js_space(&j);
         if (n < cap) { if (!js_record(&j, &out[n])) return n; n++; }
-        else if (!js_skip(&j)) return n;
-        if (js_take(&j, ',')) continue;
+        else if (!rubraview_js_skip(&j)) return n;
+        if (rubraview_js_take(&j, ',')) continue;
         return n;
     }
 }
@@ -584,15 +455,15 @@ proven_u8str_view_t rubraview_lyrics_plain_of(proven_arena_t *arena, proven_u8st
 bool rubraview_lrclib_challenge(proven_u8str_view_t json, char prefix[128], uint8_t target[32]) {
     uint8_t scratch[1024];
     proven_arena_t arena = proven_arena_create((proven_mem_mut_t){ .ptr = scratch, .size = sizeof scratch });
-    js_t j = { .p = (const uint8_t *)json.ptr, .n = json.size, .at = 0, .arena = &arena };
+    rubraview_js_t j = { .p = (const uint8_t *)json.ptr, .n = json.size, .at = 0, .arena = &arena };
     bool have_p = false, have_t = false;
-    if (!prefix || !target || !js_take(&j, '{')) return false;
+    if (!prefix || !target || !rubraview_js_take(&j, '{')) return false;
     for (;;) {
         proven_u8str_view_t key = { 0 }, value = { 0 };
-        if (!js_string(&j, true, &key) || !js_take(&j, ':')) return false;
-        js_space(&j);
+        if (!rubraview_js_string(&j, true, &key) || !rubraview_js_take(&j, ':')) return false;
+        rubraview_js_space(&j);
         if ((key_is(key, "prefix") || key_is(key, "target")) && j.at < j.n && j.p[j.at] == '"') {
-            if (!js_string(&j, true, &value)) return false;
+            if (!rubraview_js_string(&j, true, &value)) return false;
             if (key_is(key, "prefix")) {
                 if (value.size == 0 || value.size >= 128) return false;
                 proven_sys_mem_copy(prefix, value.ptr, value.size);
@@ -607,11 +478,11 @@ bool rubraview_lrclib_challenge(proven_u8str_view_t json, char prefix[128], uint
                 }
                 have_t = true;
             }
-        } else if (!js_skip(&j)) {
+        } else if (!rubraview_js_skip(&j)) {
             return false;
         }
-        if (js_take(&j, ',')) continue;
-        return js_take(&j, '}') && have_p && have_t;
+        if (rubraview_js_take(&j, ',')) continue;
+        return rubraview_js_take(&j, '}') && have_p && have_t;
     }
 }
 

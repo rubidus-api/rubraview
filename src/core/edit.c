@@ -991,32 +991,119 @@ static rubraview_pixbuf_t draw_box(proven_arena_t *arena, const rubraview_edit_s
     return out;
 }
 
+rubraview_words_style_t rubraview_edit_text_style(const rubraview_edit_step_t *step) {
+    rubraview_words_style_t st = { .weight = 400, .italic = false, .smooth = true };
+    if (!step) return st;
+    st.weight = step->weight >= 100 && step->weight <= 900 ? step->weight : step->bold ? 700 : 400;
+    st.italic = step->italic;
+    st.smooth = !step->jagged;
+    return st;
+}
+
+/* RV-330 (R378): the words' mask as the step draws it: cut to none or full when jagged, and grown by `line` pixels
+   on each side, `grown` its outline's cover (the mask widened by a disc `line` across; NULL without an outline). */
+typedef struct text_marks {
+    rubraview_text_mask_t words;   /* the words, placed `line` in from `grown`'s corner */
+    uint8_t *grown;
+    int32_t  line, width, height;  /* the whole: the words and their outline */
+} text_marks_t;
+
+/* The running maximum of `src` (n) over [i - half, i + half] into `dst`, by a queue of the places still in it. */
+static void row_max(const uint8_t *src, int32_t n, int32_t half, uint8_t *dst, int32_t *queue) {
+    int32_t head = 0, tail = 0;
+    for (int32_t i = 0, next = 0; i < n; ++i) {
+        for (; next < n && next <= i + half; ++next) {
+            while (tail > head && src[queue[tail - 1]] <= src[next]) tail--;
+            queue[tail++] = next;
+        }
+        while (queue[head] < i - half) head++;
+        dst[i] = src[queue[head]];
+    }
+}
+
+static bool text_marks(proven_arena_t *arena, const rubraview_edit_step_t *step, double scale, text_marks_t *out) {
+    *out = (text_marks_t){ 0 };
+    double px = step->size * scale;
+    rubraview_words_style_t style = rubraview_edit_text_style(step);
+    rubraview_text_mask_t m = { 0 };
+    if (px < 1.0 || !step->command[0] || !g_text_runner || !g_text_runner(g_text_runner_user, arena, step->command, step->plugin, px, &style, &m) ||
+        !m.coverage || m.width <= 0 || m.height <= 0) return false;
+    if (step->jagged)   /* every pixel the words' or not */
+        for (int32_t y = 0; y < m.height; ++y)
+            for (int32_t x = 0; x < m.width; ++x) { uint8_t *c = m.coverage + (size_t)y * (size_t)m.stride + x; *c = *c >= 128 ? 255 : 0; }
+    out->words = m;
+    double lw = step->outline > 0.0 ? step->outline * scale : 0.0;
+    int32_t line = step->outline > 0.0 ? (int32_t)lround(lw < 1.0 ? 1.0 : lw) : 0;
+    if (line > 500) line = 500;
+    out->line = line;
+    out->width = m.width + 2 * line;
+    out->height = m.height + 2 * line;
+    if (line == 0) return true;
+    size_t gw = (size_t)out->width, gh = (size_t)out->height;
+    proven_result_mem_mut_t pad = proven_arena_alloc(arena, gw * gh), grown = proven_arena_alloc(arena, gw * gh);
+    proven_result_mem_mut_t row = proven_arena_alloc(arena, gw), queue = proven_arena_alloc(arena, gw * sizeof(int32_t));
+    if (!proven_is_ok(pad.err) || !proven_is_ok(grown.err) || !proven_is_ok(row.err) || !proven_is_ok(queue.err)) return true;   /* the words alone */
+    uint8_t *p = pad.value.ptr, *g = grown.value.ptr;
+    proven_sys_mem_set(p, 0, gw * gh);
+    proven_sys_mem_set(g, 0, gw * gh);
+    for (int32_t y = 0; y < m.height; ++y) proven_sys_mem_copy(p + (size_t)(y + line) * gw + (size_t)line, m.coverage + (size_t)y * (size_t)m.stride, (size_t)m.width);
+    double r = lw < 1.0 ? 1.0 : lw;
+    for (int32_t dy = -line; dy <= line; ++dy) {   /* the disc, a row of it at a time */
+        double span = r * r - (double)dy * dy;
+        if (span < 0.0) continue;
+        int32_t half = (int32_t)floor(sqrt(span));
+        for (int32_t y = 0; y < (int32_t)gh; ++y) {
+            int32_t sy = y + dy;
+            if (sy < line || sy >= line + m.height) continue;   /* rows with no words are empty */
+            row_max(p + (size_t)sy * gw, (int32_t)gw, half, row.value.ptr, (int32_t *)(void *)queue.value.ptr);
+            uint8_t *d = g + (size_t)y * gw;
+            for (size_t x = 0; x < gw; ++x) if (row.value.ptr[x] > d[x]) d[x] = row.value.ptr[x];
+        }
+    }
+    if (step->jagged) for (size_t i = 0; i < gw * gh; ++i) g[i] = g[i] >= 128 ? 255 : 0;
+    out->grown = g;
+    return true;
+}
+
 static rubraview_pixbuf_t draw_text(proven_arena_t *arena, const rubraview_edit_step_t *step, const rubraview_edit_area_t *area,
                                     const rubraview_pixbuf_t *src, double scale) {
     rubraview_pixbuf_t out = rubraview_pixbuf_clone(arena, src);
     if (!rubraview_pixbuf_is_valid(&out) || (out.format != RUBRAVIEW_PIXFMT_RGBA8 && out.format != RUBRAVIEW_PIXFMT_BGRA8)) return out;
-    rubraview_text_mask_t m = { 0 };
+    text_marks_t t;
+    if (!text_marks(arena, step, scale, &t)) return out;
     double px = step->size * scale;
-    if (px < 1.0 || !g_text_runner || !g_text_runner(g_text_runner_user, arena, step->command, step->plugin, px, step->bold, &m) ||
-        !m.coverage || m.width <= 0 || m.height <= 0) return out;
     int32_t pad = (step->back >> 24) ? (int32_t)lround(px * 0.25) : 0;
-    int32_t x = area->rect.x, y = area->rect.y;
-    if (area->shape == RUBRAVIEW_AREA_ALL || area->rect.width <= 0) { x = (src->width - m.width) / 2; y = (src->height - m.height) / 2; }
+    int32_t x = area->rect.x, y = area->rect.y;   /* the corner of the words with their outline */
+    if (area->shape == RUBRAVIEW_AREA_ALL || area->rect.width <= 0) { x = (src->width - t.width) / 2; y = (src->height - t.height) / 2; }
     else { x += pad; y += pad; }
     bool bgra = out.format == RUBRAVIEW_PIXFMT_BGRA8;
     if (pad > 0 || (step->back >> 24)) {   /* the background, a margin round the words */
         int32_t bx0 = clamp_i(x - pad, 0, out.width), by0 = clamp_i(y - pad, 0, out.height);
-        int32_t bx1 = clamp_i(x + m.width + pad, 0, out.width), by1 = clamp_i(y + m.height + pad, 0, out.height);
+        int32_t bx1 = clamp_i(x + t.width + pad, 0, out.width), by1 = clamp_i(y + t.height + pad, 0, out.height);
         for (int32_t yy = by0; yy < by1; ++yy)
             for (int32_t xx = bx0; xx < bx1; ++xx) ink_over(out.pixels + (size_t)yy * (size_t)out.stride + (size_t)xx * 4u, step->back, 1.0f, bgra);
     }
-    for (int32_t yy = 0; yy < m.height; ++yy) {
-        int32_t ty = y + yy;
+    if (t.grown && (step->line_ink >> 24)) {   /* RV-330: the outline under the words */
+        for (int32_t yy = 0; yy < t.height; ++yy) {
+            int32_t ty = y + yy;
+            if (ty < 0 || ty >= out.height) continue;
+            const uint8_t *c = t.grown + (size_t)yy * (size_t)t.width;
+            uint8_t *row = out.pixels + (size_t)ty * (size_t)out.stride;
+            for (int32_t xx = 0; xx < t.width; ++xx) {
+                int32_t tx = x + xx;
+                if (tx < 0 || tx >= out.width || c[xx] == 0) continue;
+                ink_over(row + (size_t)tx * 4u, step->line_ink, (float)c[xx] / 255.0f, bgra);
+            }
+        }
+    }
+    const rubraview_text_mask_t *m = &t.words;
+    for (int32_t yy = 0; yy < m->height; ++yy) {
+        int32_t ty = y + t.line + yy;
         if (ty < 0 || ty >= out.height) continue;
-        const uint8_t *c = m.coverage + (size_t)yy * (size_t)m.stride;
+        const uint8_t *c = m->coverage + (size_t)yy * (size_t)m->stride;
         uint8_t *row = out.pixels + (size_t)ty * (size_t)out.stride;
-        for (int32_t xx = 0; xx < m.width; ++xx) {
-            int32_t tx = x + xx;
+        for (int32_t xx = 0; xx < m->width; ++xx) {
+            int32_t tx = x + t.line + xx;
             if (tx < 0 || tx >= out.width || c[xx] == 0) continue;
             ink_over(row + (size_t)tx * 4u, step->ink, (float)c[xx] / 255.0f, bgra);
         }
@@ -1025,12 +1112,11 @@ static rubraview_pixbuf_t draw_text(proven_arena_t *arena, const rubraview_edit_
 }
 
 bool rubraview_edit_text_extent(proven_arena_t *arena, const rubraview_edit_step_t *step, int32_t *width, int32_t *height) {
-    rubraview_text_mask_t m = { 0 };
-    if (!arena || !step || step->kind != RUBRAVIEW_STEP_TEXT || step->size < 1.0 || !step->command[0] || !g_text_runner ||
-        !g_text_runner(g_text_runner_user, arena, step->command, step->plugin, step->size, step->bold, &m) || m.width <= 0 || m.height <= 0) return false;
+    text_marks_t t;
+    if (!arena || !step || step->kind != RUBRAVIEW_STEP_TEXT || step->size < 1.0 || !text_marks(arena, step, 1.0, &t)) return false;
     int32_t pad = (step->back >> 24) ? (int32_t)lround(step->size * 0.25) : 0;   /* as draw_text */
-    if (width) *width = m.width + 2 * pad;
-    if (height) *height = m.height + 2 * pad;
+    if (width) *width = t.width + 2 * pad;
+    if (height) *height = t.height + 2 * pad;
     return true;
 }
 
@@ -1346,7 +1432,7 @@ proven_u8str_view_t rubraview_edit_steps_serialize(proven_arena_t *arena, const 
         if (st->kind == RUBRAVIEW_STEP_BOX || st->kind == RUBRAVIEW_STEP_TEXT) {   /* RV-324 */
             char hex[12];
             rubraview_fmt(hex, sizeof hex, "#{:08X}", PROVEN_ARG((unsigned)st->ink));
-            proven_result_mem_mut_t hm = proven_arena_alloc(arena, 2 * sizeof hex);
+            proven_result_mem_mut_t hm = proven_arena_alloc(arena, 3 * sizeof hex);
             if (!proven_is_ok(hm.err)) return PROVEN_LIT("");
             proven_sys_mem_copy(hm.value.ptr, hex, sizeof hex);
             rubraview_ini_set_string(arena, &doc, sec, PROVEN_LIT("ink"), steps_cstr((const char *)hm.value.ptr));
@@ -1357,6 +1443,15 @@ proven_u8str_view_t rubraview_edit_steps_serialize(proven_arena_t *arena, const 
                 rubraview_fmt((char *)hm.value.ptr + sizeof hex, sizeof hex, "#{:08X}", PROVEN_ARG((unsigned)st->back));
                 rubraview_ini_set_string(arena, &doc, sec, PROVEN_LIT("back"), steps_cstr((const char *)hm.value.ptr + sizeof hex));
                 rubraview_ini_set_bool(arena, &doc, sec, PROVEN_LIT("bold"), st->bold);
+                /* RV-330 (R378): written only when not as words were before, so an older reader is not misled by default ones */
+                if (st->weight >= 100 && st->weight <= 900) rubraview_ini_set_int(arena, &doc, sec, PROVEN_LIT("weight"), st->weight);
+                if (st->italic) rubraview_ini_set_bool(arena, &doc, sec, PROVEN_LIT("italic"), true);
+                if (st->jagged) rubraview_ini_set_bool(arena, &doc, sec, PROVEN_LIT("smooth"), false);
+                if (st->outline > 0.0) {
+                    steps_set_number(arena, &doc, sec, "outline", st->outline);
+                    rubraview_fmt((char *)hm.value.ptr + 2 * sizeof hex, sizeof hex, "#{:08X}", PROVEN_ARG((unsigned)st->line_ink));
+                    rubraview_ini_set_string(arena, &doc, sec, PROVEN_LIT("line_ink"), steps_cstr((const char *)hm.value.ptr + 2 * sizeof hex));
+                }
                 steps_set_number(arena, &doc, sec, "size", st->size);
                 size_t fn = bounded_len(st->plugin, sizeof(st->plugin) - 1);
                 rubraview_ini_set_string(arena, &doc, sec, PROVEN_LIT("font"), (proven_u8str_view_t){ .ptr = (const proven_byte_t *)st->plugin, .size = fn });
@@ -1532,6 +1627,16 @@ bool rubraview_edit_steps_parse(proven_arena_t *arena, proven_u8str_view_t text,
             if (!ink || !steps_colour(*ink, &st.ink) || (back && !steps_colour(*back, &st.back))) { *why = N_("a mark's colour is not #AARRGGBB"); return false; }
             st.fill = rubraview_ini_get_bool(&doc, sec, PROVEN_LIT("fill"), false);
             st.bold = rubraview_ini_get_bool(&doc, sec, PROVEN_LIT("bold"), false);
+            if (st.kind == RUBRAVIEW_STEP_TEXT) {   /* RV-330 (R378): each missing key as words were before */
+                long long wt = rubraview_ini_get_int(&doc, sec, PROVEN_LIT("weight"), 0);
+                st.weight = wt >= 100 && wt <= 900 ? (int32_t)wt : 0;
+                st.italic = rubraview_ini_get_bool(&doc, sec, PROVEN_LIT("italic"), false);
+                st.jagged = !rubraview_ini_get_bool(&doc, sec, PROVEN_LIT("smooth"), true);
+                st.outline = held_d(rubraview_ini_get_float(&doc, sec, PROVEN_LIT("outline"), 0.0), 0.0, 500.0);
+                const proven_u8str_view_t *line = rubraview_ini_get(&doc, sec, PROVEN_LIT("line_ink"));
+                if (line && !steps_colour(*line, &st.line_ink)) { *why = N_("a mark's colour is not #AARRGGBB"); return false; }
+                if (st.outline > 0.0 && !line) st.line_ink = 0xFF000000u;
+            }
             st.stroke = held_d(rubraview_ini_get_float(&doc, sec, PROVEN_LIT("stroke"), 0.0), 0.0, 1000.0);
             st.size = held_d(rubraview_ini_get_float(&doc, sec, PROVEN_LIT("size"), 0.0), 0.0, 2000.0);
             const proven_u8str_view_t *font = rubraview_ini_get(&doc, sec, PROVEN_LIT("font"));
@@ -1603,6 +1708,8 @@ bool rubraview_edit_steps_equal(const rubraview_edit_steps_t *a, const rubraview
         }
         if ((x->kind == RUBRAVIEW_STEP_GMIC || x->kind == RUBRAVIEW_STEP_FFMPEG) && rubraview_cstr_cmp(x->command, y->command) != 0) return false;
         if (x->kind == RUBRAVIEW_STEP_BOX && (x->ink != y->ink || x->fill != y->fill || x->stroke != y->stroke)) return false;   /* RV-324 */
+        if (x->kind == RUBRAVIEW_STEP_TEXT && (x->weight != y->weight || x->italic != y->italic || x->jagged != y->jagged ||
+                                               x->outline != y->outline || (x->outline > 0.0 && x->line_ink != y->line_ink))) return false;   /* RV-330 */
         if (x->kind == RUBRAVIEW_STEP_TEXT && (x->ink != y->ink || x->back != y->back || x->bold != y->bold || x->size != y->size ||
                                                rubraview_cstr_cmp(x->command, y->command) != 0 || rubraview_cstr_cmp(x->plugin, y->plugin) != 0)) return false;
     }

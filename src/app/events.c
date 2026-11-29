@@ -22,7 +22,14 @@ static void tools_act(app_state_t *app, double x, double y, double dpi, double w
         rubraview_pal_rect_t t = picker_tool_rect(app, k, dpi);
         if (!pal_rect_has(t, x, y)) continue;
         switch (k) {
-            case PICKER_TOOL_FAVS:   favpop_toggle(app); break;
+            case PICKER_TOOL_FAVS:
+                if (pal_rect_has(picker_tool_half(app, k, 1, dpi), x, y)) favpop_toggle(app);
+                else { favpop_close(app); picker_toggle_favorite(app); }
+                break;
+            case PICKER_TOOL_FIRST:
+                favpop_close(app);
+                if (pal_rect_has(picker_tool_half(app, k, 0, dpi), x, y) != picker_folders_first(app)) picker_toggle_folders_first(app);
+                break;
             case PICKER_TOOL_ALL:    favpop_close(app); picker_select_everything(app); break;
             case PICKER_TOOL_SELECT: favpop_close(app); chooser_open_picker_select(app, t.x, t.y + t.height, t.y); break;
             case PICKER_TOOL_SORT:   favpop_close(app); chooser_open_sort(app, t.x, t.y + t.height, t.y); break;
@@ -67,6 +74,7 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
             break;
 
         case RUBRAVIEW_WINDOW_EVENT_KEY_DOWN:
+            if (key_is(event->key.combo, "Escape") && cpick_escape(app)) break;   /* RV-331: leaves the colour picker */
             if (app->sel_mode && key_is(event->key.combo, "Escape")) {   /* stops choosing, not the program */
                 sel_mode_set(app, false);
                 if (edit_panel_open(app)) panel_build_edit(app);
@@ -99,6 +107,7 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
             break;
 
         case RUBRAVIEW_WINDOW_EVENT_MOUSE_MOVE: {
+            if (cpick_motion(app, event->mouse.x, event->mouse.y)) break;   /* RV-331 */
             if (foldercard_motion(app, event->mouse.x)) { app->pointer_x = event->mouse.x; app->pointer_y = event->mouse.y; break; }   /* RV-296 */
             if (rename_field_drag(app, event->mouse.x, event->mouse.y)) { app->pointer_x = event->mouse.x; app->pointer_y = event->mouse.y; break; }   /* RV-293 */
             if (volpop_motion(app, event->mouse.x, event->mouse.y)) break;   /* RV-237: the volume's bar dragged */
@@ -286,6 +295,7 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
         case RUBRAVIEW_WINDOW_EVENT_MOUSE_DOWN: {
             app->titlebar_armed = RUBRAVIEW_TITLEBAR_NONE;   /* RV-257: a new press; titlebar_click arms it again if it is X, _, [] */
             if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT) app->edge_press.on = false;   /* RV-285: a press whose release was lost */
+            if (cpick_press(app, event->mouse.x, event->mouse.y, event->mouse.button == RUBRAVIEW_MOUSE_LEFT)) break;   /* RV-331 */
             if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT && foldercard_press(app, event->mouse.x, event->mouse.y, (event->mouse.modifiers & RUBRAVIEW_MOD_SHIFT) != 0)) break;   /* RV-296 */
             if (foldercard_open(app)) break;   /* RV-296: nothing under the card is pressed */
             if (chooser_press(app, CHOOSE_IN_MAIN, event->mouse.x, event->mouse.y)) break;   /* 1.24.0 */
@@ -330,15 +340,16 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
                 if (titlebar_click(app, event->mouse.x, event->mouse.y)) break;
                 if (event->mouse.y < top) break;   /* the band holds nothing to press */
                 if (event->mouse.y < crumb_h) {
-                    /* RV-317 / R345: Row 1 (Back/Up/Forward, scrollable breadcrumbs with ‹ ›, standalone Edit Path button) */
+                    /* RV-317 / R345: Row 1 (Refresh/Back/Up/Forward, scrollable breadcrumbs with ‹ ›, standalone Edit Path button) */
                     if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT) {
                         int nav = -1;
-                        for (int k = 0; k < 3; ++k) if (pal_rect_has(picker_nav_rect(app, dpi, k), event->mouse.x, event->mouse.y)) nav = k;
+                        for (int k = 0; k < PICKER_NAV_COUNT; ++k) if (pal_rect_has(picker_nav_rect(app, dpi, k), event->mouse.x, event->mouse.y)) nav = k;
                         if (nav >= 0) {
                             favpop_close(app);
                             if (app->rename_active) rename_end(app);
-                            if (nav == 1) { if (!app->picker_in_book) picker_go_up(app); }
-                            else picker_history_go(app, nav == 2);
+                            if (nav == PICKER_NAV_REFRESH) picker_refresh(app);
+                            else if (nav == PICKER_NAV_UP) { if (!app->picker_in_book) picker_go_up(app); }
+                            else picker_history_go(app, nav == PICKER_NAV_FORWARD);
                             break;
                         }
                         if (pal_rect_has(picker_path_edit_rect(dpi, (double)pw, top), event->mouse.x, event->mouse.y)) {
@@ -619,6 +630,7 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
 
         case RUBRAVIEW_WINDOW_EVENT_MOUSE_UP:
             app->rename_dragging = false;   /* RV-293 */
+            if (cpick_release(app, event->mouse.x, event->mouse.y)) break;   /* RV-331 */
             foldercard_release(app);   /* RV-296 */
             if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT && titlebar_release(app, event->mouse.x, event->mouse.y)) break;   /* RV-257 */
             if (volpop_release(app)) break;   /* RV-237 */

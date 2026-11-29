@@ -44,6 +44,12 @@ bool rubraview_pal_process_start_console(proven_u8str_view_t command_line);
 bool rubraview_pal_process_start(proven_u8str_view_t command_line);
 
 /**
+ * RV-341: run `command_line` with no window and wait for it, at most `timeout_ms` (then it is ended); its exit code
+ * into `*exit_code`. False when it could not be started or did not end in time.
+ */
+bool rubraview_pal_process_run_wait(proven_u8str_view_t command_line, uint32_t timeout_ms, int *exit_code);
+
+/**
  * RV-289: as rubraview_pal_process_start, and out of any job object this program was started in (when that job
  * lets it go), so a file job is not ended with whatever ends the viewer's job.
  */

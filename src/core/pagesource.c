@@ -1,5 +1,6 @@
 #include "rubraview/core.h"
 #include "rubraview/pagesource.h"
+#include "rubraview/archive_exts.h"
 #include "rubraview/stream.h"
 #include "rubraview/glob.h"
 #include "rubraview/path.h"
@@ -8,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define ARCHIVE_FILTER "*.cbz;*.zip;*.cb7;*.7z;*.cbr;*.rar;*.alz;*.egg"
+#define ARCHIVE_FILTER RUBRAVIEW_ARCHIVE_BOOKS
 #define COMICINFO_NAME "ComicInfo.xml"
 
 static bool name_is_comicinfo(proven_u8str_view_t name) {

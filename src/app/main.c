@@ -284,6 +284,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command_line, 
             LocalFree(wargv);
             return code;
         }
+        if (wargv && argc == 3 && rubraview_wcmp(wargv[1], L"--ffmpeg-probe") == 0) {   /* RV-341: a fetched FFmpeg tried apart */
+            int code = rubraview_pal_ffmpeg_probe_main(wargv[2]);
+            LocalFree(wargv);
+            return code;
+        }
         if (wargv && argc == 3 && rubraview_wcmp(wargv[1], L"--choose") == 0 && !choose_mode_take(wargv[2])) {   /* RV-314 */
             LocalFree(wargv);
             return 2;

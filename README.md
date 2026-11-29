@@ -1,8 +1,8 @@
-[한국어](README.ko.md) | **English** — **Rubraview v1.64.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.64.0/rubraview-v1.64.0.zip) · [MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.64.0/rubraview-v1.64.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.64.0/rubraview.exe) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE only](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
+[한국어](README.ko.md) | **English** — **Rubraview v1.65.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.65.0/rubraview-v1.65.0.zip) · [MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.65.0/rubraview-v1.65.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.65.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE only](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
 
 # Rubraview
 
-**Web site: <https://rubidus-api.github.io/rubraview/en/>** — every feature with its screenshots.
+**Web site: <https://rubidus-api.github.io/rubraview/>** — every feature with its screenshots.
 
 Lightweight, high-performance Windows desktop multimedia viewer, video player, and batch image processor built with pure C23 and WinAPI.
 
@@ -98,6 +98,7 @@ ships with, so it cannot drift from them.
 | `Ctrl+Shift+O` | Open a folder |
 | `Ctrl+Shift+R` | The recent files in a list widget: when each was opened, its size and folder; take files off the list |
 | `E` | Adjust the picture |
+| `Shift+K` | Colour picker: the colour under the pointer in HEX, RGB, HSL, HSV and OKLCH, copied or dragged |
 | `Ctrl+E` | Export |
 | `Ctrl+Shift+S` | Save a copy as |
 | `Ctrl+B` | Convert many files |
@@ -308,6 +309,7 @@ ships with, so it cannot drift from them.
 | Right click `Delete the file...` | A file of a list, right-clicked: to the recycle bin, after a warning and a yes |
 | Right click `Favourites...` | The favourites, files and folders, in a list widget: open, reorder, remove |
 | Right click `Add to favourites` | Make the file on screen a favourite, or no longer one |
+| Right click `Set as wallpaper...` | The picture as the desktop's wallpaper: filled, fitted, stretched, centred, tiled or spanned; or only the monitor this window is on |
 | Right click `One page` | Layout: one page at a time |
 | Right click `Two pages` | Layout: two pages side by side |
 | Right click `Webtoon` | Layout: every page one under the other, one long strip |
@@ -317,6 +319,7 @@ ships with, so it cannot drift from them.
 | Right click `Edit lyrics` | The song's .lrc in Notepad; what is saved shows at once |
 | Right click `Upload lyrics to LRCLIB...` | Send the song's .lrc to LRCLIB, for everyone (no account) |
 | Title bar ☰ `Align the Floating Icon Group` | The Floating Icon Group back in the bottom-right corner, over the information bar when it is shown |
+| Title bar ☰ `Remove duplicate files...` | Remove duplicate files: the same files of the folder in the file browser, set by set, which stay and which go |
 
 <!-- keys:end -->
 

@@ -26,6 +26,7 @@ void app_end(app_state_t *app) {
     clashwin_close(app);     /* RV-258: the questions window */
     filejob_shutdown(app);   /* RV-258: the worker stopped after its item */
     arcadd_quit();   /* RV-260: a writing into an archive stopped, the archive as it was */
+    dupwin_close(app);   /* RV-351 */
     help_close(app);
     mini_close(app);
     takeout_end(app);

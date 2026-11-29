@@ -69,7 +69,7 @@ typedef struct rubraview_settings_node {
     int32_t  rows;      /* PREVIEW: how many rows tall */
 } rubraview_settings_node_t;
 
-#define RUBRAVIEW_SETTINGS_DOC_MAX_NODES 480   /* RV-167: room again after .wmv .asf .mpg .mpeg; RV-271 the film's filter */
+#define RUBRAVIEW_SETTINGS_DOC_MAX_NODES 512   /* RV-167: room again after .wmv .asf .mpg .mpeg; RV-271 the film's filter; RV-341 FFmpeg fetched */
 #define RUBRAVIEW_SETTINGS_DOC_MAX_PAGES 16
 
 typedef struct rubraview_settings_doc {
@@ -99,6 +99,14 @@ proven_u8str_view_t rubraview_default_settings_document(void);
  * returns. Call from the main thread.
  */
 const rubraview_settings_doc_t *rubraview_settings_document(void);
+
+/**
+ * RV-341 (D-418): the action `name`, or (RV-342) the setting "section.key", and the notes right after it taken out of
+ * a document (the built-in one with rubraview_settings_document_drop_action), for a copy that does not offer it (the
+ * Microsoft Store's). Only the row goes: the setting itself stays in the schema. True when it was there.
+ */
+bool rubraview_settings_doc_drop_action(rubraview_settings_doc_t *doc, proven_u8str_view_t name);
+bool rubraview_settings_document_drop_action(proven_u8str_view_t name);
 
 /** A page's title, or an empty string. */
 proven_u8str_view_t rubraview_settings_page_title(size_t page);

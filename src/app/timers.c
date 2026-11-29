@@ -12,6 +12,7 @@ void tick_timers(app_state_t *app, double dt) {
     }
     navbox_tick(app);   /* RV-277 */
     lyricsnet_poll(app);   /* RV-323: an answer from LRCLIB, or the .lrc saved in Notepad */
+    ffmpegget_poll(app);   /* RV-341: FFmpeg being fetched */
     shuffle_note_screen(app);   /* RV-288: the page on screen into the shuffle's history, however it came */
     rubraview_osd_tick(&app->osd, dt);
     hdr_screen_tick(app, dt);   /* RV-153 */
@@ -63,9 +64,9 @@ void tick_timers(app_state_t *app, double dt) {
         /* RV-116: resting on a box's anchor, pin, grip or seek bar says what they do */
         rubraview_tile_metrics_t base = tile_metrics(rubraview_pal_window_dpi_scale(app->window));
         bool free_pointer = app->pointer_inside && !app->box_drag && !app->box_sizing && !app->ctx_open && !app->slidepop_open;
-        proven_u8str_view_t hint = free_pointer ? rubraview_box_hint(&app->menubox, &base, app->pointer_x, app->pointer_y) : PROVEN_LIT("");
+        proven_u8str_view_t hint = free_pointer && !app->picker_open ? rubraview_box_hint(&app->menubox, &base, app->pointer_x, app->pointer_y) : PROVEN_LIT("");
         const char *keys_of = NULL;   /* the owner (2026-10-18): every tooltip with its keys; the menu box is gone (1.21.0) */
-        if (hint.size == 0 && free_pointer) {
+        if (hint.size == 0 && free_pointer && !app->picker_open) {   /* R386: the boxes are not on the open-file screen */
             hint = rubraview_box_hint(&app->toolbox, &base, app->pointer_x, app->pointer_y);
             keys_of = rubraview_rect_contains(rubraview_box_pin_rect(&app->toolbox, &base), app->pointer_x, app->pointer_y) ? "toggle_toolbox_pin" : "toggle_toolbox";
         }
@@ -92,7 +93,7 @@ void tick_timers(app_state_t *app, double dt) {
                                          : cstr(rubraview_tr(TIPS[k].words));
             }
         }
-        if (hint.size == 0 && app->pointer_inside && app->toolbox.state != RUBRAVIEW_BOX_COLLAPSED &&
+        if (hint.size == 0 && !app->picker_open && app->pointer_inside && app->toolbox.state != RUBRAVIEW_BOX_COLLAPSED &&
             app->toolbox.state != RUBRAVIEW_BOX_DETACHED && !app->ctx_open && !app->slidepop_open) {
             /* the layout's icon says which it is, as words, when the pointer rests on it (owner, 2026-10-14) */
             int32_t tile = rubraview_box_tile_at(&app->toolbox, &base, app->pointer_x, app->pointer_y);
@@ -115,7 +116,7 @@ void tick_timers(app_state_t *app, double dt) {
                 hint = hint_with_keys(app, app->toolbox_tiles[tile].action, said, hint_scratch, sizeof(hint_scratch));
             }
         }
-        if (hint.size == 0 && app->pointer_inside && app->menubox.state != RUBRAVIEW_BOX_COLLAPSED && !app->ctx_open) {
+        if (hint.size == 0 && !app->picker_open && app->pointer_inside && app->menubox.state != RUBRAVIEW_BOX_COLLAPSED && !app->ctx_open) {
             /* A menu item whose name does not explain itself says what it does (owner, 2026-10-15: Crisp, Grid). */
             int32_t tile = rubraview_box_tile_at(&app->menubox, &base, app->pointer_x, app->pointer_y);
             const rubraview_menu_item_t *item = tile >= 0 ? rubraview_menu_item_at(&app->menu, tile) : NULL;
@@ -126,6 +127,23 @@ void tick_timers(app_state_t *app, double dt) {
             int32_t pw = 0, ph = 0;
             rubraview_pal_window_get_size(app->window, &pw, &ph);
             double dpi = rubraview_pal_window_dpi_scale(app->window);
+            if (!app->picker_in_book && pal_rect_has(picker_nav_rect(app, dpi, PICKER_NAV_REFRESH), app->pointer_x, app->pointer_y)) {   /* R386 */
+                int n = rubraview_fmt(hint_scratch, sizeof(hint_scratch), "{} (F5)", PROVEN_ARG(T("Refresh")));
+                if (n > 0) hint = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)hint_scratch, .size = (size_t)n };
+            }
+            rubraview_hstrip_t strip = picker_tools_strip(app, dpi, (double)pw);   /* R387: the tools with no words */
+            if (app->pointer_x >= strip.view_x && app->pointer_x < strip.view_x + strip.view_w) {
+                const char *say = NULL;
+                if (pal_rect_has(picker_tool_rect(app, PICKER_TOOL_ALL, dpi), app->pointer_x, app->pointer_y)) say = T("Tick everything here, or nothing (Ctrl+A)");
+                else if (picker_can_favorite_current(app) && pal_rect_has(picker_tool_half(app, PICKER_TOOL_FAVS, 0, dpi), app->pointer_x, app->pointer_y))
+                    say = rubraview_favorites_contains(&app->favorites, app->picker_dir) ? T("Take this folder out of the favourites (Ctrl+D)")
+                                                                                        : T("Add this folder to the favourites (Ctrl+D)");
+                else if (pal_rect_has(picker_tool_half(app, PICKER_TOOL_FAVS, 1, dpi), app->pointer_x, app->pointer_y)) say = T("Favourites");
+                else if (pal_rect_has(picker_tool_half(app, PICKER_TOOL_FIRST, 0, dpi), app->pointer_x, app->pointer_y)) say = T("Folders first");
+                else if (pal_rect_has(picker_tool_half(app, PICKER_TOOL_FIRST, 1, dpi), app->pointer_x, app->pointer_y)) say = T("Files first");
+                int n = say ? rubraview_fmt(hint_scratch, sizeof(hint_scratch), "{}", PROVEN_ARG(say)) : 0;
+                if (n > 0) hint = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)hint_scratch, .size = (size_t)n };
+            }
             rubraview_pal_rect_t edit_r = picker_path_edit_rect(dpi, (double)pw, picker_top(app));
             if (pal_rect_has(edit_r, app->pointer_x, app->pointer_y)) {
                 int n = rubraview_fmt(hint_scratch, sizeof(hint_scratch), "{} (Ctrl+L)", PROVEN_ARG(T("Edit path")));

@@ -77,13 +77,15 @@ void triage_delete(app_state_t *app, bool permanent) {
         return;
     }
 
+    /* RV-329: where there is no Recycle Bin (a network folder), Windows asked and it is gone for good */
+    bool gone = permanent || rubraview_pal_fs_recycle_was_delete();
     rubraview_undo_push(&app->undo, (rubraview_file_action_t){
-        .op = permanent ? RUBRAVIEW_FILE_OP_PURGE : RUBRAVIEW_FILE_OP_RECYCLE,
+        .op = gone ? RUBRAVIEW_FILE_OP_PURGE : RUBRAVIEW_FILE_OP_RECYCLE,
         .source_path = path,
         .playlist_index = (size_t)page,
     });
 
-    osd_say(app, permanent ? TU8("deleted permanently") : TU8("moved to the recycle bin"));
+    osd_say(app, gone ? (permanent ? TU8("deleted permanently") : TU8("deleted for good: there is no Recycle Bin there")) : TU8("moved to the recycle bin"));
     reopen_after_removal(app, (size_t)page);
 }
 
@@ -210,6 +212,11 @@ void triage_undo(app_state_t *app) {
             case RUBRAVIEW_FILE_OP_MOVE:
             case RUBRAVIEW_FILE_OP_RENAME:
                 ok = rubraview_pal_fs_move(action.target_path, action.source_path);
+                if (!ok && action.op == RUBRAVIEW_FILE_OP_MOVE) {   /* RV-329: a folder moved file by file left none behind to go back into */
+                    proven_u8str_view_t back = rubraview_path_dirname(action.source_path);
+                    if (back.size > 0 && !rubraview_pal_fs_exists(back) && rubraview_pal_fs_make_dirs(back))
+                        ok = rubraview_pal_fs_move(action.target_path, action.source_path);
+                }
                 if (!ok && action.op == RUBRAVIEW_FILE_OP_MOVE) {   /* a folder moved to another drive (a paste): copied back whole, the one there to the recycle bin */
                     rubraview_fs_entry_t there;
                     if (rubraview_pal_fs_stat(app->arena, action.target_path, &there) && there.is_directory &&
@@ -231,6 +238,7 @@ void triage_undo(app_state_t *app) {
         if (!ok) {
             if (undone > 0) break;
             if (action.op == RUBRAVIEW_FILE_OP_COPY) osd_say(app, TU8("could not take the copy back"));
+            else if (action.op == RUBRAVIEW_FILE_OP_MOVE || action.op == RUBRAVIEW_FILE_OP_RENAME) osd_say(app, TU8("could not move it back"));   /* RV-329: never silent */
             return;
         }
         rubraview_undo_commit(&app->undo);

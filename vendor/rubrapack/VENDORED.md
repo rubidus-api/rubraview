@@ -1,8 +1,11 @@
 # Rubrapack (part)
 
 - Source: Rubrapack, https://github.com/rubidus-api/rubrapack — MIT (see `LICENSE` here).
-- Taken at: commit `2d94756` (v0.62.0), 2026-11-27 (R314: the newest release; `rp_appx.h`, `rp_wstr.h` and `LICENSE`
-  unchanged since v0.61.0, byte for byte the release commit's: 0.62.0 polished its installer's pages). Before: commit
+- Taken at: commit `ff62d0b` (v0.64.0), 2026-11-29 (R314: the newest release; `rp_appx.h`, `rp_wstr.h`, `LICENSE` and
+  all of `src/` unchanged since v0.63.0: 0.64.0 changed its manual's PDFs and its home page). Before: commit `9df5020` (v0.63.0), 2026-11-28 (`rp_appx.h`, `rp_wstr.h`, `LICENSE` and
+  `src/menu/rubrapack_menu.c` unchanged since v0.62.0, byte for byte the release commit's: 0.63.0 added a project page
+  and retook its manual's pictures). Before: commit `2d94756` (v0.62.0), 2026-11-27 (`rp_appx.h`, `rp_wstr.h` and
+  `LICENSE` unchanged since v0.61.0: 0.62.0 polished its installer's pages). Before that: commit
   `28a2008` (v0.61.0, its tag), 2026-11-26 (`rp_appx.h`, `rp_wstr.h` and `LICENSE` unchanged since v0.60.0: 0.61.0's
   Browse opens Windows' own folder picker and its manual has a new web edition). Before that: commit `e922794` (v0.60.0, its tag), 2026-11-20 (`rp_appx.h`, `rp_wstr.h`,
   `LICENSE` and `src/menu/rubrapack_menu.c` unchanged since v0.59.0: 0.60.0 made its Linux program smaller and took

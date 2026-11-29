@@ -26,6 +26,7 @@
 #include "rubraview/path.h"
 #include "rubraview/detail.h"
 #include "rubraview/avif_read.h"
+#include "rubraview/qoi.h"
 #include "rubraview/bigtiff.h"
 #include "rubraview/pal/pal_image_wic_internal.h"
 #include "rubraview/pal/pal_image.h"
@@ -68,7 +69,7 @@ struct rubraview_thumbs {
     rubraview_thumb_result_t results[THUMB_RESULTS];
     size_t result_count;
 
-    char pictures[512], films[512], archives[256];
+    char pictures[512], films[512], archives[512];
     size_t pictures_len, films_len, archives_len;
     rubraview_thumbs_wake_fn wake;
     void *context;
@@ -243,7 +244,8 @@ static uint8_t *own_file_small(IWICImagingFactory *factory, proven_u8str_view_t 
     if (map.size <= OWN_FILE_MAX &&
         (rubraview_path_win_wants_literal(path) ||   /* RV-328: a path the shell cannot take (long, a name ending in a dot) */
          rubraview_avif_is(rubraview_mem_view(map.data, (size_t)map.size)) || rubraview_image_is_jxl(rubraview_mem_view(map.data, (size_t)map.size)) ||
-         rubraview_bigtiff_is(rubraview_mem_view(map.data, (size_t)map.size)))) {
+         rubraview_bigtiff_is(rubraview_mem_view(map.data, (size_t)map.size)) ||
+         rubraview_qoi_info(rubraview_mem_view(map.data, (size_t)map.size), NULL, NULL))) {   /* RV-338 */
         result = decode_small_bgra(factory, rubraview_mem_view(map.data, (size_t)map.size), THUMB_DECODE_SIDE, out_w, out_h);
     }
     rubraview_pal_fs_unmap(&map);

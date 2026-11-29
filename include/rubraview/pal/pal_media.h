@@ -115,6 +115,13 @@ void rubraview_pal_ffmpeg_set_folders(proven_u8str_view_t imported, proven_u8str
 /** Where the FFmpeg in use came from: 0 none, 1 beside the program, 2 imported, 3 the chosen folder. */
 int rubraview_pal_ffmpeg_place(void);
 
+/** RV-341 (R384): the FFmpeg release whose DLLs this build loads (its major version, 9 for avcodec-63). */
+int32_t rubraview_pal_ffmpeg_release_major(void);
+
+/** RV-341: `--ffmpeg-probe <dir>`, a child of its own: FFmpeg loaded from `dir`, in this process. 0 loaded from
+    there; 1 not loaded; 2 a bad argument; 3 another FFmpeg found first; 4 (RV-342) loaded, but not an LGPL build. */
+int rubraview_pal_ffmpeg_probe_main(const wchar_t *dir);
+
 /** RV-158: up to `cap` bytes from an http or https `address`, by FFmpeg under a station's protocols and time limits
     (8 s); how many, or -1 when it could not be read. For a list a station's address names. */
 int64_t rubraview_pal_ffmpeg_fetch(proven_u8str_view_t address, uint8_t *out, size_t cap);

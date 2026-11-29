@@ -4010,7 +4010,7 @@ Do not store credentials, private infrastructure details, personal data, private
 - Date: 2026-11-14
 - Status: Accepted (owner 2026-11-14: "루브라팩 항상 최신 버젼으로 벤더링되게 해 주세요"). Follows D-348.
 - Context: each Rubrapack release was taken in only when someone asked (0.39.0, 0.47.0, 0.51.0, 0.59.0), and the release script named the program's path by hand, so the installer was built with an old Rubrapack for weeks.
-- Decision: `scripts/rubrapack-latest.sh` names the newest release (the highest `dist/vX.Y.Z` with its Linux program in the Rubrapack checkout beside this one). project-check runs its `check` (VENDORED.md's and THIRD_PARTY_NOTICES' version, no network) and fails when it is older; the release runs `verify` (the files byte for byte against the release's tag, looked up on its origin when the tag is not local) before it changes anything; `make package` and `make store` default RUBRAPACK to that program. `update` copies the files; VENDORED.md's words and a re-diff of the adapted menu DLL stay by hand.
+- Decision: `scripts/rubrapack-latest.sh` names the newest release (the highest `dist/vX.Y.Z` with its Linux program in the Rubrapack checkout beside this one). project-check runs its `check` (VENDORED.md's and THIRD_PARTY_NOTICES' version, no network) and fails when it is older; the release runs `verify` (the files byte for byte against the release's tag, read from the public repository when the tag is not local: amended 2026-11-29, the checkout has no remote and its releases are tagged in the public repository only) before it changes anything; `make package` and `make store` default RUBRAPACK to that program. `update` copies the files; VENDORED.md's words and a re-diff of the adapted menu DLL stay by hand.
 - Consequences: a Rubrapack release stops the next gate here until it is taken in. Without the checkout (a clone of the public repository) the check says so and passes, and packaging uses the PATH's rubrapack.
 
 ## D-350: The Window's Places: The Middle, The Sides, The Rest
@@ -4597,3 +4597,87 @@ Do not store credentials, private infrastructure details, personal data, private
 - Context: Windows' usual path form stops at 260 characters (MAX_PATH; a manifest's longPathAware lifts it only with a registry switch most machines lack) and silently strips a name's ending dots and spaces and refuses device names, so such files, made by other systems or archives, could not be opened, listed or moved. 7-Zip's file manager reaches them by "\\?\" paths (its `GetSuperPath`), retried when the usual form fails.
 - Decision: the core says when a path needs the literal form and writes it (tidied, since Windows no longer resolves "." and ".." in it); the platform layer's kernel32 file calls and the picture reader use it then, and the usual form otherwise (so a path's meaning never changes for what worked before). The shell's own operations, which refuse "\\?\", are left. No manifest is added (the program has none; adding one would change more than paths).
 - Consequences: R377; paths up to about 4,095 characters in those calls; the Recycle Bin, Explorer's menus and a folder copied whole still fail on such paths (the shell's limit).
+
+## D-415: Recycle And A Folder Copied Whole At Any Path; Windows Asks Before A Delete It Cannot Recycle
+
+- Date: 2026-11-28
+- Status: Accepted (owner, 2026-11-28: "휴지통 보내기와 폴더 통째 복사 반영해 주세요"; RV-329)
+- Context: D-414 left the Recycle Bin and a folder copied whole to the shell (`SHFileOperation`), which stops at MAX_PATH and at names ending in a dot or a space. With `FOF_NOCONFIRMATION` it also deleted for good, without a word, what it could not recycle (a network folder, a file too big for the bin), and the viewer said "moved to the recycle bin".
+- Decision:
+  - A folder copied whole, a copy undone and a temporary folder cleared go by the viewer's own walk through kernel32, in the literal form. The walk never writes over what is there and never copies a folder into itself. It follows a link to a folder once, as Explorer does; one that leads back up is refused. On a failure it removes what it made. When it deletes, it removes a link itself and never walks through it.
+  - The file operations' own calls (copy, move, paste) take the literal form too.
+  - Recycling a path the shell cannot take works on a local drive. Rubraview first tries the path's 8.3 form. Failing that, it renames the file within its own volume to the nearest folder above it that the shell can take, then recycles it from there; the Recycle Bin then shows that folder as the original location. A rename made is put back if recycling fails. It is never deleted instead.
+  - Where there is no Recycle Bin (a network folder, a mapped or removable drive; a fixed drive's only has one), the shell's recycle runs without `FOF_NOCONFIRMATION`, so Windows asks its own "permanently delete?", owned by the viewer's window so it is in front (owner, 2026-11-28: "Windows의 영구 삭제 질문 앞에 뜨게 해 주세요"). On the VM `FOF_WANTNUKEWARNING` alone asked nothing and the file on a share was deleted silently. A yes is said as "deleted for good" and kept as a delete in the undo list.
+- Consequences: R379; a network share's path past MAX_PATH still cannot be recycled (no bin there); restoring a file recycled from the folder above puts it in that folder.
+
+## D-416: Edit's Words Take Their Font From The Program's Own Font Picker
+
+- Date: 2026-11-28
+- Status: Accepted (owner, 2026-11-28: "글꼴은 사용자가 글꼴 선택기로 선택할 수 있게 해 주세요. 이탤릭, 굵기 등도 선택할 수 있게요. 거기에 추가로 외곽선, 안티앨리어싱 같은 기능도 체크박스로"; RV-330)
+- Context: the words had a choice of eight fonts and a bold switch. The program already has a font picker (RV-136, the settings' fonts): every family, found by typing, each shown in its own face, with the weight and italic. Windows' ChooseFont dialog would add a size in points and a colour that mean nothing for words measured in picture pixels.
+- Decision:
+  - The settings' picker is opened for the words, over the Edit window, and the family, weight and italic it gives go to the step.
+  - Bold, Italic, Outline (its width and colour) and Smooth edges are checkboxes in the rows.
+  - The steps file gains `weight`, `italic`, `smooth`, `outline` and `line_ink`. Each is written only when it is not how words were before, and a missing key reads as before, so files from 1.64.0 and earlier mean what they meant.
+  - The outline is drawn by the core: the words' cover widened by a disc.
+- Consequences: R378; the text runner is given a style (weight, italic, smooth) instead of bold.
+
+## D-417: RFC-0011's Phases As The Owner Chose Them
+
+- Date: 2026-11-28
+- Status: Accepted (owner, 2026-11-28, RFC-0011 §4, quoted there whole: "일단 결정사항을 기록해 주고 이번 작업 끝나면 처리 바랍니다.")
+- Context: RFC-0011 listed 15 candidate features taken from another viewer's published feature list, with questions.
+- Decision:
+  - Taken:
+    - A2: a colour picker on the floating toolbox, from the picture, zoomed or not, and from films; HEX, RGB, HSL, HSV and OKLCH, each copied or dragged.
+    - A3: ratings by keys, kept in XMP sidecars (`xmp:Rating`), the picture never changed; a rating inside the file edited in the Information window, apart from ours.
+    - A4: Set as wallpaper in the right-click menu.
+    - A5 with B3: a selection button on the toolbox, and an icon box inside the selection (copy, save, lossless crop, OCR, web image search asked every time), each with a key.
+    - A6: OCR with a text layer.
+    - A7: date and GPS editing in the Information window.
+    - B1: our own readers where we can do them well; Windows' codecs where ours would be poor, with a better decoder kept for later.
+    - B2: Explorer thumbnails for every kind we read, a heavy kind held.
+  - Documented only: A8 (a slide show with music playing).
+  - Held: A9 (to be reviewed for a reason); B5 as a separate modeless tree window; C1 more language packs.
+  - Sent to FultaArc: B4.
+  - Dropped: A1 (our zoom) and B6 (the edge bar: our menus, right-click menu and floating boxes serve it).
+- Consequences: the backlog's RFC-0011 lines; each item gets its own requirement when it is begun, with T3 plans for A3's sidecar format, A7's metadata writing and B2's shell extension.
+
+## D-418: FFmpeg Fetched From Its Builder's Releases, LGPL Shared Only, Off In The Store Edition
+
+- Date: 2026-11-28
+- Status: Accepted; built as R384 (2026-11-28, VM T584) (owner, 2026-11-28: "루브라뷰에다가 ffmpeg나 기타 플러그인들을 홈페이지에서 직접 받아다가 깔고 등록하는 기능을 넣어도 되려나? ... 제작자나 깃허브 에서 말이에요", then "네 shared lgpl 버젼으로 받습니다. microsoft store 판에서는 해당 기능을 끕니다."); plan `ops/archive/plans/2026-11-28-RV-341-fetch-plugins.md` (T3).
+- Context: today Settings names the download pages (BtbN's FFmpeg builds, gmic.eu) and the user unpacks the files and names the folder. BtbN's builds moved to `github.com/FFmpeg-Builds/FFmpeg-Builds`; its rolling `latest` release carries `ffmpeg-nX.Y-latest-win64-lgpl-shared-X.Y.zip` (9.0: about 78 MB) and `checksums.sha256`, and GitHub's release API gives each asset's SHA-256 (seen 2026-11-28).
+- Decision:
+  - The viewer may fetch FFmpeg itself, only from its builder's GitHub releases, only the LGPL shared Windows 64-bit build of a release branch (never GPL, never master), checked against the release's SHA-256 before it is unpacked, asked every time.
+  - Nothing of FFmpeg is shipped or mirrored by us: the user's copy comes from its builder, as now.
+  - The Microsoft Store edition has no such button (the Store's rules on code fetched at run time).
+- Consequences: other plug-ins (G'MIC) follow only where the plan finds a source with a checksum or the owner accepts HTTPS alone.
+- Amended 2026-11-28 (owner: "계획대로 진행 바랍니다.", R384): the question is the program's press-again form (as LRCLIB's upload and the right-click list's confirmations), the words in the status line under the page, a second press counted after 1.5 s and within 60 s, not a card with Yes and No as the plan had it; the owner is asked whether that stands. The Store's copy has neither row. Not built: a separate Check button (the same press says when the newest is installed), the notices line, a test switch to damage a download.
+- Amended 2026-11-29 (owner: "store 판에서도 켜고 7z도 같이 지원하고, 여러 빌드 중 하나를 선택하게 합시다. 어차피 깃허브 일테니 깃허브 릴리즈 latest 주소만 입력하면 자동으로 파일명 url 패턴 검색해서 받을 수 있지 않을까요", "lgpl만 지원하고 나머지는 권장대로"; RV-342, R385): the source is any GitHub release page the user names (default FFmpeg-Builds'), its LGPL shared builds with a GitHub digest listed and one picked: the pick is the answer, so the press-again question no longer arises. An archive (.zip, .7z) the user has is installed the same way, also in the Store's copy, which still fetches nothing itself (Store Policy 10.2.2: a file the user brings is the user's). Only LGPL builds are installed, checked by the build's own `avcodec_license()` in the probe child; the FFmpeg folder row, naming a folder the user filled, stays open to any build. The Store's copy keeps its builds in the package's own storage. Never master.
+- Confirmed 2026-11-29 (owner: "1번은 넣지마시고 2번은 우리가 막을 수 있는게 아니니 무시"): master builds stay out of the list; the FFmpeg folder row stays open to any build, since what a user puts in a folder of their own is not ours to stop.
+
+## D-419: The Site's Home Is The Kit's DS-G11 Page; The Tour Stays Beside It
+
+- Date: 2026-11-29
+- Status: Accepted (owner, 2026-11-29: "홈페이지 키트 지침대로 수정"; the publishing kit's request of 2026-11-29, RV-343, R273.1)
+- Context: the owner asked every public project's Pages home to follow the workspace doc-standard's DS-G11 order, written by the publishing kit's `home.py`; the kit sent this project a draft. The site's root was a page that sent the browser to `en/` or `ko/`.
+- Decision:
+  - The root is the kit's page (`docs/index.html` English, `docs/ko.html`), its words `[home]` in `ops/doc-src/doc.toml`, the kit taken as a vendored copy (never edited here). The language redirect is retired.
+  - The kit's draft is kept with these changes: `{version}` from `version.h` (the source make-site.py and the release use) instead of the CHANGELOG's heading; the FFmpeg note says what Settings now does (an LGPL 9.x build from its maker's GitHub release or a .zip or .7z, or a folder), and the online note adds an FFmpeg build the user asks for (R384, R385); "Every feature" links the tour.
+  - `en/` and `ko/` stay as the detailed tour (twelve sections), their back arrow now to the project's home. The screenshots' source moves to `ops/doc-src/shots/<lang>/` (the kit's default), which `home.py` copies to `docs/shots/` for both pages, so the site holds them once.
+  - `ops/scripts/build-home.sh` runs make-site.py, then home.py, then checks every link inside the site; `pages-publish.sh` runs it first and requires the new files.
+- Amended 2026-11-29 (owner: "다 고쳐서 지금 게시"): published now, so the FFmpeg and online notes say what 1.64.0 does (as the kit's draft had them) until the next release (RV-345). `build-home.sh` undid three faults of the kit's copy (the PDF button with no PDF, the panel's script stopping at colour inputs a home page has not, fonts asked for that the site does not hold); the kit fixed them (its 2b49938) and the corrections are gone (RV-352). The tour's ☰ panel is DS-G6b's (button rows Language, Text width, Layout Auto/PC/Mobile, Theme, the note), its settings one record with the home's (`doc-read`); this replaces D-408's words and order. The published tree also holds the pictures at their old addresses. The privacy policy says which versions fetch FFmpeg, and what is sent (RV-344).
+
+## D-420: The Tour Is Retired Into The Home; Its Addresses Send There
+
+- Date: 2026-11-29
+- Status: Accepted (owner, 2026-11-29: "페이지스 홈페이지를 스크립토르 지침에 맞춰 만들고 배포 바랍니다"; RV-347, R273.3); replaces D-419's part that keeps the tour
+- Context: the root site and other links go to `en/` and `ko/`, the tour with its own look, so a reader coming from there did not see the kit's page.
+- Decision: the home's features are the tour's eleven, with their words and all 22 screenshots a language; `make-site.py` and `site.css` are removed. `docs/en/index.html` and `docs/ko/index.html`, written by `build-home.sh`, send the reader to `/` and `/ko.html` (script, else meta refresh), so every older link keeps working. The "at a glance" cards (a summary of the features) and the social-preview tags are gone: the kit's page has neither.
+
+## D-421: Duplicate Files: Whole Contents Decide, And One That Stays Is Held While The Other Goes
+
+- Date: 2026-11-29
+- Status: Accepted (owner, 2026-11-29: "권장대로요."; the plan RV-351, R388)
+- Decision: this folder only with a box for subfolders; every file whatever View shows; the newest ticked at the start; the list's box on. Hidden and system files are left out (a folder's own desktop.ini is the same in many folders, and removing it breaks them). The window is the viewer's own, its worker a thread; only the recycling is on the main thread, where Windows' question has its owner.

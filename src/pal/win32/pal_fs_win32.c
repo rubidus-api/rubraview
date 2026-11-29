@@ -77,6 +77,13 @@ bool rubraview_pal_path_wide(proven_u8str_view_t path, wchar_t *out, size_t cap)
     return MultiByteToWideChar(CP_UTF8, 0, src, -1, out, (int)cap) > 0;
 }
 static bool path_to_wide(proven_u8str_view_t path, WCHAR *out, size_t cap) { return rubraview_pal_path_wide(path, out, cap); }
+/* RV-329: the literal form for any absolute path, for a walk whose root is short but whose children may not be */
+static bool path_to_wide_always_literal(proven_u8str_view_t path, WCHAR *out, size_t cap) {
+    char lit[RV_WPATH * 3];
+    size_t n = rubraview_path_win_literal(path, lit, sizeof lit);
+    if (n == 0) return path_to_wide(path, out, cap);   /* relative: as it is */
+    return MultiByteToWideChar(CP_UTF8, 0, lit, -1, out, (int)cap) > 0;
+}
 static WCHAR *path_to_wide_arena(proven_arena_t *arena, proven_u8str_view_t path) {
     proven_result_mem_mut_t r = rubraview_arena_alloc_array(arena, RV_WPATH, sizeof(WCHAR));
     if (!proven_is_ok(r.err)) return NULL;
@@ -791,18 +798,132 @@ static bool to_wide_double_null(proven_u8str_view_t path, WCHAR *out, size_t cap
     return true;
 }
 
+/* The shell's recycle of one plain path (under MAX_PATH, no odd name). ALLOWUNDO is what puts it in the Recycle Bin;
+   NOCONFIRMATION because the viewer already asked; RV-329: WANTNUKEWARNING so that where it cannot be recycled (a
+   network folder, a file too big for the bin) Windows asks before it is deleted for good, never doing so unasked. */
+static HWND g_shell_owner;
+
+void rubraview_pal_fs_set_owner(void *native_window) { g_shell_owner = (HWND)native_window; }
+
+/* The owner for the shell's question: the window set, when this is its thread (owned from another thread, a dialog
+   can wait on a thread that waits on it), the window in front of it brought forward. */
+static HWND shell_owner(void) {
+    HWND h = g_shell_owner;
+    if (!h || !IsWindow(h) || GetWindowThreadProcessId(h, NULL) != GetCurrentThreadId()) return NULL;
+    HWND pop = GetLastActivePopup(h);   /* the Edit window or a card over it, when one is active */
+    return pop && IsWindowVisible(pop) ? pop : h;
+}
+
+static bool g_last_for_good;   /* the last recycle was a delete for good the user said yes to (no bin there) */
+
+bool rubraview_pal_fs_recycle_was_delete(void) { return g_last_for_good; }
+
+/* RV-329: whether Windows keeps a Recycle Bin for the path: a fixed drive's. A network folder (a share, a mapped drive)
+   and a removable one have none: there the shell deletes for good, and with no question asked it did so silently. */
+static bool path_has_bin(proven_u8str_view_t path) {
+    const char *p = (const char *)path.ptr;
+    if (path.size < 2) return true;
+    if (rubraview_path_is_sep(p[0]) && rubraview_path_is_sep(p[1])) return false;   /* \\server\share */
+    if (p[1] != ':') return true;
+    WCHAR root[4] = { (WCHAR)(unsigned char)p[0], L':', L'\\', 0 };
+    return GetDriveTypeW(root) == DRIVE_FIXED;
+}
+
+static bool shell_recycle_asking(const WCHAR *plain, bool ask);
+static bool shell_recycle(const WCHAR *plain) { return shell_recycle_asking(plain, false); }
+
+/* `ask`: where there is no bin, Windows' own question ("permanently delete?"), owned by the viewer so it is in front;
+   without it the shell deleted for good and said nothing (VM, 2026-11-28). */
+static bool shell_recycle_asking(const WCHAR *plain, bool ask) {
+    size_t n = rubraview_wlen(plain);
+    WCHAR list[MAX_PATH + 2];
+    if (n == 0 || n >= MAX_PATH) return false;
+    proven_sys_mem_copy(list, plain, n * sizeof(WCHAR));
+    list[n] = L'\0';
+    list[n + 1] = L'\0';   /* SHFileOperation's list ends in two NULs */
+    SHFILEOPSTRUCTW op = {0};
+    op.hwnd = shell_owner();   /* RV-329: Windows' question in front of the viewer, not behind it */
+    op.wFunc = FO_DELETE;
+    op.pFrom = list;
+    op.fFlags = FOF_ALLOWUNDO | FOF_NOERRORUI | FOF_SILENT | FOF_WANTNUKEWARNING | (ask ? 0 : FOF_NOCONFIRMATION);
+    bool ok = SHFileOperationW(&op) == 0 && !op.fAnyOperationsAborted;
+    g_last_for_good = ok && ask;
+    return ok;
+}
+
+/* Whether a wide path, without a "\\?\" in front, is one the shell takes as it is. */
+static bool wide_plain_ok(const WCHAR *w) {
+    char u[MAX_PATH * 4];
+    int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, u, (int)sizeof u, NULL, NULL);
+    return n > 1 && rubraview_wlen(w) < MAX_PATH && !rubraview_path_win_wants_literal((proven_u8str_view_t){ .ptr = (const proven_byte_t *)u, .size = (size_t)n - 1 });
+}
+
+static const WCHAR *wide_unliteral(const WCHAR *w) {
+    return (w[0] == L'\\' && w[1] == L'\\' && w[2] == L'?' && w[3] == L'\\') ? w + 4 : w;
+}
+
+/* RV-329 (owner, 2026-11-28: "휴지통 보내기 ... 반영해 주세요"): a path the shell cannot take (past MAX_PATH, a name
+   ending in a dot or a space, a device's name) is recycled all the same, on a local drive: by its 8.3 form when
+   Windows keeps one, else moved first (one rename on its own volume) to the nearest folder above it the shell can
+   take, under a name it can, and recycled from there (the bin then names that folder as where it was). Never
+   deleted instead: false when neither can be done, and a move made is put back. */
+static bool recycle_literal(proven_u8str_view_t path) {
+    const char *p = (const char *)path.ptr;
+    if (path.size < 4 || p[1] != ':' || !rubraview_path_is_sep(p[2])) return false;   /* a drive's path; a share's has no bin */
+    WCHAR root[4] = { (WCHAR)(unsigned char)p[0], L':', L'\\', 0 };
+    UINT type = GetDriveTypeW(root);
+    if (type != DRIVE_FIXED) return false;   /* a removable drive has no bin either */
+    WCHAR lit[RV_WPATH], shortp[RV_WPATH];
+    if (!path_to_wide(path, lit, RV_WPATH) || GetFileAttributesW(lit) == INVALID_FILE_ATTRIBUTES) return false;
+    DWORD sn = GetShortPathNameW(lit, shortp, RV_WPATH);
+    if (sn > 0 && sn < RV_WPATH && wide_plain_ok(wide_unliteral(shortp)) && shell_recycle(wide_unliteral(shortp))) return true;
+
+    /* the nearest folder above it the shell takes, with room for a name */
+    size_t cut = path.size;
+    while (cut > 0 && !rubraview_path_is_sep(p[cut - 1])) cut--;
+    proven_u8str_view_t leaf = { .ptr = path.ptr + cut, .size = path.size - cut };
+    char name[200];
+    size_t ln = leaf.size < 110 ? leaf.size : 110;
+    while (ln > 0 && ln < leaf.size && (leaf.ptr[ln] & 0xC0) == 0x80) ln--;   /* never half a character */
+    if (ln) proven_sys_mem_copy(name, leaf.ptr, ln);
+    while (ln > 0 && (name[ln - 1] == '.' || name[ln - 1] == ' ')) ln--;
+    name[ln] = '\0';
+    if (ln == 0 || !rubraview_path_name_ok((proven_u8str_view_t){ .ptr = (const proven_byte_t *)name, .size = ln })) {
+        char safe[200];
+        int k = rubraview_fmt(safe, sizeof safe, "_{}", PROVEN_ARG(rubraview_bytes_view(name, (int)ln)));
+        if (k <= 0) return false;
+        proven_sys_mem_copy(name, safe, (size_t)k + 1);
+        ln = (size_t)k;
+    }
+    size_t at = cut > 0 ? cut - 1 : 0;   /* the separator before the leaf */
+    for (;;) {
+        proven_u8str_view_t dir = { .ptr = path.ptr, .size = at };
+        if (at == 2) dir.size = 3;   /* "C:\" */
+        if (dir.size >= 3 && dir.size + 1 + ln + 8 < 200 && !rubraview_path_win_wants_literal(dir)) break;
+        if (at <= 2) return false;
+        do at--; while (at > 2 && !rubraview_path_is_sep(p[at]));
+    }
+    char staged[400];
+    WCHAR wstaged[RV_WPATH];
+    for (int i = 1; i < 100; ++i) {
+        int k = i == 1 ? rubraview_fmt(staged, sizeof staged, "{}\\{}", PROVEN_ARG(rubraview_bytes_view(p, at == 2 ? 2 : (int)at)), PROVEN_ARG(name))
+                       : rubraview_fmt(staged, sizeof staged, "{}\\{} ({})", PROVEN_ARG(rubraview_bytes_view(p, at == 2 ? 2 : (int)at)), PROVEN_ARG(name), PROVEN_ARG(i));
+        if (k <= 0 || MultiByteToWideChar(CP_UTF8, 0, staged, -1, wstaged, RV_WPATH) <= 0) return false;
+        if (GetFileAttributesW(wstaged) != INVALID_FILE_ATTRIBUTES) continue;
+        if (!MoveFileExW(lit, wstaged, 0)) return false;   /* one volume: a rename, never a copy */
+        if (shell_recycle(wstaged)) return true;
+        (void)MoveFileExW(wstaged, lit, 0);   /* put back where it was */
+        return false;
+    }
+    return false;
+}
+
 bool rubraview_pal_fs_recycle(proven_u8str_view_t path) {
+    g_last_for_good = false;
+    if (rubraview_path_win_wants_literal(path)) return recycle_literal(path);
     WCHAR wide[MAX_PATH * 2 + 2];
     if (!to_wide_double_null(path, wide, sizeof(wide) / sizeof(wide[0]) - 1)) return false;
-
-    SHFILEOPSTRUCTW op = {0};
-    op.wFunc = FO_DELETE;
-    op.pFrom = wide;
-    /* ALLOWUNDO is what puts it in the recycle bin rather than deleting
-       it; NOCONFIRMATION is because the viewer already asked. */
-    op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT;
-
-    return SHFileOperationW(&op) == 0 && !op.fAnyOperationsAborted;
+    return shell_recycle_asking(wide, !path_has_bin(path));
 }
 
 bool rubraview_pal_fs_delete(proven_u8str_view_t path) {
@@ -870,27 +991,144 @@ bool rubraview_pal_fs_copy(proven_u8str_view_t from, proven_u8str_view_t to) {
     return CopyFileW(wfrom, wto, TRUE) != 0;
 }
 
-/* 1.22.0: a folder copied whole, as Explorer copies one, with no question asked and nothing put up. */
-bool rubraview_pal_fs_copy_tree(proven_u8str_view_t from, proven_u8str_view_t to) {
-    WCHAR wfrom[MAX_PATH * 2 + 2], wto[MAX_PATH * 2 + 2];
-    if (!utf8_to_wide_buf(from, wfrom, MAX_PATH * 2)) return false;
-    if (!utf8_to_wide_buf(to, wto, MAX_PATH * 2)) return false;
-    if (GetFileAttributesW(wto) != INVALID_FILE_ATTRIBUTES) return false;   /* never over what is there */
-    wfrom[rubraview_wlen(wfrom) + 1] = 0;   /* SHFileOperation's lists end in two NULs */
-    wto[rubraview_wlen(wto) + 1] = 0;
-    SHFILEOPSTRUCTW op = { .wFunc = FO_COPY, .pFrom = wfrom, .pTo = wto,
-                           .fFlags = FOF_NOCONFIRMATION | FOF_NOCONFIRMMKDIR | FOF_NOERRORUI | FOF_SILENT };
-    return SHFileOperationW(&op) == 0 && !op.fAnyOperationsAborted;
+/* ---- RV-329 (owner, 2026-11-28: "폴더 통째 복사 반영해 주세요"): a folder copied and removed whole by its own walk,
+   through kernel32 in Windows' literal form (the shell's SHFileOperation stops at MAX_PATH and at odd names) ---- */
+
+typedef struct tree_walk {
+    WCHAR from[RV_WPATH], to[RV_WPATH];
+    struct { DWORD volume; uint64_t id; } stack[128];   /* the folders being copied, so a link back up is not walked again */
+    int depth;
+} tree_walk_t;
+
+static bool wide_append(WCHAR *buf, size_t at, const WCHAR *name) {
+    size_t n = rubraview_wlen(name);
+    if (at + 1 + n + 1 >= RV_WPATH) return false;
+    buf[at] = L'\\';
+    proven_sys_mem_copy(buf + at + 1, name, n * sizeof(WCHAR));
+    buf[at + 1 + n] = L'\0';
+    return true;
 }
 
+static bool wide_folder_id(const WCHAR *path, DWORD *volume, uint64_t *id) {
+    HANDLE h = CreateFileW(path, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                           FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    BY_HANDLE_FILE_INFORMATION info;
+    bool ok = GetFileInformationByHandle(h, &info) != 0;
+    CloseHandle(h);
+    if (ok) { *volume = info.dwVolumeSerialNumber; *id = ((uint64_t)info.nFileIndexHigh << 32) | info.nFileIndexLow; }
+    return ok;
+}
+
+/* `w->from` (a folder) into `w->to` (made here), each of its own; a link to a folder is walked as Explorer walks it,
+   once: a folder already being copied above is refused (a loop). */
+static bool tree_copy(tree_walk_t *w) {
+    DWORD volume = 0;
+    uint64_t id = 0;
+    if (w->depth >= (int)(sizeof w->stack / sizeof w->stack[0]) || !wide_folder_id(w->from, &volume, &id)) return false;
+    for (int i = 0; i < w->depth; ++i) if (w->stack[i].volume == volume && w->stack[i].id == id) return false;
+    DWORD attrs = GetFileAttributesW(w->from);
+    if (!CreateDirectoryW(w->to, NULL)) return false;   /* never CreateDirectoryExW: from a link it would make a link */
+    w->stack[w->depth].volume = volume;
+    w->stack[w->depth].id = id;
+    w->depth++;
+    size_t fn = rubraview_wlen(w->from), tn = rubraview_wlen(w->to);
+    bool ok = wide_append(w->from, fn, L"*");
+    WIN32_FIND_DATAW f;
+    HANDLE h = ok ? FindFirstFileExW(w->from, FindExInfoBasic, &f, FindExSearchNameMatch, NULL, FIND_FIRST_EX_LARGE_FETCH) : INVALID_HANDLE_VALUE;
+    w->from[fn] = L'\0';
+    if (ok && h == INVALID_HANDLE_VALUE) ok = GetLastError() == ERROR_FILE_NOT_FOUND;   /* an empty folder */
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (f.cFileName[0] == L'.' && (f.cFileName[1] == 0 || (f.cFileName[1] == L'.' && f.cFileName[2] == 0))) continue;
+            if (!wide_append(w->from, fn, f.cFileName) || !wide_append(w->to, tn, f.cFileName)) { ok = false; break; }
+            ok = (f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ? tree_copy(w)
+                                                                 : CopyFileExW(w->from, w->to, NULL, NULL, NULL, COPY_FILE_FAIL_IF_EXISTS) != 0;
+            w->from[fn] = L'\0';
+            w->to[tn] = L'\0';
+        } while (ok && FindNextFileW(h, &f));
+        if (ok && GetLastError() != ERROR_NO_MORE_FILES) ok = false;
+        FindClose(h);
+    }
+    w->depth--;
+    if (ok && attrs != INVALID_FILE_ATTRIBUTES && (attrs & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)))
+        (void)SetFileAttributesW(w->to, attrs & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_ARCHIVE));
+    return ok;
+}
+
+/* `buf` (a folder) and all in it gone: a link to a folder is removed itself, what it points at never walked; a
+   read-only file made writable first. */
+static bool tree_remove(WCHAR *buf) {
+    DWORD attrs = GetFileAttributesW(buf);
+    if (attrs == INVALID_FILE_ATTRIBUTES) return false;
+    if (!(attrs & FILE_ATTRIBUTE_REPARSE_POINT)) {
+        size_t n = rubraview_wlen(buf);
+        if (!wide_append(buf, n, L"*")) return false;
+        WIN32_FIND_DATAW f;
+        HANDLE h = FindFirstFileExW(buf, FindExInfoBasic, &f, FindExSearchNameMatch, NULL, FIND_FIRST_EX_LARGE_FETCH);
+        buf[n] = L'\0';
+        if (h != INVALID_HANDLE_VALUE) {
+            do {
+                if (f.cFileName[0] == L'.' && (f.cFileName[1] == 0 || (f.cFileName[1] == L'.' && f.cFileName[2] == 0))) continue;
+                if (!wide_append(buf, n, f.cFileName)) continue;
+                if ((f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) (void)tree_remove(buf);
+                else {
+                    if (f.dwFileAttributes & FILE_ATTRIBUTE_READONLY) (void)SetFileAttributesW(buf, f.dwFileAttributes & ~(DWORD)FILE_ATTRIBUTE_READONLY);
+                    (void)DeleteFileW(buf);
+                }
+                buf[n] = L'\0';
+            } while (FindNextFileW(h, &f));
+            FindClose(h);
+        }
+    }
+    if (attrs & FILE_ATTRIBUTE_READONLY) (void)SetFileAttributesW(buf, attrs & ~(DWORD)FILE_ATTRIBUTE_READONLY);
+    return RemoveDirectoryW(buf) != 0;   /* fails when anything stayed in it */
+}
+
+/* Whether `inner` is `outer` or inside it (both literal, as written by path_to_wide), case set aside. */
+static bool wide_within(const WCHAR *outer, const WCHAR *inner) {
+    size_t n = rubraview_wlen(outer);
+    while (n > 0 && outer[n - 1] == L'\\') n--;
+    if (rubraview_wlen(inner) < n || CompareStringOrdinal(outer, (int)n, inner, (int)n, TRUE) != CSTR_EQUAL) return false;
+    return inner[n] == L'\0' || inner[n] == L'\\';
+}
+
+/* 1.22.0: a folder copied whole, as Explorer copies one, with no question asked and nothing put up; RV-329: by its
+   own walk at any length, never over what is there, never into itself; what was made is taken away on a failure. */
+bool rubraview_pal_fs_copy_tree(proven_u8str_view_t from, proven_u8str_view_t to) {
+    tree_walk_t *w = (tree_walk_t *)rubraview_alloc_zero(1, sizeof *w);
+    if (!w) return false;
+    bool ok = false;
+    WCHAR full_from[RV_WPATH], full_to[RV_WPATH];
+    if (path_to_wide_always_literal(from, w->from, RV_WPATH) && path_to_wide_always_literal(to, w->to, RV_WPATH)) {
+        DWORD a = GetFileAttributesW(w->from);
+        bool there = GetFileAttributesW(w->to) != INVALID_FILE_ATTRIBUTES;
+        DWORD nf = GetFullPathNameW(w->from, RV_WPATH, full_from, NULL), nt = GetFullPathNameW(w->to, RV_WPATH, full_to, NULL);
+        if (a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) && !there && nf > 0 && nf < RV_WPATH && nt > 0 && nt < RV_WPATH &&
+            !wide_within(wide_unliteral(full_from), wide_unliteral(full_to))) {
+            ok = tree_copy(w);
+            if (!ok && GetFileAttributesW(full_to) != INVALID_FILE_ATTRIBUTES) {
+                proven_sys_mem_copy(w->to, full_to, sizeof full_to);
+                (void)tree_remove(w->to);
+            }
+        }
+    }
+    rubraview_free(w);
+    return ok;
+}
+
+/* 1.23.0: a folder and all in it gone for good (an undone folder copy); RV-329: by its own walk at any length. */
 bool rubraview_pal_fs_delete_tree(proven_u8str_view_t path) {
-    WCHAR wide[MAX_PATH * 2 + 2];
-    if (!to_wide_double_null(path, wide, sizeof(wide) / sizeof(wide[0]) - 1)) return false;
-    DWORD attrs = GetFileAttributesW(wide);
-    if (attrs == INVALID_FILE_ATTRIBUTES || !(attrs & FILE_ATTRIBUTE_DIRECTORY)) return false;   /* a folder, and only one */
-    SHFILEOPSTRUCTW op = { .wFunc = FO_DELETE, .pFrom = wide,
-                           .fFlags = FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT };   /* no ALLOWUNDO: as a file copy's undo */
-    return SHFileOperationW(&op) == 0 && !op.fAnyOperationsAborted && GetFileAttributesW(wide) == INVALID_FILE_ATTRIBUTES;
+    WCHAR *buf = (WCHAR *)rubraview_alloc_zero(RV_WPATH, sizeof(WCHAR));
+    if (!buf) return false;
+    bool ok = false;
+    if (path_to_wide_always_literal(path, buf, RV_WPATH)) {
+        DWORD attrs = GetFileAttributesW(buf);
+        if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY))   /* a folder, and only one */
+            ok = tree_remove(buf) && GetFileAttributesW(buf) == INVALID_FILE_ATTRIBUTES;
+    }
+    rubraview_free(buf);
+    return ok;
 }
 
 /* RV-327 (R376): a folder and the ones above it that are not there yet, made from the deepest up: a level already

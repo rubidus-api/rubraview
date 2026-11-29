@@ -347,6 +347,34 @@ uint32_t rubraview_pal_drag_out(rubraview_window_t *window, const proven_u8str_v
     return done;
 }
 
+/* RV-331 (RFC-0011 A2): a line of text dragged out (a colour's value): the shell's data object holding it as Unicode
+   text, our drop source, a copy only */
+bool rubraview_pal_drag_out_text(rubraview_window_t *window, proven_u8str_view_t text) {
+    (void)window;
+    if (g_dragging || text.size == 0 || text.size > 4096) return false;
+    int wn = MultiByteToWideChar(CP_UTF8, 0, (LPCCH)text.ptr, (int)text.size, NULL, 0);
+    if (wn <= 0) return false;
+    HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, ((size_t)wn + 1) * sizeof(WCHAR));
+    if (!g) return false;
+    WCHAR *w = (WCHAR *)GlobalLock(g);
+    MultiByteToWideChar(CP_UTF8, 0, (LPCCH)text.ptr, (int)text.size, w, wn);
+    w[wn] = 0;
+    GlobalUnlock(g);
+    IDataObject *obj = NULL;
+    if (FAILED(SHCreateDataObject(NULL, 0, NULL, NULL, &IID_IDataObject, (void **)&obj)) || !obj) { GlobalFree(g); return false; }
+    FORMATETC fe = { CF_UNICODETEXT, NULL, DVASPECT_CONTENT, -1, TYMED_HGLOBAL };
+    STGMEDIUM sm = { .tymed = TYMED_HGLOBAL, .hGlobal = g, .pUnkForRelease = NULL };
+    if (FAILED(IDataObject_SetData(obj, &fe, &sm, TRUE))) { GlobalFree(g); IDataObject_Release(obj); return false; }
+    out_source_t src = { .iface = { &g_os_vtbl }, .refs = 1, .button = MK_LBUTTON };
+    DWORD effect = DROPEFFECT_NONE;
+    g_dragging = true;
+    HRESULT hr = DoDragDrop(obj, &src.iface, DROPEFFECT_COPY, &effect);
+    g_dragging = false;
+    if (hr == DRAGDROP_S_CANCEL) swallow_escape();
+    IDataObject_Release(obj);
+    return hr == DRAGDROP_S_DROP;
+}
+
 bool rubraview_pal_drag_out_pending(void) { return g_async != NULL; }
 
 bool rubraview_pal_drag_out_finished(uint32_t *done) {

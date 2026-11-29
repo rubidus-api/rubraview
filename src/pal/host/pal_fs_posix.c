@@ -337,6 +337,8 @@ void rubraview_pal_config_unlock(void) {}
  */
 
 bool rubraview_pal_fs_recycle(proven_u8str_view_t path) { (void)path; return false; }
+void rubraview_pal_fs_set_owner(void *native_window) { (void)native_window; }
+bool rubraview_pal_fs_recycle_was_delete(void) { return false; }
 /* RV-207: the few the archive jobs use, as Windows does them: delete a file, move to a name not taken,
    replace one that is there, make a folder and the folders above it. */
 static bool z_of(proven_u8str_view_t path, char *z, size_t cap) {

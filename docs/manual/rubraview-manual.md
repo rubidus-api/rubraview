@@ -7,9 +7,9 @@ A viewer for images, comic archives and (later) video, for Windows.
 A build puts everything under `dist/`:
 
 ```
-dist/rubraview-v1.64.0.exe              the viewer, as built
-dist/rubraview-v1.64.0/                 the release bundle
-dist/rubraview-v1.64.0.zip              that bundle, zipped — the download
+dist/rubraview-v1.65.0.exe              the viewer, as built
+dist/rubraview-v1.65.0/                 the release bundle
+dist/rubraview-v1.65.0.zip              that bundle, zipped — the download
 dist/rubraview.exe                      the viewer on its own — the other download
 ```
 
@@ -2120,7 +2120,18 @@ read, the screen shows what the archive holds.
 `Ctrl+Z` here takes back a rename, a move or a copy made here; a move or a
 copy of many is taken back at once, and a copied folder goes whole.
 
-At the path bar's left end, ◀ goes back to the folder you were in
+**Remove duplicate files...**, in the ☰ menu under Edit and output, looks for the
+same files in the folder on screen: of one size, then by their first and last
+4 KB, then by all they hold. They are shown set by set; what is ticked stays.
+**Keep the newest** and **Keep the oldest** tick one of every set, and one always
+stays. **Remove**, pressed twice, compares each once more and moves it to the
+Recycle Bin. **Write a text list of what is removed** leaves
+`duplicates-<date>-<time>.txt` in the folder, with a line such as
+`bbb.txt (=aaa.txt)` for each. Links, hidden and online-only files are not
+looked at.
+
+At the path bar's left end, ⟳ reads the list again (`F5`): what was ticked,
+the filter, the focus and the place in the list stay. Beside it, ◀ goes back to the folder you were in
 before, ▲ up a folder and ▶ forward again (`Alt+Left`, `Alt+Up`,
 `Alt+Right`). The title bar stays over this screen, and the window's
 title is **Rubraview - <the folder>**. The tiles a row follow the
@@ -2129,7 +2140,10 @@ a double click (or `Enter`) opens the file or enters the folder, a book's
 page too. `Ctrl+click` picks or lets go of one, `Shift+click` picks
 everything from the last one clicked.
 
-The row over the list picks without holding a key: the **All** box picks
+The row over the list begins with the All/None box and **Select**, then the star
+(this folder added to the favourites or taken out, `Ctrl+D`) and the book
+(favourites and places); **Folders** | **Files**, beside **View**, says which come
+first. It picks without holding a key: the **All** box picks
 everything here but `..` (a dash when some are), **Individual** makes
 every tap turn one file on or off (a tap only picks; two quick taps open the file or enter the folder, in any mode),
 **Range** takes two taps and turns over everything between them, **Same type** takes every file with the same
@@ -2330,6 +2344,7 @@ listed under a later heading only means that while that is on screen.
 | `Ctrl+Shift+O` | Open a folder |
 | `Ctrl+Shift+R` | The recent files in a list widget: when each was opened, its size and folder; take files off the list |
 | `E` | Adjust the picture |
+| `Shift+K` | Colour picker: the colour under the pointer in HEX, RGB, HSL, HSV and OKLCH, copied or dragged |
 | `Ctrl+E` | Export |
 | `Ctrl+Shift+S` | Save a copy as |
 | `Ctrl+B` | Convert many files |
@@ -2540,6 +2555,7 @@ listed under a later heading only means that while that is on screen.
 | Right click `Delete the file...` | A file of a list, right-clicked: to the recycle bin, after a warning and a yes |
 | Right click `Favourites...` | The favourites, files and folders, in a list widget: open, reorder, remove |
 | Right click `Add to favourites` | Make the file on screen a favourite, or no longer one |
+| Right click `Set as wallpaper...` | The picture as the desktop's wallpaper: filled, fitted, stretched, centred, tiled or spanned; or only the monitor this window is on |
 | Right click `One page` | Layout: one page at a time |
 | Right click `Two pages` | Layout: two pages side by side |
 | Right click `Webtoon` | Layout: every page one under the other, one long strip |
@@ -2549,5 +2565,6 @@ listed under a later heading only means that while that is on screen.
 | Right click `Edit lyrics` | The song's .lrc in Notepad; what is saved shows at once |
 | Right click `Upload lyrics to LRCLIB...` | Send the song's .lrc to LRCLIB, for everyone (no account) |
 | Title bar ☰ `Align the Floating Icon Group` | The Floating Icon Group back in the bottom-right corner, over the information bar when it is shown |
+| Title bar ☰ `Remove duplicate files...` | Remove duplicate files: the same files of the folder in the file browser, set by set, which stay and which go |
 
 <!-- keys:end -->

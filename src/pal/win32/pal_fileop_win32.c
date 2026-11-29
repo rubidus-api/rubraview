@@ -10,10 +10,11 @@
 
 #define WPATH 4096
 
+/* RV-329: in Windows' literal "\\?\" form when the path needs it (rubraview_pal_path_wide), so a folder copied, moved
+   or put back reaches past MAX_PATH and names ending in a dot or a space */
 static bool wide(const char *utf8, WCHAR *out) {
     if (!utf8 || !*utf8) return false;
-    int n = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, out, WPATH);
-    if (n <= 0) return false;
+    if (!rubraview_pal_path_wide(proven_u8str_view_from_cstr(utf8), out, WPATH)) return false;
     for (int i = 0; out[i]; ++i) if (out[i] == L'/') out[i] = L'\\';
     return true;
 }

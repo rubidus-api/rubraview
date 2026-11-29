@@ -32,6 +32,7 @@
 #include <time.h>
 
 #include "rubraview/number.h"
+#include "rubraview/archive_exts.h"
 #include "rubraview/lang.h"
 #include "rubraview/subbox.h"
 #include "rubraview/aspect.h"
@@ -186,7 +187,7 @@ enum { CARD_HOST_NONE = 0, CARD_HOST_MAIN, CARD_HOST_EDIT, CARD_HOST_BATCH, CARD
 #include "rubraview/textview.h"
 #include "rubraview/effects.h"
 
-#define IMAGE_FILTER "*.jpg;*.jpeg;*.png;*.apng;*.webp;*.gif;*.bmp;*.tif;*.tiff;*.ico;*.avif;*.jxl"
+#define IMAGE_FILTER "*.jpg;*.jpeg;*.png;*.apng;*.webp;*.gif;*.bmp;*.tif;*.tiff;*.ico;*.avif;*.jxl;*.qoi"   /* RV-338: .qoi, ours */
 /* M5: video and sound files join the folder as pages (sound since slice 2, RV-084). */
 #define VIDEO_FILTER "*.mp4;*.m4v;*.mov;*.mkv;*.webm;*.avi;*.wmv;*.asf;*.ts;*.m2ts;*.mts;*.mpg;*.mpeg;*.flv;*.ogv;*.3gp"
 #define AUDIO_FILTER RUBRAVIEW_AUDIO_FILTER   /* RV-319: the table in audio_exts.h */
@@ -194,7 +195,7 @@ enum { CARD_HOST_NONE = 0, CARD_HOST_MAIN, CARD_HOST_EDIT, CARD_HOST_BATCH, CARD
 /* Playlists; RV-157: and the lists internet radio comes in (.pls, and Windows Media's .asx, .wax, .wvx). */
 #define LIST_FILTER "*.m3u8;*.m3u;*.rvlist;*.pls;*.asx;*.wax;*.wvx"
 /* RV-276: books a list takes as rows (rubraview_list_row_kind's, which decides) */
-#define LIST_BOOK_FILTER "*.cbz;*.cb7;*.cbr;*.zip;*.7z;*.rar;*.alz;*.egg;*.7z.001"
+#define LIST_BOOK_FILTER RUBRAVIEW_ARCHIVE_BOOKS ";*.7z.001"   /* R383: the book kinds of archive_exts.h */
 /* RFC-0005: text files are pages too (the owner, 2026-10-17: .txt, .log, .nfo, .md). */
 #define TEXT_FILTER "*.txt;*.log;*.nfo;*.md"
 /* 1.25.0 (owner, 2026-10-20: "텍스트 뷰어를 사용할지 안할지 ... 텍스트 파일을 목록 등에서도 받지 않고 보여주지도 않음"):
@@ -238,9 +239,9 @@ extern double g_gutter;
 #define GUTTER g_gutter
 #define KEYMAP_MAX_BYTES (256u * 1024u)
 #define FILMSTRIP_THUMB 120.0
-#define ARCHIVE_FILTER "*.cbz;*.zip;*.cb7;*.7z;*.cbr;*.rar;*.alz;*.egg;*.7z.0??"   /* D-263: a 7z set's volumes (the later ones go to the first) */
+#define ARCHIVE_FILTER RUBRAVIEW_ARCHIVE_BOOKS ";*.7z.0??"   /* D-263: a 7z set's volumes (the later ones go to the first); R383 */
 /* RV-207: what can be extracted (FultaArc reads these too, though the viewer does not open them as books) */
-#define ARCHIVE_FILTER_ALL ARCHIVE_FILTER ";*.tar;*.tgz;*.tbz;*.tbz2;*.txz;*.tzst;*.gz;*.bz2;*.xz;*.zst;*.lz;*.cab;*.iso;*.lzh;*.lha;*.cpio;*.deb;*.udf"
+#define ARCHIVE_FILTER_ALL ARCHIVE_FILTER ";" RUBRAVIEW_ARCHIVE_EXTRACT_ONLY
 #define MAX_ARCHIVE_BYTES (2048u * 1024u * 1024u)  /* the whole CBZ, held in memory (§3.8.1) */
 #define MAX_PAGE_BYTES (512u * 1024u * 1024u)      /* §10.2's per-page zip-bomb guard */
 #define BATCH_WORK_ARENA_BYTES (256u * 1024u * 1024u)  /* §3.11: one file's worth, reset per file */
@@ -444,7 +445,7 @@ typedef struct apply_all_job {
 enum { CHOOSE_TILE = 1, CHOOSE_PANEL, CHOOSE_SETTING, CHOOSE_SORT, CHOOSE_LISTEXT, CHOOSE_LISTSORT, CHOOSE_SHAPE,
        CHOOSE_PICKEXT /* RV-204 */, CHOOSE_PICKER_SELECT /* RV-317 */, CHOOSE_PICKER_VIEW /* RV-317 */,
        CHOOSE_BASKET /* RV-227 */, CHOOSE_BASKET_FILES /* D-286 */, CHOOSE_DROP /* RV-286 */, CHOOSE_EDITMENU /* RV-293 */,
-       CHOOSE_LYRICS /* RV-323 */ };
+       CHOOSE_LYRICS /* RV-323 */, CHOOSE_WALLPAPER /* RV-332 */, CHOOSE_FFBUILD /* RV-342 */ };
 enum { SHAPE_FOR_PICKER = 1, SHAPE_FOR_LIST };   /* RV-192 */
 /* RV-202: what a reading of sizes and lengths is for: the shape's choice, the list sorted by length, the open-file
    screen sorted by length or by resolution */
@@ -479,7 +480,7 @@ typedef struct app_state {
     /* RFC-0006: a window that opens and closes is made, with its renderer, in a block of the
        windows pool, given back when it closes. */
     struct window_block { void *block; proven_arena_t arena; } mini_block, toolbox_block, info_block, help_block, files_block, fontpick_block, subs_block, edit_block,
-                                                               batch_block, names_block, log_block, clash_block, xw_block, props_block;
+                                                               batch_block, names_block, log_block, clash_block, xw_block, props_block, dup_block;
     rubraview_window_t *window;
     rubraview_renderer_t *renderer;
     rubraview_keymap_t keymap;
@@ -943,6 +944,16 @@ typedef struct app_state {
     rubraview_renderer_t      *fontpick_renderer;
     bool                       fontpick_open, fontpick_dirty;
     proven_u8str_view_t                    fontpick_section, fontpick_key;   /* the setting it chooses for */
+    bool                       fontpick_for_words;               /* RV-330: for Edit's words, not a setting */
+    /* RV-331 (R380): the colour picker: on, the pixels seen round the pointer, the colour under it and the one taken,
+       a row pressed (to copy, or dragged out) */
+    struct {
+        bool     on, held, seen, dragged;
+        uint32_t live, rgb;
+        uint32_t block[11 * 11];
+        int32_t  row_down;
+        double   down_x, down_y;
+    } cpick;
     rubraview_font_family_t   *fontpick_all;
     size_t                     fontpick_all_count;
     uint32_t                  *fontpick_list;                    /* the families the words typed find */
@@ -1255,11 +1266,17 @@ typedef struct app_state {
     int32_t                   typed_panel, typed_id;   /* a value typed: 1 the edit panel, 2 the numbers; its row */
     int32_t                   effect_choice;           /* the effect chosen (effects.h), shown on the preview until applied */
     /* RV-324 (R371, R372): Adjust's mark: the tool (0 box, 1 text, 2 mosaic), the box's outline or fill, a colour of
-       MARK_COLOURS, its line and see-through, the words, their font of MARK_FONTS, size, weight and background (0 none,
+       MARK_COLOURS, its line and see-through, the words, their size, weight and background (0 none,
        else a colour + 1), the mosaic's block */
-    int32_t                   mark_tool, mark_fill, mark_colour, mark_font, mark_back;
+    int32_t                   mark_tool, mark_fill, mark_colour, mark_back;
     double                    mark_stroke, mark_opacity, mark_size, mark_block;
     bool                      mark_bold;
+    /* RV-330 (R378): the words' font as the font picker gave it (any family, its weight 100..900, italic), an outline
+       (on, its width, a colour of MARK_COLOURS) and hard edges (no smoothing) */
+    char                      mark_face[96];
+    int32_t                   mark_weight, mark_line_colour;
+    bool                      mark_italic, mark_outline, mark_jagged;
+    double                    mark_line;
     char                      mark_text[RUBRAVIEW_EDIT_COMMAND_MAX];
     /* RV-325 (R374): the mark taken again (on the picture, or just put): its step's index + 1, 0 none; while held, a
        drag of the selection moves or sizes it and the rows change it. The words' size when its corner was taken. */
@@ -1552,7 +1569,7 @@ typedef struct app_state {
     uint16_t                   settings_grid_len[96];
     rubraview_grid_selection_t settings_sel;
     bool                       settings_selecting;
-    char                       settings_message[240]; /* the last action's result, under the page */
+    char                       settings_message[512]; /* the last action's result, under the page (RV-341: a path and a question in Korean) */
 
     /* In-app Metro file picker (§3.15.2), RV-043 */
     bool                   picker_open;
@@ -1809,6 +1826,7 @@ enum {
     /* RV-324: Adjust's box, text and mosaic */
     PANEL_MARK_TOOL, PANEL_MARK_SHAPE, PANEL_MARK_FILL, PANEL_MARK_COLOUR, PANEL_MARK_STROKE, PANEL_MARK_OPACITY,
     PANEL_MARK_TEXT, PANEL_MARK_FONT, PANEL_MARK_SIZE, PANEL_MARK_BOLD, PANEL_MARK_BACK, PANEL_MARK_BLOCK, PANEL_MARK_APPLY, PANEL_MARK_DONE, PANEL_MARK_REMOVE,
+    PANEL_MARK_ITALIC, PANEL_MARK_OUTLINE, PANEL_MARK_LINE, PANEL_MARK_LINE_COLOUR, PANEL_MARK_SMOOTH,   /* RV-330 */
     PANEL_GMIC_P0 = 800,       /* + the parameter's row, below PANEL_FFMPEG_P0 */
     PANEL_FFMPEG_P0 = 850,     /* + the option's row, below PANEL_CLS_FOLDER */
     PANEL_CLS_FOLDER = 900,    /* + 1 .. 9: a curation folder's row */
@@ -1861,7 +1879,7 @@ enum { PF_NONE = 0, PF_TITLE, PF_MENU, PF_NAME, PF_LIST, PF_BUTTONS };
 #define PICKER_CRUMB_HEIGHT 48.0
 #define PICKER_HEADER_HEIGHT PICKER_CRUMB_HEIGHT
 #define PICKER_TOOL_HEIGHT 48.0     /* RV-317: two-row touch header (48 + 48) */
-#define PICKER_NAV_W 44.0           /* RV-317: back, up and forward at the path bar's left, touch width */
+#define PICKER_NAV_W 44.0           /* RV-317: refresh, back, up and forward at the path bar's left, touch width */
 #define PICKER_STRIP_ARROW_W 38.0   /* RV-317: left/right scroll arrows on overflowing strips */
 #define PICKER_PATH_EDIT_W 44.0     /* R364: the Edit path button, a pen, right after Back/Up/Forward */
 #define PICKER_TICKED_TINT 0x502E7BD6u   /* R364: a ticked row not under the focus (the check box's blue, faint) */
@@ -1904,13 +1922,15 @@ static const char *const PICKER_BUTTON_LABEL[PICKER_BTN_COUNT] = {
 static const picker_button_t PICKER_BOTTOM[] = { PICKER_BTN_PLAYLIST, PICKER_BTN_EXTRACT, PICKER_BTN_COMPRESS, PICKER_BTN_RECYCLE,
                                                  PICKER_BTN_MOVE, PICKER_BTN_COPY, PICKER_BTN_NEWFOLDER, PICKER_BTN_CANCEL, PICKER_BTN_OPEN };
 #define PICKER_BOTTOM_COUNT ((int32_t)(sizeof(PICKER_BOTTOM) / sizeof(PICKER_BOTTOM[0])))
-#define PICKER_CRUMB_START (8.0 + 3.0 * (PICKER_NAV_W + 4.0) + 6.0)
-enum { PICKER_TOOL_FAVS = 0,  /* RV-317: Favourites + Places 2-column popup */
-       PICKER_TOOL_ALL,       /* All/None checkbox toggle */
+#define PICKER_CRUMB_START (8.0 + (double)PICKER_NAV_COUNT * (PICKER_NAV_W + 4.0) + 6.0)
+enum { PICKER_NAV_REFRESH = 0, PICKER_NAV_BACK, PICKER_NAV_UP, PICKER_NAV_FORWARD, PICKER_NAV_COUNT };   /* R386 */
+enum { PICKER_TOOL_ALL = 0,   /* All/None: its check box alone, first (R387) */
        PICKER_TOOL_SELECT,    /* RV-317: 2-step selection chooser */
+       PICKER_TOOL_FAVS,      /* R387: [star | book]: this folder a favourite or not | the Favourites + Places popup (RV-317) */
        PICKER_TOOL_SORT,      /* RV-317 / R346: sort column chooser */
        PICKER_TOOL_SORT_DIR,  /* R346: ascending/descending arrow toggle */
-       PICKER_TOOL_VIEW,      /* RV-317: unified view layout + file filter chooser; R354: Folders first / Files first in it */
+       PICKER_TOOL_VIEW,      /* RV-317: unified view layout + file filter chooser */
+       PICKER_TOOL_FIRST,     /* R387: [Folders | Files], which come first; the lit half is the one */
        PICKER_TOOL_FILTER,    /* RV-317: filter field (omitted inside a book) */
        PICKER_TOOL_COUNT };
 enum {
@@ -2359,6 +2379,16 @@ void fontpick_close(app_state_t *app);
 size_t fontpick_pump(app_state_t *app);
 void fontpick_reveal(app_state_t *app);
 void fontpick_show(app_state_t *app, proven_u8str_view_t section, proven_u8str_view_t key);
+void fontpick_show_words(app_state_t *app);   /* RV-330 */
+void cpick_toggle(app_state_t *app);           /* RV-331 */
+void wallpaper_set(app_state_t *app, int32_t position, bool this_monitor);   /* RV-332 */
+void chooser_open_wallpaper(app_state_t *app);   /* RV-332 */
+bool cpick_escape(app_state_t *app);
+bool cpick_motion(app_state_t *app, double x, double y);
+bool cpick_press(app_state_t *app, double x, double y, bool left);
+bool cpick_release(app_state_t *app, double x, double y);
+void draw_cpick(app_state_t *app);
+void edit_mark_font_chosen(app_state_t *app, proven_u8str_view_t family, int32_t weight, bool italic);   /* RV-330 */
 void frame_event(app_state_t *app, const rubraview_window_event_t *event);
 void frame_fit_boxes(app_state_t *app);
 void frame_take(app_state_t *app, const uint8_t *bgra, int32_t width, int32_t height, size_t stride);
@@ -2659,15 +2689,23 @@ bool edit_mark_held(const app_state_t *app);
 bool edit_mark_take_at(app_state_t *app, double px, double py);   /* a press on the picture: a mark taken, or the one held let go */
 void edit_mark_let_go(app_state_t *app);
 void edit_mark_remove(app_state_t *app);
-bool edit_text_runner(void *user, proven_arena_t *arena, const char *text, const char *font, double px, bool bold, rubraview_text_mask_t *out);   /* RV-324 */
+bool edit_text_runner(void *user, proven_arena_t *arena, const char *text, const char *font, double px, const rubraview_words_style_t *style,
+                      rubraview_text_mask_t *out);   /* RV-324, RV-330 */
 void lyricsnet_song(app_state_t *app, proven_u8str_view_t path, bool has_words);
 void lyricsnet_poll(app_state_t *app);
+/* RV-341 (R384, D-418): FFmpeg fetched from its builder's releases (ffmpegget.c). */
+void ffmpegget_poll(app_state_t *app);
+void ffmpegget_install(app_state_t *app);
+void ffmpegget_remove(app_state_t *app);
+void ffmpegget_archive(app_state_t *app);                  /* RV-342 (R385.1) */
+void ffmpegget_pick(app_state_t *app, size_t index);       /* RV-342 (R385.3): a row of the builds listed */
 void lyricsnet_find(app_state_t *app);
 void lyricsnet_typed(app_state_t *app);
 void lyricsnet_pick(app_state_t *app, size_t index);
 void lyricsnet_edit(app_state_t *app);
 void lyricsnet_upload(app_state_t *app);
 void chooser_open_lyrics(app_state_t *app, const char *const *rows, size_t count);
+void chooser_open_ffbuilds(app_state_t *app, const char *title, const char *const *rows, size_t count);   /* RV-342 */
 void picker_add_to_list(app_state_t *app);
 void picker_button(app_state_t *app, picker_button_t button);
 rubraview_pal_rect_t picker_button_rect(double win_w, double win_h, double dpi, int32_t index);
@@ -2691,6 +2729,7 @@ void picker_curate_to(app_state_t *app, proven_u8str_view_t target_dir, bool mov
 picker_columns_t picker_detail_columns(double win_w, double dpi);
 bool picker_details(const app_state_t *app);
 bool picker_folders_first(const app_state_t *app);
+rubraview_pal_rect_t picker_tool_half(const app_state_t *app, int which, int half, double dpi);   /* R387 */
 bool picker_enter_book(app_state_t *app, size_t index);
 rubraview_pal_rect_t picker_path_edit_rect(double dpi, double win_w, double top);
 rubraview_hstrip_t picker_crumbs_strip(const app_state_t *app, const rubraview_breadcrumbs_t *crumbs, double dpi, double win_w);
@@ -2747,6 +2786,7 @@ void picker_layout(app_state_t *app);
 void picker_make_playlist(app_state_t *app);
 rubraview_pal_rect_t picker_nav_rect(const app_state_t *app, double dpi, int which);
 void picker_navigate(app_state_t *app, proven_u8str_view_t dir);
+void picker_refresh(app_state_t *app);   /* R386: F5 and the path bar's first button */
 void picker_new_folder(app_state_t *app);
 proven_u8str_view_t picker_write_dir(app_state_t *app);
 void picker_clip_put(app_state_t *app, bool moving);
@@ -2999,6 +3039,12 @@ void clashwin_show(app_state_t *app);
 void clashwin_close(app_state_t *app);
 void clashwin_toggle(app_state_t *app);
 void draw_clash_window(app_state_t *app);
+/* RV-351 (R388): the same files of the folder shown (dupwin.c) */
+void dupwin_show(app_state_t *app);
+void dupwin_close(app_state_t *app);
+size_t dupwin_pump(app_state_t *app);
+void draw_dupwin(app_state_t *app);
+bool dupwin_can(const app_state_t *app);
 size_t clash_pump(app_state_t *app);
 int shell_wipe(bool all_users);
 void show_frame(app_state_t *app, size_t frame_index);

@@ -114,6 +114,56 @@ void picture_copy(app_state_t *app) {
     osd_say(app, copied ? TU8("the picture is on the clipboard") : TU8("the picture could not be copied"));
 }
 
+/* RV-332 (RFC-0011 A4, R381; owner 2026-11-28: "좋습니다. 이건 우클릭 메뉴에 들어가는게 좋다고 생각됩니다."): the picture
+   on screen as the desktop's wallpaper, `position` 0..5 (fill, fit, stretch, centre, tile, span), on every monitor or
+   only the one this window is on. A JPEG, PNG or BMP on disk is given to Windows as it is; any other picture (WebP,
+   AVIF, JPEG XL, a page in an archive, ...) is written first as %LOCALAPPDATA%\Rubraview\wallpaper.png. */
+void wallpaper_set(app_state_t *app, int32_t position, bool this_monitor) {
+    int32_t page = current_page_index(app);
+    if (page < 0 || (size_t)page >= page_count(app) || !app->pages[page].loaded || app->media) {
+        osd_say(app, TU8("there is no picture to make the wallpaper"));
+        return;
+    }
+    proven_u8str_view_t path = app->source.pages[page].path;
+    bool as_is = path.size > 0 && app->source.archive_path.size == 0 && !rubraview_path_win_wants_literal(path) &&
+                 (rubraview_path_has_ext(path, ".jpg") || rubraview_path_has_ext(path, ".jpeg") ||
+                  rubraview_path_has_ext(path, ".png") || rubraview_path_has_ext(path, ".bmp"));
+    void *memory = NULL;
+    char kept[1024];
+    if (!as_is) {   /* decoded and written where Windows can read it */
+        int32_t w = real_w(&app->pages[page]), h = real_h(&app->pages[page]);
+        if (w <= 0 || h <= 0 || (uint64_t)w * (uint64_t)h > (uint64_t)200000000u) { osd_say(app, TU8("this picture is too large for a wallpaper")); return; }
+        size_t big = picture_bytes((size_t)w, (size_t)h, 4u * 3u, 16u << 20);
+        memory = rubraview_alloc(big);
+        if (!memory) { osd_say(app, TU8("there is not memory enough for this picture")); return; }
+        proven_arena_t scratch = proven_arena_create((proven_mem_mut_t){ .ptr = (proven_byte_t*)memory, .size = big });
+        rubraview_pixbuf_t full = {0};
+        if (path.size > 0 && app->source.archive_path.size == 0) {
+            full = rubraview_pal_image_read_pixels_within(&scratch, path, rubraview_mem_view(NULL, 0), true, 0, 0);
+        } else {
+            AcquireSRWLockExclusive(&app->source_lock);
+            rubraview_page_bytes_t bytes = rubraview_page_source_read(&scratch, &app->source, (size_t)page, MAX_PAGE_BYTES);
+            ReleaseSRWLockExclusive(&app->source_lock);
+            if (bytes.ok && bytes.data.size > 0)
+                full = rubraview_pal_image_read_pixels_within(&scratch, PROVEN_LIT(""), rubraview_mem_view((const uint8_t*)bytes.data.ptr, bytes.data.size), true, 0, 0);
+        }
+        proven_u8str_view_t dir = rubraview_pal_fs_expand_env(&scratch, PROVEN_LIT("%LOCALAPPDATA%\\Rubraview"));
+        int n = rubraview_fmt(kept, sizeof kept, "{}\\wallpaper.png", PROVEN_ARG(dir));
+        rubraview_export_options_t options = rubraview_export_defaults();
+        options.format = RUBRAVIEW_EXPORT_PNG;
+        if (n <= 0 || !rubraview_pixbuf_is_valid(&full) || !rubraview_pal_fs_make_dirs(dir) ||
+            !rubraview_pal_image_save((proven_u8str_view_t){ (const proven_byte_t *)kept, (size_t)n }, &full, &options)) {
+            rubraview_free(memory);
+            osd_say(app, TU8("the picture could not be written for the wallpaper"));
+            return;
+        }
+        path = (proven_u8str_view_t){ (const proven_byte_t *)kept, (size_t)n };
+    }
+    bool ok = rubraview_pal_set_wallpaper(path, position, this_monitor ? rubraview_pal_window_native_handle(app->window) : NULL);
+    rubraview_free(memory);
+    osd_say(app, ok ? TU8("the wallpaper is set") : TU8("Windows did not take it as the wallpaper"));
+}
+
 void frame_take(app_state_t *app, const uint8_t *bgra, int32_t width, int32_t height, size_t stride) {
     int wanted = app->frame_wanted;
     app->frame_wanted = FRAME_NOT;

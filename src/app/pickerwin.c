@@ -145,7 +145,10 @@ static int picker_tool_count(const app_state_t *app) {
 static double tool_chip_width(const app_state_t *app, int which, double dpi) {
     char buf[160];
     double w = picker_chip_width(picker_tool_label(app, which, buf, sizeof(buf)), dpi);
-    if (which == PICKER_TOOL_ALL) w += 24.0 * dpi;
+    if (which == PICKER_TOOL_ALL) return 44.0 * dpi;            /* R387: the box alone */
+    if (which == PICKER_TOOL_FAVS) return 2.0 * 44.0 * dpi;     /* R387: the star and the book */
+    if (which == PICKER_TOOL_FIRST)
+        return picker_chip_width(TU8("Folders"), dpi) + picker_chip_width(TU8("Files"), dpi);
     if (which == PICKER_TOOL_FILTER && app->picker_filter[0]) w += 18.0 * dpi;
     return w;
 }
@@ -319,7 +322,7 @@ int32_t picker_bottom_slot(int32_t index, int32_t shown) {
     return index >= shown - 2 ? PICKER_BOTTOM_COUNT - (shown - index) : index;
 }
 
-/* Back, up and forward at the path bar's left end (which 0, 1, 2). */
+/* Refresh, back, up and forward at the path bar's left end (PICKER_NAV_*). */
 rubraview_pal_rect_t picker_nav_rect(const app_state_t *app, double dpi, int which) {
     double crumb_h = PICKER_CRUMB_HEIGHT * dpi;
     return (rubraview_pal_rect_t){ (8.0 + (double)which * (PICKER_NAV_W + 4.0)) * dpi, picker_top(app) + 6.0 * dpi,
@@ -334,11 +337,9 @@ proven_u8str_view_t picker_tool_label(const app_state_t *app, int which, char *b
     int n = 0;
     switch (which) {
         case PICKER_TOOL_FAVS:
-            n = rubraview_fmt(buf, cap, "\xE2\x98\x85 {} \xE2\x96\xBE", PROVEN_ARG(T("Favourites")));
-            break;
+        case PICKER_TOOL_FIRST:
         case PICKER_TOOL_ALL:
-            n = rubraview_fmt(buf, cap, "{}", PROVEN_ARG(T("All")));
-            break;
+            break;   /* signs, or words of their own halves (R387) */
         case PICKER_TOOL_SELECT: {
             const char *word = app->picker.mode == RUBRAVIEW_PICK_INDIVIDUAL ? T("Individual")
                              : app->picker.mode == RUBRAVIEW_PICK_RANGE ? T("Range") : T("Select");
@@ -380,6 +381,15 @@ rubraview_pal_rect_t picker_tool_rect(const app_state_t *app, int which, double 
         x += cw + gap;
     }
     return (rubraview_pal_rect_t){ 0 };
+}
+
+/* R387: the left (0) or right (1) half of a tool made of two, joined as one button. */
+rubraview_pal_rect_t picker_tool_half(const app_state_t *app, int which, int half, double dpi) {
+    rubraview_pal_rect_t t = picker_tool_rect(app, which, dpi);
+    double left = which == PICKER_TOOL_FIRST ? picker_chip_width(TU8("Folders"), dpi) : t.width * 0.5;
+    if (half == 0) t.width = left;
+    else { t.x += left; t.width -= left; }
+    return t;
 }
 
 /* Lists a directory and orders it the way the viewer orders pages, so
@@ -1321,6 +1331,55 @@ bool picker_enter_book(app_state_t *app, size_t index) {
     const rubraview_fs_entry_t *entry = &app->picker_listing.entries[index];
     if (entry->is_directory || !rubraview_glob_match_list(entry->name, PROVEN_LIT(ARCHIVE_FILTER_ALL))) return false;
     return picker_enter_archive(app, entry->path);
+}
+
+/* R386 (owner, 2026-11-29: "뒤로가기/위로/다음 화살표키 앞에 새로고침 버튼 ... F5키랑 같은 역할"): what is listed, read again
+   where it is: the ticks (by name, R364), the filter, the focus and the scroll stay. Inside an archive its names are
+   read again; the pages of the book being read are the book's, and stay. */
+void picker_refresh(app_state_t *app) {
+    proven_u8str_view_t dir = app->picker_dir;
+    if (!app->picker_open || app->picker_in_book || dir.size == 0) return;
+    if (picker_in_archive(app)) {
+        rubraview_archive_index_t *ix = rubraview_alloc_zero(1, sizeof *ix);
+        if (!ix) return;
+        if (picker_index_read(app, app->picker_arc_path, app->archive_codepage, ix) != RUBRAVIEW_ARCHIVE_DONE) {
+            rubraview_free(ix);
+            osd_say(app, TU8("that archive cannot be read"));
+            return;
+        }
+        if (app->picker_arc_index) { rubraview_archive_index_free(app->picker_arc_index); rubraview_free(app->picker_arc_index); }
+        app->picker_arc_index = ix;
+    } else if (!rubraview_picker_is_places(dir) && !rubraview_picker_is_recent(dir) && !rubraview_picker_is_desktop(dir) &&
+               rubraview_path_unc(dir, NULL, NULL) == RUBRAVIEW_UNC_NONE && !rubraview_pal_fs_exists(dir)) {
+        osd_say(app, TU8("this folder is not there any more"));
+        return;
+    }
+    /* kept in memory of its own: the listing's turns over */
+    char filter[sizeof(app->picker_filter)];
+    proven_sys_mem_copy(filter, app->picker_filter, sizeof(filter));
+    size_t was = app->picker.focus;
+    proven_u8str_view_t at = was < app->picker_listing.count ? app->picker_listing.entries[was].path : PROVEN_LIT("");
+    char *focus = rubraview_alloc(at.size + 1);
+    if (focus && at.size) proven_sys_mem_copy(focus, at.ptr, at.size);
+    char *here = rubraview_alloc(dir.size);
+    if (!focus || !here) { rubraview_free(focus); rubraview_free(here); return; }
+    proven_sys_mem_copy(here, dir.ptr, dir.size);
+    double scroll = app->picker.scroll_offset;
+    bool chosen = app->picker_focus_set;
+    uint32_t gen = app->picker_generation;
+    picker_navigate(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)here, .size = dir.size });
+    if (app->picker_generation != gen) {   /* listed (a network place may have refused) */
+        bool found = false;
+        if (filter[0]) picker_filter_set(app, cstr(filter));
+        app->picker.focus = rubraview_picker_refind(&app->picker_listing, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)focus, .size = at.size }, was, &found);
+        app->picker_focus_set = chosen && found;   /* another file in its row was not chosen: nothing acts on it */
+        picker_layout(app);
+        app->picker.scroll_offset = scroll;
+        rubraview_picker_scroll_by(&app->picker, 0.0);
+        osd_say(app, TU8("the list is read again"));
+    }
+    rubraview_free(focus);
+    rubraview_free(here);
 }
 
 /* An archive with nothing the viewer shows (no picture, film, song or text): its tree, not a book of no pages. */

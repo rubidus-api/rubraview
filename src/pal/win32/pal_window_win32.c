@@ -1255,6 +1255,36 @@ bool rubraview_pal_clipboard_set_image(rubraview_window_t *window, const uint8_t
     return ok;
 }
 
+/* RV-331 (RFC-0011 A2): what the screen shows round a point: the desktop as composed, so a picture zoomed, a film and
+   other windows alike; the pointer is not in it. */
+bool rubraview_pal_window_screen_pixels(rubraview_window_t *window, int32_t x, int32_t y, int32_t side, uint32_t *out) {
+    if (!window || !out || side < 1 || side > 64) return false;
+    POINT p = { x, y };
+    if (!ClientToScreen(window->hwnd, &p)) return false;
+    HDC screen = GetDC(NULL);
+    if (!screen) return false;
+    HDC mem = CreateCompatibleDC(screen);
+    BITMAPINFO bi = { .bmiHeader = { .biSize = sizeof(BITMAPINFOHEADER), .biWidth = side, .biHeight = -side, .biPlanes = 1,
+                                     .biBitCount = 32, .biCompression = BI_RGB } };
+    void *bits = NULL;
+    HBITMAP bmp = mem ? CreateDIBSection(mem, &bi, DIB_RGB_COLORS, &bits, NULL, 0) : NULL;
+    bool ok = false;
+    if (bmp && bits) {
+        HGDIOBJ old = SelectObject(mem, bmp);
+        ok = BitBlt(mem, 0, 0, side, side, screen, p.x - side / 2, p.y - side / 2, SRCCOPY) != 0;
+        GdiFlush();
+        if (ok) {
+            const uint8_t *s = (const uint8_t *)bits;
+            for (int32_t i = 0; i < side * side; ++i) out[i] = ((uint32_t)s[i * 4 + 2] << 16) | ((uint32_t)s[i * 4 + 1] << 8) | s[i * 4];
+        }
+        SelectObject(mem, old);
+    }
+    if (bmp) DeleteObject(bmp);
+    if (mem) DeleteDC(mem);
+    ReleaseDC(NULL, screen);
+    return ok;
+}
+
 bool rubraview_pal_clipboard_set_text(rubraview_window_t *window, proven_u8str_view_t text) {
     if (text.size == 0 || text.size > 65536) return false;
     int wide_len = MultiByteToWideChar(CP_UTF8, 0, (LPCCH)text.ptr, (int)text.size, NULL, 0);

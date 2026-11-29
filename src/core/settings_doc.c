@@ -406,6 +406,33 @@ const rubraview_settings_doc_t *rubraview_settings_document(void) {
     return &g_doc;
 }
 
+/* A setting's row by its "section.key" (RV-342). */
+static bool setting_named(const rubraview_settings_doc_t *doc, const rubraview_settings_node_t *node, proven_u8str_view_t name) {
+    if (node->kind != RUBRAVIEW_NODE_SETTING || node->setting < 0 || (size_t)node->setting >= doc->def_count) return false;
+    const rubraview_setting_def_t *d = &doc->defs[node->setting];
+    return name.size == d->section.size + 1 + d->key.size && proven_sys_mem_cmp(name.ptr, d->section.ptr, d->section.size) == 0 &&
+           name.ptr[d->section.size] == '.' && proven_sys_mem_cmp(name.ptr + d->section.size + 1, d->key.ptr, d->key.size) == 0;
+}
+
+bool rubraview_settings_doc_drop_action(rubraview_settings_doc_t *doc, proven_u8str_view_t name) {
+    if (!doc || !doc->nodes) return false;
+    for (size_t i = 0; i < doc->node_count; ++i) {
+        bool action = doc->nodes[i].kind == RUBRAVIEW_NODE_ACTION && proven_u8str_view_eq(doc->nodes[i].name, name);
+        if (!action && !setting_named(doc, &doc->nodes[i], name)) continue;
+        size_t end = i + 1;
+        while (end < doc->node_count && doc->nodes[end].kind == RUBRAVIEW_NODE_NOTE) end++;
+        for (size_t k = end; k < doc->node_count; ++k) doc->nodes[i + (k - end)] = doc->nodes[k];
+        doc->node_count -= end - i;
+        return true;
+    }
+    return false;
+}
+
+bool rubraview_settings_document_drop_action(proven_u8str_view_t name) {
+    (void)rubraview_settings_document();
+    return rubraview_settings_doc_drop_action(&g_doc, name);
+}
+
 proven_u8str_view_t rubraview_settings_page_title(size_t page) {
     const rubraview_settings_doc_t *doc = rubraview_settings_document();
     for (size_t i = 0; i < doc->node_count; ++i) {

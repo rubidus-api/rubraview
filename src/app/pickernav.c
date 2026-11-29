@@ -755,12 +755,14 @@ void picker_recycle(app_state_t *app) {
     }
     rubraview_confirm_clear(&app->picker_confirm);
 
-    size_t done = 0;
+    size_t done = 0, for_good = 0;
     uint32_t batch = ++app->undo_batch;
     for (size_t i = 0; i < n; ++i) {
         if (!rubraview_pal_fs_recycle(entries[i].path)) continue;
+        bool gone = rubraview_pal_fs_recycle_was_delete();   /* RV-329: no bin there; Windows asked */
+        for_good += gone ? 1u : 0u;
         rubraview_undo_push(&app->undo, (rubraview_file_action_t){
-            .op = RUBRAVIEW_FILE_OP_RECYCLE,
+            .op = gone ? RUBRAVIEW_FILE_OP_PURGE : RUBRAVIEW_FILE_OP_RECYCLE,
             .source_path = app_keep(app, entries[i].path),
             .target_path = app_keep(app, entries[i].path),
             .batch = batch,
@@ -768,7 +770,8 @@ void picker_recycle(app_state_t *app) {
         done++;
     }
     char line[96];
-    int written = rubraview_fmt(line, sizeof(line), T("{} file(s) in the recycle bin"), PROVEN_ARG((size_t)done));
+    int written = for_good ? rubraview_fmt(line, sizeof(line), T("{} file(s) deleted for good: there is no Recycle Bin there"), PROVEN_ARG(for_good))
+                           : rubraview_fmt(line, sizeof(line), T("{} file(s) in the recycle bin"), PROVEN_ARG((size_t)done));
     if (written > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)written });
     picker_navigate(app, app->picker_dir);
 }

@@ -365,9 +365,6 @@ void chooser_open_picker_view(app_state_t *app, double x, double y, double above
         chooser_word(c, 2.0, "{}  {}", PROVEN_ARG(!every ? "\xE2\x98\x91" : "\xE2\x98\x90"), PROVEN_ARG(T("Viewer's files")));
         chooser_word(c, 3.0, "{}  {}", PROVEN_ARG(every ? "\xE2\x98\x91" : "\xE2\x98\x90"), PROVEN_ARG(T("Every file")));
     }
-    bool ff = picker_folders_first(app);   /* R354: moved here from its own button on the tool row */
-    chooser_word(c, 4.0, "{}  {}", PROVEN_ARG(ff ? "\xE2\x98\x91" : "\xE2\x98\x90"), PROVEN_ARG(T("Folders first")));
-    chooser_word(c, 5.0, "{}  {}", PROVEN_ARG(!ff ? "\xE2\x98\x91" : "\xE2\x98\x90"), PROVEN_ARG(T("Files first")));
     c->current = details ? 1 : 0;
     chooser_show(app, CHOOSE_IN_MAIN, x, y, above_y);
 }
@@ -416,6 +413,41 @@ void chooser_open_lyrics(app_state_t *app, const char *const *rows, size_t count
     rubraview_pal_window_get_size(app->window, &w, &h);
     double dpi = rubraview_pal_window_dpi_scale(app->window);
     chooser_show(app, CHOOSE_IN_MAIN, (double)w * 0.5 - 150.0 * dpi, (double)h * 0.2, (double)h * 0.2);
+}
+
+/* RV-342 (R385.3): the FFmpeg builds a release holds, in the settings window under its focused row (Find builds). */
+void chooser_open_ffbuilds(app_state_t *app, const char *title, const char *const *rows, size_t count) {
+    if (!app->settings_window || count == 0) return;
+    chooser_t *c = &app->chooser;
+    *c = (chooser_t){ .kind = CHOOSE_FFBUILD, .current = -1 };
+    rubraview_fmt(c->title, sizeof(c->title), "{}", PROVEN_ARG(title));
+    for (size_t i = 0; i < count && i < CHOOSE_MAX; ++i) chooser_word(c, (double)i, "{}", PROVEN_ARG(rows[i]));
+    const rubraview_settings_view_t *v = &app->settings_view;
+    int32_t row = rubraview_settings_view_screen_row(v, (size_t)(v->focus_line > 0 ? v->focus_line : 0));
+    double x = app->settings_cell_w * (double)v->content_col;
+    double ry = settings_row_y(app, row);
+    chooser_show(app, CHOOSE_IN_SETTINGS, x, ry + app->settings_cell_h, ry);
+}
+
+/* RV-332 (RFC-0011 A4): how the picture is made the wallpaper: on every monitor, filled to spanned; or filled on the
+   monitor this window is on (10). */
+void chooser_open_wallpaper(app_state_t *app) {
+    chooser_t *c = &app->chooser;
+    *c = (chooser_t){ .kind = CHOOSE_WALLPAPER, .current = -1 };
+    rubraview_fmt(c->title, sizeof(c->title), "{}", PROVEN_ARG(T("Set as wallpaper")));
+    chooser_word(c, 0.0, "{}", PROVEN_ARG(T("Fill (every monitor)")));
+    chooser_word(c, 1.0, "{}", PROVEN_ARG(T("Fit (every monitor)")));
+    chooser_word(c, 2.0, "{}", PROVEN_ARG(T("Stretch (every monitor)")));
+    chooser_word(c, 3.0, "{}", PROVEN_ARG(T("Centre (every monitor)")));
+    chooser_word(c, 4.0, "{}", PROVEN_ARG(T("Tile (every monitor)")));
+    chooser_word(c, 5.0, "{}", PROVEN_ARG(T("Span across the monitors")));
+    chooser_word(c, 10.0, "{}", PROVEN_ARG(T("Fill, only the monitor this window is on")));
+    c->focus = 0;
+    int32_t w = 0, h = 0;
+    rubraview_pal_window_get_size(app->window, &w, &h);
+    double dpi = rubraview_pal_window_dpi_scale(app->window);
+    chooser_show(app, CHOOSE_IN_MAIN, app->pointer_x > 0.0 ? app->pointer_x : (double)w * 0.5 - 150.0 * dpi,
+                 app->pointer_y > 0.0 ? app->pointer_y : (double)h * 0.3, app->pointer_y);
 }
 
 /* RV-204 (owner, 2026-10-31: "파일 브라우저 창에서 확장자별로 선택하는 기능 ... 맨 왼쪽 열에"): the open-file
@@ -744,8 +776,6 @@ static void chooser_pick(app_state_t *app, int32_t index) {
             else if (val == 1 && !picker_details(app)) picker_button(app, PICKER_BTN_VIEW);
             else if (val == 2 && picker_every_file(app)) picker_toggle_every_file(app);
             else if (val == 3 && !picker_every_file(app)) picker_toggle_every_file(app);
-            else if (val == 4 && !picker_folders_first(app)) picker_toggle_folders_first(app);
-            else if (val == 5 && picker_folders_first(app)) picker_toggle_folders_first(app);
             break;
         }
         case CHOOSE_LISTEXT: {   /* stays open: the next box is a click away */
@@ -757,8 +787,16 @@ static void chooser_pick(app_state_t *app, int32_t index) {
             break;
         }
         case CHOOSE_LISTSORT: list_sort(app, (int)lround(c->values[index]), app->list_sort_desc); break;
+        case CHOOSE_WALLPAPER: {   /* RV-332 */
+            int v = (int)lround(c->values[index]);
+            wallpaper_set(app, v == 10 ? 0 : v, v == 10);
+            break;
+        }
         case CHOOSE_LYRICS:   /* RV-323 */
             lyricsnet_pick(app, (size_t)lround(c->values[index]));
+            break;
+        case CHOOSE_FFBUILD:   /* RV-342 */
+            ffmpegget_pick(app, (size_t)lround(c->values[index]));
             break;
         case CHOOSE_PICKEXT: {   /* RV-204: stays open, its counts new */
             rubraview_rect_t f = c->layout.frame;

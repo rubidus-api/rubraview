@@ -351,6 +351,18 @@ void rubraview_pal_window_wake(rubraview_window_t *window);
 size_t rubraview_pal_clipboard_get_text(rubraview_window_t *window, char *buf, size_t cap);
 bool rubraview_pal_clipboard_set_text(rubraview_window_t *window, proven_u8str_view_t text);
 
+/* RV-331 (RFC-0011 A2): the screen's pixels as they are shown (the picture zoomed or not, a film, any window), a
+   `side` x `side` square centred on the window's client point (x, y), into `out` as 0xRRGGBB, row by row. */
+bool rubraview_pal_window_screen_pixels(rubraview_window_t *window, int32_t x, int32_t y, int32_t side, uint32_t *out);
+
+/* RV-332 (RFC-0011 A4): `path` (a picture Windows reads: JPEG, PNG, BMP, ...) as the desktop's wallpaper, `position`
+   0 fill, 1 fit, 2 stretch, 3 centre, 4 tile, 5 span; on every monitor, or with `only_window` (a native window) on the
+   one it is on. */
+bool rubraview_pal_set_wallpaper(proven_u8str_view_t path, int32_t position, void *only_window);
+
+/* RV-331: `text` dragged out of the window to another program (a left drag, copied); true when it was dropped. */
+bool rubraview_pal_drag_out_text(rubraview_window_t *window, proven_u8str_view_t text);
+
 /** RV-207: files on the clipboard as Explorer puts them (CF_HDROP), a cut saying so ("Preferred DropEffect"
     move), so either pastes the other's. Getting them: their UTF-8 paths, each NUL-ended, into `buf`; their count
     (0 when there are none or they do not fit); `*moving` for a cut. Clearing it after a cut is pasted, as Explorer. */

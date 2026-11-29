@@ -5,12 +5,14 @@
  */
 #include "app.h"
 
-/* RV-324 (R372): Edit's TEXT steps drawn by the platform's text mask (the one Batch's watermark uses), normal or bold */
-bool edit_text_runner(void *user, proven_arena_t *arena, const char *text, const char *font, double px, bool bold,
+/* RV-324 (R372): Edit's TEXT steps drawn by the platform's text mask (the one Batch's watermark uses); RV-330 (R378):
+   in the step's weight, italic or not, smoothed or not */
+bool edit_text_runner(void *user, proven_arena_t *arena, const char *text, const char *font, double px, const rubraview_words_style_t *style,
                       rubraview_text_mask_t *out) {
     (void)user;
-    rubraview_pixbuf_t m = rubraview_pal_text_mask_weight(arena, proven_u8str_view_from_cstr(text), proven_u8str_view_from_cstr(font ? font : ""),
-                                                         (int32_t)lround(px), bold);
+    rubraview_words_style_t st = style ? *style : (rubraview_words_style_t){ .weight = 400, .smooth = true };
+    rubraview_pixbuf_t m = rubraview_pal_text_mask_style(arena, proven_u8str_view_from_cstr(text), proven_u8str_view_from_cstr(font ? font : ""),
+                                                        (int32_t)lround(px), st.weight, st.italic, st.smooth);
     if (!rubraview_pixbuf_is_valid(&m) || m.format != RUBRAVIEW_PIXFMT_GRAY8) return false;
     out->coverage = m.pixels;
     out->width = m.width;
@@ -1155,7 +1157,7 @@ static void edit_rows_plugins(app_state_t *app);
    원형으로도"): Adjust's first section: a box, words or a mosaic put on the area chosen, each a step ---- */
 
 static const uint32_t MARK_COLOURS[8] = { 0xFF000000u, 0xFFFFFFFFu, 0xFFE53935u, 0xFFFB8C00u, 0xFFFDD835u, 0xFF43A047u, 0xFF1E88E5u, 0xFF8E24AAu };
-static const char *const MARK_FONTS[8] = { "Malgun Gothic", "Gulim", "Batang", "Segoe UI", "Arial", "Times New Roman", "Consolas", "Impact" };
+#define MARK_FACE_FIRST "Malgun Gothic"   /* RV-330: the words' font until another is chosen (R372's first) */
 
 static const char *mark_colour_word(int32_t i) {
     const char *const W[8] = { T("black"), T("white"), T("red"), T("orange"), T("yellow"), T("green"), T("blue"), T("purple") };
@@ -1169,6 +1171,24 @@ static void mark_defaults(app_state_t *app) {
     app->mark_opacity = 100.0;
     app->mark_size = 48.0;
     app->mark_block = 12.0;
+    rubraview_fmt(app->mark_face, sizeof app->mark_face, "{}", PROVEN_ARG(MARK_FACE_FIRST));   /* RV-330 */
+    app->mark_weight = 400;
+    app->mark_line = 3.0;
+    app->mark_line_colour = 0;   /* black round the words */
+}
+
+/* RV-330 (R378): the font picker's choice for the words: an empty family is the first font, plain */
+void edit_mark_font_chosen(app_state_t *app, proven_u8str_view_t family, int32_t weight, bool italic) {
+    mark_defaults(app);
+    if (family.size == 0) { family = PROVEN_LIT(MARK_FACE_FIRST); weight = 400; italic = false; }
+    rubraview_fmt(app->mark_face, sizeof app->mark_face, "{}", PROVEN_ARG(rubraview_bytes_view(family.ptr, (int)family.size)));
+    app->mark_weight = weight >= 100 && weight <= 900 ? weight : 400;
+    app->mark_bold = app->mark_weight >= 600;
+    app->mark_italic = italic;
+    if (!edit_panel_open(app)) return;   /* Edit closed meanwhile: kept for the next words */
+    osd_say(app, TU8("font chosen"));
+    panel_build_edit(app);
+    edit_mark_changed(app);
 }
 
 static void edit_rows_mark(app_state_t *app) {
@@ -1192,10 +1212,23 @@ static void edit_rows_mark(app_state_t *app) {
         static char kept[96];
         proven_sys_mem_copy(kept, words, k > 0 ? (size_t)k + 1 : 1);
         rubraview_panel_add_button(p, PANEL_MARK_TEXT, cstr(kept));
-        rubraview_panel_add_choice(p, PANEL_MARK_FONT, TU8("Font"), app->mark_font, 8);
+        /* RV-330 (R378): the font from the font picker, shown with its weight and italic */
+        char spec[200], font[260];
+        proven_u8str_view_t sv = rubraview_font_spec_format(spec, sizeof spec, proven_u8str_view_from_cstr(app->mark_face), app->mark_weight, app->mark_italic);
+        int fk = rubraview_fmt(font, sizeof font, T("Font: {}..."), PROVEN_ARG(rubraview_bytes_view(sv.ptr, (int)sv.size)));
+        static char font_kept[260];
+        proven_sys_mem_copy(font_kept, font, fk > 0 ? (size_t)fk + 1 : 1);
+        rubraview_panel_add_button(p, PANEL_MARK_FONT, cstr(font_kept));
         rubraview_panel_add_slider(p, PANEL_MARK_SIZE, TU8("Size"), app->mark_size, 8.0, 400.0, 1.0);
         rubraview_panel_add_choice(p, PANEL_MARK_COLOUR, TU8("Colour"), app->mark_colour, 8);
-        rubraview_panel_add_toggle(p, PANEL_MARK_BOLD, TU8("Bold"), app->mark_bold);
+        rubraview_panel_add_toggle(p, PANEL_MARK_BOLD, TU8("Bold"), app->mark_weight >= 600);
+        rubraview_panel_add_toggle(p, PANEL_MARK_ITALIC, TU8("Italic"), app->mark_italic);
+        rubraview_panel_add_toggle(p, PANEL_MARK_OUTLINE, TU8("Outline"), app->mark_outline);
+        if (app->mark_outline) {
+            rubraview_panel_add_slider(p, PANEL_MARK_LINE, TU8("Outline width"), app->mark_line, 1.0, 40.0, 1.0);
+            rubraview_panel_add_choice(p, PANEL_MARK_LINE_COLOUR, TU8("Outline colour"), app->mark_line_colour, 8);
+        }
+        rubraview_panel_add_toggle(p, PANEL_MARK_SMOOTH, TU8("Smooth edges (anti-aliasing)"), !app->mark_jagged);
         rubraview_panel_add_choice(p, PANEL_MARK_BACK, TU8("Background"), app->mark_back, 9);
     } else {
         rubraview_panel_add_slider(p, PANEL_MARK_BLOCK, TU8("Block"), app->mark_block, 2.0, 100.0, 1.0);
@@ -1217,7 +1250,7 @@ static proven_u8str_view_t mark_choice_word(const app_state_t *app, int32_t id, 
         case PANEL_MARK_SHAPE: w = i == 1 ? T("ellipse") : i == 0 ? T("rectangle") : NULL; break;
         case PANEL_MARK_FILL: w = i == 1 ? T("filled") : i == 0 ? T("outline") : NULL; break;
         case PANEL_MARK_COLOUR: w = mark_colour_word(i); break;
-        case PANEL_MARK_FONT: w = i >= 0 && i < 8 ? MARK_FONTS[i] : NULL; break;
+        case PANEL_MARK_LINE_COLOUR: w = mark_colour_word(i); break;   /* RV-330 */
         case PANEL_MARK_BACK: w = i == 0 ? T("none") : mark_colour_word(i - 1); break;
         default: break;
     }
@@ -1299,9 +1332,14 @@ static void mark_step_make(app_state_t *app, rubraview_edit_area_t area, bool me
         s->ink = colour;
         s->back = app->mark_back > 0 && app->mark_back <= 8 ? MARK_COLOURS[app->mark_back - 1] : 0;
         s->size = app->mark_size;
-        s->bold = app->mark_bold;
+        s->weight = app->mark_weight >= 100 && app->mark_weight <= 900 ? app->mark_weight : 400;   /* RV-330 */
+        s->bold = s->weight >= 600;
+        s->italic = app->mark_italic;
+        s->jagged = app->mark_jagged;
+        s->outline = app->mark_outline ? app->mark_line : 0.0;
+        s->line_ink = s->outline > 0.0 ? MARK_COLOURS[app->mark_line_colour >= 0 && app->mark_line_colour < 8 ? app->mark_line_colour : 0] : 0;
         rubraview_fmt(s->command, sizeof s->command, "{}", PROVEN_ARG(app->mark_text));
-        rubraview_fmt(s->plugin, sizeof s->plugin, "{}", PROVEN_ARG(MARK_FONTS[app->mark_font >= 0 && app->mark_font < 8 ? app->mark_font : 0]));
+        rubraview_fmt(s->plugin, sizeof s->plugin, "{}", PROVEN_ARG(app->mark_face[0] ? app->mark_face : MARK_FACE_FIRST));
         int32_t w = 0, h = 0;
         edit_cur_size(app, &w, &h);
         if (measure) (void)mark_text_fit(s, w, h);   /* moved only: the box it had */
@@ -1339,12 +1377,15 @@ static void mark_rows_from(app_state_t *app, const rubraview_edit_step_t *s) {
         app->mark_colour = mark_colour_of(s->ink);
         app->mark_back = (s->back >> 24) ? mark_colour_of(s->back) + 1 : 0;
         app->mark_size = s->size;
-        app->mark_bold = s->bold;
         rubraview_fmt(app->mark_text, sizeof app->mark_text, "{}", PROVEN_ARG(s->command));
-        app->mark_font = 0;
-        for (int32_t i = 0; i < 8; ++i)
-            if (proven_cstr_len(MARK_FONTS[i]) == proven_cstr_len(s->plugin) &&
-                proven_sys_mem_cmp(MARK_FONTS[i], s->plugin, proven_cstr_len(s->plugin)) == 0) app->mark_font = i;
+        rubraview_words_style_t ts = rubraview_edit_text_style(s);   /* RV-330: its own font, whatever it is */
+        app->mark_weight = ts.weight;
+        app->mark_bold = ts.weight >= 600;
+        app->mark_italic = s->italic;
+        app->mark_jagged = s->jagged;
+        app->mark_outline = s->outline > 0.0;
+        if (s->outline > 0.0) { app->mark_line = s->outline; app->mark_line_colour = mark_colour_of(s->line_ink); }
+        rubraview_fmt(app->mark_face, sizeof app->mark_face, "{}", PROVEN_ARG(s->plugin[0] ? s->plugin : MARK_FACE_FIRST));
     } else {
         app->mark_tool = 2;
         app->mark_block = s->amount;
@@ -2671,7 +2712,7 @@ proven_u8str_view_t adjust_row_text(const app_state_t *app, const rubraview_pane
             break;
         }
         case PANEL_SEL_SHAPE:    word = i == 1 ? T("ellipse") : T("rectangle"); break;
-        case PANEL_MARK_TOOL: case PANEL_MARK_SHAPE: case PANEL_MARK_FILL: case PANEL_MARK_COLOUR: case PANEL_MARK_FONT: case PANEL_MARK_BACK: {
+        case PANEL_MARK_TOOL: case PANEL_MARK_SHAPE: case PANEL_MARK_FILL: case PANEL_MARK_COLOUR: case PANEL_MARK_LINE_COLOUR: case PANEL_MARK_BACK: {
             proven_u8str_view_t w = mark_choice_word(app, row->id, i);   /* RV-324 */
             return w.size ? w : PROVEN_LIT("");
         }
@@ -3574,6 +3615,7 @@ void edit_window_layout(app_state_t *app) {
 
 void edit_window_close(app_state_t *app) {
     if (!app->edit_window) return;
+    if (app->fontpick_open && app->fontpick_for_words) fontpick_close(app);   /* RV-330: the words' picker goes with its window */
     rubraview_pal_window_get_frame(app->edit_window, &app->edit_frame[0], &app->edit_frame[1], &app->edit_frame[2], &app->edit_frame[3]);
     if (app->edit_renderer) rubraview_pal_render_destroy(app->edit_renderer);
     rubraview_pal_window_destroy(app->edit_window); window_block_give(app, &app->edit_block);

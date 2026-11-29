@@ -53,6 +53,29 @@ static bool start_process(proven_u8str_view_t command_line, DWORD flags) {
     return true;
 }
 
+bool rubraview_pal_process_run_wait(proven_u8str_view_t command_line, uint32_t timeout_ms, int *exit_code) {
+    if (exit_code) *exit_code = -1;
+    if (command_line.size == 0) return false;
+    int wide_len = MultiByteToWideChar(CP_UTF8, 0, (const char *)command_line.ptr, (int)command_line.size, NULL, 0);
+    if (wide_len <= 0) return false;
+    WCHAR *wide = (WCHAR*)HeapAlloc(GetProcessHeap(), 0, ((size_t)wide_len + 1) * sizeof(WCHAR));
+    if (!wide) return false;
+    MultiByteToWideChar(CP_UTF8, 0, (LPCCH)command_line.ptr, (int)command_line.size, wide, wide_len);
+    wide[wide_len] = L'\0';
+    STARTUPINFOW si = { .cb = sizeof(si) };
+    PROCESS_INFORMATION pi = {0};
+    BOOL ok = CreateProcessW(NULL, wide, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
+    HeapFree(GetProcessHeap(), 0, wide);
+    if (!ok) return false;
+    CloseHandle(pi.hThread);
+    bool ended = WaitForSingleObject(pi.hProcess, timeout_ms) == WAIT_OBJECT_0;
+    DWORD code = 0;
+    if (!ended) TerminateProcess(pi.hProcess, 1);   /* past its time: it is ended, and counts as failed */
+    else if (GetExitCodeProcess(pi.hProcess, &code) && exit_code) *exit_code = (int)code;
+    CloseHandle(pi.hProcess);
+    return ended;
+}
+
 bool rubraview_pal_process_start_console(proven_u8str_view_t command_line) {
     return start_process(command_line, CREATE_NEW_CONSOLE);   /* a window of its own to report into */
 }

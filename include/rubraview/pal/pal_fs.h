@@ -241,6 +241,16 @@ rubraview_sibling_index_t rubraview_fs_index_siblings(proven_arena_t *arena,
  */
 bool rubraview_pal_fs_recycle(proven_u8str_view_t path);
 
+/**
+ * RV-329 (owner 2026-11-28: "Windows의 영구 삭제 질문 앞에 뜨게 해 주세요"): the window Windows' own questions about a
+ * recycle (a delete for good where there is no bin) belong to, so they come up in front of it; used on its thread.
+ */
+void rubraview_pal_fs_set_owner(void *native_window);
+
+/** RV-329: whether the last rubraview_pal_fs_recycle that succeeded deleted for good, Windows having asked and been
+    told yes (a network or removable drive has no Recycle Bin). */
+bool rubraview_pal_fs_recycle_was_delete(void);
+
 /** Delete a file outright (§3.18.1's Shift+Delete). Not undoable. */
 bool rubraview_pal_fs_delete(proven_u8str_view_t path);
 

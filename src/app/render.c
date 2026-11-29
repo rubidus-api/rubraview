@@ -1008,14 +1008,15 @@ static void draw_picker(app_state_t *app, double win_w, double win_h) {
     /* RV-317: Row 1 (Path bar: nav arrows, clipped scrollable breadcrumbs with ‹ › overflow arrows, always-visible Edit icon) */
     rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ 0.0, top, win_w, crumb_h }, COLOR_BAR_FILL, 0.0);
     {
-        static const char *const NAV[3] = { "\xE2\x97\x80", "\xE2\x96\xB2", "\xE2\x96\xB6" };
-        bool can[3] = { app->picker_back_n > 0, rubraview_picker_parent(app->picker_dir).size > 0 && !app->picker_in_book, app->picker_fwd_n > 0 };
-        for (int k = 0; k < 3; ++k) {
+        static const char *const NAV[PICKER_NAV_COUNT] = { "\xE2\x86\xBB", "\xE2\x97\x80", "\xE2\x96\xB2", "\xE2\x96\xB6" };
+        bool can[PICKER_NAV_COUNT] = { !app->picker_in_book, app->picker_back_n > 0, rubraview_picker_parent(app->picker_dir).size > 0 && !app->picker_in_book, app->picker_fwd_n > 0 };
+        for (int k = 0; k < PICKER_NAV_COUNT; ++k) {
             rubraview_pal_rect_t b = picker_nav_rect(app, dpi, k);
             bool over = pal_rect_has(b, app->pointer_x, app->pointer_y) && can[k];
             rubraview_pal_render_fill_rect(app->renderer, b, over ? COLOR_TILE_CURRENT : COLOR_TILE_FILL, 2.0);
             rubraview_pal_render_stroke_rect(app->renderer, b, COLOR_BOX_BORDER, 1.0, 2.0);
-            rubraview_pal_render_draw_text(app->renderer, cstr(NAV[k]), b, crumb_h * 0.34, can[k] ? COLOR_TEXT : 0x50F0F0F0u, RUBRAVIEW_TEXT_CENTER);
+            if (k == PICKER_NAV_REFRESH) draw_sign(app->renderer, 0xE72Cu, NAV[k], b, b.height * 0.46, can[k] ? COLOR_TEXT : 0x50F0F0F0u);
+            else rubraview_pal_render_draw_text(app->renderer, cstr(NAV[k]), b, crumb_h * 0.34, can[k] ? COLOR_TEXT : 0x50F0F0F0u, RUBRAVIEW_TEXT_CENTER);
         }
     }
     {
@@ -1084,10 +1085,26 @@ static void draw_picker(app_state_t *app, double win_w, double win_h) {
         int tcount = app->picker_in_book ? PICKER_TOOL_FILTER : PICKER_TOOL_COUNT;
         for (int k = 0; k < tcount; ++k) {
             rubraview_pal_rect_t t = picker_tool_rect(app, k, dpi);
-            bool lit = (k == PICKER_TOOL_FAVS && app->favpop_open) ||
-                       (k == PICKER_TOOL_SELECT && (app->picker.mode == RUBRAVIEW_PICK_INDIVIDUAL || app->picker.mode == RUBRAVIEW_PICK_RANGE)) ||
+            bool two = k == PICKER_TOOL_FAVS || k == PICKER_TOOL_FIRST;   /* R387: each half drawn as a button of its own */
+            bool lit = (k == PICKER_TOOL_SELECT && (app->picker.mode == RUBRAVIEW_PICK_INDIVIDUAL || app->picker.mode == RUBRAVIEW_PICK_RANGE)) ||
                        (k == PICKER_TOOL_FILTER && app->picker_filter[0]);
-            bool over = pal_rect_has(clip_t, app->pointer_x, app->pointer_y) && pal_rect_has(t, app->pointer_x, app->pointer_y);
+            bool over = !two && pal_rect_has(clip_t, app->pointer_x, app->pointer_y) && pal_rect_has(t, app->pointer_x, app->pointer_y);
+            for (int half = 0; two && half < 2; ++half) {
+                rubraview_pal_rect_t h = picker_tool_half(app, k, half, dpi);
+                bool can = k == PICKER_TOOL_FIRST || half == 1 || picker_can_favorite_current(app);
+                bool starred = k == PICKER_TOOL_FAVS && half == 0 && can && rubraview_favorites_contains(&app->favorites, app->picker_dir);
+                bool hl = k == PICKER_TOOL_FIRST ? (half == 0) == picker_folders_first(app) : half == 1 && app->favpop_open;
+                bool ho = can && pal_rect_has(clip_t, app->pointer_x, app->pointer_y) && pal_rect_has(h, app->pointer_x, app->pointer_y);
+                rubraview_pal_render_fill_rect(app->renderer, h, hl ? COLOR_TILE_CURRENT : ho ? 0x40FFFFFFu : COLOR_TILE_FILL, 3.0);
+                rubraview_pal_render_stroke_rect(app->renderer, h, COLOR_BOX_BORDER, 1.0, 3.0);
+                if (k == PICKER_TOOL_FIRST)
+                    rubraview_pal_render_draw_text(app->renderer, half == 0 ? TU8("Folders") : TU8("Files"), h, 13.5 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
+                else if (half == 0)
+                    draw_sign(app->renderer, starred ? 0xE735u : 0xE734u, starred ? "\xE2\x98\x85" : "\xE2\x98\x86", h, h.height * 0.46,
+                              !can ? 0x50F0F0F0u : starred ? 0xFFFFC83Du : COLOR_TEXT);
+                else draw_sign(app->renderer, 0xE82Du, "\xE2\x89\xA1", h, h.height * 0.46, COLOR_TEXT);
+            }
+            if (two) continue;
             rubraview_pal_render_fill_rect(app->renderer, t, lit ? COLOR_TILE_CURRENT : over ? 0x40FFFFFFu : COLOR_TILE_FILL, 3.0);
             rubraview_pal_render_stroke_rect(app->renderer, t, COLOR_BOX_BORDER, 1.0, 3.0);
             rubraview_pal_rect_t clr;
@@ -1099,14 +1116,13 @@ static void draw_picker(app_state_t *app, double win_w, double win_h) {
             rubraview_pal_rect_t words = t;
             if (k == PICKER_TOOL_ALL) {
                 double side = 18.0 * dpi;
-                rubraview_pal_rect_t box = { t.x + 8.0 * dpi, t.y + (t.height - side) * 0.5, side, side };
+                rubraview_pal_rect_t box = { t.x + (t.width - side) * 0.5, t.y + (t.height - side) * 0.5, side, side };   /* R387: no word beside it */
                 bool all = rows > 0 && on == rows;
                 rubraview_pal_render_fill_rect(app->renderer, box, on > 0 ? 0xFF2E7BD6u : 0xB0101010u, 3.0 * dpi);
                 rubraview_pal_render_stroke_rect(app->renderer, box, on > 0 ? 0xFFFFFFFFu : 0xC0FFFFFFu, 1.5 * dpi, 3.0 * dpi);
                 if (on > 0) rubraview_pal_render_draw_text(app->renderer, all ? PROVEN_LIT("\xE2\x9C\x93") : PROVEN_LIT("\xE2\x80\x93"), box,
                                                            box.height * 0.8, 0xFFFFFFFFu, RUBRAVIEW_TEXT_CENTER);
-                words.x += 22.0 * dpi;
-                words.width -= 22.0 * dpi;
+                continue;
             }
             rubraview_pal_render_draw_text(app->renderer, label, words, 13.5 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
         }
@@ -1822,6 +1838,7 @@ void render_frame(app_state_t *app) {
         draw_favpop(app, (double)win_w, (double)win_h);   /* RV-317: two-column Favourites + Places popup */
         draw_favwin(app, (double)win_w, (double)win_h);   /* 1.24.0: opened from Manage... */
         draw_ctxmenu(app);           /* 1.22.0: a tile's right click */
+        if (!app->favpop_open && !app->ctx_open) draw_hint(app, (double)win_w, (double)win_h);   /* R386: was never drawn here */
         draw_titlebar_menu(app, (double)win_w);   /* RV-321: the ☰ pull-down over all of them (its presses come first too) */
     } else {
         edit_preview_update(app);

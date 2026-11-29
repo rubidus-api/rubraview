@@ -40,6 +40,7 @@ bool app_start(app_state_t *app, rubraview_mem_t *mem) {
     int32_t win_w = 0, win_h = 0;
     rubraview_pal_window_get_size(app->window, &win_w, &win_h);
     app->renderer = rubraview_pal_render_create(arena, rubraview_pal_window_native_handle(app->window), win_w, win_h);
+    rubraview_pal_fs_set_owner(rubraview_pal_window_native_handle(app->window));   /* RV-329: Windows' questions in front */
     ui_font_apply_all(app);
     if (!app->renderer) {
         report_startup_failure();

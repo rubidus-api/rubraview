@@ -871,6 +871,10 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("open_settings"))) {
         if (app->settings_open) settings_close(app);
         else settings_open(app);
+    } else if (proven_u8str_view_eq(action, PROVEN_LIT("set_wallpaper"))) {
+        chooser_open_wallpaper(app);   /* RV-332 (R381): how, then Windows' own wallpaper */
+    } else if (proven_u8str_view_eq(action, PROVEN_LIT("pick_colour"))) {
+        cpick_toggle(app);   /* RV-331 (R380): the colour picker, on or off */
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("open_edit"))) {
         if (app->panel.open && !app->panel_is_export && !app->panel_is_batch && !app->panel_is_print && !app->panel_is_convert) panel_close(app);
         else if (app->media && !(app->media_info.has_video && app->media_page >= 0)) osd_say(app, TU8("Edit is for pictures"));
@@ -905,6 +909,8 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
         }
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("new_window"))) {
         new_window(app);
+    } else if (proven_u8str_view_eq(action, PROVEN_LIT("find_duplicates"))) {
+        dupwin_show(app);   /* RV-351 (R388) */
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("open_batch"))) {
         /* RV-194: a window of its own, on the list now open; again, it closes */
         if (app->panel.open && app->panel_is_batch) panel_close(app);   /* the panel of a viewer that could not open the window */
@@ -1351,6 +1357,7 @@ static bool picker_handle_key_in(app_state_t *app, rubraview_key_combo_t combo) 
     picker_layout(app);
     size_t columns = (size_t)app->picker.columns;
 
+    if (combo.modifiers == 0 && key_is(combo, "F5")) { picker_refresh(app); return true; }   /* R386: as Explorer */
     if ((combo.modifiers & RUBRAVIEW_MOD_CTRL) && key_is(combo, "L")) {
         picker_path_begin(app);
         return true;

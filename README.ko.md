@@ -1,8 +1,8 @@
-**한국어** | [English](README.md) — **Rubraview v1.64.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.64.0/rubraview-v1.64.0.zip) · [설치 파일 MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.64.0/rubraview-v1.64.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.64.0/rubraview.exe) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE만](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
+**한국어** | [English](README.md) — **Rubraview v1.65.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.65.0/rubraview-v1.65.0.zip) · [설치 파일 MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.65.0/rubraview-v1.65.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.65.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE만](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
 
 # Rubraview
 
-**소개 페이지: <https://rubidus-api.github.io/rubraview/ko/>** — 기능마다 스크린샷과 함께.
+**소개 페이지: <https://rubidus-api.github.io/rubraview/ko.html>** — 기능마다 스크린샷과 함께.
 
 순수 C23 과 WinAPI 로 지은, 가볍고 빠른 윈도우 멀티미디어 뷰어이자 동영상 재생기이며 일괄 이미지 처리기입니다.
 
@@ -97,6 +97,7 @@
 | `Ctrl+Shift+O` | 폴더 열기 |
 | `Ctrl+Shift+R` | 최근 파일 목록 위젯: 연 날짜, 크기, 위치. 목록에서만 빼거나 전체 지우기 |
 | `E` | 사진 보정; 재생 중인 동영상: 동영상 조정; 일시정지: 그 프레임을 편집 |
+| `Shift+K` | 색상 선택기: 포인터 아래 색을 HEX, RGB, HSL, HSV, OKLCH로 보여 주고 복사하거나 끌어 놓음 |
 | `Ctrl+E` | 내보내기 |
 | `Ctrl+Shift+S` | 다른 이름으로 저장 |
 | `Ctrl+B` | 여러 파일 변환 |
@@ -307,6 +308,7 @@
 | 오른쪽 클릭 `Delete the file...` | 목록의 파일 우클릭: 경고하고 확인한 뒤 휴지통으로 |
 | 오른쪽 클릭 `Favourites...` | 즐겨찾기(파일과 폴더) 목록 위젯: 열기, 순서 바꾸기, 빼기 |
 | 오른쪽 클릭 `Add to favourites` | 화면의 파일을 즐겨찾기에 넣거나 빼기 |
+| 오른쪽 클릭 `Set as wallpaper...` | 이 그림을 바탕화면으로: 채우기, 맞춤, 늘이기, 가운데, 바둑판, 걸쳐서, 또는 이 창이 있는 모니터에만 |
 | 오른쪽 클릭 `One page` | 보기 방식: 한 장씩 |
 | 오른쪽 클릭 `Two pages` | 보기 방식: 두 장 나란히 |
 | 오른쪽 클릭 `Webtoon` | 보기 방식: 모든 쪽을 세로로 이어서(웹툰) |
@@ -316,6 +318,7 @@
 | 오른쪽 클릭 `Edit lyrics` | 곡의 .lrc를 메모장에서 편집, 저장하면 바로 반영 |
 | 오른쪽 클릭 `Upload lyrics to LRCLIB...` | 곡의 .lrc를 LRCLIB에 올림 (계정 불필요, 누구나 볼 수 있음) |
 | 제목 표시줄 ☰ `Align the Floating Icon Group` | 플로팅 아이콘 그룹을 오른쪽 아래 구석으로 (정보 바가 있으면 그 위로) |
+| 제목 표시줄 ☰ `Remove duplicate files...` | 중복 파일 제거: 파일 브라우저에 보이는 폴더의 같은 파일을 묶어 보여 주고 남길 것과 지울 것을 고름 |
 
 <!-- keys:end -->
 

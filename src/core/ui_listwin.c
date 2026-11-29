@@ -1,3 +1,4 @@
+#include "rubraview/archive_exts.h"
 #include "rubraview/ui_listwin.h"
 #include "rubraview/glob.h"
 
@@ -365,8 +366,8 @@ rubraview_rect_t rubraview_filewin_fit(rubraview_rect_t box, double w, double h,
 }
 
 rubraview_list_row_kind_t rubraview_list_row_kind(proven_u8str_view_t name) {
-    if (rubraview_glob_match_list(name, PROVEN_LIT("*.cbz;*.cb7;*.cbr"))) return RUBRAVIEW_LIST_ROW_COMIC;
-    if (rubraview_glob_match_list(name, PROVEN_LIT("*.zip;*.7z;*.rar;*.alz;*.egg;*.7z.001"))) return RUBRAVIEW_LIST_ROW_ARCHIVE;
+    if (rubraview_glob_match_list(name, PROVEN_LIT("*.cbz;*.cb7;*.cbr;*.cbt"))) return RUBRAVIEW_LIST_ROW_COMIC;
+    if (rubraview_glob_match_list(name, PROVEN_LIT(RUBRAVIEW_ARCHIVE_BOOKS ";*.7z.001"))) return RUBRAVIEW_LIST_ROW_ARCHIVE;   /* R383 */
     return RUBRAVIEW_LIST_ROW_FILE;
 }
 

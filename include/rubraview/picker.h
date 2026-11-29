@@ -487,6 +487,10 @@ bool rubraview_picker_operand_has(const rubraview_picker_operand_t *op, const bo
 size_t rubraview_picker_carry_ticks(proven_arena_t *scratch, const rubraview_fs_listing_t *old, const bool *old_ticked,
                                     const rubraview_fs_listing_t *now, bool *now_ticked);
 
+/** R386: the row of `listing` whose path is `path`; when none is (the file gone), the row `was` held, or the last one.
+    0 in an empty listing. `found`, when given, says which. */
+size_t rubraview_picker_refind(const rubraview_fs_listing_t *listing, proven_u8str_view_t path, size_t was, bool *found);
+
 #ifdef __cplusplus
 }
 #endif

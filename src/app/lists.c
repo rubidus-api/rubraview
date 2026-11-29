@@ -646,7 +646,8 @@ void list_delete_answer(app_state_t *app, bool yes) {
         }
     }
     char line[700];
-    int m = rubraview_fmt(line, sizeof(line), T("moved to the recycle bin: {}"), PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)(name.size < 600 ? name.size : 600))));
+    int m = rubraview_fmt(line, sizeof(line), rubraview_pal_fs_recycle_was_delete() ? T("deleted for good (no Recycle Bin there): {}") : T("moved to the recycle bin: {}"),
+                          PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)(name.size < 600 ? name.size : 600))));   /* RV-329 */
     if (m > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)m < sizeof(line) ? (size_t)m : sizeof(line) - 1 });
 }
 

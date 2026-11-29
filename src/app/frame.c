@@ -108,6 +108,7 @@ void frame_tick(app_state_t *app, frame_clock_t *fc, size_t handled) {
     handled += props_pump(app);   /* RV-281 */
     handled += extractwin_pump(app);   /* RV-272 */
     handled += clash_pump(app);   /* RV-258 */
+    handled += dupwin_pump(app);  /* RV-351 */
     handled += filejob_pump(app);
     handled += choose_pump(app);   /* RV-314: the choosing windows' answers */
     arcadd_poll(app);   /* RV-260 */
@@ -302,6 +303,7 @@ void frame_tick(app_state_t *app, frame_clock_t *fc, size_t handled) {
     draw_props_window(app);   /* RV-281 */
     draw_extract_window(app);   /* RV-272 */
     draw_clash_window(app);   /* RV-258 */
+    draw_dupwin(app);         /* RV-351 */
     /* The strip moves while the track does, so the little window is
        redrawn each pass it is playing. */
     if (app->mini_open && !mini_paused(app)) app->mini_dirty = true;

@@ -354,6 +354,12 @@ typedef struct rubraview_edit_step {
     uint32_t                   ink, back;
     double                     stroke, size;
     bool                       fill, bold;
+    /* RV-330 (R378): TEXT's weight (100..900; 0: `bold`'s, 700 or 400), italic, an `outline` that many pixels wide
+       round the words in `line_ink` (0: none), and `jagged` edges (no smoothing). Zero is how words were before. */
+    int32_t                    weight;
+    bool                       italic, jagged;
+    double                     outline;
+    uint32_t                   line_ink;
 } rubraview_edit_step_t;
 
 enum {
@@ -390,8 +396,15 @@ typedef struct rubraview_text_mask {
     uint8_t *coverage;
     int32_t  width, height, stride;
 } rubraview_text_mask_t;
+/* RV-330 (R378): how the words are drawn: the weight (100..900), italic, smoothed (anti-aliased) or not */
+typedef struct rubraview_words_style {
+    int32_t weight;
+    bool    italic, smooth;
+} rubraview_words_style_t;
+/** RV-330: a TEXT step's style: its weight (or `bold`'s), italic, smooth unless jagged. */
+rubraview_words_style_t rubraview_edit_text_style(const rubraview_edit_step_t *step);
 typedef bool (*rubraview_text_runner_fn)(void *user, proven_arena_t *arena, const char *text, const char *font, double px,
-                                         bool bold, rubraview_text_mask_t *out);
+                                         const rubraview_words_style_t *style, rubraview_text_mask_t *out);
 void rubraview_edit_set_text_runner(rubraview_text_runner_fn runner, void *user);
 
 #define RUBRAVIEW_EDIT_MAX_STEPS 64

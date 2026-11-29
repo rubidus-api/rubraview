@@ -156,8 +156,35 @@ void fontpick_close(app_state_t *app) {
     app->settings_dirty = true;
 }
 
+static void fontpick_open_with(app_state_t *app, proven_u8str_view_t now_text, rubraview_window_t *owner);
+
 void fontpick_show(app_state_t *app, proven_u8str_view_t section, proven_u8str_view_t key) {
     if (app->fontpick_open) fontpick_close(app);
+    app->fontpick_for_words = false;
+    app->fontpick_section = section;
+    app->fontpick_key = key;
+    fontpick_open_with(app, rubraview_settings_get_text(&app->settings, section, key), app->settings_window);
+}
+
+/* RV-330 (R378, owner 2026-11-28: "글꼴은 사용자가 글꼴 선택기로 선택할 수 있게 해 주세요. 이탤릭, 굵기 등도"): the
+   same picker for Edit's words, over the window the Edit panel is in, starting at the words' font */
+void fontpick_show_words(app_state_t *app) {
+    if (app->fontpick_open) fontpick_close(app);
+    char buf[200];
+    proven_u8str_view_t now = rubraview_font_spec_format(buf, sizeof buf, proven_u8str_view_from_cstr(app->mark_face),
+                                                         app->mark_weight > 0 ? app->mark_weight : 400, app->mark_italic);
+    app->fontpick_for_words = true;
+    app->fontpick_section = PROVEN_LIT("");
+    app->fontpick_key = PROVEN_LIT("");
+    fontpick_open_with(app, now, app->edit_window ? app->edit_window : app->window);
+}
+
+static void fontpick_say(app_state_t *app, const char *text) {
+    if (app->fontpick_for_words) osd_say(app, cstr(text));
+    else settings_say(app, text);
+}
+
+static void fontpick_open_with(app_state_t *app, proven_u8str_view_t now_text, rubraview_window_t *owner) {
     size_t cap = 4u << 20;
     app->fontpick_mem = rubraview_alloc(cap);
     if (!app->fontpick_mem) return;
@@ -168,13 +195,13 @@ void fontpick_show(app_state_t *app, proven_u8str_view_t section, proven_u8str_v
     if (app->fontpick_all_count == 0 || !proven_is_ok(list.err) || !proven_is_ok(drawn.err)) {
         rubraview_free(app->fontpick_mem);
         app->fontpick_mem = NULL;
-        settings_say(app, T("no fonts could be listed"));
+        fontpick_say(app, T("no fonts could be listed"));
         return;
     }
     app->fontpick_list = (uint32_t*)(void*)list.value.ptr;
     app->fontpick_drawn = (uint8_t*)drawn.value.ptr;
     proven_sys_mem_set(app->fontpick_drawn, 0, app->fontpick_all_count + 1);
-    rubraview_window_config_t config = { .title = T("Rubraview font"), .width = 680, .height = 600, .owner = app->settings_window };
+    rubraview_window_config_t config = { .title = T("Rubraview font"), .width = 680, .height = 600, .owner = owner };
     app->fontpick_window = rubraview_pal_window_create(window_block_take(app, &app->fontpick_block), &config);
     int32_t w = 0, h = 0;
     if (app->fontpick_window) rubraview_pal_window_get_size(app->fontpick_window, &w, &h);
@@ -186,15 +213,13 @@ void fontpick_show(app_state_t *app, proven_u8str_view_t section, proven_u8str_v
         app->fontpick_window = NULL;
         rubraview_free(app->fontpick_mem);
         app->fontpick_mem = NULL;
-        settings_say(app, T("the font picker could not open"));
+        fontpick_say(app, T("the font picker could not open"));
         return;
     }
     app->fontpick_open = true;
     ui_font_apply_all(app);
     rubraview_pal_window_text_input(app->fontpick_window, true);   /* typing finds a family */
-    app->fontpick_section = section;
-    app->fontpick_key = key;
-    rubraview_font_spec_t now = rubraview_font_spec_parse(rubraview_settings_get_text(&app->settings, section, key));
+    rubraview_font_spec_t now = rubraview_font_spec_parse(now_text);
     app->fontpick_weight = now.weight;
     app->fontpick_italic = now.italic;
     app->fontpick_find_len = 0;
@@ -217,6 +242,23 @@ void fontpick_show(app_state_t *app, proven_u8str_view_t section, proven_u8str_v
 
 /* What the picker keeps: the family chosen with its weight and italic; empty for the program's face. */
 static void fontpick_keep(app_state_t *app, bool program_face) {
+    if (app->fontpick_for_words) {   /* RV-330: Edit's words; Default is the words' first font, plain */
+        proven_u8str_view_t family = PROVEN_LIT("");
+        int32_t weight = 400;
+        bool italic = false;
+        if (!program_face && app->fontpick_sel >= 0 && (size_t)app->fontpick_sel < app->fontpick_list_count) {
+            family = app->fontpick_all[app->fontpick_list[app->fontpick_sel]].name;
+            weight = app->fontpick_weight;
+            italic = app->fontpick_italic;
+        }
+        char keep[96];
+        size_t n = family.size < sizeof keep - 1 ? family.size : 0;   /* a name too long for a step is not taken */
+        if (n) proven_sys_mem_copy(keep, family.ptr, n);
+        keep[n] = '\0';
+        fontpick_close(app);
+        edit_mark_font_chosen(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)keep, .size = n }, weight, italic);
+        return;
+    }
     char buf[200];
     proven_u8str_view_t value = PROVEN_LIT("");
     if (!program_face && app->fontpick_sel >= 0 && (size_t)app->fontpick_sel < app->fontpick_list_count) {

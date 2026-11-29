@@ -193,9 +193,13 @@ void panel_apply_row(app_state_t *app, int32_t index) {
         case PANEL_MARK_COLOUR: app->mark_colour = (int32_t)lround(v); edit_mark_changed(app); break;
         case PANEL_MARK_STROKE: app->mark_stroke = v; edit_mark_changed(app); break;
         case PANEL_MARK_OPACITY: app->mark_opacity = v; edit_mark_changed(app); break;
-        case PANEL_MARK_FONT:   app->mark_font = (int32_t)lround(v); edit_mark_changed(app); break;
         case PANEL_MARK_SIZE:   app->mark_size = v; edit_mark_changed(app); break;
-        case PANEL_MARK_BOLD:   app->mark_bold = v > 0.5; edit_mark_changed(app); break;
+        case PANEL_MARK_BOLD:   app->mark_bold = v > 0.5; app->mark_weight = app->mark_bold ? 700 : 400; edit_mark_changed(app); break;
+        case PANEL_MARK_ITALIC: app->mark_italic = v > 0.5; edit_mark_changed(app); break;   /* RV-330 */
+        case PANEL_MARK_OUTLINE: app->mark_outline = v > 0.5; panel_build_edit(app); edit_mark_changed(app); break;
+        case PANEL_MARK_LINE:   app->mark_line = v; edit_mark_changed(app); break;
+        case PANEL_MARK_LINE_COLOUR: app->mark_line_colour = (int32_t)lround(v); edit_mark_changed(app); break;
+        case PANEL_MARK_SMOOTH: app->mark_jagged = v <= 0.5; edit_mark_changed(app); break;
         case PANEL_MARK_BACK:   app->mark_back = (int32_t)lround(v); edit_mark_changed(app); break;
         case PANEL_MARK_BLOCK:  app->mark_block = v; edit_mark_changed(app); break;
         case PANEL_PLUGIN: {   /* RFC-0007: another plug-in, its parameters at their defaults */
@@ -352,6 +356,7 @@ void panel_button(app_state_t *app, int32_t index) {
         case PANEL_MARK_DONE:    edit_mark_let_go(app); break;       /* RV-325 */
         case PANEL_MARK_REMOVE:  edit_mark_remove(app); break;
         case PANEL_MARK_TEXT:    edit_mark_text_begin(app); break;
+        case PANEL_MARK_FONT:    fontpick_show_words(app); break;   /* RV-330 */
         case PANEL_PLUGIN_APPLY: edit_plugin_apply(app); break;   /* RFC-0007 */
         case PANEL_GMIC_APPLY: case PANEL_GMIC_TYPE: (void)gmic_button(app, app->panel.rows[index].id); break;   /* RFC-0009 C */
         case PANEL_FFMPEG_APPLY: case PANEL_FFMPEG_TYPE: (void)ffmpeg_button(app, app->panel.rows[index].id); break;   /* RFC-0009 D */

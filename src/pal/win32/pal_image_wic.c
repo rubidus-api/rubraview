@@ -16,6 +16,7 @@
 #include "rubraview/apng.h"
 #include "rubraview/webp_write.h"
 #include "rubraview/avif_read.h"
+#include "rubraview/qoi.h"
 #include "rubraview/bigtiff.h"
 #include "rubraview/detail.h"
 #include "rubraview/pal/pal_media.h"
@@ -565,11 +566,22 @@ static HGLOBAL tiff_from_bigtiff(proven_mem_view_t data_view) {
     return memory;
 }
 
-/* What Windows has no codec for and is not an AVIF: a JPEG XL, a BigTIFF. */
+/* RV-338 (RFC-0011 B1): a QOI read by our own code, handed on as the same uncompressed TIFF. */
+static HGLOBAL tiff_from_qoi(proven_mem_view_t data) {
+    int32_t width = 0, height = 0;
+    if (!rubraview_qoi_info(data, &width, &height)) return NULL;
+    HGLOBAL memory = NULL;
+    uint8_t *pixels = tiff_room(width, height, &memory);
+    bool ok = pixels && rubraview_qoi_decode(data, pixels, (size_t)width * 4u);
+    return tiff_finish(memory, ok, width, height, 1);
+}
+
+/* What Windows has no codec for and is not an AVIF: a JPEG XL, a BigTIFF, a QOI. */
 static IWICBitmapDecoder *decoder_from_other(IWICImagingFactory *factory, proven_mem_view_t data_view) {
     const uint8_t *data = (const uint8_t *)data_view.ptr;
     size_t size = (size_t)data_view.size;
     if (rubraview_bigtiff_is(rubraview_mem_view(data, size))) return tiff_decoder(factory, tiff_from_bigtiff(rubraview_mem_view(data, size)));
+    if (rubraview_qoi_info(data_view, NULL, NULL)) return tiff_decoder(factory, tiff_from_qoi(data_view));
     return decoder_from_jxl(factory, rubraview_mem_view(data, size));
 }
 
@@ -695,7 +707,8 @@ uint8_t *rubraview_wic_own_tiff(IWICImagingFactory *factory, proven_mem_view_t d
     if (!factory || !data || size == 0 || size > UINT32_MAX) return NULL;
     bool avif = rubraview_avif_is(rubraview_mem_view(data, size));
     bool bigtiff = rubraview_bigtiff_is(rubraview_mem_view(data, size));
-    if (!avif && !bigtiff && !rubraview_image_is_jxl(rubraview_mem_view(data, size))) return NULL;
+    bool qoi = rubraview_qoi_info(data_view, NULL, NULL);   /* RV-338 */
+    if (!avif && !bigtiff && !qoi && !rubraview_image_is_jxl(rubraview_mem_view(data, size))) return NULL;
     if (!(avif && avif_own_first())) {
         IWICStream *stream = NULL;
         IWICBitmapDecoder *windows = NULL;
@@ -707,7 +720,8 @@ uint8_t *rubraview_wic_own_tiff(IWICImagingFactory *factory, proven_mem_view_t d
         if (stream) IWICStream_Release(stream);
         if (reads) return NULL;
     }
-    HGLOBAL memory = avif ? tiff_from_avif(rubraview_mem_view(data, size)) : bigtiff ? tiff_from_bigtiff(rubraview_mem_view(data, size)) : tiff_from_jxl(rubraview_mem_view(data, size));
+    HGLOBAL memory = avif ? tiff_from_avif(rubraview_mem_view(data, size)) : bigtiff ? tiff_from_bigtiff(rubraview_mem_view(data, size))
+                   : qoi ? tiff_from_qoi(data_view) : tiff_from_jxl(rubraview_mem_view(data, size));
     uint8_t *tiff = memory ? (uint8_t*)GlobalLock(memory) : NULL;
     if (!tiff) { if (memory) GlobalFree(memory); return NULL; }
     *out_size = GlobalSize(memory);
@@ -2170,24 +2184,32 @@ proven_u8str_view_t rubraview_pal_image_diagnose(rubraview_renderer_t *renderer,
 
 #endif /* _WIN32 */
 
-static rubraview_pixbuf_t text_mask_in(proven_arena_t *arena, proven_u8str_view_t text, proven_u8str_view_t font, int32_t px, int32_t box_w, int32_t box_h, int weight);
+static rubraview_pixbuf_t text_mask_in(proven_arena_t *arena, proven_u8str_view_t text, proven_u8str_view_t font, int32_t px, int32_t box_w, int32_t box_h, int weight,
+                                       bool italic, bool smooth);
 
 rubraview_pixbuf_t rubraview_pal_text_mask(proven_arena_t *arena, proven_u8str_view_t text, proven_u8str_view_t font, int32_t px) {
-    return text_mask_in(arena, text, font, px, 0, 0, FW_SEMIBOLD);
+    return text_mask_in(arena, text, font, px, 0, 0, FW_SEMIBOLD, false, true);
 }
 
 /* RV-324 (R372): Edit's words, normal or bold */
 rubraview_pixbuf_t rubraview_pal_text_mask_weight(proven_arena_t *arena, proven_u8str_view_t text, proven_u8str_view_t font, int32_t px, bool bold) {
-    return text_mask_in(arena, text, font, px, 0, 0, bold ? FW_BOLD : FW_NORMAL);
+    return text_mask_in(arena, text, font, px, 0, 0, bold ? FW_BOLD : FW_NORMAL, false, true);
+}
+
+/* RV-330 (R378): Edit's words in the weight and slant the font picker gave, smoothed or not */
+rubraview_pixbuf_t rubraview_pal_text_mask_style(proven_arena_t *arena, proven_u8str_view_t text, proven_u8str_view_t font, int32_t px,
+                                                 int32_t weight, bool italic, bool smooth) {
+    return text_mask_in(arena, text, font, px, 0, 0, weight >= 100 && weight <= 900 ? weight : FW_NORMAL, italic, smooth);
 }
 
 rubraview_pixbuf_t rubraview_pal_text_mask_box(proven_arena_t *arena, proven_u8str_view_t text, proven_u8str_view_t font, int32_t px,
                                                int32_t width, int32_t height) {
     if (width < 8 || height < 8) return (rubraview_pixbuf_t){0};
-    return text_mask_in(arena, text, font, px, width, height, FW_NORMAL);
+    return text_mask_in(arena, text, font, px, width, height, FW_NORMAL, false, true);
 }
 
-static rubraview_pixbuf_t text_mask_in(proven_arena_t *arena, proven_u8str_view_t text, proven_u8str_view_t font, int32_t px, int32_t box_w, int32_t box_h, int weight) {
+static rubraview_pixbuf_t text_mask_in(proven_arena_t *arena, proven_u8str_view_t text, proven_u8str_view_t font, int32_t px, int32_t box_w, int32_t box_h, int weight,
+                                       bool italic, bool smooth) {
     rubraview_pixbuf_t none = {0};
     if (!arena || text.size == 0 || text.size > 4000 || px < 4 || px > 2000) return none;
     WCHAR wtext[4096], face[LF_FACESIZE] = L"Segoe UI";
@@ -2201,8 +2223,8 @@ static rubraview_pixbuf_t text_mask_in(proven_arena_t *arena, proven_u8str_view_
     }
     HDC dc = CreateCompatibleDC(NULL);
     if (!dc) return none;
-    HFONT hf = CreateFontW(-px, 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_TT_PRECIS,
-                           CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, face);
+    HFONT hf = CreateFontW(-px, 0, 0, 0, weight, italic ? TRUE : FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_TT_PRECIS,
+                           CLIP_DEFAULT_PRECIS, smooth ? ANTIALIASED_QUALITY : NONANTIALIASED_QUALITY, DEFAULT_PITCH, face);
     HGDIOBJ old_font = hf ? SelectObject(dc, hf) : NULL;
     RECT r = { 0, 0, 0, 0 };
     UINT wrap = 0;
@@ -2210,6 +2232,7 @@ static rubraview_pixbuf_t text_mask_in(proven_arena_t *arena, proven_u8str_view_
     DrawTextW(dc, wtext, wn, &r, DT_CALCRECT | DT_NOPREFIX | wrap);
     int32_t w = (int32_t)(r.right - r.left) + 2, h = (int32_t)(r.bottom - r.top) + 2;
     if (box_w > 0) { w = box_w; if (h > box_h) h = box_h; }
+    else if (italic) w += px / 4 + 1;   /* RV-330: a slant leans past the width DrawText measures */
     rubraview_pixbuf_t out = none;
     if (w > 2 && h > 2 && w <= 20000 && h <= 20000) {
         BITMAPINFO bi = { .bmiHeader = { .biSize = sizeof(BITMAPINFOHEADER), .biWidth = w, .biHeight = -h, .biPlanes = 1,

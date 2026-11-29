@@ -15,6 +15,7 @@ static const struct { const char *words, *action; int32_t group; } TMENU[] = {
     { N_("Recent files..."), "open_recent_list", 0 },
     { N_("Batch"), "open_batch", 0 },
     { N_("Print..."), "print", 0 },
+    { N_("Remove duplicate files..."), "find_duplicates", 0 },   /* RV-351: on the open-file screen, in a folder on disk */
     /* RV-235 (owner, 2026-11-07: "특정 폴더로 복사/이동 항목을 타이틀바 왼쪽 메인메뉴에 항목으로 넣어주세요"); RV-287 (owner,
        2026-11-15: "폴더로복사 폴더로이동 분류 항목은 하나로 묶여야"): one group with Classify */
     { N_("Copy to folder"), "copy_to_folder", 1 },
@@ -73,8 +74,10 @@ static size_t tmenu_rows(const app_state_t *app, tmenu_row_t *rows) {
 
 static size_t tmenu_rows_flat(const app_state_t *app, tmenu_row_t *rows) {
     size_t n = 0;
-    for (int32_t i = 0; i < TMENU_COUNT; ++i)
+    for (int32_t i = 0; i < TMENU_COUNT; ++i) {
+        if (proven_u8str_view_eq(cstr(TMENU[i].action), PROVEN_LIT("find_duplicates")) && !dupwin_can(app)) continue;
         rows[n++] = (tmenu_row_t){ rubraview_tr_u8(cstr(TMENU[i].words)), cstr(TMENU[i].action), TMENU[i].group, false };
+    }
     const rubraview_boxes_doc_t *doc = rubraview_boxes_document();
     const rubraview_toolbox_profile_t *list = rubraview_boxes_context(doc, cstr(toolbox_profile_name(app)));
     for (int32_t i = 0; list && i < list->tile_count && n < TMENU_MAX; ++i) {
