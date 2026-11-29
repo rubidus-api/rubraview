@@ -45,6 +45,47 @@ static void info_add_details(proven_arena_t *a, rubraview_info_t *info, const ru
     }
 }
 
+/* RV-336: words of the rows that do something when clicked ("[Edit]"), by the file's rows. */
+enum { LINK_DATE, LINK_DATE_CLEAR, LINK_PLACE, LINK_PLACE_CLEAR, LINK_UNDO };
+static struct { int32_t line, c0, c1; int what; } g_links[8];
+static size_t g_links_n;
+static char g_link_path[2048], g_link_date[32], g_link_place[64];
+
+static void link_add(int32_t line, size_t col, proven_u8str_view_t word, int what) {
+    if (g_links_n == sizeof g_links / sizeof *g_links) return;
+    int32_t c0 = (int32_t)(2 + INFO_LABEL_COLS + col);
+    g_links[g_links_n].line = line;
+    g_links[g_links_n].c0 = c0;
+    g_links[g_links_n].c1 = c0 + (int32_t)rubraview_text_columns(word);
+    g_links[g_links_n++].what = what;
+}
+
+static void info_links(proven_arena_t *a, rubraview_info_t *info, const char *label, int what, bool there) {
+    char change[64], clear[64];
+    rubraview_fmt(change, sizeof change, "[{}]", PROVEN_ARG(T("Edit")));
+    rubraview_fmt(clear, sizeof clear, "[{}]", PROVEN_ARG(T("Clear")));
+    link_add((int32_t)info->count, 0, cstr(change), what);
+    if (there) link_add((int32_t)info->count, rubraview_text_columns(cstr(change)) + 2, cstr(clear), what + 1);
+    rubraview_info_addf(a, info, label, "{}{}{}", PROVEN_ARG(change), PROVEN_ARG(there ? "  " : ""), PROVEN_ARG(there ? clear : ""));
+}
+
+static bool link_press(app_state_t *app, int32_t row, int32_t col) {
+    proven_u8str_view_t path = cstr(g_link_path);
+    for (size_t i = 0; i < g_links_n; ++i) {
+        if (row != g_links[i].line || col < g_links[i].c0 || col >= g_links[i].c1) continue;
+        if (!proven_u8str_view_eq(path, current_file_path(app))) return true;   /* the page has turned */
+        switch (g_links[i].what) {
+            case LINK_DATE: exif_type_begin(app, EXIF_TYPE_DATE, path, cstr(g_link_date)); break;
+            case LINK_DATE_CLEAR: exif_clear(app, EXIF_TYPE_DATE, path); break;
+            case LINK_PLACE: exif_type_begin(app, EXIF_TYPE_PLACE, path, cstr(g_link_place)); break;
+            case LINK_PLACE_CLEAR: exif_clear(app, EXIF_TYPE_PLACE, path); break;
+            default: exif_undo(app, path); break;
+        }
+        return true;
+    }
+    return false;
+}
+
 static void info_gather(app_state_t *app) {
     if (!app->info_mem) {
         app->info_mem = rubraview_alloc(INFO_ARENA_BYTES);
@@ -55,6 +96,9 @@ static void info_gather(app_state_t *app) {
     proven_arena_t *a = &app->info_arena;
     rubraview_info_t info = {0};
     char b[256];
+    g_links_n = 0;
+    int32_t rate_line = -1;   /* RV-333 */
+    app->info_rate_row = -1;
     app->info_sel.active = false;
 
     int32_t index = current_page_index(app);
@@ -79,6 +123,22 @@ static void info_gather(app_state_t *app) {
             rubraview_info_add(a, &info, T("Modified"), (proven_u8str_view_t){ (const proven_byte_t *)b, proven_cstr_len(b) });
             info_local_time(b, sizeof(b), entry.ctime);
             rubraview_info_add(a, &info, T("Created"), (proven_u8str_view_t){ (const proven_byte_t *)b, proven_cstr_len(b) });
+        }
+        bool picture = !in_archive && rubraview_glob_match_list(rubraview_path_basename(path), PROVEN_LIT(IMAGE_FILTER));
+        rating_file_show(picture ? path : PROVEN_LIT(""));   /* RV-333: ours, then the file's own, apart */
+        if (picture) {
+            char stars[32];
+            int32_t r = rating_of(path), in_file = 0;
+            bool writing = false, failed = false;
+            rating_text(stars, sizeof stars, r);
+            rubraview_info_add(a, &info, T("Rating"), r == 0 ? TU8("none  (Alt+1 to Alt+5)") : r < 0 ? TU8("rejected") : cstr(stars));
+            int how = rating_file_row(&in_file, &writing, &failed);
+            rating_text(stars, sizeof stars, in_file);
+            if (how == 2) {
+                rate_line = (int32_t)info.count;
+                rubraview_info_addf(a, &info, T("In the file"), "[0] [1] [2] [3] [4] [5]   {}{}", PROVEN_ARG(stars),
+                                    PROVEN_ARG(writing ? T("  writing...") : failed ? T("  could not be written") : ""));
+            } else if (how == 1 && in_file > 0) rubraview_info_add(a, &info, T("In the file"), cstr(stars));
         }
         if (in_archive) {
             file_bytes = rubraview_page_source_entry_size(&app->source, (size_t)index);
@@ -334,6 +394,23 @@ static void info_gather(app_state_t *app) {
                 rubraview_exif_info_t exif;
                 if (rubraview_exif_read(rubraview_mem_view(bytes, size), &exif)) rubraview_info_add_exif(a, &info, &exif);
                 else rubraview_info_add(a, &info, T("EXIF"), TU8("none in this file"));
+                if (!in_archive && exif_can_edit(path) && path.size < sizeof g_link_path) {   /* RV-336 */
+                    proven_sys_mem_copy(g_link_path, path.ptr, path.size);
+                    g_link_path[path.size] = '\0';
+                    rubraview_fmt(g_link_date, sizeof g_link_date, "{}", PROVEN_ARG(exif.date_taken));
+                    g_link_place[0] = '\0';
+                    if (exif.has_gps && exif.has_altitude) rubraview_fmt(g_link_place, sizeof g_link_place, "{:.6}, {:.6}, {:.1}", PROVEN_ARG(exif.latitude), PROVEN_ARG(exif.longitude), PROVEN_ARG(exif.altitude_m));
+                    else if (exif.has_gps) rubraview_fmt(g_link_place, sizeof g_link_place, "{:.6}, {:.6}", PROVEN_ARG(exif.latitude), PROVEN_ARG(exif.longitude));
+                    rubraview_info_heading(a, &info, T("Change it"));
+                    info_links(a, &info, T("Date taken"), LINK_DATE, exif.date_taken[0] || exif.date_digitized[0]);
+                    info_links(a, &info, T("Position"), LINK_PLACE, exif.has_gps);
+                    if (exif_undo_there(app, path)) {
+                        char word[64];
+                        rubraview_fmt(word, sizeof word, "[{}]", PROVEN_ARG(T("Undo")));
+                        link_add((int32_t)info.count, 0, cstr(word), LINK_UNDO);
+                        rubraview_info_add(a, &info, T("The last change"), cstr(word));
+                    }
+                }
                 static rubraview_iptc_info_t iptc;
                 if (rubraview_iptc_read(rubraview_mem_view(bytes, size), &iptc)) rubraview_info_add_iptc(a, &info, &iptc);
             }
@@ -373,6 +450,7 @@ static void info_gather(app_state_t *app) {
         app->info_static_heading = (bool*)(void*)hr.value.ptr;
         app->info_static_count = rubraview_info_rows(a, &info, INFO_LABEL_COLS, app->info_static_rows, INFO_MAX_ROWS);
         for (size_t i = 0, r = 0; i < info.count && r < app->info_static_count; ++i, ++r) app->info_static_heading[r] = info.lines[i].heading;
+        if (rate_line < (int32_t)app->info_static_count) app->info_rate_row = rate_line;
     }
     info_live(app);
 }
@@ -474,6 +552,7 @@ void info_close(app_state_t *app) {
     app->info_renderer = NULL;
     app->info_window = NULL;
     app->info_open = false;
+    rating_file_show(PROVEN_LIT(""));   /* RV-333 */
 }
 
 void info_show(app_state_t *app) {
@@ -592,7 +671,7 @@ void draw_info_window(app_state_t *app) {
     int32_t w = 0, h = 0;
     rubraview_pal_window_get_size(app->info_window, &w, &h);
     double dpi = rubraview_pal_window_dpi_scale(app->info_window);
-    char foot[160];
+    char foot[512];
     int n = 0;
     app->info_foot_h = info_foot_height(app, foot, sizeof(foot), &n, w, dpi);
     if (app->info_foot_h > (double)h) app->info_foot_h = (double)h;
@@ -644,6 +723,7 @@ static void info_copy(app_state_t *app) {
 size_t info_pump(app_state_t *app) {
     size_t handled = 0;
     rubraview_window_event_t event;
+    if (app->info_open && rating_file_poll()) app->info_key = -1;   /* RV-333: gathered again */
     while (app->info_open && rubraview_pal_window_poll_event(app->info_window, &event)) {
         handled++;
         int32_t col = 0, row = 0;
@@ -675,6 +755,11 @@ size_t info_pump(app_state_t *app) {
                 int32_t iw = 0, ih = 0;
                 rubraview_pal_window_get_size(app->info_window, &iw, &ih);
                 if (event.mouse.y >= (double)ih - app->info_foot_h || info_visible_rows(app) <= 0) break;
+                if (link_press(app, row - (int32_t)(app->info_count - app->info_static_count), col)) break;   /* RV-336 */
+                if (app->info_rate_row >= 0 && row == app->info_rate_row + (int32_t)(app->info_count - app->info_static_count)) {   /* RV-333: a digit of the file's own rating */
+                    int32_t at = col - (2 + INFO_LABEL_COLS);
+                    if (at >= 0 && at < 23 && at % 4 < 3) { if (rating_file_set(at / 4)) app->info_key = -1; break; }
+                }
                 app->info_sel = (rubraview_grid_selection_t){ true, row, col, row, col };
                 app->info_selecting = true;
                 app->info_message[0] = '\0';

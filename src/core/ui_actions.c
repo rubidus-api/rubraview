@@ -10,6 +10,7 @@
 /* Actions that work on the picture on screen and do nothing without one. */
 static const char *const NEEDS_PAGE[] = {
     "rename_file", "delete_file", "reveal_in_explorer", "print", "copy_to_folder", "move_to_folder", "folder_card", "send_file", "toggle_file_list",
+    "rate_0", "rate_1", "rate_2", "rate_3", "rate_4", "rate_5", "rate_reject",
     "layout_single", "layout_dual", "layout_dual_rtl", "layout_book", "layout_book_rtl", "layout_webtoon",
     "layout_comic", "layout_comic_rtl", "toggle_layout",
     "toggle_spread_detect",

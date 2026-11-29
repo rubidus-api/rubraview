@@ -634,6 +634,8 @@ void list_delete_answer(app_state_t *app, bool yes) {
         osd_say(app, TU8("could not move it to the recycle bin (is it open in another program?)"));
         return;
     }
+    bool for_good = rubraview_pal_fs_recycle_was_delete();
+    sidecar_removed(app, gone, false, 0);   /* RV-333: no undo of its own here, as the file has none */
     if (count <= 1) {
         if (outer) list_empty(app);
         else reopen_after_removal(app, 0);
@@ -646,7 +648,7 @@ void list_delete_answer(app_state_t *app, bool yes) {
         }
     }
     char line[700];
-    int m = rubraview_fmt(line, sizeof(line), rubraview_pal_fs_recycle_was_delete() ? T("deleted for good (no Recycle Bin there): {}") : T("moved to the recycle bin: {}"),
+    int m = rubraview_fmt(line, sizeof(line), for_good ? T("deleted for good (no Recycle Bin there): {}") : T("moved to the recycle bin: {}"),
                           PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)(name.size < 600 ? name.size : 600))));   /* RV-329 */
     if (m > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)m < sizeof(line) ? (size_t)m : sizeof(line) - 1 });
 }

@@ -148,6 +148,14 @@ static const char *const KEYMAP_PARTS[] = {
     "\n"
 
     "[image]\n"
+    /* RV-333 (R389, D-422): the rating; the digits alone are the fit modes */
+    "rate_0 = \"Alt+0\"\n"
+    "rate_1 = \"Alt+1\"\n"
+    "rate_2 = \"Alt+2\"\n"
+    "rate_3 = \"Alt+3\"\n"
+    "rate_4 = \"Alt+4\"\n"
+    "rate_5 = \"Alt+5\"\n"
+    "rate_reject = \"Alt+Minus\"\n"
     "fit_window = \"1\"\n"
     "fit_width = \"2\"\n"
     "fit_height = \"3\"\n"

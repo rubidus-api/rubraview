@@ -653,7 +653,7 @@ const char *rubraview_picker_select_label(const rubraview_picker_t *picker) {
 
 const char *rubraview_picker_sort_name(rubraview_picker_sort_key_t key) {
     const char *const NAMES[RUBRAVIEW_PICKER_SORT_COUNT] = {
-        T("Name"), T("Type"), T("Size"), T("Created"), T("Modified"), T("Resolution"), T("Length"),
+        T("Name"), T("Type"), T("Size"), T("Created"), T("Modified"), T("Resolution"), T("Length"), T("Rating"),
     };
     return key >= 0 && key < RUBRAVIEW_PICKER_SORT_COUNT ? NAMES[key] : "";
 }
@@ -702,6 +702,12 @@ static int sort_cmp(const sort_ctx_t *c, size_t ia, size_t ib) {
             double sa = c->media ? c->media[ia].seconds : 0.0, sb = c->media ? c->media[ib].seconds : 0.0;
             unread_a = !(sa > 0.0); unread_b = !(sb > 0.0);
             r = sa < sb ? -1 : sa > sb;
+            break;
+        }
+        case RUBRAVIEW_PICKER_SORT_RATING: {
+            int32_t ra = c->media ? c->media[ia].rating : 0, rb = c->media ? c->media[ib].rating : 0;
+            unread_a = ra == 0; unread_b = rb == 0;   /* not rated: after the rated ones, whichever way */
+            r = ra < rb ? -1 : ra > rb;
             break;
         }
         case RUBRAVIEW_PICKER_SORT_NAME:
@@ -772,6 +778,7 @@ rubraview_picker_cols_t rubraview_picker_cols_layout(const double col_w[RUBRAVIE
                                                      const int order[RUBRAVIEW_PICKER_SORT_COUNT - 1],
                                                      double win_w, double dpi) {
     static const rubraview_picker_sort_key_t DROP[] = {
+        RUBRAVIEW_PICKER_SORT_RATING,   /* RV-333: first, so the others show as they did before it */
         RUBRAVIEW_PICKER_SORT_CREATED,
         RUBRAVIEW_PICKER_SORT_RESOLUTION,
         RUBRAVIEW_PICKER_SORT_LENGTH,
@@ -796,6 +803,38 @@ rubraview_picker_cols_t rubraview_picker_cols_layout(const double col_w[RUBRAVIE
     c.x[0] = c.name_x;
     c.w[0] = fmax(0.0, x - c.name_x);
     return c;
+}
+
+bool rubraview_picker_cols_read(proven_u8str_view_t text, double col_w[RUBRAVIEW_PICKER_SORT_COUNT],
+                                int order[RUBRAVIEW_PICKER_SORT_COUNT - 1]) {
+    char buf[200];
+    if (text.size == 0 || text.size >= sizeof buf) return false;
+    proven_sys_mem_copy(buf, text.ptr, text.size);
+    buf[text.size] = '\0';
+    double w[RUBRAVIEW_PICKER_SORT_COUNT] = { 0.0 };
+    int ord[RUBRAVIEW_PICKER_SORT_COUNT - 1], n = 0, k = 0;
+    char *at = buf, *end = NULL;
+    for (;;) {
+        double v = proven_strtod(at, &end);
+        if (end == at || v < 30.0 || v > 800.0 || n + 1 >= RUBRAVIEW_PICKER_SORT_COUNT) return false;
+        w[++n] = v;
+        at = end + 1;
+        if (*end == ';') break;
+        if (*end != ',') return false;
+    }
+    if (n < RUBRAVIEW_PICKER_SORT_COUNT - 2) return false;
+    bool seen[RUBRAVIEW_PICKER_SORT_COUNT] = { false };
+    for (k = 0; k < n; ++k) {
+        long v = rubraview_parse_long(at, &end, 10);
+        if (end == at || v < 1 || v > n || seen[v] || *end != (k + 1 < n ? ',' : '\0')) return false;
+        seen[v] = true;
+        ord[k] = (int)v;
+        at = end + 1;
+    }
+    if (n == RUBRAVIEW_PICKER_SORT_COUNT - 2) { w[n + 1] = col_w[n + 1]; ord[n] = n + 1; }
+    proven_sys_mem_copy(col_w + 1, w + 1, (RUBRAVIEW_PICKER_SORT_COUNT - 1) * sizeof *w);
+    proven_sys_mem_copy(order, ord, sizeof ord);
+    return true;
 }
 
 int rubraview_picker_cols_left_of(const rubraview_picker_cols_t *cols,

@@ -7,9 +7,9 @@ A viewer for images, comic archives and (later) video, for Windows.
 A build puts everything under `dist/`:
 
 ```
-dist/rubraview-v1.65.0.exe              the viewer, as built
-dist/rubraview-v1.65.0/                 the release bundle
-dist/rubraview-v1.65.0.zip              that bundle, zipped — the download
+dist/rubraview-v1.66.0.exe              the viewer, as built
+dist/rubraview-v1.66.0/                 the release bundle
+dist/rubraview-v1.66.0.zip              that bundle, zipped — the download
 dist/rubraview.exe                      the viewer on its own — the other download
 ```
 
@@ -950,6 +950,40 @@ file is in the Recycle Bin.
 that undo for File Explorer. Restore it from the recycle bin instead.
 Moves, copies and renames do undo properly.
 
+### Ratings
+
+`Alt+1` to `Alt+5` rate the picture on screen, `Alt+0` takes the rating away and
+`Alt+Minus` marks it rejected. In the file browser the same keys rate the ticked
+pictures, or the one in focus. Settings › Files › **After a rating, the next
+picture** turns the page for you.
+
+The rating is written to a small `.xmp` file beside the picture (`photo.xmp`
+beside `photo.jpg`), the way Lightroom, Bridge and digiKam keep it; the picture
+itself is never changed. When such a file is already there, only the rating in
+it changes. The file browser shows the stars on the tiles and in the **Rating**
+column, sorts by it, and **View** shows only the pictures with so many stars.
+A picture you rename, move, copy or recycle in Rubraview takes its `.xmp` file
+with it; when a raw file of the same name shares it, it keeps its own.
+
+Some pictures hold a rating of their own inside the file. It is apart from these
+stars: the Information window (`I`) shows it as **In the file**, and a click on a
+number there changes it (this writes the picture file).
+
+### The date taken and the position
+
+For a JPEG or a TIFF the Information window (`I`) has **Edit** and **Clear**
+beside the date taken and the position. A date is typed as `2024-05-01 13:22:07`,
+or as an amount to move it by (`+1h`, `-9h30m`, `+2d`: a camera clock that was
+wrong); a position as `37.5665, 126.9780`, with a height in metres if you like.
+In the file browser, **Move the date taken...** in the right-click list moves the
+dates of all the pictures picked.
+
+Only those values change. The old file is kept in
+`%LOCALAPPDATA%\Rubraview\backup` for a day (an older copy goes when
+Rubraview starts or the next change is made), and **Undo** in the Information
+window puts it back; a position you cleared is therefore in that copy until then.
+The file's modified time stays as it was.
+
 ### The folders card
 
 `G` on any file — a picture, a film, a song or a text — opens a card listing the **default folder** (Settings ›
@@ -1066,7 +1100,6 @@ waits for a key before it closes.
 | `--name={name}_thumb.{ext}` | What to call the results |
 | `--out=DIR` | Where to put them |
 | `--recursive` | Include subfolders |
-
 | `--resize=l1920` `--resize=s1080` `--resize=2.5mp` | The long side, the short side, megapixels |
 | `--no-enlarge`, `--linear` | Leave a smaller picture its size; resize in linear light |
 | `--steps=FILE.rvsteps` | Edit's steps on each picture first (each area and size a ratio or pixels, as saved) |
@@ -2390,6 +2423,13 @@ listed under a later heading only means that while that is on screen.
 
 | Keys | What it does |
 |---|---|
+| `Alt+0` | Rating: none |
+| `Alt+1` | Rating: 1 star, kept in a .xmp file beside the picture |
+| `Alt+2` | Rating: 2 stars, kept in a .xmp file beside the picture |
+| `Alt+3` | Rating: 3 stars, kept in a .xmp file beside the picture |
+| `Alt+4` | Rating: 4 stars, kept in a .xmp file beside the picture |
+| `Alt+5` | Rating: 5 stars, kept in a .xmp file beside the picture |
+| `Alt+-` | Rating: rejected |
 | `1` | Fit to the window |
 | `2` | Fit to the width |
 | `3` | Fit to the height |
@@ -2535,6 +2575,7 @@ listed under a later heading only means that while that is on screen.
 | Right click `New folder here`, Right click `New folder` | Make a new folder in the folder on screen and type its name (Ctrl+Shift+N) |
 | Right click `Rename` | Rename the file or folder that was right-clicked |
 | Right click `Change extensions...`, Right click `Change their extensions...` | Give the picked files new extensions, one for each extension they have |
+| Right click `Move the date taken...`, Right click `Move their dates taken...` | The date taken of the picked JPEG and TIFF pictures moved by an amount (a camera clock that was wrong) |
 | Right click `Copy to...`, Right click `Copy them to...` | Copy what is picked to a folder |
 | Right click `Move to...`, Right click `Move them to...` | Move what is picked to a folder |
 | Right click `To the recycle bin`, Right click `Them to the recycle bin` | Put what is picked in the recycle bin |

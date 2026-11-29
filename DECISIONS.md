@@ -4681,3 +4681,27 @@ Do not store credentials, private infrastructure details, personal data, private
 - Date: 2026-11-29
 - Status: Accepted (owner, 2026-11-29: "권장대로요."; the plan RV-351, R388)
 - Decision: this folder only with a box for subfolders; every file whatever View shows; the newest ticked at the start; the list's box on. Hidden and system files are left out (a folder's own desktop.ini is the same in many folders, and removing it breaks them). The window is the viewer's own, its worker a thread; only the recycling is on the main thread, where Windows' question has its owner.
+
+## D-422: The Waiting Plans Are Approved With Their Recommended Answers
+
+- Date: 2026-11-30
+- Status: Accepted (owner, 2026-11-30: "T3계획들 모두 승인할테니 진행 바랍니다.")
+- Decision: RV-333 ratings (`photo.xmp`; Alt+0..5, Alt+Minus; the picture stays, a setting moves on), RV-336 date and GPS (the modified time kept, the backup 24 hours, no modified time from the date taken), RV-339 Explorer thumbnails (on for the kinds Windows lacks; the portable copy by a press in Settings), RV-346 the manual as the web edition. RV-336's and RV-339's questions with no recommendation written were answered by their plans' proposals: the owner may change either.
+
+## D-423: A Rating Is One Field Of The Sidecar, And The Sidecar Follows Its Picture Unasked
+
+- Date: 2026-11-30
+- Status: Accepted (the plan RV-333 approved by D-422; R389)
+- Decision: a small reader of our own finds and changes the one value and keeps every other byte: an XML library would write another program's file anew. A DOCTYPE, another encoding, or tags that do not match are refused whole. A sidecar does what its picture did and is never asked about; where its name is taken it stays, and the log says so. A name is shared only with another picture (raw kinds too), never with any file of that stem. A text filter's leading "★3+" is the rating's filter, so the Filter button shows it and clears it. The Rating column is last in number and first to go, so that older settings and the other columns are as they were.
+
+## D-424: EXIF Is Changed In Place Or Added After Its End, Never Laid Out Anew
+
+- Date: 2026-11-30
+- Status: Accepted (the plan RV-336 approved by D-422; R390)
+- Decision: maker notes hold offsets nobody outside the maker knows, so nothing moves: the plan's refusal of an edit that would move one is not needed. A value two entries share is never written in place. Cleared bytes are zeroed, so a removed position is not left in the file. The values are typed in the viewer's input box (its own card), opened from the Information window, instead of a second form there. Backups keep the old position for a day: that is the plan's price for Undo, and the manual says so.
+
+## D-425: The Manual's Web Edition Is Made At Publishing, From The One Markdown File
+
+- Date: 2026-11-30
+- Status: Accepted (the plan RV-346 approved by D-422)
+- Decision: the source stays `docs/manual/rubraview-manual.md` (the bundle, README, the Store and check-actions use it); its chapters are cut at the "## " headings and built by the kit when the site is published, so no generated page is committed and none can be older than its source. A check of every chapter's words and every link stops the publishing. The home links to `manual/en/`; `manual/rubraview-manual.html` and the Markdown's addresses stay. There is no Korean manual: its language button goes to the Korean home.

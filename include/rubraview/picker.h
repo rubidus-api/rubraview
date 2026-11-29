@@ -294,6 +294,7 @@ typedef enum rubraview_picker_sort_key {
     RUBRAVIEW_PICKER_SORT_MODIFIED,
     RUBRAVIEW_PICKER_SORT_RESOLUTION,  /* width x height, as pixels */
     RUBRAVIEW_PICKER_SORT_LENGTH,      /* a film's or a song's */
+    RUBRAVIEW_PICKER_SORT_RATING,      /* RV-333: last, so a number kept in settings keeps its meaning */
     RUBRAVIEW_PICKER_SORT_COUNT,
 } rubraview_picker_sort_key_t;
 
@@ -301,6 +302,7 @@ typedef enum rubraview_picker_sort_key {
 typedef struct rubraview_picker_media {
     int32_t width, height;
     double  seconds;
+    int32_t rating;   /* RV-333: 1..5, -1 rejected, 0 none */
 } rubraview_picker_media_t;
 
 /** The column's heading ("Name", "Type", ...). */
@@ -345,6 +347,14 @@ typedef struct rubraview_picker_cols {
 rubraview_picker_cols_t rubraview_picker_cols_layout(const double col_w[RUBRAVIEW_PICKER_SORT_COUNT],
                                                      const int order[RUBRAVIEW_PICKER_SORT_COUNT - 1],
                                                      double win_w, double dpi);
+
+/**
+ * RV-333: the columns kept in settings ("62,84,...;1,2,3,...") into widths and order. One column fewer than there are
+ * now (kept before the rating's) is taken, the last column at the end as it was given; anything else leaves both, and
+ * is false.
+ */
+bool rubraview_picker_cols_read(proven_u8str_view_t text, double col_w[RUBRAVIEW_PICKER_SORT_COUNT],
+                                int order[RUBRAVIEW_PICKER_SORT_COUNT - 1]);
 
 /** Return the visible column immediately left of `edge_col` (0 for Name, or >0 for another column). */
 int rubraview_picker_cols_left_of(const rubraview_picker_cols_t *cols,

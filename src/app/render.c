@@ -664,36 +664,11 @@ void draw_titlebar(app_state_t *app, double win_w);
 
 /* 1.25.0 (owner, 2026-10-20: "각 열의 너비를 드래그로 ... 열 사이의 순서도 드래그로"): each column's width (at 100 %)
    and their order after Name, left to right; kept in Settings (files.picker_columns). */
-double g_col_w[RUBRAVIEW_PICKER_SORT_COUNT] = { 0.0, 62.0, 84.0, 140.0, 140.0, 110.0, 80.0 };
-static int g_col_order[RUBRAVIEW_PICKER_SORT_COUNT - 1] = { 1, 2, 3, 4, 5, 6 };
+double g_col_w[RUBRAVIEW_PICKER_SORT_COUNT] = { 0.0, 62.0, 84.0, 140.0, 140.0, 110.0, 80.0, 84.0 };
+static int g_col_order[RUBRAVIEW_PICKER_SORT_COUNT - 1] = { 1, 2, 3, 4, 5, 6, 7 };
 
-/* "62,84,140,140,110,80;1,2,3,4,5,6" back into the widths and order; anything else leaves them. */
-void picker_columns_read(proven_u8str_view_t text) {
-    double w[RUBRAVIEW_PICKER_SORT_COUNT] = { 0.0 };
-    int order[RUBRAVIEW_PICKER_SORT_COUNT - 1];
-    char buf[160];
-    if (text.size == 0 || text.size >= sizeof(buf)) return;
-    proven_sys_mem_copy(buf, text.ptr, text.size);
-    buf[text.size] = '\0';
-    char *at = buf;
-    for (int k = 1; k < RUBRAVIEW_PICKER_SORT_COUNT; ++k) {
-        char *end = NULL;
-        w[k] = proven_strtod(at, &end);
-        if (end == at || w[k] < 30.0 || w[k] > 800.0) return;
-        at = end + (*end == ',' || *end == ';' ? 1 : 0);
-    }
-    bool seen[RUBRAVIEW_PICKER_SORT_COUNT] = { false };
-    for (int j = 0; j < RUBRAVIEW_PICKER_SORT_COUNT - 1; ++j) {
-        char *end = NULL;
-        long k = rubraview_parse_long(at, &end, 10);
-        if (end == at || k < 1 || k >= RUBRAVIEW_PICKER_SORT_COUNT || seen[k]) return;
-        seen[k] = true;
-        order[j] = (int)k;
-        at = end + (*end == ',' ? 1 : 0);
-    }
-    proven_sys_mem_copy(g_col_w, w, sizeof(w));
-    proven_sys_mem_copy(g_col_order, order, sizeof(order));
-}
+/* What Settings kept, back into the widths and order; anything else leaves them. */
+void picker_columns_read(proven_u8str_view_t text) { (void)rubraview_picker_cols_read(text, g_col_w, g_col_order); }
 
 static void picker_columns_write(app_state_t *app) {
     char buf[160];
@@ -870,6 +845,7 @@ static void draw_picker(app_state_t *app, double win_w, double win_h) {
                 case RUBRAVIEW_PICKER_SORT_LENGTH:
                     if (media.seconds > 0.0) n = rubraview_format_timecode(rubraview_mem_mut(cellbuf, sizeof(cellbuf)), media.seconds, false).size;
                     break;
+                case RUBRAVIEW_PICKER_SORT_RATING: if (!entry->is_directory) n = rating_text(cellbuf, sizeof(cellbuf), rating_of(entry->path)); break;
                 default: break;
             }
             double x_pad = align == RUBRAVIEW_TEXT_LEFT ? 6.0 * dpi : 0.0;
@@ -938,6 +914,14 @@ static void draw_picker(app_state_t *app, double win_w, double win_h) {
             rubraview_pal_render_draw_text(app->renderer,
                                            entry->is_directory ? TU8("[ folder ]") : TU8("[ file ]"),
                                            kind, cell * 0.10, COLOR_BOX_BORDER, RUBRAVIEW_TEXT_CENTER);
+        }
+        char stars[32];   /* RV-333: at the tile's bottom left, over whatever the picture is */
+        size_t star_n = entry->is_directory ? 0 : rating_text(stars, sizeof stars, rating_of(entry->path));
+        if (star_n > 0) {
+            double sh = 20.0 * dpi, sw = (double)(star_n / 3) * 14.0 * dpi + 10.0 * dpi;
+            rubraview_pal_rect_t sr = { tile.x + 4.0 * dpi, tile.y + tile.height - sh - 4.0 * dpi, fmin(sw, tile.width - 8.0 * dpi), sh };
+            rubraview_pal_render_fill_rect(app->renderer, sr, 0xC0000000u, 0.0);
+            rubraview_pal_render_draw_text(app->renderer, rubraview_bytes_view(stars, star_n), sr, 13.0 * dpi, 0xFFFFD24Au, RUBRAVIEW_TEXT_CENTER);
         }
         if (y + 12.0 * dpi >= header_h) draw_picker_check(app, index, win_w, dpi);   /* 1.22.0 */
     }

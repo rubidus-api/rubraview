@@ -111,7 +111,7 @@ typedef struct editbox_view {   /* RV-293 E2: a field as drawn: its box, the siz
 
 /* RV-265: the kinds of question the input card asks, each with its place kept, and the windows it is drawn in. */
 enum { CARD_RENAME, CARD_ARCHIVE_PAGE, CARD_PICKER_NAME, CARD_EXTENSIONS, CARD_TARGET, CARD_EXTRACT, CARD_PASSWORD,
-       CARD_FIND, CARD_LIST_FILTER, CARD_ADDRESS, CARD_LYRICS, CARD_COPIES, CARD_VALUE, CARD_FAVORITE, CARD_SIZE, CARD_PROGRESS, CARD_VOLUME, CARD_DELAY, CARD_REPEAT, CARD_KINDS };
+       CARD_FIND, CARD_LIST_FILTER, CARD_ADDRESS, CARD_LYRICS, CARD_EXIF, CARD_COPIES, CARD_VALUE, CARD_FAVORITE, CARD_SIZE, CARD_PROGRESS, CARD_VOLUME, CARD_DELAY, CARD_REPEAT, CARD_KINDS };
 enum { NUMBER_VOLUME = 1, NUMBER_DELAY };   /* RV-267 */
 /* RV-268: who fills the progress card */
 enum { PROGRESS_NONE = 0, PROGRESS_ARCHWORK, PROGRESS_ARCEDIT };   /* RV-289: a copy's progress is in its own process's window */
@@ -790,6 +790,7 @@ typedef struct app_state {
     bool                       media_closing_for_next;   /* media_close keeps the film ahead and closes off this thread */
     char                      station_title[256];   /* RV-158: what the station playing says is on (ICY); "" none */
     bool                      rename_is_address;    /* RV-158: the box takes an address and its title for the list */
+    bool                      rename_is_exif;       /* RV-336: the box takes a date, a place or a time to move by */
     bool                      rename_is_lyrics;     /* RV-323: the box takes words to look a song's lyrics up by */
     bool                      rename_is_mark;       /* RV-324: the box takes the words Edit's Text puts on the picture */
     rubraview_media_info_t     bgm_info;
@@ -1525,8 +1526,9 @@ typedef struct app_state {
     proven_u8str_view_t       *info_all_rows;     /* Live rows then the file's: what is drawn and copied */
     bool                      *info_all_heading;
     bool                       info_selecting;
-    char                       info_message[64];
+    char                       info_message[220];
     double                     info_foot_h;
+    int32_t                    info_rate_row;    /* RV-333: the row of the file's own rating among the file's rows, -1 none */
     /* the folder's summary, kept while the folder stays the same */
     char                       info_folder[1024];
     uint64_t                   info_counts[7], info_bytes[7];   /* pictures, films, songs, archives, folders, other, all */
@@ -3039,6 +3041,36 @@ void clashwin_show(app_state_t *app);
 void clashwin_close(app_state_t *app);
 void clashwin_toggle(app_state_t *app);
 void draw_clash_window(app_state_t *app);
+/* RV-333 (R389): ratings in XMP sidecars, and the sidecar going with its picture (rating.c) */
+int32_t rating_of(proven_u8str_view_t path);                           /* 1..5, -1 rejected, 0 none or not known yet */
+size_t rating_text(char *buf, size_t cap, int32_t rating);             /* stars, "✕", "" */
+bool rating_of_action(proven_u8str_view_t action, int32_t *rating);
+void rating_set(app_state_t *app, int32_t rating);                     /* the picture on screen */
+void rating_set_picked(app_state_t *app, int32_t rating);              /* the file browser's */
+void rating_changed(app_state_t *app);
+void rating_pump(app_state_t *app);
+void rating_free(void);
+void rating_file_show(proven_u8str_view_t path);   /* the rating inside the file, for the Information window */
+int rating_file_row(int32_t *stars, bool *writing, bool *failed);
+bool rating_file_set(int32_t stars);
+bool rating_file_poll(void);
+void sidecar_moved(app_state_t *app, proven_u8str_view_t from, proven_u8str_view_t to, uint32_t batch);
+void sidecar_copied(app_state_t *app, proven_u8str_view_t from, proven_u8str_view_t to, uint32_t batch);
+void sidecar_removed(app_state_t *app, proven_u8str_view_t path, bool for_good, uint32_t batch);
+
+/* RV-336 (R390): the date taken and the position changed (exifwork.c) */
+enum { EXIF_TYPE_DATE = 0, EXIF_TYPE_PLACE, EXIF_TYPE_SHIFT };
+bool exif_can_edit(proven_u8str_view_t path);
+bool exif_undo_there(app_state_t *app, proven_u8str_view_t path);
+void exif_type_begin(app_state_t *app, int target, proven_u8str_view_t path, proven_u8str_view_t now);
+int exif_type_target(void);
+void exif_typed(app_state_t *app);
+void exif_clear(app_state_t *app, int target, proven_u8str_view_t path);
+void exif_undo(app_state_t *app, proven_u8str_view_t path);
+void exif_pump(app_state_t *app);
+bool exif_busy(void);
+void exif_free(void);
+
 /* RV-351 (R388): the same files of the folder shown (dupwin.c) */
 void dupwin_show(app_state_t *app);
 void dupwin_close(app_state_t *app);

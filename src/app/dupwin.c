@@ -6,6 +6,7 @@
  * until the file is in the Recycle Bin; a file that changed, or whose set has no file left to stay, is left.
  */
 #include "app.h"
+#include "rubraview/xmpside.h"
 #include "rubraview/dupes.h"
 #include "rubraview/fontspec.h"
 #include "rubraview/picker.h"
@@ -156,6 +157,7 @@ static bool list_folder(dup_job_t *j, const char *dir, char ***dirs, size_t *ndi
         bool bar = dn > 0 && (dir[dn - 1] == '\\' || dir[dn - 1] == '/');
         int k = rubraview_fmt(path, sizeof path, "{}{}{}", PROVEN_ARG(dir), PROVEN_ARG(bar ? "" : "\\"), PROVEN_ARG(name));
         if (k <= 0 || (size_t)k >= sizeof path) { j->skipped++; continue; }
+        if (!folder && rubraview_xmpside_is(cstr(name))) { j->skipped++; continue; }   /* RV-333: two pictures rated alike have the same sidecar: neither is spare */
         if (!folder) {
             ULARGE_INTEGER t = { .LowPart = f.ftLastWriteTime.dwLowDateTime, .HighPart = f.ftLastWriteTime.dwHighDateTime };
             ok = add_file(j, path, ((uint64_t)f.nFileSizeHigh << 32) | f.nFileSizeLow, (int64_t)(t.QuadPart / 10000000ull) - 11644473600ll);
@@ -410,6 +412,7 @@ static void verified(app_state_t *app, dup_job_t *j) {
             g.bytes += f->size;
             rubraview_undo_push(&app->undo, (rubraview_file_action_t){ .op = for_good ? RUBRAVIEW_FILE_OP_PURGE : RUBRAVIEW_FILE_OP_RECYCLE,
                                 .source_path = app_keep(app, cstr(f->path)), .target_path = app_keep(app, cstr(f->path)), .batch = g.batch });
+            sidecar_removed(app, cstr(f->path), false, g.batch);   /* RV-333 */
             if (g.log) {
                 size_t cap = 2u * DW_PATH + 16u;
                 char *line = rubraview_alloc(cap);

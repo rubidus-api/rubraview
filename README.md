@@ -1,4 +1,4 @@
-[한국어](README.ko.md) | **English** — **Rubraview v1.65.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.65.0/rubraview-v1.65.0.zip) · [MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.65.0/rubraview-v1.65.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.65.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE only](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
+[한국어](README.ko.md) | **English** — **Rubraview v1.66.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.66.0/rubraview-v1.66.0.zip) · [MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.66.0/rubraview-v1.66.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.66.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE only](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
 
 # Rubraview
 
@@ -144,6 +144,13 @@ ships with, so it cannot drift from them.
 
 | Keys | What it does |
 |---|---|
+| `Alt+0` | Rating: none |
+| `Alt+1` | Rating: 1 star, kept in a .xmp file beside the picture |
+| `Alt+2` | Rating: 2 stars, kept in a .xmp file beside the picture |
+| `Alt+3` | Rating: 3 stars, kept in a .xmp file beside the picture |
+| `Alt+4` | Rating: 4 stars, kept in a .xmp file beside the picture |
+| `Alt+5` | Rating: 5 stars, kept in a .xmp file beside the picture |
+| `Alt+-` | Rating: rejected |
 | `1` | Fit to the window |
 | `2` | Fit to the width |
 | `3` | Fit to the height |
@@ -289,6 +296,7 @@ ships with, so it cannot drift from them.
 | Right click `New folder here`, Right click `New folder` | Make a new folder in the folder on screen and type its name (Ctrl+Shift+N) |
 | Right click `Rename` | Rename the file or folder that was right-clicked |
 | Right click `Change extensions...`, Right click `Change their extensions...` | Give the picked files new extensions, one for each extension they have |
+| Right click `Move the date taken...`, Right click `Move their dates taken...` | The date taken of the picked JPEG and TIFF pictures moved by an amount (a camera clock that was wrong) |
 | Right click `Copy to...`, Right click `Copy them to...` | Copy what is picked to a folder |
 | Right click `Move to...`, Right click `Move them to...` | Move what is picked to a folder |
 | Right click `To the recycle bin`, Right click `Them to the recycle bin` | Put what is picked in the recycle bin |

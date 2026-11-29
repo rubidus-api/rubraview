@@ -82,6 +82,7 @@ typedef struct rubraview_file_action {
     proven_u8str_view_t target_path;      /* where it went; empty for a recycle or a purge */
     size_t  playlist_index;   /* where it sat in the sequence, so undo can put it back there */
     uint32_t batch;           /* 1.23.0: not 0 for the files of one move, copy or bin of many; one undo takes them all */
+    bool sidecar;             /* RV-333: a picture's sidecar, gone with it: never keeps the picture from coming back */
 } rubraview_file_action_t;
 
 #define RUBRAVIEW_UNDO_CAPACITY 64

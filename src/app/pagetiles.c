@@ -236,7 +236,7 @@ void picker_thumbs_step(app_state_t *app) {
             t->texture = texture;
             t->state = texture ? 1 : 2;
             /* what the file is, for the details view's columns (owner, 2026-10-16) */
-            t->media = (rubraview_picker_media_t){ done.source_width, done.source_height, done.seconds };
+            t->media = (rubraview_picker_media_t){ .width = done.source_width, .height = done.source_height, .seconds = done.seconds };
             app->picker_thumbs_arrived = true;
         }
         rubraview_free(done.bgra);

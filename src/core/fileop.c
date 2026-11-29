@@ -2,6 +2,7 @@
    asked, the rest carried out; the rules as rubraman's (../rubraman, spec-04), the suffix as the owner's (_2). */
 #include "rubraview/fileop.h"
 #include "rubraview/path.h"
+#include "rubraview/xmpside.h"
 
 static char *dup_cstr(const char *s) { return rubraview_strdup(s ? s : ""); }
 
@@ -250,7 +251,7 @@ static bool discard(rubraview_fileop_t *op, const char *path) {
 
 static void put_file(rubraview_fileop_t *op, size_t i, bool overwrite) {
     rubraview_fileop_item_t *it = &op->items[i];
-    bool moving = op->kind == RUBRAVIEW_FILEOP_MOVE;
+    bool moving = op->kind == RUBRAVIEW_FILEOP_MOVE && !it->copies;
     bool same_vol = moving && op->fs.same_volume && op->fs.same_volume(op->fs.ctx, it->source, it->target);
     if (same_vol && !overwrite) {   /* a rename: atomic, never over a name */
         if (op->fs.rename(op->fs.ctx, it->source, it->target)) { it->state = RUBRAVIEW_FILEOP_DONE; it->did = RUBRAVIEW_FILEOP_DID_MOVE; }
@@ -292,6 +293,57 @@ static void put_file(rubraview_fileop_t *op, size_t i, bool overwrite) {
     }
 }
 
+/* ---- RV-333 (R389): a picture's sidecar goes with it ---- */
+
+typedef struct { rubraview_fileop_t *op; proven_u8str_view_t dir, name; bool found; } shared_ctx_t;
+
+static void shared_one(void *user, const char *name) {
+    shared_ctx_t *s = (shared_ctx_t *)user;
+    if (s->found || !rubraview_xmpside_shares(s->name, proven_u8str_view_from_cstr(name))) return;
+    for (size_t i = 0; i < s->op->count; ++i) {   /* one that goes too, or is to go, does not stay */
+        const rubraview_fileop_item_t *it = &s->op->items[i];
+        if (it->parent >= 0 || it->state == RUBRAVIEW_FILEOP_SKIPPED || it->state == RUBRAVIEW_FILEOP_FAILED) continue;
+        if (view_same(base_of(it->source), proven_u8str_view_from_cstr(name)) && view_same(dir_of(it->source), s->dir)) return;
+    }
+    s->found = true;
+}
+
+static void add_sidecars(rubraview_fileop_t *op, size_t i) {
+    if (op->items[i].parent >= 0 || op->items[i].is_dir || (op->items[i].did != RUBRAVIEW_FILEOP_DID_COPY && op->items[i].did != RUBRAVIEW_FILEOP_DID_MOVE)) return;
+    char from[4096], to[4096];
+    for (int whole = 0; whole < 2; ++whole) {
+        proven_u8str_view_t src = proven_u8str_view_from_cstr(op->items[i].source), dst = proven_u8str_view_from_cstr(op->items[i].target);
+        if (!rubraview_xmpside_carrier(src) || !rubraview_xmpside_carrier(dst)) return;
+        if (!rubraview_xmpside_name(src, whole, from, sizeof from) || !rubraview_xmpside_name(dst, whole, to, sizeof to)) continue;
+        rubraview_fileop_stat_t s = { 0 };
+        if (!op->fs.stat(op->fs.ctx, from, &s) || !s.exists || s.is_dir || s.is_link) continue;
+        bool asked = false;   /* the user's own choice: it is an item already */
+        for (size_t k = 0; k < op->count && !asked; ++k) asked = view_same(proven_u8str_view_from_cstr(op->items[k].source), proven_u8str_view_from_cstr(from));
+        if (asked) continue;
+        bool shared = false;
+        if (!whole && op->fs.list) {
+            shared_ctx_t c = { op, dir_of(op->items[i].source), base_of(op->items[i].source), false };
+            proven_u8str_view_t d = c.dir;
+            char *dir = rubraview_strndup_view(d);
+            shared = !dir || !op->fs.list(op->fs.ctx, dir, shared_one, &c) || c.found;   /* not known: it stays, a copy goes */
+            rubraview_free(dir);
+        }
+        rubraview_xmpside_travel_t t = rubraview_xmpside_travels(op->kind == RUBRAVIEW_FILEOP_MOVE ? RUBRAVIEW_XMPSIDE_MOVE : RUBRAVIEW_XMPSIDE_COPY, shared);
+        bool over = op->items[i].overwrote;
+        ptrdiff_t at = push(op, dup_cstr(from), dup_cstr(to), (int32_t)i, false);
+        if (at < 0) return;
+        rubraview_fileop_item_t *it = &op->items[at];
+        it->prepared = it->sidecar = true;
+        it->size = s.size;
+        it->copies = t == RUBRAVIEW_XMPSIDE_COPIED;
+        rubraview_fileop_stat_t there = { 0 };
+        if (op->fs.stat(op->fs.ctx, to, &there) && there.exists) {   /* nothing asked: it does as its picture did */
+            if (over && !there.is_dir && !there.is_link) it->answer = RUBRAVIEW_FILEOP_ANSWER_OVERWRITE;
+            else fail(it, "a sidecar of that name is there: it was left");
+        }
+    }
+}
+
 static void execute(rubraview_fileop_t *op, size_t i) {
     rubraview_fileop_item_t *it = &op->items[i];
     if (it->parent >= 0) {
@@ -322,6 +374,7 @@ static void execute(rubraview_fileop_t *op, size_t i) {
     if (a == RUBRAVIEW_FILEOP_ANSWER_NONE) {   /* a name taken since the check: asked, as any */
         rubraview_fileop_stat_t t = { 0 };
         if (!it->expanded && op->fs.stat(op->fs.ctx, it->target, &t) && t.exists) {
+            if (it->sidecar) { fail(it, "a sidecar of that name is there: it was left"); return; }
             if (!(it->is_dir && t.is_dir)) { it->kind_differs = it->is_dir != t.is_dir; it->state = RUBRAVIEW_FILEOP_PARKED; return; }
         }
     }
@@ -344,6 +397,8 @@ static void execute(rubraview_fileop_t *op, size_t i) {
         return;
     }
     put_file(op, i, a == RUBRAVIEW_FILEOP_ANSWER_OVERWRITE);
+    it = &op->items[i];
+    if (it->sidecar && it->state == RUBRAVIEW_FILEOP_PARKED) fail(it, "a sidecar of that name is there: it was left");
 }
 
 /* A move's source folders that are empty now, deepest first. */
@@ -363,6 +418,7 @@ bool rubraview_fileop_step(rubraview_fileop_t *op, size_t max) {
         if (!op->items[i].prepared) prepare_one(op, i);
         if (op->items[i].state != RUBRAVIEW_FILEOP_PENDING) continue;
         execute(op, i);
+        if (op->items[i].state == RUBRAVIEW_FILEOP_DONE) add_sidecars(op, i);
         n++;
     }
     bool left = false;

@@ -172,6 +172,7 @@ static const struct { const char *action; int category; } MENUCAT_OF[] = {
     { "undo", RUBRAVIEW_MENUCAT_FILES }, { "toggle_classify", RUBRAVIEW_MENUCAT_FILES }, { "delete_file", RUBRAVIEW_MENUCAT_FILES },
     { "rename_file", RUBRAVIEW_MENUCAT_FILES }, { "reveal_in_explorer", RUBRAVIEW_MENUCAT_FILES }, { "file_properties", RUBRAVIEW_MENUCAT_FILES },
     { "explorer_menu", RUBRAVIEW_MENUCAT_FILES }, { "explorer_apps", RUBRAVIEW_MENUCAT_FILES }, { "explorer_menu_classic", RUBRAVIEW_MENUCAT_FILES },
+    { "rate_reject", RUBRAVIEW_MENUCAT_FILES },
     { "list_copy_path", RUBRAVIEW_MENUCAT_FILES }, { "list_delete_file", RUBRAVIEW_MENUCAT_FILES }, { "list_reveal", RUBRAVIEW_MENUCAT_FILES },
     { "toggle_first_page_alone", RUBRAVIEW_MENUCAT_VIEW }, { "toggle_info", RUBRAVIEW_MENUCAT_FILES } /* R355 */, { "toggle_fullscreen", RUBRAVIEW_MENUCAT_VIEW },
     { "toggle_miniplayer", RUBRAVIEW_MENUCAT_PLAY }, { "next_audio_track", RUBRAVIEW_MENUCAT_PLAY }, { "toggle_shuffle", RUBRAVIEW_MENUCAT_PLAY },
@@ -186,7 +187,7 @@ static const struct { const char *action; int category; } MENUCAT_OF[] = {
 };
 static const struct { const char *prefix; int category; } MENUCAT_PREFIX[] = {
     { "picker_extract", RUBRAVIEW_MENUCAT_ARCHIVES }, { "picker_compress", RUBRAVIEW_MENUCAT_ARCHIVES },
-    { "picker_", RUBRAVIEW_MENUCAT_FILES }, { "subtitle_", RUBRAVIEW_MENUCAT_SUBTITLES }, { "media_", RUBRAVIEW_MENUCAT_PLAY },
+    { "rate_", RUBRAVIEW_MENUCAT_FILES }, { "picker_", RUBRAVIEW_MENUCAT_FILES }, { "subtitle_", RUBRAVIEW_MENUCAT_SUBTITLES }, { "media_", RUBRAVIEW_MENUCAT_PLAY },
     { "music_lyrics_", RUBRAVIEW_MENUCAT_PLAY },   /* RV-323: a song's words found, edited, uploaded */
     { "layout_", RUBRAVIEW_MENUCAT_VIEW }, { "text_", RUBRAVIEW_MENUCAT_VIEW }, { "zoom_", RUBRAVIEW_MENUCAT_VIEW }, { "fit_", RUBRAVIEW_MENUCAT_VIEW },
     { "rotate_", RUBRAVIEW_MENUCAT_VIEW }, { "flip_", RUBRAVIEW_MENUCAT_VIEW },

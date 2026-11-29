@@ -3,6 +3,7 @@
  * settings) and the lists' sorting, taken out of settingswin.c as they were.
  */
 #include "app.h"
+#include "rubraview/xmpside.h"
 #include "rubraview/keyboard.h"
 #include "settingslook.h"
 
@@ -364,6 +365,19 @@ void chooser_open_picker_view(app_state_t *app, double x, double y, double above
         bool every = picker_every_file(app);
         chooser_word(c, 2.0, "{}  {}", PROVEN_ARG(!every ? "\xE2\x98\x91" : "\xE2\x98\x90"), PROVEN_ARG(T("Viewer's files")));
         chooser_word(c, 3.0, "{}  {}", PROVEN_ARG(every ? "\xE2\x98\x91" : "\xE2\x98\x90"), PROVEN_ARG(T("Every file")));
+    }
+    if (!app->picker_in_book && !rubraview_picker_is_places(app->picker_dir)) {   /* RV-333: by rating */
+        int32_t min = 0;
+        proven_u8str_view_t rest;
+        bool on = rubraview_rating_filter(cstr(app->picker_filter), &min, &rest);
+        chooser_word(c, 10.0, "{}  {}", PROVEN_ARG(!on ? "\xE2\x98\x91" : "\xE2\x98\x90"), PROVEN_ARG(T("Any rating")));
+        for (int32_t r = 5; r >= 1; --r) {
+            char stars[32];
+            rating_text(stars, sizeof stars, r);
+            chooser_word(c, 10.0 + r, "{}  {}{}", PROVEN_ARG(on && min == r ? "\xE2\x98\x91" : "\xE2\x98\x90"), PROVEN_ARG(stars), PROVEN_ARG(r < 5 ? T(" or more") : ""));
+        }
+        chooser_word(c, 16.0, "{}  {}", PROVEN_ARG(on && min == 0 ? "\xE2\x98\x91" : "\xE2\x98\x90"), PROVEN_ARG(T("Not rated")));
+        chooser_word(c, 17.0, "{}  {}", PROVEN_ARG(on && min < 0 ? "\xE2\x98\x91" : "\xE2\x98\x90"), PROVEN_ARG(T("Rejected")));
     }
     c->current = details ? 1 : 0;
     chooser_show(app, CHOOSE_IN_MAIN, x, y, above_y);
@@ -776,6 +790,19 @@ static void chooser_pick(app_state_t *app, int32_t index) {
             else if (val == 1 && !picker_details(app)) picker_button(app, PICKER_BTN_VIEW);
             else if (val == 2 && picker_every_file(app)) picker_toggle_every_file(app);
             else if (val == 3 && !picker_every_file(app)) picker_toggle_every_file(app);
+            else if (val >= 10) {   /* RV-333: the rating's part of the filter, the name's kept */
+                int32_t min;
+                proven_u8str_view_t rest;
+                char old[sizeof(app->picker_filter)], now[sizeof(app->picker_filter)];
+                proven_sys_mem_copy(old, app->picker_filter, sizeof old);
+                (void)rubraview_rating_filter(cstr(old), &min, &rest);
+                int k = val == 10 ? rubraview_fmt(now, sizeof now, "{}", PROVEN_ARG(rest))
+                      : val == 17 ? rubraview_fmt(now, sizeof now, "\xE2\x98\x85\xE2\x9C\x95 {}", PROVEN_ARG(rest))
+                      : val == 16 ? rubraview_fmt(now, sizeof now, "\xE2\x98\x85" "0 {}", PROVEN_ARG(rest))
+                                  : rubraview_fmt(now, sizeof now, "\xE2\x98\x85{}+ {}", PROVEN_ARG(val - 10), PROVEN_ARG(rest));
+                while (k > 0 && (size_t)k < sizeof now && now[k - 1] == ' ') now[--k] = '\0';
+                if (k >= 0 && (size_t)k < sizeof now) picker_filter_set(app, cstr(now));
+            }
             break;
         }
         case CHOOSE_LISTEXT: {   /* stays open: the next box is a click away */

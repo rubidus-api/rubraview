@@ -434,6 +434,7 @@ bool edit_denies(proven_u8str_view_t action) {
         "rename_file", "delete_file", "purge_file", "copy_to_folder", "move_to_folder", "copy_to_other_folder",
         "move_to_other_folder", "convert_archive", "toggle_miniplayer", "toggle_subtitle_window", "toggle_subtitles",
         "next_audio_track", "next_subtitle_track", "toggle_classify", "send_file", "folder_card", "copy_to_default", "move_to_default",
+        "rate_0", "rate_1", "rate_2", "rate_3", "rate_4", "rate_5", "rate_reject",
     };
     for (size_t i = 0; i < sizeof(NO) / sizeof(NO[0]); ++i) if (proven_u8str_view_eq(action, proven_u8str_view_from_cstr(NO[i]))) return true;
     static const char *const PREFIX[] = { "media_", "anim_", "subpage_", "text_", "zoom_strip" };
@@ -467,6 +468,7 @@ static bool edit_turn(app_state_t *app, int dir, bool to_end) {
 }
 
 void handle_action(app_state_t *app, proven_u8str_view_t action) {
+    int32_t rate = 0;   /* RV-333 */
     if (action.size > 0) app_log(app, "action", action);   /* RV-256 */
     if (text_action(app, action)) return;   /* RFC-0005 */
     if (action.size == 0) return;
@@ -811,6 +813,9 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
             list_delete_row(app, row, owner);
         }
         app->files_dirty = true;
+    } else if (rating_of_action(action, &rate)) {
+        if (app->picker_open) rating_set_picked(app, rate);
+        else rating_set(app, rate);   /* RV-333 */
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("file_properties"))) {
         props_action(app);   /* RV-281: Rubraview's own properties window (Alt+Enter, ☰) */
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("explorer_apps"))) {
@@ -1017,6 +1022,7 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
             }
             else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_rename"))) rename_picker_begin(app, at);
             else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_change_ext"))) picker_button(app, PICKER_BTN_EXTENSION);   /* 1.24.0: off the bottom */
+            else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_shift_dates"))) exif_type_begin(app, EXIF_TYPE_SHIFT, PROVEN_LIT(""), PROVEN_LIT(""));   /* RV-336 */
             else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_favorite"))) {   /* 1.24.0: a file or a folder in or out of the favourites */
                 if (at < app->picker_listing.count) { (void)favorite_toggle_path(app, app->picker_listing.entries[at].path); if (app->favwin.open) favwin_build(app); }
             }
@@ -1380,6 +1386,12 @@ static bool picker_handle_key_in(app_state_t *app, rubraview_key_combo_t combo) 
     if ((combo.modifiers & RUBRAVIEW_MOD_CTRL) && key_is(combo, "Z")) {   /* 1.23.0: what was done here, back */
         if (!dragout_undo(app)) triage_undo(app);   /* RV-223: a move out of the archive shown, first */
         return true;
+    }
+    {   /* RV-333: the rating keys, as they are bound for a picture */
+        rubraview_key_combo_t c = combo;
+        proven_u8str_view_t act = rubraview_keymap_find_action(&app->keymap, PROVEN_LIT("image"), c);
+        int32_t rate;
+        if (rating_of_action(act, &rate)) { rating_set_picked(app, rate); return true; }
     }
     if (combo.modifiers & RUBRAVIEW_MOD_ALT) {   /* 1.24.0: back, forward and up through the folders, as Explorer */
         if (key_is(combo, "Left"))  { picker_history_go(app, false); return true; }

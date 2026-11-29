@@ -442,9 +442,10 @@ static bool pw_pump(jp_win_t *w) {
 
 /* The words the viewer says at the end, said here too (its items counted as job_ended counts them). */
 static void pw_summary(jp_win_t *w) {
-    size_t done = 0, replaced = 0, same = 0;
+    size_t done = 0, replaced = 0, same = 0, side_failed = 0, side_skipped = 0;
     for (size_t i = 0; i < J.op.count; ++i) {
         const rubraview_fileop_item_t *it = &J.op.items[i];
+        if (it->sidecar) { if (it->state == RUBRAVIEW_FILEOP_FAILED) side_failed++; else if (it->state == RUBRAVIEW_FILEOP_SKIPPED) side_skipped++; continue; }   /* RV-333: counted with its picture */
         if (it->did == RUBRAVIEW_FILEOP_DID_COPY || it->did == RUBRAVIEW_FILEOP_DID_MOVE) done++;
         else if (it->did == RUBRAVIEW_FILEOP_DID_RECYCLE_SOURCE || it->did == RUBRAVIEW_FILEOP_DID_DELETE_SOURCE) same++;
         if (it->overwrote) replaced++;
@@ -452,7 +453,7 @@ static void pw_summary(jp_win_t *w) {
     (void)rubraview_fmt(w->summary, sizeof w->summary,
                         w->moving ? T("{} moved, {} replaced, {} the same, {} left, {} could not be  (Ctrl+Z takes it back)")
                                   : T("{} copied, {} replaced, {} the same, {} left, {} could not be  (Ctrl+Z takes it back)"),
-                        PROVEN_ARG(done), PROVEN_ARG(replaced), PROVEN_ARG(same), PROVEN_ARG(J.op.skipped), PROVEN_ARG(J.op.failed));
+                        PROVEN_ARG(done), PROVEN_ARG(replaced), PROVEN_ARG(same), PROVEN_ARG(J.op.skipped - side_skipped), PROVEN_ARG(J.op.failed - side_failed));
     w->dirty = true;
 }
 

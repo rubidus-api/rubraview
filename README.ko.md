@@ -1,4 +1,4 @@
-**한국어** | [English](README.md) — **Rubraview v1.65.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.65.0/rubraview-v1.65.0.zip) · [설치 파일 MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.65.0/rubraview-v1.65.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.65.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE만](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
+**한국어** | [English](README.md) — **Rubraview v1.66.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.66.0/rubraview-v1.66.0.zip) · [설치 파일 MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.66.0/rubraview-v1.66.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.66.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE만](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
 
 # Rubraview
 
@@ -143,6 +143,13 @@
 
 | 키 | 하는 일 |
 |---|---|
+| `Alt+0` | 별점 없음 |
+| `Alt+1` | 별점 1개(사진 옆 .xmp 파일에 적음) |
+| `Alt+2` | 별점 2개(사진 옆 .xmp 파일에 적음) |
+| `Alt+3` | 별점 3개(사진 옆 .xmp 파일에 적음) |
+| `Alt+4` | 별점 4개(사진 옆 .xmp 파일에 적음) |
+| `Alt+5` | 별점 5개(사진 옆 .xmp 파일에 적음) |
+| `Alt+-` | 별점: 제외(거부) |
 | `1` | 창에 맞춤 |
 | `2` | 너비에 맞춤 |
 | `3` | 높이에 맞춤 |
@@ -288,6 +295,7 @@
 | 오른쪽 클릭 `New folder here`, 오른쪽 클릭 `New folder` | 지금 폴더에 새 폴더를 만들고 이름 입력 (Ctrl+Shift+N) |
 | 오른쪽 클릭 `Rename` | 우클릭한 파일이나 폴더의 이름 바꾸기 |
 | 오른쪽 클릭 `Change extensions...`, 오른쪽 클릭 `Change their extensions...` | 고른 파일들의 확장자를, 지금 확장자마다 따로 바꾸기 |
+| 오른쪽 클릭 `Move the date taken...`, 오른쪽 클릭 `Move their dates taken...` | 고른 JPEG·TIFF 사진의 촬영 시각을 입력한 만큼 옮기기(카메라 시계가 틀렸을 때) |
 | 오른쪽 클릭 `Copy to...`, 오른쪽 클릭 `Copy them to...` | 고른 것을 폴더로 복사 |
 | 오른쪽 클릭 `Move to...`, 오른쪽 클릭 `Move them to...` | 고른 것을 폴더로 이동 |
 | 오른쪽 클릭 `To the recycle bin`, 오른쪽 클릭 `Them to the recycle bin` | 고른 것을 휴지통으로 |

@@ -291,6 +291,11 @@ void update_window_title(app_state_t *app) {
                          PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)name.size)), PROVEN_ARG(song ? " \xE2\x80\x94 " : ""), PROVEN_ARG(song ? app->station_title : ""),
                          PROVEN_ARG((int)page + 1), PROVEN_ARG((size_t)(page_count(app))));
         used = n > 0 ? ((size_t)n < sizeof(title) ? (size_t)n : sizeof(title) - 1) : 0;
+        char stars[32];   /* RV-333 */
+        if (rating_text(stars, sizeof stars, rating_of(current_file_path(app))) > 0) {
+            n = rubraview_fmt(title + used, sizeof(title) - used, "{} ", PROVEN_ARG(stars));
+            if (n > 0) used += (size_t)n < sizeof(title) - used ? (size_t)n : sizeof(title) - used - 1;
+        }
         if (app->media && page == app->media_page) {
             /* A video shows where it is, to the millisecond — which is
                also how a frame step can be checked from outside. */

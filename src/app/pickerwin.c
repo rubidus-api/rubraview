@@ -3,6 +3,7 @@
  * (RV-163, D-197: moved from main.c as it was).
  */
 #include "app.h"
+#include "rubraview/xmpside.h"
 #include "rubraview/archive_job.h"
 
 /* ---- Metro file picker (§3.15.2) ---- */
@@ -516,10 +517,12 @@ void picker_filter_set(app_state_t *app, proven_u8str_view_t text) {
     }
     proven_u8str_view_t part = { .ptr = (const proven_byte_t *)app->picker_filter, .size = keep };
     size_t k = 0;
+    int32_t stars = 0;
+    bool rated = rubraview_rating_filter(part, &stars, &part);   /* RV-333: by rating, a part of the name after it */
     for (size_t i = 0; i < n; ++i) {
         const rubraview_fs_entry_t *e = &app->picker_full.entries[i];
         bool up = e->is_directory && proven_u8str_view_eq(e->name, PROVEN_LIT(".."));
-        if (!up && !name_holds(e->name, part)) continue;
+        if (!up && ((part.size > 0 && !name_holds(e->name, part)) || (rated && (e->is_directory || !rubraview_xmpside_carrier(e->name) || !rubraview_rating_passes(rating_of(e->path), stars))))) continue;
         app->picker_filtered[k] = *e;
         app->picker_filtered_selected[k] = app->picker_full_selected ? app->picker_full_selected[i] : false;
         app->picker_map[k] = i;

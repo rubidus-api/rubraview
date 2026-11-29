@@ -21,14 +21,16 @@ To work as you expect, Rubraview keeps a few plain-text files on your device. Th
 - **Favorites** (`favorites.ini`): the files and folders you mark as favorites.
 - **Media facts** (`media-facts.txt`): the size and length of pictures, videos and music in folders and lists you have looked at, with their paths, so they need not be read again. It is not written while the recent-files list is turned off, and nothing from folders kept out of it goes in.
 - **Lists** (`.rvlist`, `.m3u8`): saved only when you save a list yourself, at the place you choose.
+- **Ratings** (`.xmp`): a rating you give a picture, in a file beside that picture. It stays until you delete it.
+- **Date and position backups**: when you change or clear a picture's date taken or position, the picture as it was, location included, is copied to `%LOCALAPPDATA%\Rubraview\backup` (also when Rubraview runs as a portable program), so that Undo can put it back. A copy older than 24 hours is deleted the next time Rubraview starts or makes such a change; you can delete the folder yourself at any time.
 
-These files are kept in your user profile's application data folder or, if you run Rubraview as a portable program, in its own folder. Uninstalling Rubraview or deleting these files removes this information.
+The settings, history, favorites and media facts are kept in your user profile's application data folder or, if you run Rubraview as a portable program, in its own folder. Uninstalling the MSI version leaves them there; deleting these files removes this information.
 
 Rubraview may write short-lived working files to Windows' temporary folder, for example when Explorer passes it a long selection of files. Thumbnails are kept in memory only.
 
 ## Your files and their metadata
 
-Rubraview reads the pictures, videos, subtitles and archives you open, including metadata in them such as EXIF data, camera details and GPS location. It shows this only on your screen and never sends it anywhere. When you export or convert a picture, you can choose to remove location and other personal metadata from the copy.
+Rubraview reads the pictures, videos, subtitles and archives you open, including metadata in them such as EXIF data, camera details and GPS location. It shows this only on your screen and never sends it anywhere. When you export or convert a picture, you can choose to remove location and other personal metadata from the copy. You can also change or clear the date taken and the position in a JPEG or TIFF itself (see the backups above).
 
 Passwords you enter for encrypted archives are kept in memory only while the archive is open. They are never written to disk.
 

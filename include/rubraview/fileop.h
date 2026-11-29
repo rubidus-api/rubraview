@@ -113,7 +113,9 @@ typedef struct rubraview_fileop_item {
     bool  kind_differs;         /* a file where a folder is, or the reverse: only skip or keep both */
     bool  expanded;             /* a folder made at the destination, its entries items of their own */
     bool  prepared;
-    int32_t parent;             /* the merged folder it came from, or -1 */
+    int32_t parent;             /* the merged folder it came from, or -1 (a sidecar: its picture) */
+    bool sidecar;               /* RV-333: a picture's sidecar, added when the picture was done */
+    bool copies;                /* RV-333: copied in a move too: another picture of its stem stays */
     const char *why;            /* a failure's reason, a static English text */
 } rubraview_fileop_item_t;
 

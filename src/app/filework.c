@@ -4,6 +4,7 @@
  */
 #include "app.h"
 #include "rubraview/archive_job.h"
+#include "rubraview/xmpside.h"
 
 /* ---- triage: delete, rename, curate (§3.18) ---- */
 
@@ -83,7 +84,9 @@ void triage_delete(app_state_t *app, bool permanent) {
         .op = gone ? RUBRAVIEW_FILE_OP_PURGE : RUBRAVIEW_FILE_OP_RECYCLE,
         .source_path = path,
         .playlist_index = (size_t)page,
+        .batch = ++app->undo_batch,
     });
+    sidecar_removed(app, path, permanent, app->undo_batch);   /* RV-333 */
 
     osd_say(app, gone ? (permanent ? TU8("deleted permanently") : TU8("deleted for good: there is no Recycle Bin there")) : TU8("moved to the recycle bin"));
     reopen_after_removal(app, (size_t)page);
@@ -116,7 +119,10 @@ void triage_curate(app_state_t *app, int32_t digit) {
         .source_path = path,
         .target_path = target,
         .playlist_index = (size_t)page,
+        .batch = ++app->undo_batch,
     });
+    if (moving) sidecar_moved(app, path, target, app->undo_batch);
+    else sidecar_copied(app, path, target, app->undo_batch);   /* RV-333 */
 
     osd_say(app, moving ? TU8("moved") : TU8("copied"));
 
@@ -230,19 +236,20 @@ void triage_undo(app_state_t *app) {
                 break;
             case RUBRAVIEW_FILE_OP_RECYCLE:
                 ok = rubraview_pal_fs_restore_last_recycled(action.source_path);
-                if (!ok) osd_say(app, TU8("Windows keeps the recycle bin's undo to itself — restore it from there"));
+                if (!ok && !action.sidecar) osd_say(app, TU8("Windows keeps the recycle bin's undo to itself — restore it from there"));
                 break;
             default:
                 break;
         }
-        if (!ok) {
+        if (!ok && action.sidecar) app_log(app, "file", TU8("a picture's .xmp file could not be put back: it is where it was"));
+        else if (!ok) {
             if (undone > 0) break;
             if (action.op == RUBRAVIEW_FILE_OP_COPY) osd_say(app, TU8("could not take the copy back"));
             else if (action.op == RUBRAVIEW_FILE_OP_MOVE || action.op == RUBRAVIEW_FILE_OP_RENAME) osd_say(app, TU8("could not move it back"));   /* RV-329: never silent */
             return;
         }
         rubraview_undo_commit(&app->undo);
-        undone++;
+        if (!action.sidecar) undone++;
         rubraview_file_action_t next = {0};
         if (!rubraview_undo_same_batch(&app->undo, action.batch) ||
             rubraview_undo_peek(&app->undo, &next) != RUBRAVIEW_UNDO_AVAILABLE) break;
@@ -294,6 +301,7 @@ void rename_end(app_state_t *app) {
     app->rename_is_ffmpeg = false;
     app->rename_is_address = false;
     app->rename_is_lyrics = false;
+    app->rename_is_exif = false;
     app->rename_is_mark = false;
     app->batch_typing = 0;
     app->rename_is_apply = false;
@@ -645,6 +653,7 @@ void rename_extension_apply(app_state_t *app) {
         rubraview_undo_push(&app->undo, (rubraview_file_action_t){
             .op = RUBRAVIEW_FILE_OP_RENAME, .source_path = app_keep(app, entry->path), .target_path = target, .batch = batch,
         });
+        sidecar_moved(app, entry->path, target, batch);   /* RV-333 */
         done++;
     }
     rename_end(app);
@@ -702,8 +711,9 @@ void rename_picker_commit(app_state_t *app) {
         return;
     }
     rubraview_undo_push(&app->undo, (rubraview_file_action_t){
-        .op = RUBRAVIEW_FILE_OP_RENAME, .source_path = source, .target_path = target,
+        .op = RUBRAVIEW_FILE_OP_RENAME, .source_path = source, .target_path = target, .batch = ++app->undo_batch,
     });
+    sidecar_moved(app, source, target, app->undo_batch);   /* RV-333 */
     osd_say(app, TU8("renamed"));
     picker_navigate(app, app->picker_dir);   /* the name on screen has changed */
 }
@@ -718,6 +728,7 @@ void rename_commit(app_state_t *app) {
     if (app->rename_is_ffmpeg) { ffmpeg_typed(app); return; }   /* RFC-0009 D */
     if (app->rename_is_address) { address_typed(app); return; }   /* RV-158 */
     if (app->rename_is_lyrics) { lyricsnet_typed(app); return; }   /* RV-323 */
+    if (app->rename_is_exif) { exif_typed(app); return; }   /* RV-336 */
     if (app->batch_typing) { batch_typed(app); return; }
     if (app->rename_is_apply) { apply_all_typed(app); return; }
     if (app->rename_is_mark) { edit_mark_typed(app); return; }   /* RV-324 */
@@ -783,7 +794,9 @@ void rename_commit(app_state_t *app) {
         .source_path = app_keep(app, path),
         .target_path = target,
         .playlist_index = page >= 0 ? (size_t)page : 0,
+        .batch = ++app->undo_batch,
     });
+    sidecar_moved(app, path, target, app->undo_batch);   /* RV-333 */
 
     osd_say(app, TU8("renamed"));
     if (elsewhere) reopen_on_path(app, on_screen, (size_t)(current_page_index(app) >= 0 ? current_page_index(app) : 0));
@@ -1432,7 +1445,9 @@ static void classify_run(app_state_t *app, bool moving) {
                 ok = target.size > 0 && (moving ? rubraview_pal_fs_move(path, target) : rubraview_pal_fs_copy(path, target));
                 if (ok) rubraview_undo_push(&app->undo, (rubraview_file_action_t){
                     .op = moving ? RUBRAVIEW_FILE_OP_MOVE : RUBRAVIEW_FILE_OP_COPY,
-                    .source_path = path, .target_path = target, .playlist_index = 0 });
+                    .source_path = path, .target_path = target, .playlist_index = 0, .batch = ++app->undo_batch });
+                if (ok && moving) sidecar_moved(app, path, target, app->undo_batch);   /* RV-333 */
+                else if (ok) sidecar_copied(app, path, target, app->undo_batch);
             }
         }
         if (ok) { rubraview_classify_remove_at(c, i); ++done; }

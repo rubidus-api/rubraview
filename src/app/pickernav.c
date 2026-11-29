@@ -94,6 +94,8 @@ static void picker_apply_sort(app_state_t *app) {
                 if (media[i].seconds <= 0.0 && seconds > 0.0) media[i].seconds = seconds;
                 if ((media[i].width <= 0 || media[i].height <= 0) && w > 0 && h > 0) { media[i].width = w; media[i].height = h; }
             }
+            for (size_t i = 0; i < n && choice - 1 == RUBRAVIEW_PICKER_SORT_RATING; ++i)   /* RV-333 */
+                if (!app->picker_listing.entries[i].is_directory) media[i].rating = rating_of(app->picker_listing.entries[i].path);
             rubraview_picker_sort_order_ex(&app->picker_listing, media, (rubraview_picker_sort_key_t)(choice - 1), desc, folders_first, order);
         }
         size_t focus = app->picker.focus;
@@ -767,6 +769,7 @@ void picker_recycle(app_state_t *app) {
             .target_path = app_keep(app, entries[i].path),
             .batch = batch,
         });
+        sidecar_removed(app, entries[i].path, false, batch);   /* RV-333 */
         done++;
     }
     char line[96];

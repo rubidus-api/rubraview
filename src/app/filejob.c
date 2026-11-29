@@ -9,6 +9,7 @@
    whose process goes away without its end is said and forgotten. The viewer keeps the clashes window (clashui) for
    an extraction's and an archive's questions, which run here still. */
 #include "app.h"
+#include "rubraview/xmpside.h"
 #include "clashui.h"
 #include "rubraview/fileop.h"
 #include "rubraview/jobwire.h"
@@ -253,7 +254,7 @@ bool filejob_start_viewer(app_state_t *app, proven_u8str_view_t dir, proven_u8st
 
 static void job_ended(app_state_t *app, fj_job_t *job) {
     uint32_t batch = ++app->undo_batch;
-    size_t done = 0, replaced = 0, replaced_for_good = 0, same = 0;
+    size_t done = 0, replaced = 0, replaced_for_good = 0, same = 0, skipped = job->end.skipped, failed = job->end.failed;
     bool *moved = NULL;
     size_t top = 0;
     for (size_t i = 0; i < job->nitems; ++i) if (job->items[i].parent < 0) top++;
@@ -262,18 +263,23 @@ static void job_ended(app_state_t *app, fj_job_t *job) {
     for (size_t i = 0; i < job->nitems; ++i) {
         const fj_item_t *it = &job->items[i];
         bool is_top = it->parent < 0;
+        /* RV-333: under a file that was copied or moved, only its sidecar can be: counted with it */
+        const fj_item_t *over = !is_top && (size_t)it->parent < job->nitems ? &job->items[it->parent] : NULL;
+        bool side = over && over->parent < 0 && rubraview_xmpside_carrier(cstr(over->source)) && rubraview_xmpside_of(rubraview_path_basename(cstr(it->source)), rubraview_path_basename(cstr(over->source)));
+        if (side && it->state == RUBRAVIEW_FILEOP_FAILED && failed) failed--;
+        if (side && it->state == RUBRAVIEW_FILEOP_SKIPPED && skipped) skipped--;
         if (it->did == RUBRAVIEW_FILEOP_DID_COPY || it->did == RUBRAVIEW_FILEOP_DID_MOVE || it->did == RUBRAVIEW_FILEOP_DID_MAKE_DIR) {
             rubraview_undo_push(&app->undo, (rubraview_file_action_t){
                 .op = it->did == RUBRAVIEW_FILEOP_DID_MOVE ? RUBRAVIEW_FILE_OP_MOVE : RUBRAVIEW_FILE_OP_COPY,
                 .source_path = app_keep(app, cstr(it->source)), .target_path = app_keep(app, cstr(it->target)), .batch = batch });
-            if (it->did != RUBRAVIEW_FILEOP_DID_MAKE_DIR) done++;
+            if (it->did != RUBRAVIEW_FILEOP_DID_MAKE_DIR && !side) done++;
         } else if (it->did == RUBRAVIEW_FILEOP_DID_DELETE_SOURCE) {   /* RV-313: gone for good: no undo */
             same++;
         } else if (it->did == RUBRAVIEW_FILEOP_DID_RECYCLE_SOURCE) {
             rubraview_undo_push(&app->undo, (rubraview_file_action_t){ .op = RUBRAVIEW_FILE_OP_RECYCLE, .source_path = app_keep(app, cstr(it->source)), .batch = batch });
             same++;
         }
-        if (it->overwrote) { replaced++; if (it->gone_for_good) replaced_for_good++; }
+        if (it->overwrote && !side) { replaced++; if (it->gone_for_good) replaced_for_good++; }
         bool why = it->why && it->why[0];
         if (it->state == RUBRAVIEW_FILEOP_FAILED || (why && it->did == RUBRAVIEW_FILEOP_DID_COPY && job->moving)) {
             char line[700];
@@ -304,11 +310,11 @@ static void job_ended(app_state_t *app, fj_job_t *job) {
         rubraview_free(out);
     }
     rubraview_free(moved);
-    if (job->from_cut && moving && done > 0) { dragout_clip_pasted(app); if (job->end.failed == 0) rubraview_pal_clipboard_clear(app->window); }
+    if (job->from_cut && moving && done > 0) { dragout_clip_pasted(app); if (failed == 0) rubraview_pal_clipboard_clear(app->window); }
     char line[260];
     int w = rubraview_fmt(line, sizeof line, moving ? T("{} moved, {} replaced, {} the same, {} left, {} could not be  (Ctrl+Z takes it back)")
                                                    : T("{} copied, {} replaced, {} the same, {} left, {} could not be  (Ctrl+Z takes it back)"),
-                          PROVEN_ARG(done), PROVEN_ARG(replaced), PROVEN_ARG(same), PROVEN_ARG(job->end.skipped), PROVEN_ARG(job->end.failed));
+                          PROVEN_ARG(done), PROVEN_ARG(replaced), PROVEN_ARG(same), PROVEN_ARG(skipped), PROVEN_ARG(failed));
     if (w > 0) {   /* RV-305: said here only for the file on screen, whose job shows no window */
         proven_u8str_view_t said_line = { .ptr = (const proven_byte_t *)line, .size = (size_t)w < sizeof line ? (size_t)w : sizeof line - 1 };
         if (job->viewer_page >= 0) osd_say(app, said_line);

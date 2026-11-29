@@ -948,6 +948,7 @@ int32_t card_kind_now(const app_state_t *app) {
     if (app->rename_is_password) return CARD_PASSWORD;
     if (app->rename_is_address) return CARD_ADDRESS;
     if (app->rename_is_lyrics) return CARD_LYRICS;   /* RV-323 */
+    if (app->rename_is_exif) return CARD_EXIF;   /* RV-336 */
     if (app->rename_is_apply) return CARD_COPIES;
     if (app->rename_is_mark) return CARD_VALUE;   /* RV-324 */
     if (app->rename_is_number) return app->number_target == NUMBER_VOLUME ? CARD_VOLUME : CARD_DELAY;   /* RV-267 */
@@ -1095,6 +1096,9 @@ static void rename_card_words(const app_state_t *app, char *title, size_t capaci
     }
     else if (app->rename_is_address) { t = T("Add a station"); *hint = T("Its address, then a space and its title if you like"); }
     else if (app->rename_is_lyrics) { t = T("Find lyrics online"); *hint = T("The artist and the title, or any words of it  ·  Enter looks at LRCLIB  ·  Esc leaves it"); }
+    else if (app->rename_is_exif && exif_type_target() == EXIF_TYPE_PLACE) { t = T("Position"); *hint = T("Latitude, longitude and, if you like, metres: 37.5665, 126.9780, 38  ·  Enter writes it  ·  Esc leaves it"); }
+    else if (app->rename_is_exif && exif_type_target() == EXIF_TYPE_SHIFT) { t = T("Move the dates taken"); *hint = T("By how much: +1h, -9h30m, +2d  ·  Enter writes it into each  ·  Esc leaves them"); }
+    else if (app->rename_is_exif) { t = T("Date taken"); *hint = T("2024-05-01 13:22:07, or moved by +1h, -9h30m, +2d  ·  Enter writes it  ·  Esc leaves it"); }
     else if (app->rename_is_apply) { t = T("Name of the copies"); *hint = T("* is the picture's own name: *_edit, edited_*"); }
     else if (app->rename_is_mark) { t = T("Words on the picture"); *hint = T("// breaks the line  ·  Enter keeps them  ·  Esc leaves them"); }
     else if (app->rename_is_number && app->number_target == NUMBER_VOLUME) { t = T("Volume"); *hint = T("A percent, 0 to 100  ·  Enter keeps it  ·  Esc leaves it"); }
