@@ -1,0 +1,4 @@
+LIBRARY rubraview_thumbs
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE

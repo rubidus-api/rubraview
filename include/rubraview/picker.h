@@ -45,6 +45,12 @@ typedef struct rubraview_breadcrumbs {
  */
 #define RUBRAVIEW_PICKER_PLACES "::pc"
 
+/**
+ * R392: whether `name` holds every word of `words`, in any order, the case of ASCII letters aside; words are parted by
+ * spaces, tabs and the ideographic space. No word at all: it does.
+ */
+bool rubraview_picker_name_holds_words(proven_u8str_view_t name, proven_u8str_view_t words);
+
 bool rubraview_picker_is_places(proven_u8str_view_t dir);
 
 /**
@@ -348,10 +354,37 @@ rubraview_picker_cols_t rubraview_picker_cols_layout(const double col_w[RUBRAVIE
                                                      const int order[RUBRAVIEW_PICKER_SORT_COUNT - 1],
                                                      double win_w, double dpi);
 
+/** A name's column wider than this is not kept (logical px). */
+#define RUBRAVIEW_PICKER_NAME_MAX_W  4000.0
+
+/**
+ * R393: the details table, which may be wider than the window: every column is shown, at its width; Name takes what is
+ * left of the window, never less than `col_w[0]` (0: RUBRAVIEW_PICKER_NAME_MIN_W). `scroll` (scaled px) moves it all to
+ * the left, kept within what there is. `out_total`: the table's width (scaled px, the window's at least).
+ */
+rubraview_picker_cols_t rubraview_picker_cols_wide(const double col_w[RUBRAVIEW_PICKER_SORT_COUNT],
+                                                   const int order[RUBRAVIEW_PICKER_SORT_COUNT - 1],
+                                                   double win_w, double dpi, double scroll, double *out_total);
+
+/**
+ * R393: the edge between `left_col` (0: Name) and `right_col` (0: none, the table's right end) dragged by `dx_logical`
+ * from where the drag began (`w_left0`, `w_right0`; `slack`: how much wider than the window the table was, logical px).
+ * To the right the left column grows and the rest moves along; to the left it shrinks, and once the table is as wide
+ * as the window the right column takes the room instead.
+ */
+void rubraview_picker_cols_drag(double col_w[RUBRAVIEW_PICKER_SORT_COUNT], int left_col, int right_col,
+                                double w_left0, double w_right0, double slack, double dx_logical);
+
+/**
+ * R393: where a name is parted into two lines: `fits` bytes fit on the first. At a space, '_' or '-' of the first line's
+ * second half when there is one (it stays on the first line), else where it no longer fits, never inside a letter.
+ */
+size_t rubraview_picker_name_break(proven_u8str_view_t name, size_t fits);
+
 /**
  * RV-333: the columns kept in settings ("62,84,...;1,2,3,...") into widths and order. One column fewer than there are
  * now (kept before the rating's) is taken, the last column at the end as it was given; anything else leaves both, and
- * is false.
+ * is false. R393: ";<width>" after the order is Name's own width (col_w[0]), 0 without it.
  */
 bool rubraview_picker_cols_read(proven_u8str_view_t text, double col_w[RUBRAVIEW_PICKER_SORT_COUNT],
                                 int order[RUBRAVIEW_PICKER_SORT_COUNT - 1]);

@@ -1,7 +1,9 @@
 # Rubrapack (part)
 
 - Source: Rubrapack, https://github.com/rubidus-api/rubrapack — MIT (see `LICENSE` here).
-- Taken at: commit `ff62d0b` (v0.64.0), 2026-11-29 (R314: the newest release; `rp_appx.h`, `rp_wstr.h`, `LICENSE` and
+- Taken at: commit `365237b` (v0.66.0), 2026-12-01 (R314: the newest release; `rp_appx.h`, `rp_wstr.h` and `LICENSE`
+  unchanged; its `surrogate-host` is used by the MSI, RV-354). Before: commit `c701ff6` (v0.65.0), 2026-11-30 (`rp_appx.h` and `rp_wstr.h` unchanged,
+  `LICENSE`'s copyright line names rubidus). Before: commit `ff62d0b` (v0.64.0), 2026-11-29 (`rp_appx.h`, `rp_wstr.h`, `LICENSE` and
   all of `src/` unchanged since v0.63.0: 0.64.0 changed its manual's PDFs and its home page). Before: commit `9df5020` (v0.63.0), 2026-11-28 (`rp_appx.h`, `rp_wstr.h`, `LICENSE` and
   `src/menu/rubrapack_menu.c` unchanged since v0.62.0, byte for byte the release commit's: 0.63.0 added a project page
   and retook its manual's pictures). Before: commit `2d94756` (v0.62.0), 2026-11-27 (`rp_appx.h`, `rp_wstr.h` and

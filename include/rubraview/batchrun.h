@@ -47,6 +47,8 @@ typedef struct rubraview_cli_result {
     bool                batch_mode; /* --batch was given */
     bool                register_shell;    /* §3.19.3 --register-shell */
     bool                unregister_shell;  /* §3.19.3 --unregister-shell */
+    bool                register_thumbs;   /* RV-339 --register-thumbs=cbz,qoi (or none): Explorer's thumbnails */
+    char                thumb_types[40];   /* its extensions, `;` between; empty: none */
     bool                wipe_shell;        /* D-110 --wipe-shell: every Rubraview entry of Explorer's menu, an older version's too */
     bool                shell_all_users;   /* --all-users: under HKLM, for every user (needs an administrator) */
     bool                shell_setup;       /* --setup: run by the installer (D-90): see rubraview_shell_setup_exit */

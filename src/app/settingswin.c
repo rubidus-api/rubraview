@@ -961,6 +961,7 @@ static void settings_apply_rest(app_state_t *app) {
 /* RV-136 (owner, 2026-10-18): one face for every word the program writes,
    Settings › General › UI font, on every window's renderer. */
 void ui_font_apply_all(app_state_t *app) {
+    app->ui_font_serial++;
     rubraview_font_spec_t face = rubraview_font_spec_parse(rubraview_settings_get_text(&app->settings, PROVEN_LIT("general"), PROVEN_LIT("ui_font")));
     rubraview_renderer_t *all[] = { app->renderer, app->mini_renderer, app->toolbox_renderer, app->settings_renderer, app->info_renderer,
                                     app->help_renderer, app->files_renderer, app->subs_renderer, app->fontpick_renderer,
@@ -1252,6 +1253,7 @@ int shell_apply(proven_arena_t *arena, proven_u8str_view_t selection, proven_u8s
 int shell_remove(bool all_users) {
     bool ok = rubraview_pal_shell_unregister_for(rubraview_shell_extensions_all(), all_users);
     if (!rubraview_pal_shell_menu_unregister(all_users)) ok = false;
+    if (!rubraview_pal_shell_thumbs_unregister(all_users)) ok = false;   /* RV-339 */
     return ok ? SHELL_DONE : SHELL_FAILED;
 }
 
@@ -1333,6 +1335,47 @@ static void shell_types_action(app_state_t *app, proven_u8str_view_t name) {
         rubraview_fmt(say, sizeof(say), T("registered {}, with Windows 11's menu"), PROVEN_ARG(who));
     }
     settings_say(app, say);
+}
+
+/* RV-339 (R391): Settings › Explorer › Thumbnails in Explorer: what is ticked is registered, the rest taken back. */
+static void shell_thumbs_action(app_state_t *app, bool all) {
+    const rubraview_settings_t *st = &app->settings;
+    const struct { const char *ext; bool on; } KINDS[] = {
+        { "cbz",  rubraview_settings_get(st, PROVEN_LIT("shell"), PROVEN_LIT("thumb_cbz")) > 0.5 },
+        { "cb7",  rubraview_settings_get(st, PROVEN_LIT("shell"), PROVEN_LIT("thumb_cb7")) > 0.5 },
+        { "cbr",  rubraview_settings_get(st, PROVEN_LIT("shell"), PROVEN_LIT("thumb_cbr")) > 0.5 },
+        { "qoi",  rubraview_settings_get(st, PROVEN_LIT("shell"), PROVEN_LIT("thumb_qoi")) > 0.5 },
+        { "avif", rubraview_settings_get(st, PROVEN_LIT("shell"), PROVEN_LIT("thumb_avif")) > 0.5 },
+    };
+    char args[96], words[40], types[40], say[200];
+    size_t n = 0;
+    words[0] = 0;
+    for (size_t i = 0; i < sizeof KINDS / sizeof KINDS[0]; ++i) {
+        if (!KINDS[i].on) continue;
+        n += (size_t)rubraview_fmt(words + n, sizeof words - n, "{}{}", PROVEN_ARG(n ? "," : ""), PROVEN_ARG(KINDS[i].ext));
+    }
+    if (n == 0) rubraview_fmt(words, sizeof words, "none");
+    int code = SHELL_FAILED;
+    if (!all) {
+        rubraview_thumbs_done_t done = { 0 };
+        if (rubraview_xthumb_types(proven_u8str_view_from_cstr(words), types) &&
+            rubraview_pal_shell_thumbs_register(proven_u8str_view_from_cstr(types), false, &done)) code = SHELL_THUMBS + done.given * 10 + done.left;
+        else if (done.no_dll) code = SHELL_DONE_NO_PARTS;
+    } else {
+        int len = rubraview_fmt(args, sizeof args, "--register-thumbs={} --all-users", PROVEN_ARG(words));
+        if (len <= 0 || (size_t)len >= sizeof args || !rubraview_pal_shell_run_elevated(rubraview_bytes_view(args, len), &code)) {
+            settings_say(app, T("not done: the administrator's permission was not given"));
+            return;
+        }
+    }
+    if (code == SHELL_DONE_NO_PARTS) settings_say(app, T("Explorer's thumbnails need rubraview_thumbs.dll and .exe beside the program (they are in the zip)"));
+    else if (code < SHELL_THUMBS) settings_say(app, T("could not change Explorer's thumbnails"));
+    else if (n == 0) settings_say(app, T("Explorer's thumbnails are taken away"));
+    else {
+        rubraview_fmt(say, sizeof say, T("thumbnails in Explorer: {} kinds by Rubraview, {} left to Windows or another program"),
+                      PROVEN_ARG((code - SHELL_THUMBS) / 10), PROVEN_ARG((code - SHELL_THUMBS) % 10));
+        settings_say(app, say);
+    }
 }
 
 static void settings_path_end(app_state_t *app);
@@ -1502,6 +1545,7 @@ void settings_event(app_state_t *app, rubraview_settings_event_t event) {
             if (!node) break;
             if (app->packaged && (proven_u8str_view_eq(node->name, PROVEN_LIT("shell.register")) || proven_u8str_view_eq(node->name, PROVEN_LIT("shell.unregister")) ||
                                   proven_u8str_view_eq(node->name, PROVEN_LIT("shell.register_all")) || proven_u8str_view_eq(node->name, PROVEN_LIT("shell.unregister_all")) ||
+                                  proven_u8str_view_eq(node->name, PROVEN_LIT("shell.thumbs")) || proven_u8str_view_eq(node->name, PROVEN_LIT("shell.thumbs_all")) ||
                                   proven_u8str_view_eq(node->name, PROVEN_LIT("shell.wipe")))) {
                 /* RV-113 (2): what a packaged program registers goes to the
                    package's own registry, which Explorer does not read; the
@@ -1510,6 +1554,8 @@ void settings_event(app_state_t *app, rubraview_settings_event_t event) {
             } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("shell.register")) || proven_u8str_view_eq(node->name, PROVEN_LIT("shell.unregister")) ||
                 proven_u8str_view_eq(node->name, PROVEN_LIT("shell.register_all")) || proven_u8str_view_eq(node->name, PROVEN_LIT("shell.unregister_all"))) {
                 shell_types_action(app, node->name);
+            } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("shell.thumbs")) || proven_u8str_view_eq(node->name, PROVEN_LIT("shell.thumbs_all"))) {
+                shell_thumbs_action(app, proven_u8str_view_eq(node->name, PROVEN_LIT("shell.thumbs_all")));
             } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("shell.wipe"))) {
                 shell_wipe_action(app);
             } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("shell.defaults"))) {

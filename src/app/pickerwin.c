@@ -262,7 +262,8 @@ void picker_layout(app_state_t *app) {
     double dpi = rubraview_pal_window_dpi_scale(app->window);
     app->picker.columns = picker_columns(app);
     app->picker.tile_extent = (picker_details(app) ? PICKER_DETAIL_ROW : PICKER_TILE) * dpi;
-    app->picker.viewport_extent = (double)win_h - picker_grid_top(app, dpi) - PICKER_ACTION_HEIGHT * dpi;
+    picker_hscroll_to(app, app->picker_hscroll);   /* R393: inside the table */
+    app->picker.viewport_extent = (double)win_h - picker_grid_top(app, dpi) - PICKER_ACTION_HEIGHT * dpi - picker_hbar_height(app, dpi);
     rubraview_picker_scroll_by(&app->picker, 0.0);   /* inside what there is to scroll */
 }
 
@@ -488,7 +489,7 @@ bool name_holds(proven_u8str_view_t name, proven_u8str_view_t part) {
     return false;
 }
 
-/* The rows whose names hold `text` (the case of letters aside), `..` always; empty: all of them. What
+/* The rows whose names hold every word of `text` (R392; the case of letters aside), `..` always; empty: all of them. What
    was picked stays picked, shown or not, and is there again when the filter is cleared. */
 void picker_filter_set(app_state_t *app, proven_u8str_view_t text) {
     if (app->picker_in_book || !app->picker_full.entries) return;
@@ -522,7 +523,7 @@ void picker_filter_set(app_state_t *app, proven_u8str_view_t text) {
     for (size_t i = 0; i < n; ++i) {
         const rubraview_fs_entry_t *e = &app->picker_full.entries[i];
         bool up = e->is_directory && proven_u8str_view_eq(e->name, PROVEN_LIT(".."));
-        if (!up && ((part.size > 0 && !name_holds(e->name, part)) || (rated && (e->is_directory || !rubraview_xmpside_carrier(e->name) || !rubraview_rating_passes(rating_of(e->path), stars))))) continue;
+        if (!up && ((part.size > 0 && !rubraview_picker_name_holds_words(e->name, part)) || (rated && (e->is_directory || !rubraview_xmpside_carrier(e->name) || !rubraview_rating_passes(rating_of(e->path), stars))))) continue;
         app->picker_filtered[k] = *e;
         app->picker_filtered_selected[k] = app->picker_full_selected ? app->picker_full_selected[i] : false;
         app->picker_map[k] = i;
@@ -910,7 +911,7 @@ rubraview_pal_rect_t picker_check_rect(const app_state_t *app, size_t index, dou
     double side = 20.0 * dpi;
     if (picker_details(app)) {
         double y = header_h + (double)index * cell - app->picker.scroll_offset;
-        return (rubraview_pal_rect_t){ 6.0 * dpi, y + (cell - side) * 0.5, side, side };
+        return (rubraview_pal_rect_t){ 6.0 * dpi - app->picker_hscroll, y + (cell - side) * 0.5, side, side };
     }
     size_t columns = (size_t)picker_tile_columns(app);
     double cell_w = win_w / (double)columns;

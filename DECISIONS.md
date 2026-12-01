@@ -4705,3 +4705,15 @@ Do not store credentials, private infrastructure details, personal data, private
 - Date: 2026-11-30
 - Status: Accepted (the plan RV-346 approved by D-422)
 - Decision: the source stays `docs/manual/rubraview-manual.md` (the bundle, README, the Store and check-actions use it); its chapters are cut at the "## " headings and built by the kit when the site is published, so no generated page is committed and none can be older than its source. A check of every chapter's words and every link stops the publishing. The home links to `manual/en/`; `manual/rubraview-manual.html` and the Markdown's addresses stay. There is no Korean manual: its language button goes to the Korean home.
+
+## D-426: Explorer's Thumbnails Use Windows' Built-In Decoders By Class Id, In Windows' Thumbnail Process
+
+- Date: 2026-11-30
+- Status: Accepted (owner: "가 로 해주세요."; RV-339, R391)
+- Decision: the plan's "no WIC" becomes "only Windows' built-in JPEG, PNG, GIF, BMP and TIFF decoders, each made by its own class id": D-5 stands, and no codec another program installed runs when a folder is looked at. Registered in the registry (HKLM by the installer, HKCU by a press) under SystemFileAssociations, not in the sparse package: the same registration serves both, needs no administrator for one user, and yields to a handler on the type or the extension. The archive is read through the stream, so the plan's 64 MB for the whole file became 64 MB for a page. The EXE and the DLLs are not signed. The Store's copy waits for its package tool.
+
+## D-427: A Thumbnail Is Made By A Program Of Its Own, The DLL Only Passes It On
+
+- Date: 2026-11-30
+- Status: Accepted (owner: "딱 그것만 할 수 있도록 독립적으로 해 주세요."; R391.5)
+- Decision: Windows takes a thumbnail handler only as a DLL: a class with a program alone is refused, with or without DisableProcessIsolation; an AppID with a surrogate of our own still lands in Windows' shared host, and with DisableProcessIsolation the DLL comes into the caller (measured on Windows 11, six ways). So the DLL is a small go-between and `rubraview_thumbs.exe` does the work, one process a thumbnail, with low integrity, one privilege, and a job with limits; a process that stays was not chosen, since the owner wants it ended at once. The cost is a process start for each thumbnail. The shared host keeps the DLL's file for about four seconds after the last one: RV-354's other half is Rubrapack's preflight.

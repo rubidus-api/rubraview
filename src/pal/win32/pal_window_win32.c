@@ -546,8 +546,9 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM l
             return TRUE;
         }
 
+        case WM_MOUSEHWHEEL:
         case WM_MOUSEWHEEL: {
-            rubraview_window_event_t e = { .kind = RUBRAVIEW_WINDOW_EVENT_MOUSE_WHEEL };
+            rubraview_window_event_t e = { .kind = msg == WM_MOUSEHWHEEL ? RUBRAVIEW_WINDOW_EVENT_MOUSE_HWHEEL : RUBRAVIEW_WINDOW_EVENT_MOUSE_WHEEL };
             e.mouse.wheel_delta = (double)GET_WHEEL_DELTA_WPARAM(wparam) / (double)WHEEL_DELTA;
             POINT pt = { GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam) };
             ScreenToClient(hwnd, &pt); /* wheel coordinates arrive in screen space */

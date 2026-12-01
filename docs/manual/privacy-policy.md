@@ -1,6 +1,6 @@
 # Rubraview Privacy Policy
 
-Effective date: November 30, 2026
+Effective date: December 1, 2026
 
 This policy covers Rubraview, an image, comic book and video viewer for Windows, whether you get it from the Microsoft Store, the installer or the standalone download.
 
@@ -26,7 +26,7 @@ To work as you expect, Rubraview keeps a few plain-text files on your device. Th
 
 The settings, history, favorites and media facts are kept in your user profile's application data folder or, if you run Rubraview as a portable program, in its own folder. Uninstalling the MSI version leaves them there; deleting these files removes this information.
 
-Rubraview may write short-lived working files to Windows' temporary folder, for example when Explorer passes it a long selection of files. Thumbnails are kept in memory only.
+Rubraview may write short-lived working files to Windows' temporary folder, for example when Explorer passes it a long selection of files. Rubraview keeps its thumbnails in memory only. If you let it make Explorer's thumbnails (the MSI version does so; Settings › Explorer), it makes them on your device when Windows asks, and Windows keeps them in its own thumbnail cache.
 
 ## Your files and their metadata
 

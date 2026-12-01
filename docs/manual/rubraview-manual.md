@@ -7,9 +7,9 @@ A viewer for images, comic archives and (later) video, for Windows.
 A build puts everything under `dist/`:
 
 ```
-dist/rubraview-v1.66.0.exe              the viewer, as built
-dist/rubraview-v1.66.0/                 the release bundle
-dist/rubraview-v1.66.0.zip              that bundle, zipped — the download
+dist/rubraview-v1.67.0.exe              the viewer, as built
+dist/rubraview-v1.67.0/                 the release bundle
+dist/rubraview-v1.67.0.zip              that bundle, zipped — the download
 dist/rubraview.exe                      the viewer on its own — the other download
 ```
 
@@ -211,6 +211,23 @@ by), so an added file takes its place among the others. Added to a folder
 being read, the folder's files and the new ones become one list; a book
 has no files to add to, so the files are opened as a list of their own. A
 film that was playing goes on from where it was.
+
+**Thumbnails in Explorer** (Settings › Explorer) has Explorer show the first
+page of a comic (`.cbz`, `.cb7`, `.cbr`) and the picture of a `.qoi` or
+`.avif`. A kind that Windows or another program already shows is left to it.
+Tick the kinds and press **Apply for this user**, or **Apply for every user**
+(Windows asks for an administrator); with none ticked it is taken away. The
+installer turns it on for every user, again at each upgrade; a portable copy
+only when you press it, with `rubraview_thumbs.dll` and `rubraview_thumbs.exe`
+(in the zip) beside the program. It works while Rubraview is closed: for each
+thumbnail Windows has `rubraview_thumbs.exe` started, which makes that one,
+with few rights, and ends. Ending it at any moment harms nothing. The first page may be a JPEG, PNG, GIF, BMP, TIFF, AVIF
+or QOI, decoded by Windows' built-in decoders or Rubraview's own; a WebP or
+JPEG XL page, an archive with a password or in volumes, a page over 64 MB, or
+one that takes longer than about two seconds to reach keeps the icon.
+Windows keeps the thumbnails it made in its own cache. The Microsoft Store's copy does
+not have this yet. From a command line: `--register-thumbs=cbz,cb7,cbr,qoi,avif`
+(`all`, `none`), with `--all-users` from an administrator's prompt.
 
 **Print** (`Ctrl+P`, or Print... in the right click) prints the picture on screen the
 same way. A panel asks how first, and beside it a preview shows the sheet
@@ -1999,8 +2016,15 @@ Every tile (and every row of the details view) has a check box at its top
 left: a click on it picks that file or folder, or lets it go, whatever the
 mode. `Ctrl+A` picks everything here, folders too, and again nothing.
 **Media** picks the pictures, films, music and text files here, and again
-lets them go. **Filter names** at the right of the path bar (or `Ctrl+F`)
-shows only the names holding what you type (capitals or not); what you
+lets them go. In the details view the
+table may be wider than the window: drag the line between two heads to the
+right and that column grows, the rest moving along (the last line is the last
+column's). The bar over the bottom's buttons scrolls it sideways, as do
+`Shift` with the wheel and a tilting wheel. A date reads `26-12-31 13:08`;
+what does not fit its column is drawn smaller, on one line, and a long name
+in small letters on two lines at most. **Filter names** at the right of the path bar (or `Ctrl+F`)
+shows only the names holding every word you type, parted by spaces, in any
+order (capitals or not): `apple kiwi` shows `kiwi and apple`. What you
 picked stays picked when the filter changes or is cleared (`Esc`, or its
 ×). A right click on a tile — or a long press, held still — gives a short
 list: on one thing (that one is picked alone), Open, Look inside (an archive),

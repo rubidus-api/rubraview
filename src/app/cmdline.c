@@ -107,6 +107,15 @@ bool run_command_line(proven_arena_t *arena, int *exit_code) {
             *exit_code = removed < 0 ? SHELL_FAILED : SHELL_DONE;
             return true;
         }
+        if (cli.register_thumbs && !cli.register_shell) {   /* RV-339: Explorer's thumbnails alone */
+            rubraview_thumbs_done_t done;
+            bool ok = rubraview_pal_shell_thumbs_register(proven_u8str_view_from_cstr(cli.thumb_types), cli.shell_all_users, &done);
+            console_line(ok ? "rubraview: Explorer's thumbnails updated"
+                       : done.no_dll ? "rubraview: Explorer's thumbnails need rubraview_thumbs.dll and rubraview_thumbs.exe beside the program"
+                       : "rubraview: could not update Explorer's thumbnails");
+            *exit_code = ok ? SHELL_THUMBS + done.given * 10 + done.left : done.no_dll ? SHELL_DONE_NO_PARTS : SHELL_FAILED;
+            return true;
+        }
         if (cli.register_shell || cli.unregister_shell) {
             int code = SHELL_FAILED;
             if (cli.register_shell) {
@@ -124,6 +133,11 @@ bool run_command_line(proven_arena_t *arena, int *exit_code) {
                        : code == SHELL_DONE_REFUSED ? "rubraview: updated; Windows did not take the Windows 11 menu's package"
                        : code == SHELL_DONE_STORE ? "rubraview: updated; Windows 11's menu is left to the Microsoft Store's copy"
                        : "rubraview: file types and menu updated");
+            /* RV-339 (R391): the installer gives Explorer the thumbnails Windows has no handler for, too. */
+            if (cli.register_shell && (cli.shell_setup || cli.register_thumbs)) {
+                rubraview_thumbs_done_t done;
+                (void)rubraview_pal_shell_thumbs_register(cli.register_thumbs ? proven_u8str_view_from_cstr(cli.thumb_types) : PROVEN_LIT(RUBRAVIEW_XTHUMB_EXTS), cli.shell_all_users, &done);
+            }
             if (cli.shell_setup) code = rubraview_shell_setup_exit(code, cli.unregister_shell && !cli.register_shell);
             *exit_code = code;
             return true;

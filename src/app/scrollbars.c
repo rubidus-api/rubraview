@@ -50,7 +50,7 @@ static rubraview_window_t *scrollbar_window(app_state_t *app, int which) {
     switch (which) {
         case RVSB_SEL: case RVSB_CHANGES: return edit_windowed(app) ? app->edit_window : app->window;
         case RVSB_TEXT: case RVSB_STEPS: case RVSB_CLASSIFY: return app->window;
-        case RVSB_LIST: case RVSB_RECENT: case RVSB_FAVS: case RVSB_FAVPOP_LEFT: case RVSB_FAVPOP_RIGHT: case RVSB_PICKER: return app->window;
+        case RVSB_LIST: case RVSB_RECENT: case RVSB_FAVS: case RVSB_FAVPOP_LEFT: case RVSB_FAVPOP_RIGHT: case RVSB_PICKER: case RVSB_PICKER_H: return app->window;
         case RVSB_CHOOSER:  return chooser_sb_window(app);
         case RVSB_FILES:    return app->files_window;
         case RVSB_SUBS:     return app->subs_window;
@@ -110,6 +110,20 @@ bool scrollbar_of(app_state_t *app, int which, rubraview_scrollbar_t *sb) {
             };
             break;
         }
+        case RVSB_PICKER_H: {   /* R393: as an upright bar, x and y changed over (its press, its look) */
+            if (!app->picker_open || !picker_details(app)) return false;
+            picker_layout(app);
+            int32_t w = 0, h = 0;
+            rubraview_pal_window_get_size(app->window, &w, &h);
+            double bw = bar_width(dpi), room = picker_hbar_height(app, dpi);
+            if (room <= 0.0) return false;
+            *sb = (rubraview_scrollbar_t){
+                .area = { (double)h - PICKER_ACTION_HEIGHT * dpi - room + (room - bw) * 0.5, 2.0 * dpi, bw, (double)w - 4.0 * dpi },
+                .button = bw * 1.6, .total = picker_table_width(app, (double)w, dpi), .shown = (double)w,
+                .first = app->picker_hscroll, .step = 60.0 * dpi, .min_thumb = 24.0 * dpi,
+            };
+            break;
+        }
         case RVSB_CHOOSER:  if (!chooser_sb(app, sb, bar_width(dpi), dpi)) return false; break;
         case RVSB_SETTINGS: if (!settings_sb(app, sb, bar_width(dpi), dpi)) return false; break;
         case RVSB_FONTPICK: if (!fontpick_sb(app, sb, bar_width(dpi), dpi)) return false; break;
@@ -130,6 +144,18 @@ bool scrollbar_of(app_state_t *app, int which, rubraview_scrollbar_t *sb) {
         }
     }
     return rubraview_scrollbar_needed(sb);
+}
+
+/* R393: a bar along the bottom is reckoned as an upright one. */
+static bool sideways(int which) { return which == RVSB_PICKER_H; }
+static void turn(int which, double *x, double *y) {
+    if (!sideways(which)) return;
+    double t = *x;
+    *x = *y;
+    *y = t;
+}
+static rubraview_pal_rect_t turned(int which, rubraview_pal_rect_t r) {
+    return sideways(which) ? (rubraview_pal_rect_t){ r.y, r.x, r.height, r.width } : r;
 }
 
 static void scrollbar_to(app_state_t *app, int which, double first) {
@@ -154,6 +180,7 @@ static void scrollbar_to(app_state_t *app, int which, double first) {
             app->picker.scroll_offset = first;
             rubraview_picker_scroll_by(&app->picker, 0.0);
             break;
+        case RVSB_PICKER_H: picker_hscroll_to(app, first); break;
         case RVSB_CHOOSER:  chooser_sb_to(app, whole(first)); break;
         case RVSB_SETTINGS: settings_sb_to(app, whole(first)); break;
         case RVSB_FONTPICK: fontpick_sb_to(app, whole(first)); break;
@@ -180,6 +207,7 @@ bool scrollbar_press(app_state_t *app, int which, double x, double y) {
     rubraview_scrollbar_t sb;
     if (!scrollbar_of(app, which, &sb)) return false;
     rubraview_scrollbar_hold_t hold;
+    turn(which, &x, &y);
     double first = rubraview_scrollbar_press(&sb, &hold, x, y, rubraview_pal_time_now_seconds());
     if (hold.part == RUBRAVIEW_SCROLLBAR_NONE) return false;
     app->sb_which = which;
@@ -200,6 +228,7 @@ static void scrollbar_step(app_state_t *app) {
 
 bool scrollbar_motion(app_state_t *app, rubraview_window_t *win, double x, double y) {
     if (app->sb_which == RVSB_NONE || scrollbar_window(app, app->sb_which) != win) return false;
+    turn(app->sb_which, &x, &y);
     app->sb_x = x;
     app->sb_y = y;
     if (app->sb_hold.part == RUBRAVIEW_SCROLLBAR_THUMB) scrollbar_step(app);
@@ -226,6 +255,7 @@ bool scrollbar_hover(app_state_t *app, int which, double x, double y) {
     static rubraview_scrollbar_part_t was[RVSB_COUNT];
     if (which <= RVSB_NONE || which >= RVSB_COUNT) return false;
     rubraview_scrollbar_t sb;
+    turn(which, &x, &y);
     rubraview_scrollbar_part_t now = scrollbar_of(app, which, &sb) ? rubraview_scrollbar_hit(&sb, x, y) : RUBRAVIEW_SCROLLBAR_NONE;
     bool changed = now != was[which];
     was[which] = now;
@@ -237,20 +267,21 @@ void draw_scrollbar(app_state_t *app, rubraview_renderer_t *r, int which, double
     if (!r || !scrollbar_of(app, which, &sb)) return;
     double dpi = rubraview_pal_window_dpi_scale(scrollbar_window(app, which));
     rubraview_scrollbar_part_t held = app->sb_which == which ? app->sb_hold.part : RUBRAVIEW_SCROLLBAR_NONE;
+    turn(which, &px, &py);
     rubraview_scrollbar_part_t over = rubraview_scrollbar_hit(&sb, px, py);
     double radius = sb.area.width * 0.5;
     rubraview_rect_t t = rubraview_scrollbar_track(&sb), th = rubraview_scrollbar_thumb(&sb);
-    rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ t.x, t.y, t.width, t.height }, 0x28FFFFFFu, radius);
+    rubraview_pal_render_fill_rect(r, turned(which, (rubraview_pal_rect_t){ t.x, t.y, t.width, t.height }), 0x28FFFFFFu, radius);
     uint32_t thumb = held == RUBRAVIEW_SCROLLBAR_THUMB ? 0xF0B0B0B0u : over != RUBRAVIEW_SCROLLBAR_NONE ? 0xE0909090u : 0xB0808080u;
-    rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ th.x + 2.0 * dpi, th.y + 1.0 * dpi, th.width - 4.0 * dpi, th.height - 2.0 * dpi },
+    rubraview_pal_render_fill_rect(r, turned(which, (rubraview_pal_rect_t){ th.x + 2.0 * dpi, th.y + 1.0 * dpi, th.width - 4.0 * dpi, th.height - 2.0 * dpi }),
                                    thumb, radius - 2.0 * dpi);
     for (int i = 0; i < 2; ++i) {   /* the two buttons together at the foot, up over down */
         rubraview_scrollbar_part_t part = i == 0 ? RUBRAVIEW_SCROLLBAR_UP : RUBRAVIEW_SCROLLBAR_DOWN;
         rubraview_rect_t b = i == 0 ? rubraview_scrollbar_up(&sb) : rubraview_scrollbar_down(&sb);
-        rubraview_pal_rect_t box = { b.x, b.y + 1.0 * dpi, b.width, b.height - 1.0 * dpi };
+        rubraview_pal_rect_t box = turned(which, (rubraview_pal_rect_t){ b.x, b.y + 1.0 * dpi, b.width, b.height - 1.0 * dpi });
         uint32_t fill = held == part ? 0x70FFFFFFu : over == part ? 0x40FFFFFFu : 0x20FFFFFFu;
         rubraview_pal_render_fill_rect(r, box, fill, 2.0 * dpi);
-        rubraview_pal_render_draw_text(r, i == 0 ? PROVEN_LIT("\xE2\x96\xB2") : PROVEN_LIT("\xE2\x96\xBC"), box, b.width * 0.62,
+        rubraview_pal_render_draw_text(r, sideways(which) ? (i == 0 ? PROVEN_LIT("\xE2\x97\x80") : PROVEN_LIT("\xE2\x96\xB6")) : i == 0 ? PROVEN_LIT("\xE2\x96\xB2") : PROVEN_LIT("\xE2\x96\xBC"), box, b.width * 0.62,
                                        0xE0F0F0F0u, RUBRAVIEW_TEXT_CENTER);
     }
 }

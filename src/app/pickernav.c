@@ -154,11 +154,7 @@ void picker_sort_set(app_state_t *app, int key, bool desc) {
     rubraview_settings_set(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("picker_sort"), (double)(key + 1));
     rubraview_settings_set(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("picker_sort_desc"), desc ? 1.0 : 0.0);
     settings_write_if_changed(app, false);
-    picker_resort(app);
-    char line[128];
-    int n = rubraview_fmt(line, sizeof(line), T("by {}, {}"), PROVEN_ARG(rubraview_picker_sort_name((rubraview_picker_sort_key_t)key)),
-                     PROVEN_ARG(desc ? T("Falling") : T("Rising")));
-    if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
+    picker_resort(app);   /* no message: the buttons and the list show it (R387.1) */
 }
 
 void picker_sort_by(app_state_t *app, int key) {
@@ -177,8 +173,7 @@ void picker_toggle_folders_first(app_state_t *app) {
     bool next = !picker_folders_first(app);
     rubraview_settings_set(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("picker_folders_first"), next ? 1.0 : 0.0);
     settings_write_if_changed(app, false);
-    picker_resort(app);
-    osd_say(app, next ? TU8("Folders first") : TU8("Files first"));
+    picker_resort(app);   /* no message: the switch and the list show it (R387.1) */
 }
 
 /* 1.24.0 (owner, 2026-10-19): the folders the open-file screen went through, for back and forward. (PICKER_HIST / PICKER_HIST_PATH in app.h) */

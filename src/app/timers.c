@@ -1,6 +1,7 @@
 /*
  * The per-frame timers (RV-163, D-197: moved from main.c as it was).
  */
+#include <math.h>
 #include "app.h"
 
 /* ---- per-frame timers ---- */
@@ -141,6 +142,14 @@ void tick_timers(app_state_t *app, double dt) {
                 else if (pal_rect_has(picker_tool_half(app, PICKER_TOOL_FAVS, 1, dpi), app->pointer_x, app->pointer_y)) say = T("Favourites");
                 else if (pal_rect_has(picker_tool_half(app, PICKER_TOOL_FIRST, 0, dpi), app->pointer_x, app->pointer_y)) say = T("Folders first");
                 else if (pal_rect_has(picker_tool_half(app, PICKER_TOOL_FIRST, 1, dpi), app->pointer_x, app->pointer_y)) say = T("Files first");
+                else if (pal_rect_has(picker_tool_rect(app, PICKER_TOOL_SORT_DIR, dpi), app->pointer_x, app->pointer_y) ||
+                         pal_rect_has(picker_tool_rect(app, PICKER_TOOL_SORT, dpi), app->pointer_x, app->pointer_y)) {   /* R387.1: said here, not by a message */
+                    int key = (int)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("picker_sort"))) - 1;
+                    bool desc = rubraview_settings_get(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("picker_sort_desc")) > 0.5;
+                    int k = rubraview_fmt(hint_scratch, sizeof(hint_scratch), T("by {}, {}"),
+                                          PROVEN_ARG(rubraview_picker_sort_name((rubraview_picker_sort_key_t)(key < 0 ? 0 : key))), PROVEN_ARG(desc ? T("Falling") : T("Rising")));
+                    if (k > 0) hint = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)hint_scratch, .size = (size_t)k };
+                }
                 int n = say ? rubraview_fmt(hint_scratch, sizeof(hint_scratch), "{}", PROVEN_ARG(say)) : 0;
                 if (n > 0) hint = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)hint_scratch, .size = (size_t)n };
             }

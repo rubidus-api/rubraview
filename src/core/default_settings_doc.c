@@ -82,6 +82,15 @@ static const char *const PARTS[] = {
 "  note \"This user: the menu is under Show more options on Windows 11.\"\n"
 "  note \"Every user: Windows asks for an administrator; Windows 11's menu too.\"\n"
 "  note \"If another program stays the default, choose Rubraview in Default apps.\"\n"
+"  section \"Thumbnails in Explorer\"\n"   /* RV-339 (R391) */
+"  toggle shell.thumb_cbz          \"Comics: .cbz\" = true wired\n"
+"  toggle shell.thumb_cb7          \"Comics: .cb7\" = true wired\n"
+"  toggle shell.thumb_cbr          \"Comics: .cbr\" = true wired\n"
+"  toggle shell.thumb_qoi          \"Pictures: .qoi\" = true wired\n"
+"  toggle shell.thumb_avif         \"Pictures: .avif\" = true wired\n"
+"  action shell.thumbs             \"Apply for this user\"\n"
+"  action shell.thumbs_all         \"Apply for every user (administrator)\"\n"
+"  note \"A comic shows its first page (JPEG, PNG, GIF, BMP, TIFF, AVIF, QOI). What Windows or another program already shows is left to it. All off and applied: taken away.\"\n"
 "\n",
 "  section \"Pictures\"\n"
 "  toggle shell.ext_jpg        \".jpg\" = true wired\n"

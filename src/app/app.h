@@ -31,6 +31,7 @@
 #include <math.h>
 #include <time.h>
 
+#include "rubraview/xthumb.h"
 #include "rubraview/number.h"
 #include "rubraview/archive_exts.h"
 #include "rubraview/lang.h"
@@ -470,7 +471,7 @@ typedef struct chooser {
 /* RV-170 (owner, 2026-10-25): the lists whose scroll bar moves them, each in its own window. RV-172 (owner,
    2026-10-26): the panels too — Edit's (a bar to each of its columns), its selection box and its list of edits,
    Export, Print, Batch, the steps, Classify — and the text page. */
-enum { RVSB_NONE = 0, RVSB_LIST, RVSB_RECENT, RVSB_FAVS, RVSB_FAVPOP_LEFT, RVSB_FAVPOP_RIGHT, RVSB_PICKER, RVSB_CHOOSER, RVSB_FILES, RVSB_SUBS, RVSB_SETTINGS, RVSB_FONTPICK, RVSB_INFO, RVSB_HELP,
+enum { RVSB_NONE = 0, RVSB_LIST, RVSB_RECENT, RVSB_FAVS, RVSB_FAVPOP_LEFT, RVSB_FAVPOP_RIGHT, RVSB_PICKER, RVSB_PICKER_H, RVSB_CHOOSER, RVSB_FILES, RVSB_SUBS, RVSB_SETTINGS, RVSB_FONTPICK, RVSB_INFO, RVSB_HELP,
        RVSB_TEXT, RVSB_CHANGES, RVSB_SEL, RVSB_STEPS, RVSB_CLASSIFY, RVSB_LOG,
        RVSB_PANEL, RVSB_PANEL_END = RVSB_PANEL + RUBRAVIEW_PANEL_MAX_COLUMNS, RVSB_COUNT = RVSB_PANEL_END };
 
@@ -1321,6 +1322,9 @@ typedef struct app_state {
     int32_t                col_drag, col_drag_k, col_drag_left; /* 1.25.0: 1 a column's width, 2 a column's place; which column */
     double                 col_drag_x0, col_drag_w0, col_drag_w_left0;
     bool                   col_drag_moved, col_drag_drop_guard;
+    double                 col_drag_slack;       /* R393: how much wider than the window the table was as the drag began */
+    uint32_t               ui_font_serial;       /* R393: the program's face was set this often: what was measured before is not kept */
+    double                 picker_hscroll;       /* R393: the details table's sideways scroll, px */
     uint64_t               title_key;            /* 1.24.0: what the window's title was last made for */
     uint32_t               undo_batch;   /* 1.23.0: the last batch number given to a move, copy or bin of many */
     rubraview_curation_t   curation;
@@ -1886,6 +1890,7 @@ enum { PF_NONE = 0, PF_TITLE, PF_MENU, PF_NAME, PF_LIST, PF_BUTTONS };
 #define PICKER_PATH_EDIT_W 44.0     /* R364: the Edit path button, a pen, right after Back/Up/Forward */
 #define PICKER_TICKED_TINT 0x502E7BD6u   /* R364: a ticked row not under the focus (the check box's blue, faint) */
 #define PICKER_DETAIL_ROW 30.0
+#define PICKER_HBAR 16.0   /* R393: the sideways scroll bar's room, over the bottom's buttons */
 #define PICKER_DETAIL_HEAD 26.0   /* the line naming the columns */
 #define PICKER_HEAD_CHECK_ROOM 30.0   /* 1.23.0: the heads' check box, before Name */
 #define PICKER_TILE 160.0
@@ -1946,7 +1951,8 @@ enum {
 
 
 /* Moved from main.c: more than one file uses them (RV-163). */
-enum { SHELL_DONE = 0, SHELL_FAILED = 1, SHELL_DONE_NO_PARTS = 3, SHELL_DONE_REFUSED = 4, SHELL_DONE_STORE = 5 };
+enum { SHELL_DONE = 0, SHELL_FAILED = 1, SHELL_DONE_NO_PARTS = 3, SHELL_DONE_REFUSED = 4, SHELL_DONE_STORE = 5,
+       SHELL_THUMBS = 100 };   /* RV-339: --register-thumbs done: 100 + given * 10 + left to others */
 typedef enum { SHELL_PART_LEAVE = 0, SHELL_PART_APPLY, SHELL_PART_REMOVE } shell_part_t;
 
 /* Shared variables, defined in the file that owns them. */
@@ -2717,6 +2723,7 @@ rubraview_pal_rect_t picker_check_rect(const app_state_t *app, size_t index, dou
 double picker_chip_width(proven_u8str_view_t label, double dpi);
 int picker_column_at(const picker_columns_t *c, double x);
 int picker_column_edge(const picker_columns_t *c, double x, double dpi);
+bool picker_columns_press(app_state_t *app, const picker_columns_t *cols, double x, double win_w, double dpi);
 int picker_column_left_of(const picker_columns_t *c, int edge_col);
 int32_t picker_columns(const app_state_t *app);
 bool picker_columns_motion(app_state_t *app, double x, double y);
@@ -2728,7 +2735,10 @@ void picker_context_crumb(app_state_t *app, proven_u8str_view_t crumb_path, doub
 void picker_copy_paths(app_state_t *app);
 void picker_curate(app_state_t *app, int32_t digit, bool moving);
 void picker_curate_to(app_state_t *app, proven_u8str_view_t target_dir, bool moving);
-picker_columns_t picker_detail_columns(double win_w, double dpi);
+picker_columns_t picker_detail_columns(const app_state_t *app, double win_w, double dpi);
+double picker_table_width(const app_state_t *app, double win_w, double dpi);
+double picker_hbar_height(const app_state_t *app, double dpi);
+void picker_hscroll_to(app_state_t *app, double x);
 bool picker_details(const app_state_t *app);
 bool picker_folders_first(const app_state_t *app);
 rubraview_pal_rect_t picker_tool_half(const app_state_t *app, int which, int half, double dpi);   /* R387 */

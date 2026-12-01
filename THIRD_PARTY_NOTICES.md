@@ -1,8 +1,10 @@
 # Third-Party Notices
 
 Rubraview ships as a single executable that statically links the
-libraries below (one small DLL beside it serves Explorer's menu; see
-Rubrapack). Their licence texts travel with the binary; where each
+libraries below. Beside it are Explorer's parts: a DLL for its menu (see
+Rubrapack), and for its thumbnails rubraview_thumbs.dll (proven_c_lib
+linked in) and rubraview_thumbs.exe (proven_c_lib, FultaArc, dav1d and
+libavif linked in). Their licence texts travel with the binary; where each
 came from is in its `vendor/<name>/VENDORED.md`.
 
 ## proven_c_lib
@@ -111,11 +113,11 @@ came from is in its `vendor/<name>/VENDORED.md`.
   License — both in `vendor/libavif/LICENSE`.
 - Used for: reading AVIF pictures, still and animated.
 
-## Rubrapack 0.64.0 (part)
+## Rubrapack 0.66.0 (part)
 
 - At `vendor/rubrapack/` (see `vendor/rubrapack/VENDORED.md`), and adapted
   in `src/menu/rubraview_menu.c`
-- Licence: MIT, Copyright (c) 2026 rubidus-api — see `vendor/rubrapack/LICENSE`
+- Licence: MIT, Copyright (c) 2026 rubidus — see `vendor/rubrapack/LICENSE`
 - Used for: the Windows 11 right-click menu — registering the small
   package Windows asks for (`rp_appx.h` with its `rp_wstr.h`, as they
   are) and the menu's COM

@@ -38,6 +38,7 @@ typedef enum rubraview_window_event_kind {
     RUBRAVIEW_WINDOW_EVENT_MOUSE_UP,
     RUBRAVIEW_WINDOW_EVENT_MOUSE_MOVE,
     RUBRAVIEW_WINDOW_EVENT_MOUSE_WHEEL,
+    RUBRAVIEW_WINDOW_EVENT_MOUSE_HWHEEL,   /* R393: sideways; positive is to the right */
     RUBRAVIEW_WINDOW_EVENT_GESTURE_ZOOM, /* §3.6.5 GID_ZOOM: two-finger pinch */
     RUBRAVIEW_WINDOW_EVENT_GESTURE_PAN,  /* §3.6.5 GID_PAN: two-finger drag */
     RUBRAVIEW_WINDOW_EVENT_GESTURE_END,  /* RV-107: the fingers left; a pan that went sideways was a swipe */
@@ -242,6 +243,16 @@ bool rubraview_pal_shell_menu_unregister(bool all_users);
  * when `all_users` is asked without the right to write there.
  */
 int32_t rubraview_pal_shell_menu_wipe(bool all_users);
+
+/**
+ * RV-339 (R391): Explorer's thumbnails by rubraview_thumbs.dll for the extensions given ("cbz;qoi"; empty: none), for this
+ * user or every user. An extension that has a handler, Windows' or another program's, is left to it (`left`). Ours is taken
+ * off the others of RUBRAVIEW_XTHUMB_EXTS. False when it could not be written, or the DLL is not beside the program.
+ */
+typedef struct rubraview_thumbs_done { int32_t given, left; bool no_dll; } rubraview_thumbs_done_t;
+bool rubraview_pal_shell_thumbs_register(proven_u8str_view_t extensions, bool all_users, rubraview_thumbs_done_t *out);
+/** Every thumbnail registration of ours, where it is still ours. False without the right to write there. */
+bool rubraview_pal_shell_thumbs_unregister(bool all_users);
 
 /** Are the Windows 11 menu's two files beside the program? */
 bool rubraview_pal_shell_menu_parts_present(void);

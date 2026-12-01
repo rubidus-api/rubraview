@@ -43,6 +43,9 @@ if [ ! -f dist/rubraview_menu.dll ]; then
   exit 1
 fi
 cp dist/rubraview_menu.dll "$out/rubraview_menu.dll"
+# RV-339: Explorer's thumbnails.
+[ -f dist/rubraview_thumbs.dll ] && [ -f dist/rubraview_thumbs.exe ] || { printf '%s\n' "package: dist/rubraview_thumbs.dll or .exe is missing — run 'make win64' first" >&2; exit 1; }
+cp dist/rubraview_thumbs.dll dist/rubraview_thumbs.exe "$out/"
 python3 scripts/make-menu-package.py "$version" "$out/rubraview_menu.msix"
 
 cp docs/manual/rubraview-manual.md "$out/manual.md"

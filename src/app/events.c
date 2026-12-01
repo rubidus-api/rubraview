@@ -403,7 +403,9 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
 
                 /* RV-317: Full-window two-column Favourites + Places popup sits over everything below Row 2. */
                 if (favpop_press(app, event->mouse.x, event->mouse.y, event->mouse.button == RUBRAVIEW_MOUSE_RIGHT)) break;
+                if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT && scrollbar_press(app, RVSB_PICKER_H, event->mouse.x, event->mouse.y)) break;   /* R393 */
                 if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT && scrollbar_press(app, RVSB_PICKER, event->mouse.x, event->mouse.y)) break;   /* RV-170 */
+                if (event->mouse.y < (double)ph - PICKER_ACTION_HEIGHT * dpi && event->mouse.y >= (double)ph - PICKER_ACTION_HEIGHT * dpi - picker_hbar_height(app, dpi)) break;   /* the bar's room holds no row */
 
                 if (event->mouse.y >= (double)ph - PICKER_ACTION_HEIGHT * dpi) {
                     picker_alone_forget(app);   /* R364: the bottom row acts on the ticked, never on a menu's one */
@@ -420,24 +422,11 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
                 if (event->mouse.y < grid_top) {
                     /* the columns' names: sort by the one pressed, again the other way round (owner, 2026-10-16) */
                     if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT && event->mouse.y >= grid_top - PICKER_DETAIL_HEAD * dpi) {
-                        picker_columns_t cols = picker_detail_columns((double)pw, dpi);
-                        /* 1.25.0 / R346: on a line between two heads its width is dragged; on a head, it is dragged to
+                        picker_columns_t cols = picker_detail_columns(app, (double)pw, dpi);
+                        /* 1.25.0 / R346 / R393: on a line between two heads its width is dragged; on a head, it is dragged to
                            another place, or (not moved) sorts by it */
-                        int edge = picker_column_edge(&cols, event->mouse.x, dpi);
                         int k = picker_column_at(&cols, event->mouse.x);
-                        if (edge > 0) {
-                            int left = picker_column_left_of(&cols, edge);
-                            bool any_drop = cols.w[RUBRAVIEW_PICKER_SORT_CREATED] > 0.0 ||
-                                            cols.w[RUBRAVIEW_PICKER_SORT_RESOLUTION] > 0.0 ||
-                                            cols.w[RUBRAVIEW_PICKER_SORT_LENGTH] > 0.0 ||
-                                            cols.w[RUBRAVIEW_PICKER_SORT_TYPE] > 0.0;
-                            app->col_drag = 1;
-                            app->col_drag_k = edge;
-                            app->col_drag_left = left;
-                            app->col_drag_x0 = event->mouse.x;
-                            app->col_drag_w0 = g_col_w[edge];
-                            app->col_drag_w_left0 = left > 0 ? g_col_w[left] : (cols.w[0] / dpi);
-                            app->col_drag_drop_guard = any_drop;
+                        if (picker_columns_press(app, &cols, event->mouse.x, (double)pw, dpi)) {
                         } else if (k >= 0) {
                             app->col_drag = 2;
                             app->col_drag_k = k;
@@ -762,6 +751,13 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
             box_release(app, event->mouse.x, event->mouse.y);
             break;
 
+        case RUBRAVIEW_WINDOW_EVENT_MOUSE_HWHEEL:   /* R393: a wheel that tilts, a touchpad's sideways stroke */
+            if (app->picker_open) {
+                picker_layout(app);
+                picker_hscroll_to(app, app->picker_hscroll + event->mouse.wheel_delta * 80.0 * rubraview_pal_window_dpi_scale(app->window));
+            }
+            break;
+
         case RUBRAVIEW_WINDOW_EVENT_MOUSE_WHEEL: {
             if (chooser_wheel(app, CHOOSE_IN_MAIN, event->mouse.wheel_delta)) break;   /* 1.24.0 */
             if (tmenu_wheel(app, event->mouse.x, event->mouse.y, event->mouse.wheel_delta)) break;   /* RV-287: the ☰'s lines */
@@ -778,6 +774,10 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
                 }
                 if (favpop_wheel(app, event->mouse.x, event->mouse.y, event->mouse.wheel_delta)) break;
                 picker_layout(app);
+                if (event->mouse.modifiers & RUBRAVIEW_MOD_SHIFT) {   /* R393: sideways */
+                    picker_hscroll_to(app, app->picker_hscroll - event->mouse.wheel_delta * 80.0 * wdpi);
+                    break;
+                }
                 rubraview_picker_scroll_by(&app->picker, -event->mouse.wheel_delta * app->picker.tile_extent *
                                                         (picker_details(app) ? 3.0 : 0.5));
                 break;

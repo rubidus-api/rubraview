@@ -52,6 +52,16 @@ source = "$(STAGE)/rubraview.exe"
 dir = "INSTALLDIR"
 source = "$(STAGE)/rubraview_menu.dll"
 
+# RV-339: Windows' thumbnail process loads this one; it starts the next for each thumbnail (RV-354).
+[file.ThumbsDll]
+surrogate-host = true   # Windows keeps it loaded for a while after a thumbnail: ended without a question (Rubrapack 0.66)
+dir = "INSTALLDIR"
+source = "$(STAGE)/rubraview_thumbs.dll"
+
+[file.ThumbsExe]
+dir = "INSTALLDIR"
+source = "$(STAGE)/rubraview_thumbs.exe"
+
 [file.MenuPackage]
 dir = "INSTALLDIR"
 source = "$(STAGE)/rubraview_menu.msix"

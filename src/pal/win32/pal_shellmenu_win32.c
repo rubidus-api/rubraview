@@ -23,9 +23,11 @@
 #include "rubraview/shellreq.h"
 #include "rubraview/menu_identity.h"
 #include "rubraview/version.h"
+#include "rubraview/xthumb.h"
 
 #include <windows.h>
 #include <shlobj.h>
+#include <shlwapi.h>
 #include <commdlg.h>
 #include <winspool.h>
 #include <stdio.h>
@@ -404,6 +406,75 @@ bool rubraview_pal_shell_menu_unregister(bool all_users) {
     classic_remove_anything(root);
     if (all_users) package_remove();
     config_remove(root);
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL);
+    return true;
+}
+
+/* ---- RV-339 (R391): Explorer's thumbnails ---- */
+
+/* SystemFileAssociations is where Windows looks after the type's own class and the extension, so a program that gives
+   either a handler later is before ours. DisableProcessIsolation is not written: Windows' thumbnail process loads it. */
+#define THUMB_IID    L"{e357fccd-a995-4576-b01f-234630154e96}"
+#define THUMB_CLSID  L"{" WIDE(RUBRAVIEW_XTHUMB_CLSID) L"}"
+#define THUMB_CLASS  L"Software\\Classes\\CLSID\\" THUMB_CLSID
+
+static void thumb_key(const WCHAR *ext, int level, WCHAR out[200]) {
+    rubraview_wcopy(out, 200, L"Software\\Classes\\SystemFileAssociations\\");
+    rubraview_wcat(out, 200, ext);
+    if (level > 0) rubraview_wcat(out, 200, L"\\ShellEx");
+    if (level > 1) rubraview_wcat(out, 200, L"\\" THUMB_IID);
+}
+
+/* Off the extension, when it is ours. */
+static void thumb_remove(HKEY root, const WCHAR *ext) {
+    WCHAR key[200], value[64];
+    thumb_key(ext, 2, key);
+    if (!get_string(root, key, NULL, value, 64) || lstrcmpiW(value, THUMB_CLSID) != 0) return;
+    RegDeleteKeyW(root, key);
+    for (int level = 1; level >= 0; --level) { thumb_key(ext, level, key); delete_if_empty(root, key); }
+}
+
+/* What Explorer would ask for the extension now: another's handler. */
+static bool thumb_taken(const WCHAR *ext) {
+    WCHAR clsid[64] = L"";
+    DWORD n = 64;
+    return AssocQueryStringW(ASSOCF_INIT_DEFAULTTOSTAR, ASSOCSTR_SHELLEXTENSION, ext, THUMB_IID, clsid, &n) == S_OK && clsid[0] &&
+           lstrcmpiW(clsid, THUMB_CLSID) != 0;
+}
+
+bool rubraview_pal_shell_thumbs_register(proven_u8str_view_t extensions, bool all_users, rubraview_thumbs_done_t *out) {
+    WCHAR exe[MAX_PATH * 2], dir[MAX_PATH * 2], ext[40], wanted[40], key[200];
+    *out = (rubraview_thumbs_done_t){ 0 };
+    if (all_users && !can_write_machine()) return false;
+    if (extensions.size == 0) return rubraview_pal_shell_thumbs_unregister(all_users);
+    if (!program_path(exe, MAX_PATH * 2, dir) || !rubraview_wcopy_a(exe, dir) || !rubraview_wcat_a(exe, L"\\" WIDE(RUBRAVIEW_XTHUMB_EXE_FILE)) ||
+        !rubraview_wcat_a(dir, L"\\" WIDE(RUBRAVIEW_XTHUMB_DLL_FILE))) return false;
+    if (!file_exists(dir) || !file_exists(exe)) { out->no_dll = true; return false; }
+    HKEY root = all_users ? HKEY_LOCAL_MACHINE : HKEY_CURRENT_USER;
+    bool ok = set_string(root, THUMB_CLASS, NULL, L"Rubraview thumbnails") &&
+              set_string(root, THUMB_CLASS L"\\InprocServer32", NULL, dir) &&
+              set_string(root, THUMB_CLASS L"\\InprocServer32", L"ThreadingModel", L"Apartment");
+    for (size_t at = 0; next_extension(PROVEN_LIT(RUBRAVIEW_XTHUMB_EXTS), &at, ext, NULL);) {
+        bool want = false;
+        for (size_t w = 0; next_extension(extensions, &w, wanted, NULL);) want = want || lstrcmpiW(wanted, ext) == 0;
+        thumb_remove(root, ext);
+        if (!want) continue;
+        if (thumb_taken(ext)) { out->left++; continue; }
+        thumb_key(ext, 2, key);
+        if (ok && set_string(root, key, NULL, THUMB_CLSID)) out->given++;
+        else ok = false;
+    }
+    if (out->given == 0) RegDeleteTreeW(root, THUMB_CLASS);
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL);
+    return ok;
+}
+
+bool rubraview_pal_shell_thumbs_unregister(bool all_users) {
+    WCHAR ext[40];
+    if (all_users && !can_write_machine()) return false;
+    HKEY root = all_users ? HKEY_LOCAL_MACHINE : HKEY_CURRENT_USER;
+    for (size_t at = 0; next_extension(PROVEN_LIT(RUBRAVIEW_XTHUMB_EXTS), &at, ext, NULL);) thumb_remove(root, ext);
+    RegDeleteTreeW(root, THUMB_CLASS);
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL);
     return true;
 }

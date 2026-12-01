@@ -1,3 +1,4 @@
+#include "rubraview/xthumb.h"
 #include "rubraview/core.h"
 #include "rubraview/batchrun.h"
 #include "rubraview/effects.h"
@@ -324,6 +325,13 @@ void rubraview_cli_parse(rubraview_cli_result_t *out, proven_arena_t *arena,
         if (proven_u8str_view_eq(arg, PROVEN_LIT("--unregister-shell"))) { result.unregister_shell = true; continue; }
         if (proven_u8str_view_eq(arg, PROVEN_LIT("--all-users"))) { result.shell_all_users = true; continue; }
         if (proven_u8str_view_eq(arg, PROVEN_LIT("--wipe-shell"))) { result.wipe_shell = true; continue; }
+        if (starts_with(arg, "--register-thumbs=", &value)) {   /* RV-339 */
+            result.register_thumbs = true;
+            if (!rubraview_xthumb_types(value, result.thumb_types)) {
+                result.err = RUBRAVIEW_CLI_ERR_BAD_VALUE; result.offending = arg; *out = result; out->job.actions = out->actions; return;
+            }
+            continue;
+        }
         if (proven_u8str_view_eq(arg, PROVEN_LIT("--setup"))) { result.shell_setup = true; continue; }
         if (starts_with(arg, "--menu-types=", &value)) {
             result.shell_menu_types = rubraview_shell_selection_parse(arena, value);

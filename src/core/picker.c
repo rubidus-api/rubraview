@@ -805,6 +805,56 @@ rubraview_picker_cols_t rubraview_picker_cols_layout(const double col_w[RUBRAVIE
     return c;
 }
 
+rubraview_picker_cols_t rubraview_picker_cols_wide(const double col_w[RUBRAVIEW_PICKER_SORT_COUNT],
+                                                   const int order[RUBRAVIEW_PICKER_SORT_COUNT - 1],
+                                                   double win_w, double dpi, double scroll, double *out_total) {
+    const double lead = 10.0 * dpi, tail = 18.0 * dpi;   /* the tail: the scroll bar's room at the right */
+    rubraview_picker_cols_t c = { 0 };
+    double used = 0.0;
+    for (int k = 1; k < RUBRAVIEW_PICKER_SORT_COUNT; ++k) used += c.w[k] = col_w[k] * dpi;
+    double name_w = (col_w[0] > 0.0 ? col_w[0] : RUBRAVIEW_PICKER_NAME_MIN_W) * dpi;
+    if (name_w < win_w - lead - tail - used) name_w = win_w - lead - tail - used;
+    double total = lead + name_w + used + tail;
+    if (scroll > total - win_w) scroll = total - win_w;
+    if (!(scroll > 0.0)) scroll = 0.0;
+    c.name_x = lead - scroll;
+    c.x[0] = c.name_x;
+    c.w[0] = name_w;
+    double x = c.name_x + name_w;
+    for (int j = 0; j < RUBRAVIEW_PICKER_SORT_COUNT - 1; ++j) {
+        int k = order[j];
+        if (k < 1 || k >= RUBRAVIEW_PICKER_SORT_COUNT) continue;
+        c.x[k] = x;
+        x += c.w[k];
+    }
+    if (out_total) *out_total = total;
+    return c;
+}
+
+void rubraview_picker_cols_drag(double col_w[RUBRAVIEW_PICKER_SORT_COUNT], int left_col, int right_col,
+                                double w_left0, double w_right0, double slack, double dx_logical) {
+    if (!col_w || left_col < 0 || left_col >= RUBRAVIEW_PICKER_SORT_COUNT || right_col < 0 || right_col >= RUBRAVIEW_PICKER_SORT_COUNT ||
+        left_col == right_col) return;
+    if (slack < 0.0) slack = 0.0;
+    double min = left_col ? RUBRAVIEW_PICKER_COL_MIN_W : RUBRAVIEW_PICKER_NAME_HARD_W;
+    double max = left_col ? RUBRAVIEW_PICKER_COL_MAX_W : RUBRAVIEW_PICKER_NAME_MAX_W;
+    double dx = round(dx_logical);
+    if (dx > max - w_left0) dx = max - w_left0;
+    if (dx < min - w_left0) dx = fmin(0.0, min - w_left0);
+    double over = -dx - slack, room = right_col ? fmax(0.0, RUBRAVIEW_PICKER_COL_MAX_W - w_right0) : 0.0;
+    if (over > room) { dx += over - room; over = room; }
+    col_w[left_col] = w_left0 + dx;
+    if (right_col) col_w[right_col] = w_right0 + fmax(0.0, over);
+}
+
+size_t rubraview_picker_name_break(proven_u8str_view_t name, size_t fits) {
+    if (fits >= name.size) return name.size;
+    while (fits > 0 && (name.ptr[fits] & 0xC0) == 0x80) fits--;
+    for (size_t i = fits; i > 0 && i > fits / 2; --i)
+        if (name.ptr[i - 1] == ' ' || name.ptr[i - 1] == '_' || name.ptr[i - 1] == '-') return i;
+    return fits;
+}
+
 bool rubraview_picker_cols_read(proven_u8str_view_t text, double col_w[RUBRAVIEW_PICKER_SORT_COUNT],
                                 int order[RUBRAVIEW_PICKER_SORT_COUNT - 1]) {
     char buf[200];
@@ -826,13 +876,19 @@ bool rubraview_picker_cols_read(proven_u8str_view_t text, double col_w[RUBRAVIEW
     bool seen[RUBRAVIEW_PICKER_SORT_COUNT] = { false };
     for (k = 0; k < n; ++k) {
         long v = rubraview_parse_long(at, &end, 10);
-        if (end == at || v < 1 || v > n || seen[v] || *end != (k + 1 < n ? ',' : '\0')) return false;
+        if (end == at || v < 1 || v > n || seen[v] || (k + 1 < n ? *end != ',' : *end != '\0' && *end != ';')) return false;
         seen[v] = true;
         ord[k] = (int)v;
         at = end + 1;
     }
+    double own = 0.0;
+    if (*end == ';') {   /* R393 */
+        own = proven_strtod(at, &end);
+        if (end == at || *end != '\0' || own < RUBRAVIEW_PICKER_NAME_HARD_W || own > RUBRAVIEW_PICKER_NAME_MAX_W) return false;
+    }
     if (n == RUBRAVIEW_PICKER_SORT_COUNT - 2) { w[n + 1] = col_w[n + 1]; ord[n] = n + 1; }
     proven_sys_mem_copy(col_w + 1, w + 1, (RUBRAVIEW_PICKER_SORT_COUNT - 1) * sizeof *w);
+    col_w[0] = own;
     proven_sys_mem_copy(order, ord, sizeof ord);
     return true;
 }
@@ -1303,4 +1359,26 @@ size_t rubraview_picker_refind(const rubraview_fs_listing_t *listing, proven_u8s
         return i;
     }
     return was < listing->count ? was : listing->count - 1;
+}
+
+/* R392: how many bytes of a space `t` starts with: a space, a tab, U+3000; 0 when none. */
+static size_t filter_space(proven_u8str_view_t t) {
+    if (t.size >= 1 && (t.ptr[0] == ' ' || t.ptr[0] == '\t')) return 1;
+    if (t.size >= 3 && t.ptr[0] == 0xE3 && t.ptr[1] == 0x80 && t.ptr[2] == 0x80) return 3;
+    return 0;
+}
+
+bool rubraview_picker_name_holds_words(proven_u8str_view_t name, proven_u8str_view_t words) {
+    while (words.size > 0) {
+        size_t skip = filter_space(words), n = 0;
+        if (skip > 0) { words.ptr += skip; words.size -= skip; continue; }
+        while (n < words.size && filter_space(proven_u8str_view_slice(words, n, words.size - n)) == 0) n++;
+        proven_u8str_view_t word = proven_u8str_view_slice(words, 0, n);
+        bool held = false;
+        for (size_t i = 0; !held && i + n <= name.size; ++i) held = proven_u8str_view_eq_ascii_ci(proven_u8str_view_slice(name, i, n), word);
+        if (!held) return false;
+        words.ptr += n;
+        words.size -= n;
+    }
+    return true;
 }
