@@ -52,6 +52,7 @@ static proven_u8str_view_t shape_item(app_state_t *app, int32_t target, size_t i
     if (target == SHAPE_FOR_PICKER) {
         const rubraview_fs_entry_t *e = &app->picker_listing.entries[i];
         if (e->is_directory) return PROVEN_LIT("");
+        if (rubraview_picker_is_recent(app->picker_dir) && rubraview_pal_net_is_remote(e->path)) return PROVEN_LIT("");   /* R402.1: not read */
         *mtime = e->mtime;
         return e->path;
     }

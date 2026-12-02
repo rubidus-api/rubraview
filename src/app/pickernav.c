@@ -47,7 +47,8 @@ proven_u8str_view_t app_keep(app_state_t *app, proven_u8str_view_t text) {
 }
 
 /* The recent files as a listing (owner, 2026-10-16): newest first, each read from the
-   disk so the details have its size and dates; one gone since is left out. */
+   disk so the details have its size and dates; one gone since is left out. R402.1 (owner, 2026-12-02: "최근파일도
+   마찬가지로"): a network file is not asked: listed by its name, without size or dates. */
 static rubraview_fs_listing_t recent_listing(app_state_t *app, proven_arena_t *pa) {
     rubraview_fs_listing_t out = {0};
     recent_sync(app, PROVEN_LIT(""), false);   /* another viewer's too (D-104) */
@@ -58,7 +59,17 @@ static rubraview_fs_listing_t recent_listing(app_state_t *app, proven_arena_t *p
     out.entries = (rubraview_fs_entry_t*)(void*)res.value.ptr;
     for (size_t r = 0; r < shown; ++r) {
         rubraview_fs_entry_t e;
-        if (!rubraview_pal_fs_stat(pa, app->recent.list.entries[newest[r]].path, &e)) continue;
+        proven_u8str_view_t p = app->recent.list.entries[newest[r]].path;
+        if (rubraview_pal_net_is_remote(p)) {
+            proven_result_mem_mut_t m = proven_arena_alloc(pa, p.size + 1);
+            if (!proven_is_ok(m.err)) continue;
+            proven_sys_mem_copy(m.value.ptr, p.ptr, p.size);
+            m.value.ptr[p.size] = '\0';
+            proven_u8str_view_t kept = { .ptr = (const proven_byte_t *)m.value.ptr, .size = p.size };
+            out.entries[out.count++] = (rubraview_fs_entry_t){ .name = rubraview_path_basename(kept), .path = kept };
+            continue;
+        }
+        if (!rubraview_pal_fs_stat(pa, p, &e)) continue;
         out.entries[out.count++] = e;
     }
     return out;
@@ -357,6 +368,13 @@ static void book_listing_whole(app_state_t *app, proven_arena_t *pa, rubraview_a
 }
 
 static void picker_navigate_to(app_state_t *app, proven_u8str_view_t dir, bool from_history) {
+    /* R402: a network place entered from elsewhere (a favourite, a network drive on the PC page, a typed path): its
+       sign-in first when it asks; within one share or drive it is not asked again */
+    if (!rubraview_picker_is_places(dir) && !rubraview_picker_is_recent(dir) && !rubraview_picker_is_desktop(dir) &&
+        rubraview_pal_net_is_remote(dir)) {
+        proven_u8str_view_t root = rubraview_path_net_root(dir), was_root = app->picker_open ? rubraview_path_net_root(app->picker_dir) : PROVEN_LIT("");
+        if ((root.size == 0 || was_root.size == 0 || !rubraview_path_same(root, was_root)) && !net_place_reach(app, dir)) return;
+    }
     /* Where it was, kept before the listing's memory turns over; another folder goes on the way back. */
     char was[PICKER_HIST_PATH];
     size_t was_len = app->picker_dir.size < sizeof(was) ? app->picker_dir.size : 0;
@@ -425,7 +443,9 @@ static void picker_navigate_to(app_state_t *app, proven_u8str_view_t dir, bool f
             rubraview_fs_entry_t *all = (rubraview_fs_entry_t *)(void *)res.value.ptr;
             for (size_t i = 0; i < app->favorites.count; ++i) {
                 rubraview_fs_entry_t st;   /* 1.24.0: a favourite may be a file */
-                bool folder = !rubraview_pal_fs_stat(pa, app->favorites.paths[i], &st) || st.is_directory;
+                proven_u8str_view_t p = app->favorites.paths[i];
+                bool folder = rubraview_pal_net_is_remote(p) ? rubraview_favorites_named_folder(p)   /* R402: not asked */
+                            : !rubraview_pal_fs_stat(pa, p, &st) || st.is_directory;
                 all[i] = (rubraview_fs_entry_t){ .name = rubraview_favorites_title(&app->favorites, i),
                                                  .path = app->favorites.paths[i], .is_directory = folder };
             }

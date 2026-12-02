@@ -677,6 +677,7 @@ static void favpop_activate_fav(app_state_t *app, size_t idx) {
     rubraview_fs_entry_t st;
     proven_u8str_view_t path = app_keep(app, app->favorites.paths[idx]);
     favpop_close(app);
+    if (!favorite_reach(app, path)) return;   /* R402: a network favourite signed into first */
     if (rubraview_pal_fs_stat(app->arena, path, &st) && !st.is_directory) {
         /* R359 (owner, 2026-11-26: "즐겨찾기 안의 파일을 선택하면 해당 파일 위치 폴더로 가서 해당 파일 선택한 상태로"): its
            folder, the file picked and in view */
@@ -1482,6 +1483,8 @@ void picker_activate(app_state_t *app, size_t index) {
         return;
     }
 
+    /* R402: a network favourite on the PC page (or a recent file on a share): signed into first */
+    if ((rubraview_picker_is_places(app->picker_dir) || rubraview_picker_is_recent(app->picker_dir)) && !favorite_reach(app, entry->path)) return;
     if (choose_activate(app, entry)) return;   /* RV-314: chosen, not opened */
     if (picker_in_archive(app)) { archive_open_entry(app, entry); return; }   /* RV-207 */
     if (open_archive_tree(app, entry->path)) return;   /* D-256 */

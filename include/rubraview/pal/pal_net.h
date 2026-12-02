@@ -29,8 +29,13 @@ typedef enum rubraview_net_reach {
 } rubraview_net_reach_t;
 
 /* Whether the server or share of `path` opens, and when it refuses for want of a login, Windows' sign-in over the
-   window `owner` (an HWND; NULL for none). */
+   window `owner` (an HWND; NULL for none). R402: a network drive's path ("Z:/...") too: one not connected now is
+   connected again as Explorer does, its sign-in asked when it needs one. */
 rubraview_net_reach_t rubraview_pal_net_reach(void *owner, proven_u8str_view_t path, char *why, size_t why_cap);
+
+/* R402: a network place, told from the path and Windows' own table of drives, nothing asked of the network: "\\server\..."
+   or a network drive's letter. */
+bool rubraview_pal_net_is_remote(proven_u8str_view_t path);
 
 #ifdef __cplusplus
 }

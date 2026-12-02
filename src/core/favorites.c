@@ -79,6 +79,16 @@ proven_u8str_view_t rubraview_favorites_label(proven_u8str_view_t path) {
     return name.size > 0 ? name : trimmed;
 }
 
+bool rubraview_favorites_named_folder(proven_u8str_view_t path) {
+    proven_u8str_view_t last = rubraview_favorites_label(path);
+    if (last.size == 0 || rubraview_path_is_sep((char)last.ptr[last.size - 1]) || last.ptr[last.size - 1] == ':') return true;
+    for (size_t i = last.size; i-- > 1;) {
+        if (last.ptr[i] == '.') return i + 1 == last.size;   /* "a." is no extension */
+        if (rubraview_path_is_sep((char)last.ptr[i])) break;
+    }
+    return true;
+}
+
 proven_u8str_view_t rubraview_favorites_title(const rubraview_favorites_t *favorites, size_t index) {
     if (!favorites || index >= favorites->count) return PROVEN_LIT("");
     return favorites->names[index].size > 0 ? favorites->names[index] : rubraview_favorites_label(favorites->paths[index]);

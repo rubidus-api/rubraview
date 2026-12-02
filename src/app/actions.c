@@ -965,6 +965,7 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
         if (rubraview_parse_i64((proven_u8str_view_t){ .ptr = action.ptr + 12, .size = action.size - 12 }, &index) &&
             index >= 0 && (size_t)index < app->recent.list.count) {
             proven_u8str_view_t path = app_keep(app, app->recent.list.entries[index].path);
+            if (!favorite_reach(app, path)) return;   /* R402.1: a network file signed into first */
             if (rubraview_pal_fs_exists(path)) open_path_or_tree(app, path);
             else osd_say(app, TU8("that file is no longer there"));
         }

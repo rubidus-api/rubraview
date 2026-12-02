@@ -322,6 +322,17 @@ rubraview_unc_kind_t rubraview_path_unc(proven_u8str_view_t path, proven_u8str_v
     return RUBRAVIEW_UNC_SHARE;
 }
 
+proven_u8str_view_t rubraview_path_net_root(proven_u8str_view_t path) {
+    proven_u8str_view_t server, share;
+    rubraview_unc_kind_t kind = rubraview_path_unc(path, &server, &share);
+    if (kind == RUBRAVIEW_UNC_SERVER) return (proven_u8str_view_t){ .ptr = path.ptr, .size = (size_t)(server.ptr - path.ptr) + server.size };
+    if (kind == RUBRAVIEW_UNC_SHARE) return (proven_u8str_view_t){ .ptr = path.ptr, .size = (size_t)(share.ptr - path.ptr) + share.size };
+    if (path.ptr && path.size >= 2 && path.ptr[1] == ':' && ((path.ptr[0] >= 'A' && path.ptr[0] <= 'Z') || (path.ptr[0] >= 'a' && path.ptr[0] <= 'z')) &&
+        (path.size == 2 || rubraview_path_is_sep((char)path.ptr[2])))
+        return (proven_u8str_view_t){ .ptr = path.ptr, .size = 2 };
+    return (proven_u8str_view_t){ .ptr = path.ptr, .size = 0 };
+}
+
 static char up_ascii(char c) { return c >= 'a' && c <= 'z' ? (char)(c - 32) : c; }
 
 bool rubraview_path_name_ok(proven_u8str_view_t name) {

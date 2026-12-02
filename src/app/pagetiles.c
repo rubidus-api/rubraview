@@ -260,6 +260,8 @@ void picker_thumbs_step(app_state_t *app) {
         /* A drive's first picture is not looked for: an empty reader or a
            lost network drive would hold the one thumbnail thread. */
         if (rubraview_picker_is_places(app->picker_dir)) { t->state = 2; continue; }
+        /* R402.1: a network file on the Recent page is not read for its picture */
+        if (rubraview_picker_is_recent(app->picker_dir) && rubraview_pal_net_is_remote(entry->path)) { t->state = 2; continue; }
         if (!app->picker_in_book && thumb_kept_out(app, entry->path, entry->is_directory)) { t->state = 2; continue; }
         if (picker_in_archive(app)) {
             /* RV-207: a picture in an archive's tree, read out of the archive on the thread; folders and the rest

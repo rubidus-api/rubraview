@@ -53,6 +53,10 @@ bool rubraview_path_win_wants_literal(proven_u8str_view_t path);
 typedef enum rubraview_unc_kind { RUBRAVIEW_UNC_NONE = 0, RUBRAVIEW_UNC_SERVER, RUBRAVIEW_UNC_SHARE } rubraview_unc_kind_t;
 rubraview_unc_kind_t rubraview_path_unc(proven_u8str_view_t path, proven_u8str_view_t *server, proven_u8str_view_t *share);
 
+/* R402: where a path's network place starts, a slice of it: "\\server\share" (or "\\server") of a network path,
+   "X:" of a drive's path; empty for any other. Two paths under one root share a sign-in. Nothing is asked of the disk. */
+proven_u8str_view_t rubraview_path_net_root(proven_u8str_view_t path);
+
 /**
  * Extract filename portion of path with extension (Zero-copy slice).
  * E.g. "D:/Photos/vacation/img.jpg" -> "img.jpg"

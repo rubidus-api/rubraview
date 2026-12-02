@@ -7,9 +7,9 @@ A viewer for images, comic archives and (later) video, for Windows.
 A build puts everything under `dist/`:
 
 ```
-dist/rubraview-v1.68.0.exe              the viewer, as built
-dist/rubraview-v1.68.0/                 the release bundle
-dist/rubraview-v1.68.0.zip              that bundle, zipped — the download
+dist/rubraview-v1.69.0.exe              the viewer, as built
+dist/rubraview-v1.69.0/                 the release bundle
+dist/rubraview-v1.69.0.zip              that bundle, zipped — the download
 dist/rubraview.exe                      the viewer on its own — the other download
 ```
 
@@ -2011,7 +2011,13 @@ goes on when Rubraview ends. A program from another computer, or one
 asking to be administrator, goes through Windows, which warns or asks
 first. A file inside an archive is never run: extract it first. When the window is narrow, drag the places' row or
 the tool row sideways (or turn the wheel over it) to reach what it cuts off; a press that is not dragged acts as
-before, and a favourite dragged still moves. **Every file** at the end
+before, and a favourite dragged still moves. A favourite on another computer
+(`\\server\share\...`) or on a network drive is not looked at until you click it: the PC page,
+the favourites' list and their places' row show it by its name (a name with an extension is a file), so a
+computer that is off or asks for a sign-in never holds them up. Clicked, it is reached first, and when it
+needs a sign-in Windows' own asks for it (a network drive not connected now is connected again, as
+Explorer does). A recent file on another computer is treated the same: Recent and the recent files'
+window list it by its name, without its size, dates or picture, and reach it when you open it. **Every file** at the end
 of the tool row switches to **Viewer's files** — folders and what
 Rubraview opens — and back, and is remembered (Settings › Files). In a
 book the files in it that are no page are listed too; extract them with

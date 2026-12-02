@@ -832,7 +832,8 @@ void recentwin_build(app_state_t *app) {
         struct recent_row *row = &app->recent_rows[app->recent_row_count++];
         rubraview_fs_entry_t st;
         *row = (struct recent_row){ .path = app_keep(app, e->path), .opened = e->timestamp };
-        row->there = rubraview_pal_fs_stat(app->arena, row->path, &st);
+        row->remote = rubraview_pal_net_is_remote(row->path);   /* R402.1: a network file not asked about */
+        row->there = row->remote || rubraview_pal_fs_stat(app->arena, row->path, &st);
         row->size = row->there ? st.size_bytes : 0;
     }
     if (app->recentwin.first > app->recent_row_count) app->recentwin.first = 0;
@@ -938,7 +939,8 @@ static void draw_recentwin_in(app_state_t *app, double win_w, double win_h) {
         proven_u8str_view_t name = rubraview_path_basename(row->path), dir = rubraview_path_dirname(row->path);
         info_local_time(when, sizeof(when), row->opened);
         when[16] = '\0';   /* to the minute */
-        if (row->there) recent_size_text(size, sizeof(size), row->size); else rubraview_fmt(size, sizeof(size), "{}", PROVEN_ARG(T("gone")));
+        if (row->remote) size[0] = '\0';   /* R402.1: not asked */
+        else if (row->there) recent_size_text(size, sizeof(size), row->size); else rubraview_fmt(size, sizeof(size), "{}", PROVEN_ARG(T("gone")));
         double x = text_x;
         rubraview_pal_rect_t c1 = { x, rect.y, c_name - small, rect.height };
         rubraview_pal_render_draw_text(rr, files_fit_text(fit, sizeof(fit), name, c1.width, small), c1, small, ink, RUBRAVIEW_TEXT_LEFT);
@@ -1007,6 +1009,7 @@ bool recentwin_press(app_state_t *app, double x, double y) {
         case RUBRAVIEW_LISTWIN_ROW_UP: case RUBRAVIEW_LISTWIN_ROW_DOWN:   /* no arrows here: the name starts there */
             if (index < count) {
                 proven_u8str_view_t path = app->recent_rows[index].path;
+                if (!favorite_reach(app, path)) break;   /* R402.1: a network file signed into first */
                 if (!rubraview_pal_fs_exists(path)) { osd_say(app, TU8("that file is no longer there")); break; }
                 lw->open = false;
                 open_path_or_tree(app, path);
@@ -1041,10 +1044,18 @@ bool recentwin_release(app_state_t *app) {
 /* In or out of the favourites, written at once (another viewer's changes read first, D-99). */
 /* R359: a favourite is a folder (a drive too); one that cannot be reached now (an unplugged drive, a share offline)
    is taken by its name: no extension, a folder */
+/* R402 (owner, 2026-12-02: "즐겨찾기에 smb 또는 네트워크 드라이브 같이 접속이 필요한 경로가 있으면 그걸 읽으려 시도하지 말고
+   그냥 목록 상의 하나로 취급"): a network place is never asked, only taken by its name. */
 bool favorite_is_folder(app_state_t *app, proven_u8str_view_t path) {
     rubraview_fs_entry_t st;
-    if (rubraview_pal_fs_stat(app->arena, path, &st)) return st.is_directory;
-    return rubraview_path_ext(path).size == 0;
+    if (!rubraview_pal_net_is_remote(path) && rubraview_pal_fs_stat(app->arena, path, &st)) return st.is_directory;
+    return rubraview_favorites_named_folder(path);
+}
+
+/* R402 ("클릭을 하면 로그인 여부를 확인하여 필요하면 로그인 창을 먼저"): a network favourite reached when it is clicked,
+   Windows' sign-in first when it asks; true for any other at once. */
+bool favorite_reach(app_state_t *app, proven_u8str_view_t path) {
+    return !rubraview_pal_net_is_remote(path) || net_place_reach(app, path);
 }
 
 /* R359: the folders above the files, each kind in its own order. True when the order changed. */
@@ -1089,7 +1100,9 @@ bool favorite_toggle_path(app_state_t *app, proven_u8str_view_t path) {
 void favwin_build(app_state_t *app) {
     for (size_t i = 0; i < app->favorites.count && i < RUBRAVIEW_FAVORITES_MAX; ++i) {
         rubraview_fs_entry_t st;
-        app->fav_kind[i] = rubraview_pal_fs_stat(app->arena, app->favorites.paths[i], &st) ? (st.is_directory ? 1 : 2) : 0;
+        proven_u8str_view_t p = app->favorites.paths[i];
+        app->fav_kind[i] = rubraview_pal_net_is_remote(p) ? (rubraview_favorites_named_folder(p) ? 1 : 2)   /* R402: not asked */
+                         : rubraview_pal_fs_stat(app->arena, p, &st) ? (st.is_directory ? 1 : 2) : 0;
         if (i >= app->fav_checked_n) app->fav_checked[i] = false;
     }
     app->fav_checked_n = app->favorites.count;
@@ -1272,6 +1285,11 @@ bool favwin_press(app_state_t *app, double x, double y) {
             if (index < count) {
                 proven_u8str_view_t path = app_keep(app, app->favorites.paths[index]);
                 int kind = app->fav_kind[index];
+                if (rubraview_pal_net_is_remote(path)) {   /* R402: signed into first, then asked what it is */
+                    if (!favorite_reach(app, path)) break;
+                    rubraview_fs_entry_t st;
+                    kind = rubraview_pal_fs_stat(app->arena, path, &st) ? (st.is_directory ? 1 : 2) : 0;
+                }
                 if (!kind) { osd_say(app, TU8("that is no longer there")); break; }
                 lw->open = false;
                 if (kind == 1) {   /* a folder: the open-file screen there */

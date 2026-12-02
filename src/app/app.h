@@ -578,7 +578,7 @@ typedef struct app_state {
     uint8_t                fav_kind[RUBRAVIEW_FAVORITES_MAX];   /* 0 gone, 1 folder, 2 file */
     bool                   fav_checked[RUBRAVIEW_FAVORITES_MAX];
     size_t                 fav_checked_n;
-    struct recent_row { proven_u8str_view_t path; int64_t opened; uint64_t size; bool there; bool checked; } recent_rows[RECENT_KEPT];
+    struct recent_row { proven_u8str_view_t path; int64_t opened; uint64_t size; bool there; bool checked; bool remote; } recent_rows[RECENT_KEPT];
     size_t                 recent_row_count;
     int32_t                listwin_shown_page;   /* the page it last scrolled to, to follow a new one */
     /* D-111: the list changed from its window. */
@@ -2356,6 +2356,7 @@ bool favorite_toggle_path(app_state_t *app, proven_u8str_view_t path);
 void favorites_save(app_state_t *app);
 void favorites_reload(app_state_t *app);
 bool favorite_is_folder(app_state_t *app, proven_u8str_view_t path);
+bool favorite_reach(app_state_t *app, proven_u8str_view_t path);
 bool favorites_grouped(app_state_t *app);
 void favorites_add_picked(app_state_t *app);
 size_t favpop_picked_files(const app_state_t *app, size_t *out, size_t cap);

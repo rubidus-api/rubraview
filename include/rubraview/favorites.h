@@ -56,6 +56,10 @@ bool rubraview_favorites_move(rubraview_favorites_t *favorites, size_t from, siz
    above the files, each kind keeping its own order, names with their paths. True when the order changed. */
 bool rubraview_favorites_group(rubraview_favorites_t *favorites, const bool *is_folder);
 
+/* R402: a favourite not asked about (a network place, or one that cannot be reached now) taken by its name: a folder
+   when its last part has no extension, a drive's or a server's root a folder too. */
+bool rubraview_favorites_named_folder(proven_u8str_view_t path);
+
 #ifdef __cplusplus
 }
 #endif
