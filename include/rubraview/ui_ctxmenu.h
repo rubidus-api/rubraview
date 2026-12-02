@@ -24,8 +24,17 @@ typedef struct rubraview_ctxmenu_metrics {
     double row_height;   /* one row */
     double gap;          /* the room between two groups (the line is drawn in it) */
     double pad;          /* above the first row and below the last */
-    double width;
+    double width;        /* of one column */
+    size_t split;        /* R397: the first row of the second column; 0: one column */
 } rubraview_ctxmenu_metrics_t;
+
+/**
+ * R397: where a list of `count` rows is parted into two columns, read down the left one and then the right: at the start
+ * of a group when that leaves them about as long, else in the middle. 0 when there are too few rows to part.
+ */
+size_t rubraview_ctxmenu_split(const int32_t *groups, size_t count);
+/** R397: the row beside `from` in the other column that can act, the nearest to it; `from` when there is none. */
+int32_t rubraview_ctxmenu_across(const bool *enabled, size_t count, size_t split, int32_t from);
 
 /**
  * Where the list stands for a click at (x, y): its top left there, as a

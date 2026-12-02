@@ -316,6 +316,7 @@ void rating_set(app_state_t *app, int32_t rating) {
 /* The file browser's: the ticked, else the one in focus. */
 void rating_set_picked(app_state_t *app, int32_t rating) {
     if (app->picker_in_book || app->key_repeat) return;
+    if (picker_picked_count(app) == 0 && app->picker_alone == SIZE_MAX) picker_act_alone(app, app->picker.focus);   /* R395: where the arrows went counts too */
     rubraview_fs_entry_t *entries = NULL;
     size_t n = picker_picked_entries(app, &entries), done = 0, failed = 0;
     const char *why = NULL;
@@ -330,7 +331,7 @@ void rating_set_picked(app_state_t *app, int32_t rating) {
         char line[128];
         int k = rubraview_fmt(line, sizeof line, T("{} rated, {} could not be"), PROVEN_ARG(done), PROVEN_ARG(failed));
         if (k > 0) osd_say(app, rubraview_bytes_view(line, (size_t)k));
-    } else rate_say(app, rating, done);
+    }   /* all of them: the stars in the list say it (R395) */
     rating_changed(app);
 }
 

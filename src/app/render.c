@@ -666,7 +666,7 @@ void draw_titlebar(app_state_t *app, double win_w);
    and their order after Name, left to right; kept in Settings (files.picker_columns). */
 #define PICKER_DATE_W 118.0
 double g_col_w[RUBRAVIEW_PICKER_SORT_COUNT] = { 0.0, 62.0, 84.0, PICKER_DATE_W, PICKER_DATE_W, 110.0, 80.0, 84.0 };   /* [0]: Name's own, 0 the window's rest */
-static int g_col_order[RUBRAVIEW_PICKER_SORT_COUNT - 1] = { 1, 2, 3, 4, 5, 6, 7 };
+static int g_col_order[RUBRAVIEW_PICKER_SORT_COUNT] = { 0, 1, 2, 3, 4, 5, 6, 7 };   /* R394: Name is one of them */
 
 /* What Settings kept, back into the widths and order; anything else leaves them. */
 void picker_columns_read(proven_u8str_view_t text) {
@@ -681,7 +681,7 @@ static void picker_columns_write(app_state_t *app) {
     size_t n = 0;
     for (int k = 1; k < RUBRAVIEW_PICKER_SORT_COUNT; ++k)
         n += (size_t)rubraview_fmt(buf + n, sizeof(buf) - n, "{}{:.0}", PROVEN_ARG(k > 1 ? "," : ""), PROVEN_ARG((double)g_col_w[k]));
-    for (int j = 0; j < RUBRAVIEW_PICKER_SORT_COUNT - 1; ++j)
+    for (int j = 0; j < RUBRAVIEW_PICKER_SORT_COUNT; ++j)
         n += (size_t)rubraview_fmt(buf + n, sizeof(buf) - n, "{}{}", PROVEN_ARG(j == 0 ? ";" : ","), PROVEN_ARG((int)g_col_order[j]));
     if (g_col_w[0] > 0.0) n += (size_t)rubraview_fmt(buf + n, sizeof(buf) - n, ";{:.0}", PROVEN_ARG((double)g_col_w[0]));   /* R393 */
     rubraview_settings_set_text(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("picker_columns"), app_keep(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)buf, .size = n }));
@@ -723,11 +723,12 @@ int picker_column_at(const picker_columns_t *c, double x) {
     return -1;
 }
 
-/* 1.25.0: the column whose left edge is within reach of `x` on the heads' line (its width is dragged there), or 0. */
+/* 1.25.0: the column whose left edge is within reach of `x` on the heads' line (the width of the one before it is
+   dragged there), or -1. R394: never the first column's. */
 int picker_column_edge(const picker_columns_t *c, double x, double dpi) {
-    for (int k = 1; k < RUBRAVIEW_PICKER_SORT_COUNT; ++k)
-        if (c->w[k] > 0.0 && fabs(x - c->x[k]) <= 6.0 * dpi) return k;
-    return 0;
+    for (int k = 0; k < RUBRAVIEW_PICKER_SORT_COUNT; ++k)
+        if (c->w[k] > 0.0 && fabs(x - c->x[k]) <= 6.0 * dpi && rubraview_picker_cols_left_of(c, g_col_order, k) >= 0) return k;
+    return -1;
 }
 
 /* R393: the table's right end (the last column's), dragged too; RUBRAVIEW_PICKER_SORT_COUNT is its edge. */
@@ -739,31 +740,89 @@ double picker_table_end(const picker_columns_t *c) {
 
 static int picker_edge_at(const app_state_t *app, const picker_columns_t *c, double x, double dpi) {
     int k = picker_column_edge(c, x, dpi);
-    return k == 0 && picker_details(app) && fabs(x - picker_table_end(c)) <= 6.0 * dpi ? RUBRAVIEW_PICKER_SORT_COUNT : k;
+    return k < 0 && picker_details(app) && fabs(x - picker_table_end(c)) <= 6.0 * dpi ? RUBRAVIEW_PICKER_SORT_COUNT : k;
 }
 
 int picker_column_left_of(const picker_columns_t *c, int edge_col) {
-    if (edge_col == RUBRAVIEW_PICKER_SORT_COUNT) return g_col_order[RUBRAVIEW_PICKER_SORT_COUNT - 2];
+    if (edge_col == RUBRAVIEW_PICKER_SORT_COUNT) return g_col_order[RUBRAVIEW_PICKER_SORT_COUNT - 1];
     return rubraview_picker_cols_left_of(c, g_col_order, edge_col);
+}
+
+static size_t picker_cell_text(const app_state_t *app, size_t index, int k, char *buf, size_t cap);
+
+/* R394: how wide column `k` must be for what it holds and its head (logical px). The rows are many: the ones that look
+   widest are measured, the rest passed over by a guess. */
+static double picker_column_need(app_state_t *app, int k, double dpi) {
+    enum { LOOK = 48 };
+    double guess[LOOK];
+    size_t at[LOOK], n = 0;
+    char buf[64];
+    for (size_t i = 0; i < app->picker_listing.count; ++i) {
+        proven_u8str_view_t text = k == 0 ? app->picker_listing.entries[i].name
+                                          : rubraview_bytes_view(buf, picker_cell_text(app, i, k, buf, sizeof buf));
+        double g = rubraview_text_width_guess(text);
+        if (g <= 0.0 || (n == LOOK && g <= guess[n - 1])) continue;
+        size_t j = n < LOOK ? n++ : LOOK - 1;
+        for (; j > 0 && guess[j - 1] < g; --j) { guess[j] = guess[j - 1]; at[j] = at[j - 1]; }
+        guess[j] = g;
+        at[j] = i;
+    }
+    double widest = 0.0, w = 0.0;
+    for (size_t j = 0; j < n; ++j) {
+        proven_u8str_view_t text = k == 0 ? app->picker_listing.entries[at[j]].name
+                                          : rubraview_bytes_view(buf, picker_cell_text(app, at[j], k, buf, sizeof buf));
+        if (rubraview_pal_render_measure_text(app->renderer, text, 14.0 * dpi, &w)) widest = fmax(widest, w);
+    }
+    char head[48];
+    int hn = rubraview_fmt(head, sizeof head, "{} \xE2\x96\xBC", PROVEN_ARG(rubraview_picker_sort_name((rubraview_picker_sort_key_t)k)));
+    double head_w = 0.0;
+    if (hn > 0 && hn < (int)sizeof head) (void)rubraview_pal_render_measure_text(app->renderer, rubraview_bytes_view(head, hn), 13.0 * dpi, &head_w);
+    double body = widest / dpi + (k == 0 ? 4.0 + (PICKER_DETAIL_ROW - 4.0) + 8.0 + 8.0 : 16.0) + 2.0;
+    return ceil(fmax(body, head_w / dpi + 18.0));
+}
+
+/* R394: an edge pressed twice: the column before it is as wide as its widest item, as in a spreadsheet. */
+static void picker_column_autosize(app_state_t *app, int k, double dpi) {
+    if (k < 0 || (k == 0 && !picker_details(app))) return;   /* over the tiles Name has the rest */
+    double need = picker_column_need(app, k, dpi), max = k ? RUBRAVIEW_PICKER_COL_MAX_W : RUBRAVIEW_PICKER_NAME_MAX_W;
+    double min = k ? RUBRAVIEW_PICKER_COL_MIN_W : RUBRAVIEW_PICKER_NAME_HARD_W;
+    g_col_w[k] = need < min ? min : need > max ? max : need;
+    picker_hscroll_to(app, app->picker_hscroll);
+    picker_columns_write(app);
+}
+
+/* R394: the button beside the All box: each column as narrow as what it holds, Name the rest of the window. */
+void picker_columns_fit(app_state_t *app) {
+    double dpi = rubraview_pal_window_dpi_scale(app->window), need[RUBRAVIEW_PICKER_SORT_COUNT] = { 0.0 };
+    int32_t w = 0, h = 0;
+    rubraview_pal_window_get_size(app->window, &w, &h);
+    for (int k = 1; k < RUBRAVIEW_PICKER_SORT_COUNT; ++k) need[k] = picker_column_need(app, k, dpi);
+    rubraview_picker_cols_fit(g_col_w, need, (double)w / dpi);
+    app->picker_hscroll = 0.0;
+    picker_columns_write(app);
 }
 
 /* A press on an edge of the heads: its drag begins. False when no edge is there. */
 bool picker_columns_press(app_state_t *app, const picker_columns_t *cols, double x, double win_w, double dpi) {
     int edge = picker_edge_at(app, cols, x, dpi);
-    if (edge <= 0) return false;
+    if (edge < 0) return false;
     int left = picker_column_left_of(cols, edge);
+    double now = rubraview_pal_time_now_seconds();
+    bool twice = app->col_click_edge == edge + 1 && now - app->col_click_at < 0.45 && fabs(x - app->col_drag_x0) < 6.0 * dpi;
+    app->col_click_edge = twice ? 0 : edge + 1;
+    app->col_click_at = now;
+    if (twice) { picker_column_autosize(app, left, dpi); return true; }
     app->col_drag = 1;
-    app->col_drag_k = edge == RUBRAVIEW_PICKER_SORT_COUNT ? 0 : edge;
+    app->col_drag_moved = false;
+    app->col_drag_k = edge == RUBRAVIEW_PICKER_SORT_COUNT ? -1 : edge;
     app->col_drag_left = left;
     app->col_drag_x0 = x;
-    app->col_drag_w0 = g_col_w[app->col_drag_k];
+    app->col_drag_w0 = edge == RUBRAVIEW_PICKER_SORT_COUNT ? 0.0 : edge > 0 ? g_col_w[edge] : cols->w[0] / dpi;
     app->col_drag_w_left0 = left > 0 ? g_col_w[left] : cols->w[0] / dpi;
     app->col_drag_drop_guard = cols->w[RUBRAVIEW_PICKER_SORT_CREATED] > 0.0 || cols->w[RUBRAVIEW_PICKER_SORT_RESOLUTION] > 0.0 ||
                                cols->w[RUBRAVIEW_PICKER_SORT_LENGTH] > 0.0 || cols->w[RUBRAVIEW_PICKER_SORT_TYPE] > 0.0;
-    if (picker_details(app)) {
-        app->col_drag_slack = (picker_table_width(app, win_w, dpi) - win_w) / dpi;
-        g_col_w[0] = cols->w[0] / dpi;   /* Name stands still while another is dragged */
-    }
+    app->col_drag_name0 = g_col_w[0];
+    app->col_drag_slack = (picker_table_width(app, win_w, dpi) - win_w) / dpi;
     return true;
 }
 
@@ -771,6 +830,13 @@ bool picker_columns_motion(app_state_t *app, double x, double y) {
     double dpi = rubraview_pal_window_dpi_scale(app->window);
     rubraview_cursor_shape_t card_cur = card_hover_cursor(app, CARD_HOST_MAIN, x, y);
     if (app->col_drag == 1) {
+        if (!app->col_drag_moved && fabs(x - app->col_drag_x0) < 2.0 * dpi) return true;   /* a press that is not a drag changes nothing */
+        if (!app->col_drag_moved && picker_details(app)) {   /* Name stands still while another is dragged */
+            int32_t ww = 0, wh = 0;
+            rubraview_pal_window_get_size(app->window, &ww, &wh);
+            g_col_w[0] = picker_detail_columns(app, (double)ww, dpi).w[0] / dpi;
+        }
+        app->col_drag_moved = true;
         if (picker_details(app))
             rubraview_picker_cols_drag(g_col_w, app->col_drag_left, app->col_drag_k, app->col_drag_w_left0, app->col_drag_w0,
                                        app->col_drag_slack, (x - app->col_drag_x0) / dpi);
@@ -782,7 +848,7 @@ bool picker_columns_motion(app_state_t *app, double x, double y) {
         return true;
     }
     if (app->col_drag == 2) {
-        if (app->col_drag_k > 0 && fabs(x - app->col_drag_x0) > 6.0 * dpi) app->col_drag_moved = true;
+        if (fabs(x - app->col_drag_x0) > 6.0 * dpi) app->col_drag_moved = true;
         rubraview_pal_window_set_cursor_shape(app->window, RUBRAVIEW_CURSOR_ARROW);
         return true;
     }
@@ -795,7 +861,7 @@ bool picker_columns_motion(app_state_t *app, double x, double y) {
     picker_columns_t cols = picker_detail_columns(app, (double)w, dpi);
     double top = picker_grid_top(app, dpi) - PICKER_DETAIL_HEAD * dpi;
     bool on_heads = y >= top && y < top + PICKER_DETAIL_HEAD * dpi;
-    rubraview_pal_window_set_cursor_shape(app->window, (on_heads && picker_edge_at(app, &cols, x, dpi) > 0)
+    rubraview_pal_window_set_cursor_shape(app->window, (on_heads && picker_edge_at(app, &cols, x, dpi) >= 0)
                                                        ? RUBRAVIEW_CURSOR_SIZE_WE : RUBRAVIEW_CURSOR_ARROW);
     return false;
 }
@@ -808,16 +874,17 @@ bool picker_columns_release(app_state_t *app, double x) {
     app->col_drag_moved = false;
     rubraview_pal_window_set_cursor_shape(app->window, RUBRAVIEW_CURSOR_ARROW);
     if (kind == 1) {
+        if (!moved) { g_col_w[0] = app->col_drag_name0; return true; }
         double d = rubraview_pal_window_dpi_scale(app->window);
         int32_t ww = 0, wh = 0;
         rubraview_pal_window_get_size(app->window, &ww, &wh);
-        if (picker_details(app) && picker_table_width(app, (double)ww, d) < (double)ww + 2.0 * d) g_col_w[0] = 0.0;   /* as wide as the window: Name follows it */
+        if (picker_details(app) && fabs(picker_table_width(app, (double)ww, d) - (double)ww) < 2.0 * d) g_col_w[0] = 0.0;   /* as wide as the window: Name follows it */
         picker_hscroll_to(app, app->picker_hscroll);
         picker_columns_write(app);
         return true;
     }
     if (kind != 2) return false;
-    if (!moved || k == 0) { picker_sort_by(app, k); return true; }
+    if (!moved) { picker_sort_by(app, k); return true; }
     double dpi = rubraview_pal_window_dpi_scale(app->window);
     int32_t w = 0, h = 0;
     rubraview_pal_window_get_size(app->window, &w, &h);
@@ -892,6 +959,31 @@ static void draw_name_lines(app_state_t *app, proven_u8str_view_t text, rubravie
                                (rubraview_pal_rect_t){ at.x - 2.0, mid, at.width + 4.0, line }, small, outline, ink, align);
 }
 
+/* What column `k` (not Name) says of a row. */
+static size_t picker_cell_text(const app_state_t *app, size_t index, int k, char *buf, size_t cap) {
+    const rubraview_fs_entry_t *entry = &app->picker_listing.entries[index];
+    bool up = entry->is_directory && proven_u8str_view_eq(entry->name, PROVEN_LIT(".."));
+    /* A folder, a drive or a page of a book has no size to give; a folder's dates are shown as a file's (R401: an
+       extraction made folders, and nothing said when), a drive's and a page's are none (0). */
+    bool no_file = entry->is_directory || (entry->size_bytes == 0 && entry->mtime == 0);
+    bool no_date = up || (entry->size_bytes == 0 && entry->mtime == 0 && !entry->is_directory);
+    rubraview_picker_media_t media = (app->picker_thumbs && index < app->picker_thumb_count)
+                                         ? app->picker_thumbs[index].media : (rubraview_picker_media_t){ 0 };
+    switch ((rubraview_picker_sort_key_t)k) {
+        case RUBRAVIEW_PICKER_SORT_TYPE:     return up ? 0 : rubraview_picker_type_text(buf, cap, entry->name, entry->is_directory);
+        case RUBRAVIEW_PICKER_SORT_SIZE:     return no_file ? 0 : rubraview_picker_size_text(buf, cap, entry->size_bytes);
+        case RUBRAVIEW_PICKER_SORT_CREATED:  return no_date ? 0 : picker_date_text(buf, cap, entry->ctime);
+        case RUBRAVIEW_PICKER_SORT_MODIFIED: return no_date ? 0 : picker_date_text(buf, cap, entry->mtime);
+        case RUBRAVIEW_PICKER_SORT_RESOLUTION: {
+            int w = media.width > 0 && media.height > 0 ? rubraview_fmt(buf, cap, "{} x {}", PROVEN_ARG((int)media.width), PROVEN_ARG((int)media.height)) : 0;
+            return w > 0 ? (size_t)w : 0;
+        }
+        case RUBRAVIEW_PICKER_SORT_LENGTH:   return media.seconds > 0.0 ? rubraview_format_timecode(rubraview_mem_mut(buf, cap), media.seconds, false).size : 0;
+        case RUBRAVIEW_PICKER_SORT_RATING:   return entry->is_directory ? 0 : rating_text(buf, cap, rating_of(entry->path));
+        default: return 0;
+    }
+}
+
 static void draw_picker(app_state_t *app, double win_w, double win_h) {
     double dpi = rubraview_pal_window_dpi_scale(app->window);
     double crumb_h = PICKER_CRUMB_HEIGHT * dpi;
@@ -920,7 +1012,7 @@ static void draw_picker(app_state_t *app, double win_w, double win_h) {
 
         rubraview_pal_rect_t row = { 4.0 * dpi, y, win_w - 8.0 * dpi, cell - 1.0 };
         bool picked = app->picker_selected && app->picker_selected[index];
-        double check_room = 30.0 * dpi;   /* 1.22.0: the check box at the left */
+        double thumb_x = 4.0 * dpi;   /* R394: in Name's column, wherever it is; the check box is before every column */
         double font = 14.0 * dpi;
         /* R364 (D-410): the focus a click chose is the strong fill; a ticked row only a tint beside its check box */
         bool chosen = app->picker_focus_set && index == app->picker.focus;
@@ -939,46 +1031,21 @@ static void draw_picker(app_state_t *app, double win_w, double win_h) {
             if (tw > 0 && th > 0) {
                 rubraview_pal_render_draw_texture(app->renderer, thumb, rubraview_mat3x2_multiply(
                     rubraview_mat3x2_scale(side / (double)tw, side / (double)th),
-                    rubraview_mat3x2_translate(cols.name_x + check_room, y + 2.0 * dpi)), RUBRAVIEW_INTERP_LINEAR);
+                    rubraview_mat3x2_translate(cols.name_x + thumb_x, y + 2.0 * dpi)), RUBRAVIEW_INTERP_LINEAR);
             }
         }
         char cellbuf[48];
-        double name_x = cols.name_x + check_room + side + 8.0 * dpi;
+        double name_x = cols.name_x + thumb_x + side + 8.0 * dpi;
         rubraview_pal_rect_t name = { name_x, y, cols.x[0] + cols.w[0] - name_x - 8.0 * dpi, cell };
         if (app->rename_active && app->rename_inplace && app->rename_is_picker && index == app->rename_picker_at) app->rename_inplace_rect = name;   /* RV-293 E3 */
         draw_name_lines(app, entry->name, name, font, 10.5 * dpi, 0.0, entry->is_directory ? 0xFFB8D8FFu : COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
-        bool up = entry->is_directory && proven_u8str_view_eq(entry->name, PROVEN_LIT(".."));
-        /* A folder, a drive or a page of a book has no size or date to give. */
-        bool no_file = entry->is_directory || (entry->size_bytes == 0 && entry->mtime == 0);
-        rubraview_picker_media_t media = (app->picker_thumbs && index < app->picker_thumb_count)
-                                             ? app->picker_thumbs[index].media : (rubraview_picker_media_t){ 0 };
         for (int k = 1; k < RUBRAVIEW_PICKER_SORT_COUNT; ++k) {
-            if (cols.w[k] <= 0.0) continue;
-            size_t n = 0;
-            rubraview_text_align_t align = RUBRAVIEW_TEXT_LEFT;
+            if (cols.w[k] <= 0.0 || cols.x[k] > win_w || cols.x[k] + cols.w[k] < 0.0) continue;
+            size_t n = picker_cell_text(app, index, k, cellbuf, sizeof cellbuf);
+            rubraview_text_align_t align = k == RUBRAVIEW_PICKER_SORT_SIZE ? RUBRAVIEW_TEXT_RIGHT : RUBRAVIEW_TEXT_LEFT;
             uint32_t ink = COLOR_TEXT;   /* D-286 (owner, 2026-11-07: "확장자나 날짜 등이 흐린 글씨로 나오면 안되죠") */
-            switch ((rubraview_picker_sort_key_t)k) {
-                case RUBRAVIEW_PICKER_SORT_TYPE: n = up ? 0 : rubraview_picker_type_text(cellbuf, sizeof(cellbuf), entry->name, entry->is_directory); break;
-                case RUBRAVIEW_PICKER_SORT_SIZE:
-                    n = no_file ? 0 : rubraview_picker_size_text(cellbuf, sizeof(cellbuf), entry->size_bytes);
-                    align = RUBRAVIEW_TEXT_RIGHT;
-                    break;
-                case RUBRAVIEW_PICKER_SORT_CREATED: n = no_file ? 0 : picker_date_text(cellbuf, sizeof(cellbuf), entry->ctime); break;
-                case RUBRAVIEW_PICKER_SORT_MODIFIED: n = no_file ? 0 : picker_date_text(cellbuf, sizeof(cellbuf), entry->mtime); break;
-                case RUBRAVIEW_PICKER_SORT_RESOLUTION: {
-                    int w = media.width > 0 && media.height > 0 ? rubraview_fmt(cellbuf, sizeof(cellbuf), "{} x {}", PROVEN_ARG((int)media.width), PROVEN_ARG((int)media.height)) : 0;
-                    n = w > 0 ? (size_t)w : 0;
-                    break;
-                }
-                case RUBRAVIEW_PICKER_SORT_LENGTH:
-                    if (media.seconds > 0.0) n = rubraview_format_timecode(rubraview_mem_mut(cellbuf, sizeof(cellbuf)), media.seconds, false).size;
-                    break;
-                case RUBRAVIEW_PICKER_SORT_RATING: if (!entry->is_directory) n = rating_text(cellbuf, sizeof(cellbuf), rating_of(entry->path)); break;
-                default: break;
-            }
             double x_pad = align == RUBRAVIEW_TEXT_LEFT ? 6.0 * dpi : 0.0;
             double w_pad = align == RUBRAVIEW_TEXT_RIGHT ? 14.0 * dpi : 10.0 * dpi;
-            if (cols.x[k] > win_w || cols.x[k] + cols.w[k] < 0.0) continue;
             draw_cell_line(app, (proven_u8str_view_t){ (const proven_byte_t *)cellbuf, n },
                            (rubraview_pal_rect_t){ cols.x[k] + x_pad, y, fmax(0.0, cols.w[k] - w_pad), cell }, font, ink, align, dpi);
         }
@@ -1069,7 +1136,7 @@ static void draw_picker(app_state_t *app, double win_w, double win_h) {
         int sorted = (int)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("picker_sort"))) - 1;
         bool desc = rubraview_settings_get(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("picker_sort_desc")) > 0.5;
         bool on_heads = app->pointer_y >= hy && app->pointer_y < hy + hh;
-        int hover_edge = (app->col_drag == 0 && on_heads) ? picker_edge_at(app, &cols, app->pointer_x, dpi) : 0;
+        int hover_edge = (app->col_drag == 0 && on_heads) ? picker_edge_at(app, &cols, app->pointer_x, dpi) : -1;
         for (int k = 0; k < RUBRAVIEW_PICKER_SORT_COUNT; ++k) {
             if (cols.w[k] <= 0.0) continue;
             char head[48];
@@ -1077,21 +1144,21 @@ static void draw_picker(app_state_t *app, double win_w, double win_h) {
                              PROVEN_ARG(k == sorted ? (desc ? " \xE2\x96\xBC" : " \xE2\x96\xB2") : ""));
             bool right = k == RUBRAVIEW_PICKER_SORT_SIZE;
             double right_pad = right ? 14.0 * dpi : 4.0 * dpi;
-            double from = k == 0 ? cols.name_x + PICKER_HEAD_CHECK_ROOM * dpi : (right ? cols.x[k] : cols.x[k] + 6.0 * dpi);
+            double from = k == 0 ? cols.name_x + 4.0 * dpi : (right ? cols.x[k] : cols.x[k] + 6.0 * dpi);
             rubraview_pal_rect_t at = { from, hy, fmax(0.0, cols.x[k] + cols.w[k] - from - right_pad), hh };
-            bool dragging_this = app->col_drag == 2 && app->col_drag_moved && app->col_drag_k == k && k > 0;
+            bool dragging_this = app->col_drag == 2 && app->col_drag_moved && app->col_drag_k == k;
             if (dragging_this) {
                 rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ cols.x[k], hy, cols.w[k], hh }, 0x45FFFFFFu, 0.0);
                 rubraview_pal_render_stroke_rect(app->renderer, (rubraview_pal_rect_t){ cols.x[k], hy, cols.w[k], hh }, COLOR_TILE_CURRENT, 1.5 * dpi, 0.0);
-            } else if (app->col_drag == 0 && hover_edge == 0 && on_heads &&
+            } else if (app->col_drag == 0 && hover_edge < 0 && on_heads &&
                        app->pointer_x >= cols.x[k] && app->pointer_x < cols.x[k] + cols.w[k]) {
                 rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ cols.x[k], hy, cols.w[k], hh }, COLOR_TILE_FILL, 0.0);
             }
             if (n > 0) draw_cell_line(app, (proven_u8str_view_t){ (const proven_byte_t *)head, (size_t)n }, at, font,
                                       COLOR_TEXT, right ? RUBRAVIEW_TEXT_RIGHT : RUBRAVIEW_TEXT_LEFT, dpi);   /* D-286: the sorted one has its arrow */
         }
-        for (int k = 1; k < RUBRAVIEW_PICKER_SORT_COUNT; ++k) {
-            if (cols.w[k] <= 0.0) continue;
+        for (int k = 0; k < RUBRAVIEW_PICKER_SORT_COUNT; ++k) {
+            if (cols.w[k] <= 0.0 || rubraview_picker_cols_left_of(&cols, g_col_order, k) < 0) continue;
             bool active_div = (app->col_drag == 1 && app->col_drag_k == k) || hover_edge == k;
             rubraview_pal_rect_t div_r = active_div
                 ? (rubraview_pal_rect_t){ cols.x[k] - 1.0 * dpi, hy, 2.0 * dpi, hh }
@@ -1099,11 +1166,11 @@ static void draw_picker(app_state_t *app, double win_w, double win_h) {
             rubraview_pal_render_fill_rect(app->renderer, div_r, active_div ? COLOR_TILE_CURRENT : 0x45FFFFFFu, 0.0);
         }
         if (details) {   /* R393: the table's right end, dragged too */
-            bool active_end = (app->col_drag == 1 && app->col_drag_k == 0) || hover_edge == RUBRAVIEW_PICKER_SORT_COUNT;
+            bool active_end = (app->col_drag == 1 && app->col_drag_k < 0) || hover_edge == RUBRAVIEW_PICKER_SORT_COUNT;
             rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ picker_table_end(&cols), active_end ? hy : hy + 4.0 * dpi, (active_end ? 2.0 : 1.0) * dpi, active_end ? hh : hh - 8.0 * dpi },
                                            active_end ? COLOR_TILE_CURRENT : 0x45FFFFFFu, 0.0);
         }
-        if (app->col_drag == 2 && app->col_drag_moved && app->col_drag_k > 0) {
+        if (app->col_drag == 2 && app->col_drag_moved) {
             double drop_x = 0.0;
             if (rubraview_picker_cols_drop_slot(&cols, g_col_order, app->col_drag_k, app->pointer_x, NULL, &drop_x)) {
                 rubraview_pal_render_fill_rect(app->renderer,
@@ -1240,6 +1307,13 @@ static void draw_picker(app_state_t *app, double win_w, double win_h) {
                 rubraview_pal_render_stroke_rect(app->renderer, box, on > 0 ? 0xFFFFFFFFu : 0xC0FFFFFFu, 1.5 * dpi, 3.0 * dpi);
                 if (on > 0) rubraview_pal_render_draw_text(app->renderer, all ? PROVEN_LIT("\xE2\x9C\x93") : PROVEN_LIT("\xE2\x80\x93"), box,
                                                            box.height * 0.8, 0xFFFFFFFFu, RUBRAVIEW_TEXT_CENTER);
+                continue;
+            }
+            if (k == PICKER_TOOL_FIT) {   /* R394: two uprights, and an arrow between them both ways */
+                double cy = t.y + t.height * 0.5, l = t.x + t.width * 0.5 - 10.0 * dpi, rr = t.x + t.width * 0.5 + 10.0 * dpi, th = 1.6 * dpi;
+                rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ l - th, cy - 8.0 * dpi, th, 16.0 * dpi }, COLOR_TEXT, 0.0);
+                rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ rr, cy - 8.0 * dpi, th, 16.0 * dpi }, COLOR_TEXT, 0.0);
+                rubraview_pal_render_draw_text(app->renderer, PROVEN_LIT("\xE2\x86\x94"), (rubraview_pal_rect_t){ l, t.y, rr - l, t.height }, 17.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
                 continue;
             }
             rubraview_pal_render_draw_text(app->renderer, label, words, 13.5 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
@@ -2118,7 +2192,7 @@ uint64_t scene_signature(const app_state_t *app) {
         SIG(&h, app->col_drag); SIG(&h, app->col_drag_k); SIG(&h, app->col_drag_moved);
         for (int k = 0; k < RUBRAVIEW_PICKER_SORT_COUNT; ++k) SIG(&h, (int64_t)lround(g_col_w[k] * 10.0));
         SIG(&h, (int64_t)lround(app->picker_hscroll));
-        for (int j = 0; j < RUBRAVIEW_PICKER_SORT_COUNT - 1; ++j) SIG(&h, g_col_order[j]);
+        for (int j = 0; j < RUBRAVIEW_PICKER_SORT_COUNT; ++j) SIG(&h, g_col_order[j]);
         if (app->col_drag) SIG(&h, (int64_t)app->pointer_x);
     }
     SIG(&h, app->chrome_hidden); SIG(&h, (int64_t)app->picker.columns);

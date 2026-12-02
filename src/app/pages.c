@@ -29,6 +29,7 @@ void unload_all_pages(app_state_t *app) {
 /* Whether a page is a video, opened by the media PAL rather than WIC. RV-157: an internet radio
    station is one too, played by FFmpeg alone. */
 bool is_media_path(proven_u8str_view_t path) {
+    if (text_forced(path)) return false;   /* R398 */
     return path.size > 0 && (rubraview_stream_is_address(path) ||
                             rubraview_glob_match_list(rubraview_path_basename(path), PROVEN_LIT(MEDIA_FILTER)));
 }

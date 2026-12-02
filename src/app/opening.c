@@ -352,6 +352,7 @@ void history_remember(app_state_t *app) {
 /* The source is let go of: a CB7's decoded block (heap), and the archive's
    mapping. Every way out of a source comes through here. */
 void source_close(app_state_t *app) {
+    text_forced_turn();   /* R398 */
     page_job_stop(app);   /* the thread reads this source */
     rubraview_page_source_close(&app->source);
     rubraview_pal_fs_unmap(&app->archive_map);
@@ -413,6 +414,7 @@ void password_remember(app_state_t *app, proven_u8str_view_t password) {
 /* The box, empty, over a locked archive; `wrong` when the last one typed was not it. */
 void password_ask(app_state_t *app, proven_u8str_view_t archive_path, bool wrong) {
     if (archive_path.size >= sizeof(app->password_for)) return;
+    text_entry_asked_forget();   /* R398 */
     proven_sys_mem_copy(app->password_for, archive_path.ptr, archive_path.size);
     app->password_for_len = archive_path.size;
     if (app->rename_active) rename_end(app);
@@ -442,6 +444,10 @@ void password_commit(app_state_t *app) {
         return;
     }
     if (n == 0) { secure_wipe(rubraview_mem_mut(typed, sizeof(typed))); return; }
+    if (text_entry_password(app, rubraview_bytes_view(path, path_len), rubraview_bytes_view(typed, n))) {   /* R398 */
+        secure_wipe(rubraview_mem_mut(typed, sizeof(typed)));
+        return;
+    }
     app->open_password = typed;
     app->open_password_len = n;
     open_path(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)path, .size = path_len });

@@ -1319,7 +1319,9 @@ typedef struct app_state {
        key) since the folder was read: only then is it what the actions act on when nothing is ticked. */
     size_t                 picker_alone;
     bool                   picker_focus_set;
-    int32_t                col_drag, col_drag_k, col_drag_left; /* 1.25.0: 1 a column's width, 2 a column's place; which column */
+    int32_t                col_drag, col_drag_k, col_drag_left; /* 1.25.0: 1 a column's width, 2 a column's place; which column (-1: the table's end) */
+    int32_t                col_click_edge;       /* R394: the edge last pressed + 1, 0 none, and when: pressed twice it is sized */
+    double                 col_click_at, col_drag_name0;
     double                 col_drag_x0, col_drag_w0, col_drag_w_left0;
     bool                   col_drag_moved, col_drag_drop_guard;
     double                 col_drag_slack;       /* R393: how much wider than the window the table was as the drag began */
@@ -1932,6 +1934,7 @@ static const picker_button_t PICKER_BOTTOM[] = { PICKER_BTN_PLAYLIST, PICKER_BTN
 #define PICKER_CRUMB_START (8.0 + (double)PICKER_NAV_COUNT * (PICKER_NAV_W + 4.0) + 6.0)
 enum { PICKER_NAV_REFRESH = 0, PICKER_NAV_BACK, PICKER_NAV_UP, PICKER_NAV_FORWARD, PICKER_NAV_COUNT };   /* R386 */
 enum { PICKER_TOOL_ALL = 0,   /* All/None: its check box alone, first (R387) */
+       PICKER_TOOL_FIT,       /* R394: every column sized, Name the rest of the window */
        PICKER_TOOL_SELECT,    /* RV-317: 2-step selection chooser */
        PICKER_TOOL_FAVS,      /* R387: [star | book]: this folder a favourite or not | the Favourites + Places popup (RV-317) */
        PICKER_TOOL_SORT,      /* RV-317 / R346: sort column chooser */
@@ -2530,6 +2533,18 @@ void interval_set(app_state_t *app, double seconds);
 bool is_media_path(proven_u8str_view_t path);
 bool is_station_path(proven_u8str_view_t path);
 bool is_text_path(proven_u8str_view_t path);
+bool text_forced(proven_u8str_view_t path);
+void text_forced_turn(void);
+void text_open_any(app_state_t *app, proven_u8str_view_t path);
+bool text_forced_in_memory(proven_u8str_view_t path);
+void text_open_entry(app_state_t *app, proven_u8str_view_t archive, proven_u8str_view_t inner);
+void text_entry_pump(app_state_t *app);
+void text_entry_stop(void);
+void text_entry_asked_forget(void);
+bool text_entry_password(app_state_t *app, proven_u8str_view_t archive, proven_u8str_view_t typed);
+void picker_open_as_text(app_state_t *app, size_t index);
+bool picker_archive_allows(proven_u8str_view_t action);
+void picker_context_page(app_state_t *app, size_t index, double x, double y);
 bool key_is(rubraview_key_combo_t combo, const char *name);
 void launch_paths_gather(proven_arena_t *arena, const rubraview_cli_result_t *cli);
 void layout_load(app_state_t *app);
@@ -2724,6 +2739,7 @@ double picker_chip_width(proven_u8str_view_t label, double dpi);
 int picker_column_at(const picker_columns_t *c, double x);
 int picker_column_edge(const picker_columns_t *c, double x, double dpi);
 bool picker_columns_press(app_state_t *app, const picker_columns_t *cols, double x, double win_w, double dpi);
+void picker_columns_fit(app_state_t *app);
 int picker_column_left_of(const picker_columns_t *c, int edge_col);
 int32_t picker_columns(const app_state_t *app);
 bool picker_columns_motion(app_state_t *app, double x, double y);

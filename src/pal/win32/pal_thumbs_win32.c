@@ -12,6 +12,10 @@
 #include <wincodec.h>
 #include <objbase.h>
 #include <shobjidl.h>
+#include <shlobj.h>
+#include <shlwapi.h>
+#include "rubraview/history.h"
+#include "rubraview/settings.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -71,13 +75,15 @@ struct rubraview_thumbs {
 
     char pictures[512], films[512], archives[512];
     size_t pictures_len, films_len, archives_len;
+    char keep_out[4096];   /* R396, under the lock */
+    size_t keep_out_len;
     rubraview_thumbs_wake_fn wake;
     void *context;
 };
 
 /* ---- the shell's picture ---- */
 
-uint8_t *rubraview_pal_shell_thumbnail_bgra(proven_u8str_view_t path, int32_t side, int32_t *out_w, int32_t *out_h) {
+static uint8_t *shell_picture(proven_u8str_view_t path, int32_t side, SIIGBF how, int32_t *out_w, int32_t *out_h) {
     uint8_t *result = NULL;
     char narrow[MAX_PATH * 4];
     WCHAR wide[MAX_PATH * 2];
@@ -96,8 +102,7 @@ uint8_t *rubraview_pal_shell_thumbnail_bgra(proven_u8str_view_t path, int32_t si
         factory) {
         SIZE size = { side, side };
         HBITMAP bitmap = NULL;
-        /* THUMBNAILONLY: the picture itself, never the generic icon. */
-        if (SUCCEEDED(factory->lpVtbl->GetImage(factory, size, SIIGBF_BIGGERSIZEOK | SIIGBF_THUMBNAILONLY, &bitmap)) &&
+        if (SUCCEEDED(factory->lpVtbl->GetImage(factory, size, how, &bitmap)) &&
             bitmap) {
             BITMAP info;
             if (GetObjectW(bitmap, sizeof(info), &info) && info.bmWidth > 0 && info.bmHeight > 0 &&
@@ -126,6 +131,11 @@ uint8_t *rubraview_pal_shell_thumbnail_bgra(proven_u8str_view_t path, int32_t si
         factory->lpVtbl->Release(factory);
     }
     return result;
+}
+
+uint8_t *rubraview_pal_shell_thumbnail_bgra(proven_u8str_view_t path, int32_t side, int32_t *out_w, int32_t *out_h) {
+    /* THUMBNAILONLY: the picture itself, never the generic icon. */
+    return shell_picture(path, side, SIIGBF_BIGGERSIZEOK | SIIGBF_THUMBNAILONLY, out_w, out_h);
 }
 
 /* ---- what the file is: its size as shown, its length (owner, 2026-10-16; RV-210: by our own parsers) ---- */
@@ -310,6 +320,83 @@ static uint8_t *archive_entry_page(proven_arena_t *scratch, IWICImagingFactory *
     return result;
 }
 
+/* ---- R396: a shortcut (.lnk) ---- */
+
+static const GUID RV_IID_IShellLinkW_T = {0x000214F9, 0x0000, 0x0000, {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+static const GUID RV_IID_IPersistFile_T = {0x0000010B, 0x0000, 0x0000, {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+
+/* On another machine, or on a drive that is not there now: asking it may take long, and the one thread makes every tile. */
+static bool far_away(const WCHAR *path) {
+    if (PathIsUNCW(path) || PathIsURLW(path)) return true;
+    int drive = PathGetDriveNumberW(path);
+    if (drive < 0) return false;
+    UINT kind = GetDriveTypeW((WCHAR[]){ (WCHAR)(L'A' + drive), L':', L'\\', 0 });
+    return kind != DRIVE_FIXED && kind != DRIVE_RAMDISK && kind != DRIVE_REMOVABLE;
+}
+
+/* What the shortcut names, and where its icon is from. Read from the file alone: the target is not looked for (no
+   Resolve). False when it cannot be read. */
+static bool link_read(proven_u8str_view_t path, WCHAR target[MAX_PATH * 2], WCHAR icon[MAX_PATH * 2]) {
+    WCHAR wide[MAX_PATH * 2];
+    IShellLinkW *link = NULL;
+    IPersistFile *file = NULL;
+    target[0] = icon[0] = 0;
+    if (!wide_path(path, wide, MAX_PATH * 2) ||
+        FAILED(CoCreateInstance(&CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER, &RV_IID_IShellLinkW_T, (void **)&link))) return false;
+    bool ok = SUCCEEDED(IShellLinkW_QueryInterface(link, &RV_IID_IPersistFile_T, (void **)&file)) &&
+              SUCCEEDED(IPersistFile_Load(file, wide, STGM_READ | STGM_SHARE_DENY_NONE));
+    if (ok) {
+        WCHAR raw[MAX_PATH * 2];
+        int at = 0;
+        if (FAILED(IShellLinkW_GetPath(link, target, MAX_PATH * 2, NULL, 0))) target[0] = 0;
+        if (SUCCEEDED(IShellLinkW_GetIconLocation(link, raw, MAX_PATH * 2, &at)) && raw[0])
+            if (ExpandEnvironmentStringsW(raw, icon, MAX_PATH * 2) == 0) icon[0] = 0;
+    }
+    if (file) IPersistFile_Release(file);
+    IShellLinkW_Release(link);
+    return ok;
+}
+
+/* An icon in the middle of a tile (over where the name comes when the tile is wide), on the tiles' own grey. */
+static uint8_t *icon_on_tile(uint8_t *icon, int32_t iw, int32_t ih, double aspect, int32_t *out_w, int32_t *out_h) {
+    int32_t h = 144, w = (int32_t)((double)h * (aspect > 0.2 && aspect < 5.0 ? aspect : 1.0) + 0.5);
+    bool row = aspect < 1.1;   /* the details view's small square: the icon fills it */
+    int32_t side = row ? h - 8 : 84, x0 = (w - side) / 2, y0 = row ? 4 : 6;
+    uint8_t *px = rubraview_malloc_product((size_t)w, (size_t)h, 4u);
+    if (!px || iw <= 0 || ih <= 0) { rubraview_free(px); return NULL; }
+    for (int32_t y = 0; y < h; ++y) for (int32_t x = 0; x < w; ++x) {
+        uint8_t *q = px + ((size_t)y * (size_t)w + (size_t)x) * 4u;
+        uint32_t c[4] = { 0 }, n = 0;
+        if (x >= x0 && x < x0 + side && y >= y0 && y < y0 + side) {
+            int32_t sx0 = (x - x0) * iw / side, sx1 = (x - x0 + 1) * iw / side, sy0 = (y - y0) * ih / side, sy1 = (y - y0 + 1) * ih / side;
+            if (sx1 <= sx0) sx1 = sx0 + 1;
+            if (sy1 <= sy0) sy1 = sy0 + 1;
+            for (int32_t sy = sy0; sy < sy1 && sy < ih; ++sy) for (int32_t sx = sx0; sx < sx1 && sx < iw; ++sx, ++n)
+                for (int k = 0; k < 4; ++k) c[k] += icon[((size_t)sy * (size_t)iw + (size_t)sx) * 4u + (size_t)k];
+        }
+        uint32_t a = n ? c[3] / n : 0;
+        for (int k = 0; k < 3; ++k) {   /* Windows gives them with alpha multiplied in */
+            uint32_t v = (n ? c[k] / n : 0) + 0x24u * (255u - a) / 255u;
+            q[k] = (uint8_t)(v > 255u ? 255u : v);
+        }
+        q[3] = 255;
+    }
+    *out_w = w;
+    *out_h = h;
+    return px;
+}
+
+static bool link_kept_out(rubraview_thumbs_t *t, proven_u8str_view_t path, bool folder) {
+    char text[sizeof t->keep_out];
+    proven_u8str_view_t dirs[64];
+    AcquireSRWLockExclusive(&t->lock);
+    size_t len = t->keep_out_len;
+    proven_sys_mem_copy(text, t->keep_out, len);
+    ReleaseSRWLockExclusive(&t->lock);
+    size_t n = rubraview_folder_list_split(rubraview_bytes_view(text, len), dirs, 64);
+    return rubraview_thumb_folder_kept_out(path, folder, dirs, n > 64 ? 64 : n);
+}
+
 /* ---- one job ---- */
 
 static uint8_t *make_one(rubraview_thumbs_t *t, proven_arena_t *scratch, IWICImagingFactory *factory,
@@ -322,7 +409,39 @@ static uint8_t *make_one(rubraview_thumbs_t *t, proven_arena_t *scratch, IWICIma
     uint8_t *raw = NULL;
     bool is_text = false;
 
-    if (job->bytes) {
+    /* R396: a shortcut shows what it names, as a tile of that would; a program's, or one that is far away, its icon */
+    rubraview_thumb_job_t *named = NULL;
+    bool is_icon = false;
+    if (!job->bytes && job->inner_at == 0 && !job->folder && rubraview_glob_match_list(rubraview_path_basename(path), PROVEN_LIT("*.lnk"))) {
+        WCHAR target[MAX_PATH * 2], icon[MAX_PATH * 2];
+        if (!link_read(path, target, icon)) return NULL;
+        bool away = target[0] && far_away(target);
+        DWORD attr = target[0] && !away ? GetFileAttributesW(target) : INVALID_FILE_ATTRIBUTES;
+        named = attr != INVALID_FILE_ATTRIBUTES ? rubraview_alloc_zero(1, sizeof *named) : NULL;
+        if (named) {
+            int n = WideCharToMultiByte(CP_UTF8, 0, target, -1, named->path, (int)sizeof named->path, NULL, NULL);
+            named->path_len = n > 1 ? (size_t)n - 1 : 0;
+            named->folder = (attr & FILE_ATTRIBUTE_DIRECTORY) != 0;
+            named->aspect = job->aspect;
+            proven_u8str_view_t to = { .ptr = (const proven_byte_t *)named->path, .size = named->path_len }, base = rubraview_path_basename(to);
+            bool shows = named->folder || rubraview_glob_match_list(base, pictures) || rubraview_glob_match_list(base, films) || rubraview_glob_match_list(base, archives) ||
+                         rubraview_glob_match_list(base, PROVEN_LIT("*.txt;*.log;*.nfo;*.md"));
+            if (n <= 1 || !shows || rubraview_glob_match_list(base, PROVEN_LIT("*.lnk")) || link_kept_out(t, to, named->folder)) { rubraview_free(named); named = NULL; }
+        }
+        if (named) {
+            rubraview_thumb_result_t other = { 0 };   /* its size and length are the target's, not the shortcut's */
+            uint8_t *made = make_one(t, scratch, factory, named, out_w, out_h, &other);
+            rubraview_free(named);
+            if (made) return made;
+        }
+        if (!away && !far_away(icon)) raw = shell_picture(path, 256, SIIGBF_BIGGERSIZEOK | SIIGBF_ICONONLY, &w, &h);
+        if (raw) {
+            uint8_t *tile = icon_on_tile(raw, w, h, job->aspect, &w, &h);
+            rubraview_free(raw);
+            raw = tile;
+            is_icon = true;
+        }
+    } else if (job->bytes) {
         /* a page inside a book: decoded small from its bytes */
         raw = decode_small_bgra(factory, rubraview_mem_view(job->bytes, job->bytes_len), THUMB_DECODE_SIDE, &w, &h);
         meta->source_width = g_decoded_w;
@@ -372,7 +491,8 @@ static uint8_t *make_one(rubraview_thumbs_t *t, proven_arena_t *scratch, IWICIma
     rubraview_pixbuf_t shell = { .pixels = raw, .width = w, .height = h, .stride = w * 4,
                                  .format = RUBRAVIEW_PIXFMT_BGRA8 };
     /* a page of text keeps its size and its sharpness, only a little darker, so its words can be read */
-    rubraview_pixbuf_t thumb = is_text ? rubraview_thumb_make(scratch, &shell, job->aspect, TEXT_TILE_W, 0, 0.92)
+    rubraview_pixbuf_t thumb = is_icon ? rubraview_thumb_make(scratch, &shell, job->aspect, TEXT_TILE_W, 0, 1.0)
+                             : is_text ? rubraview_thumb_make(scratch, &shell, job->aspect, TEXT_TILE_W, 0, 0.92)
                                        : rubraview_thumb_make(scratch, &shell, job->aspect, THUMB_MAX_WIDTH, THUMB_BLUR, THUMB_KEEP);
     uint8_t *out = NULL;
     if (rubraview_pixbuf_is_valid(&thumb)) {
@@ -594,6 +714,14 @@ bool rubraview_pal_thumbs_take(rubraview_thumbs_t *t, rubraview_thumb_result_t *
     }
     ReleaseSRWLockExclusive(&t->lock);
     return got;
+}
+
+void rubraview_pal_thumbs_keep_out(rubraview_thumbs_t *t, proven_u8str_view_t folders) {
+    if (!t) return;
+    AcquireSRWLockExclusive(&t->lock);
+    t->keep_out_len = folders.size <= sizeof t->keep_out ? folders.size : 0;
+    proven_sys_mem_copy(t->keep_out, folders.ptr, t->keep_out_len);
+    ReleaseSRWLockExclusive(&t->lock);
 }
 
 bool rubraview_pal_thumbs_busy(rubraview_thumbs_t *t) {

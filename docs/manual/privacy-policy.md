@@ -1,6 +1,6 @@
 # Rubraview Privacy Policy
 
-Effective date: December 1, 2026
+Effective date: December 2, 2026
 
 This policy covers Rubraview, an image, comic book and video viewer for Windows, whether you get it from the Microsoft Store, the installer or the standalone download.
 

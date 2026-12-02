@@ -38,7 +38,7 @@ static rubraview_extract_after_t after_setting(const app_state_t *app, const cha
 
 static bool xw_make(app_state_t *app) {
     if (app->xw_open) return true;
-    rubraview_window_config_t config = { .title = T("Rubraview - extracting"), .width = XW_W, .height = XW_H, .stands_alone = true };
+    rubraview_window_config_t config = { .title = T("Rubraview - extract"), .width = XW_W, .height = XW_H, .stands_alone = true };
     app->xw_window = rubraview_pal_window_create(window_block_take(app, &app->xw_block), &config);
     if (!app->xw_window) return false;
     int32_t w = 0, h = 0;

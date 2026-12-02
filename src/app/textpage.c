@@ -9,7 +9,200 @@
 #define TEXT_MAX_BYTES (64u * 1024u * 1024u)   /* §2.3: bigger is refused for now (owner, 2026-10-17) */
 
 
+/* R398: the one file shown as text whatever its kind, while the set it was opened as is on screen. */
+static char g_forced[2048], g_forced_next[2048];
+/* ... and, when it is inside an archive, its bytes: they are read to memory alone, nothing of it goes to the disk. */
+static uint8_t *g_mem, *g_mem_next;
+static size_t g_mem_size, g_mem_next_size;
+
+typedef struct arc_text {
+    HANDLE thread;
+    rubraview_window_t *wake;
+    _Atomic bool done, stop;
+    SRWLOCK lock;
+    rubraview_page_source_t *src;   /* being read, under the lock: told to stop when no longer wanted */
+    char *archive, *inner;
+    char passwords[9][257];      /* none first, then the session's, newest first */
+    size_t password_count;
+    bool typed;                  /* passwords[1] was typed for this: kept for the session when it opens */
+    rubraview_codepage_t codepage;
+    uint8_t *data;               /* allocated, when read */
+    size_t size;
+    int why;                     /* 0 read, 1 not read, 2 too large, 3 locked */
+} arc_text_t;
+static char g_asked_inner[2048];   /* its password is asked: the entry; the archive is the box's */
+static arc_text_t *g_arc;        /* being read; one asked for since takes its place */
+
+/* The file shown as text is inside an archive: it has no file of its own on the disk. */
+bool text_forced_in_memory(proven_u8str_view_t path) { return g_mem && text_forced(path); }
+
+bool text_forced(proven_u8str_view_t path) { return g_forced[0] && path.size > 0 && rubraview_path_same(path, cstr(g_forced)); }
+
+/* A set is left: the next one is as usual, or the file just asked for. */
+void text_forced_turn(void) {
+    proven_sys_mem_copy(g_forced, g_forced_next, sizeof g_forced);
+    g_forced_next[0] = '\0';
+    rubraview_free(g_mem);
+    g_mem = g_mem_next;
+    g_mem_size = g_mem_next_size;
+    g_mem_next = NULL;
+    g_mem_next_size = 0;
+}
+
+static void arc_text_free(arc_text_t *j) {
+    if (!j) return;
+    atomic_store(&j->stop, true);
+    AcquireSRWLockExclusive(&j->lock);
+    if (j->src) rubraview_page_source_cancel(j->src, true);
+    ReleaseSRWLockExclusive(&j->lock);
+    if (j->thread) { WaitForSingleObject(j->thread, INFINITE); CloseHandle(j->thread); }
+    secure_wipe(rubraview_mem_mut(j->passwords, sizeof j->passwords));
+    rubraview_free(j->archive);
+    rubraview_free(j->inner);
+    rubraview_free(j->data);
+    rubraview_free(j);
+}
+
+/* The entry's bytes, in a thread: an entry far inside a solid block takes a while. */
+static DWORD WINAPI arc_text_main(void *arg) {
+    arc_text_t *j = arg;
+    const size_t room = 48u << 20;   /* the names of the archive's entries */
+    rubraview_fs_mapping_t map = {0};
+    void *mem = rubraview_alloc(room);
+    j->why = 1;
+    if (mem && rubraview_pal_fs_map(cstr(j->archive), &map) && map.size <= SIZE_MAX) {
+        for (size_t k = 0; k < j->password_count && !atomic_load(&j->stop); ++k) {
+            proven_arena_t arena = proven_arena_create((proven_mem_mut_t){ .ptr = mem, .size = room });
+            rubraview_page_source_t src = rubraview_page_source_from_archive_password(&arena, rubraview_mem_view(map.data, (size_t)map.size), cstr(j->archive),
+                                                                                       PROVEN_LIT("*"), j->codepage, TEXT_MAX_BYTES, (uint64_t)1 << 30, cstr(j->passwords[k]));
+            AcquireSRWLockExclusive(&j->lock);
+            j->src = &src;
+            if (atomic_load(&j->stop)) rubraview_page_source_cancel(&src, true);
+            ReleaseSRWLockExclusive(&j->lock);
+            bool locked = src.needs_password;
+            for (size_t i = 0; i < src.page_count; ++i) {
+                if (!rubraview_path_same(src.pages[i].name, cstr(j->inner))) continue;
+                uint64_t size = rubraview_page_source_entry_size(&src, i);
+                if (size > TEXT_MAX_BYTES) { j->why = 2; break; }
+                size_t budget = rubraview_page_source_read_budget(&src, i);
+                if (budget == 0) { j->data = rubraview_alloc(1); j->why = j->data ? 0 : 1; break; }   /* an empty one */
+                void *block = rubraview_alloc(budget);
+                if (!block) break;
+                proven_arena_t scratch = proven_arena_create((proven_mem_mut_t){ .ptr = block, .size = budget });
+                rubraview_page_bytes_t b = rubraview_page_source_read(&scratch, &src, i, TEXT_MAX_BYTES);
+                if (b.ok && (j->data = rubraview_alloc(b.data.size + 1)) != NULL) {
+                    proven_sys_mem_copy(j->data, b.data.ptr, b.data.size);
+                    j->size = b.data.size;
+                    j->why = 0;
+                }
+                rubraview_free(block);
+                break;
+            }
+            AcquireSRWLockExclusive(&j->lock);
+            j->src = NULL;
+            ReleaseSRWLockExclusive(&j->lock);
+            rubraview_page_source_close(&src);
+            if (!locked) break;
+            j->why = 3;
+        }
+    }
+    if (map.data) rubraview_pal_fs_unmap(&map);
+    rubraview_free(mem);
+    atomic_store(&j->done, true);
+    rubraview_pal_window_wake(j->wake);
+    return 0;
+}
+
+/* R398: an entry of an archive as text, whatever its kind ("a/b.jpg" in "C:/x.zip"). */
+static void arc_text_start(app_state_t *app, proven_u8str_view_t archive, proven_u8str_view_t inner, proven_u8str_view_t typed) {
+    if (archive.size + inner.size + 2 > sizeof g_forced) return;
+    arc_text_free(g_arc);
+    g_arc = NULL;
+    arc_text_t *j = rubraview_alloc_zero(1, sizeof *j);
+    if (!j) return;
+    j->archive = rubraview_strndup_view(archive);
+    j->inner = rubraview_strndup_view(inner);
+    j->wake = app->window;
+    j->codepage = app->archive_codepage;
+    j->password_count = 1;
+    if (typed.size > 0 && typed.size < sizeof j->passwords[0]) {
+        proven_sys_mem_copy(j->passwords[j->password_count++], typed.ptr, typed.size);
+        j->typed = true;
+    }
+    for (size_t k = app->password_count; k > 0 && j->password_count < sizeof j->passwords / sizeof j->passwords[0]; --k)
+        rubraview_fmt(j->passwords[j->password_count++], sizeof j->passwords[0], "{}", PROVEN_ARG(rubraview_bytes_view(app->passwords[k - 1], (int)app->password_lens[k - 1])));
+    j->thread = j->archive && j->inner ? CreateThread(NULL, 0, arc_text_main, j, 0, NULL) : NULL;
+    if (!j->thread) { arc_text_free(j); return; }
+    g_arc = j;
+}
+
+void text_open_entry(app_state_t *app, proven_u8str_view_t archive, proven_u8str_view_t inner) {
+    arc_text_start(app, archive, inner, PROVEN_LIT(""));
+}
+
+/* Another password is asked, or ours was answered: what it was asked for is forgotten. */
+void text_entry_asked_forget(void) { g_asked_inner[0] = '\0'; }
+
+/* The password typed, when it was asked for an entry to be shown as text. */
+bool text_entry_password(app_state_t *app, proven_u8str_view_t archive, proven_u8str_view_t typed) {
+    if (!g_asked_inner[0]) return false;
+    char inner[sizeof g_asked_inner];
+    proven_sys_mem_copy(inner, g_asked_inner, sizeof inner);
+    text_entry_asked_forget();
+    arc_text_start(app, archive, cstr(inner), typed);
+    return true;
+}
+
+void text_entry_pump(app_state_t *app) {
+    if (!g_arc || !atomic_load(&g_arc->done)) return;
+    arc_text_t *j = g_arc;
+    g_arc = NULL;
+    if (j->why == 0 && j->typed) password_remember(app, cstr(j->passwords[1]));
+    if (j->why == 3) {
+        password_ask(app, cstr(j->archive), j->typed);
+        rubraview_fmt(g_asked_inner, sizeof g_asked_inner, "{}", PROVEN_ARG(j->inner));
+    } else if (j->why != 0) {
+        osd_say(app, j->why == 2 ? TU8("this file is over 64 MB: not shown as text") : TU8("it could not be read from the archive"));
+    } else if (subs_may_leave(app)) {
+        rubraview_fs_entry_t *e = NULL;
+        proven_result_mem_mut_t res = rubraview_arena_alloc_array(app->arena, 1, sizeof *e);
+        char path[sizeof g_forced];
+        int n = rubraview_fmt(path, sizeof path, "{}\\{}", PROVEN_ARG(j->archive), PROVEN_ARG(j->inner));
+        if (proven_is_ok(res.err) && n > 0 && (size_t)n < sizeof path) {
+            e = (rubraview_fs_entry_t *)(void *)res.value.ptr;
+            proven_u8str_view_t kept = app_keep(app, rubraview_bytes_view(path, n)), dir = app_keep(app, rubraview_path_dirname(cstr(j->archive)));
+            *e = (rubraview_fs_entry_t){ .path = kept, .name = rubraview_path_basename(kept), .size_bytes = j->size };
+            proven_sys_mem_copy(g_forced_next, path, (size_t)n + 1);
+            g_mem_next = j->data;
+            g_mem_next_size = j->size;
+            j->data = NULL;
+            open_set_from_entries(app, e, 1, TU8("file shown as text"));
+            app->source_dir = dir;
+        }
+    }
+    arc_text_free(j);
+}
+
+void text_entry_stop(void) {
+    arc_text_free(g_arc);
+    g_arc = NULL;
+    g_forced_next[0] = '\0';
+    text_forced_turn();
+}
+
+void text_open_any(app_state_t *app, proven_u8str_view_t path) {
+    rubraview_fs_entry_t e;
+    if (path.size == 0 || path.size >= sizeof g_forced_next) return;
+    if (rubraview_pal_fs_stat(app->arena, path, &e) && e.size_bytes > TEXT_MAX_BYTES) { osd_say(app, TU8("this file is over 64 MB: not shown as text")); return; }
+    proven_u8str_view_t kept = app_keep(app, path);
+    proven_sys_mem_copy(g_forced_next, kept.ptr, kept.size);
+    g_forced_next[kept.size] = '\0';
+    open_paths_as_set(app, &kept, 1, T("file shown as text"));
+    g_forced_next[0] = '\0';   /* not opened after all */
+}
+
 bool is_text_path(proven_u8str_view_t path) {
+    if (text_forced(path)) return true;
     return g_text_on && path.size > 0 && rubraview_glob_match_list(rubraview_path_basename(path), PROVEN_LIT(TEXT_FILTER));
 }
 
@@ -258,7 +451,10 @@ bool text_with_bytes(app_state_t *app, int32_t index, rubraview_textenc_t want, 
     void *mem = NULL;
     const uint8_t *bytes = NULL;
     size_t size = 0;
-    if (app->source.kind == RUBRAVIEW_PAGE_SOURCE_FOLDER && path.size > 0) {
+    if (text_forced_in_memory(path)) {   /* R398: an archive's entry */
+        bytes = g_mem;
+        size = g_mem_size;
+    } else if (app->source.kind == RUBRAVIEW_PAGE_SOURCE_FOLDER && path.size > 0) {
         if (!rubraview_pal_fs_map(path, &map)) return false;
         if (map.size > TEXT_MAX_BYTES) { rubraview_pal_fs_unmap(&map); osd_say(app, TU8("this text file is over 64 MB: not shown")); return false; }
         bytes = (const uint8_t *)map.data;
@@ -279,6 +475,9 @@ bool text_with_bytes(app_state_t *app, int32_t index, rubraview_textenc_t want, 
     if (want == RUBRAVIEW_TEXTENC_AUTO && enc == RUBRAVIEW_TEXTENC_CP1252 && rubraview_path_has_ext(path.size ? path : app->source.pages[index].name, ".nfo")) {
         enc = RUBRAVIEW_TEXTENC_CP437;
     }
+    /* R398: a file of another kind has zeros that look like UTF-16's: its words are readable as bytes */
+    if (want == RUBRAVIEW_TEXTENC_AUTO && bom == 0 && text_forced(path) && (enc == RUBRAVIEW_TEXTENC_UTF16LE || enc == RUBRAVIEW_TEXTENC_UTF16BE))
+        enc = RUBRAVIEW_TEXTENC_CP1252;
     bool ok = text_decode(t, rubraview_mem_view(bytes, size), enc, bom);
     if (map.data) rubraview_pal_fs_unmap(&map);
     rubraview_free(mem);

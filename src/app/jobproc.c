@@ -43,6 +43,11 @@ static struct {
 
 static uint32_t g_close_after;   /* RV-299: seconds the window stays once the work has ended (0: until closed) */
 static double   g_ended_at;      /* when it ended, for that */
+/* R400 (owner, 2026-12-02: "작업 창 안에, 체크박스를 두어서 작업 종료 후 창 닫기 옵션 ... 작업 도중에 사용자가 이걸 켜 두면 종료할 때
+   창을 자동으로 닫을 수"): its Close when done box, set from Settings and changed in the window; the window closes by
+   itself only when the work ended well (g_how 0), as the head says */
+static bool     g_close_box;
+static int      g_how = -1;
 
 /* ---- the pipe ---- */
 
@@ -246,6 +251,8 @@ typedef struct jp_win {
     double px, py;
     rubraview_pal_rect_t button;
     char   head[300], summary[300];
+    char   head_run[300];              /* R399: the head while it works, put back when it goes on (a password, older parts) */
+    char   into[300];                  /* R399: what it works on, for the head said at the end */
     rubraview_progress_t rate;
     const char *title;                 /* RV-292: the window's title for an archive's work ("" the copy's or move's) */
     const char *yes;                   /* RV-294: a question with the summary (an older split's parts): its button */
@@ -258,6 +265,7 @@ typedef struct jp_win {
     char   dest[1100];                 /* the folder ("" none) */
     char   dest_file[1100];            /* a file made there (a new archive), shown selected in Explorer */
     rubraview_pal_rect_t here_btn, explorer_btn;
+    rubraview_pal_rect_t box_btn;      /* R400: Close when done */
     bool   here_pressed, explorer_pressed;
     dlgpage_t page;   /* RV-315: scrolls when the window is shorter than what it holds */
     bool   asking_pw;                  /* the archive is locked: the field and its button (`yes`) are up */
@@ -267,7 +275,7 @@ typedef struct jp_win {
 } jp_win_t;
 
 static bool pw_show(jp_win_t *w, proven_arena_t *arena, proven_u8str_view_t ui_font, double now) {
-    rubraview_window_config_t config = { .title = w->title ? w->title : w->moving ? T("Rubraview - moving") : T("Rubraview - copying"), .width = 600, .height = 230,
+    rubraview_window_config_t config = { .title = w->title ? w->title : w->moving ? T("Rubraview - move") : T("Rubraview - copy"), .width = 600, .height = 230,
                                          .no_activate = true };   /* RV-296: the viewer keeps the keys */
     w->window = rubraview_pal_window_create(arena, &config);
     if (!w->window) return false;
@@ -349,6 +357,19 @@ static void pw_draw(jp_win_t *w, const rubraview_jobwire_progress_t *p, bool end
         editbox_draw(r, &w->pw_ec, &w->pw_view, proven_u8str_view_from_cstr(w->pw_comp), true, PW_TEXT, dpi);
         y = box.y + box.height;
     }
+    w->box_btn = (rubraview_pal_rect_t){0};
+    if (!w->asking_pw && !(ended && w->yes)) {   /* R400: Close when done, ticked or not, while it works and after */
+        double side = 16.0 * dpi, by = y + 8.0 * dpi, tw = 0.0;
+        const char *word = T("Close when done");
+        (void)rubraview_pal_render_measure_text(r, cstr(word), 13.0 * dpi, &tw);
+        rubraview_pal_rect_t sq = { pad, by, side, side };
+        w->box_btn = (rubraview_pal_rect_t){ pad - 4.0 * dpi, by - 6.0 * dpi, side + 16.0 * dpi + tw, side + 12.0 * dpi };
+        rubraview_pal_render_fill_rect(r, sq, g_close_box ? PW_ON : 0xFF141414u, 3.0 * dpi);
+        rubraview_pal_render_stroke_rect(r, sq, pal_rect_has(w->box_btn, w->px, w->py) ? PW_TEXT : 0xFF4A525Cu, 1.0, 3.0 * dpi);
+        if (g_close_box) rubraview_pal_render_draw_text(r, PROVEN_LIT("\xE2\x9C\x93"), sq, 13.0 * dpi, PW_TEXT, RUBRAVIEW_TEXT_CENTER);
+        pw_line(r, word, (int)proven_cstr_len(word), (rubraview_pal_rect_t){ pad + side + 8.0 * dpi, by - 3.0 * dpi, tw + 8.0 * dpi, side + 6.0 * dpi }, 13.0 * dpi, PW_TEXT);
+        y = by + side;
+    }
     /* the buttons, left to right as read: what the end offers, then Close (Stop while it works) */
     const char *words[4];
     rubraview_pal_rect_t *rects[4], rect[4];
@@ -407,6 +428,7 @@ static bool pw_pump(jp_win_t *w) {
             case RUBRAVIEW_WINDOW_EVENT_MOUSE_UP: if (dlgpage_release(&w->page)) w->dirty = true; break;
             case RUBRAVIEW_WINDOW_EVENT_MOUSE_DOWN:
                 if (event.mouse.button == RUBRAVIEW_MOUSE_LEFT && dlgpage_press(&w->page, event.mouse.x, event.mouse.y)) { w->dirty = true; break; }   /* RV-315 */
+                if (event.mouse.button == RUBRAVIEW_MOUSE_LEFT && w->box_btn.width > 0 && pal_rect_has(w->box_btn, event.mouse.x, event.mouse.y)) g_close_box = !g_close_box;   /* R400 */
                 if (event.mouse.button == RUBRAVIEW_MOUSE_LEFT && w->button.width > 0 && pal_rect_has(w->button, event.mouse.x, event.mouse.y)) closed = true;
                 if (event.mouse.button == RUBRAVIEW_MOUSE_LEFT && w->yes && pal_rect_has(w->yes_btn, event.mouse.x, event.mouse.y)) w->yes_pressed = true;
                 if (event.mouse.button == RUBRAVIEW_MOUSE_LEFT && w->here_btn.width > 0 && pal_rect_has(w->here_btn, event.mouse.x, event.mouse.y)) w->here_pressed = true;
@@ -627,6 +649,7 @@ static bool start_archive(proven_arena_t *arena, rubraview_jobwire_msg_t *m, cla
     A.kind = a.kind;
     A.quiet = a.quiet;
     g_close_after = a.close_after;
+    g_close_box = a.close_when_done;
     A.step = a.step;
     A.n = a.count;
     A.names = (char **)rubraview_alloc_zero(a.count, sizeof *A.names);
@@ -657,7 +680,7 @@ static bool start_archive(proven_arena_t *arena, rubraview_jobwire_msg_t *m, cla
         if (!packwin_show(&A.pack, arena, ui->ui_font)) return false;
         note_begin(a.journal_dir, false, a.output, proven_u8str_view_from_cstr(A.names[0]), A.n);
         if (g_note_path[0]) { (void)rubraview_fmt(g_note.kind, sizeof g_note.kind, "compress"); note_write(); }
-        pw->title = T("Rubraview - compressing");
+        pw->title = T("Rubraview - compress");
         return true;
     }
     if (A.kind == RUBRAVIEW_JOBWIRE_COMPRESS) {
@@ -673,12 +696,14 @@ static bool start_archive(proven_arena_t *arena, rubraview_jobwire_msg_t *m, cla
                             PROVEN_ARG(A.kind == RUBRAVIEW_JOBWIRE_COMPRESS ? "compress" : A.kind == RUBRAVIEW_JOBWIRE_ADD ? "archive" : "extract"));
         note_write();
     }
-    pw->title = A.kind == RUBRAVIEW_JOBWIRE_COMPRESS ? T("Rubraview - compressing") : A.kind == RUBRAVIEW_JOBWIRE_ADD ? T("Rubraview - writing into an archive")
-                                                     : T("Rubraview - extracting");
+    /* R399: the title names the work whatever its state; the head says how it ended */
+    pw->title = A.kind == RUBRAVIEW_JOBWIRE_COMPRESS ? T("Rubraview - compress") : A.kind == RUBRAVIEW_JOBWIRE_ADD ? T("Rubraview - add to an archive")
+                                                     : T("Rubraview - extract");
     proven_u8str_view_t first = rubraview_path_basename(proven_u8str_view_from_cstr(A.kind == RUBRAVIEW_JOBWIRE_COMPRESS ? A.output
                                                                                     : A.kind == RUBRAVIEW_JOBWIRE_ADD ? A.dest : A.names[0]));
     (void)rubraview_fmt(pw->head, sizeof pw->head, A.kind == RUBRAVIEW_JOBWIRE_COMPRESS ? T("Compressing into {}")
                                                    : A.kind == RUBRAVIEW_JOBWIRE_ADD ? T("Putting files into {}") : T("Extracting {}"), PROVEN_ARG(first));
+    (void)rubraview_fmt(pw->into, sizeof pw->into, "{}", PROVEN_ARG(first));
     A.thread = CreateThread(NULL, 0, archive_worker, NULL, 0, NULL);
     return A.thread != NULL;
 }
@@ -724,6 +749,7 @@ static bool pack_begin(jp_win_t *pw, proven_arena_t *arena, proven_u8str_view_t 
     A.asking = false;
     if (g_note_path[0]) { (void)rubraview_fmt(g_note.where, sizeof g_note.where, "{}", PROVEN_ARG(A.output)); note_write(); }
     (void)rubraview_fmt(pw->head, sizeof pw->head, T("Compressing into {}"), PROVEN_ARG(rubraview_path_basename(cstr(A.output))));
+    (void)rubraview_fmt(pw->into, sizeof pw->into, "{}", PROVEN_ARG(rubraview_path_basename(cstr(A.output))));
     (void)pw_show(pw, arena, ui_font, rubraview_pal_time_now_seconds());
     A.thread = CreateThread(NULL, 0, archive_worker, NULL, 0, NULL);
     return A.thread != NULL;
@@ -794,8 +820,35 @@ static void archive_dest(jp_win_t *pw) {
     }
 }
 
+/* R399 (owner, 2026-12-02: "압축 풀기나 파일 복사가 끝나면 작업창의 메시지도 완료되었다고 해야 하는데 끝나도 ~하는 중이라고 창이 그대로
+   있는 상태로 종료가 됩니다"): the head says how the work ended: done, stopped, or ended with errors. */
+static void head_end(jp_win_t *w, const char *done, const char *stopped, const char *errors, int how) {
+    if (!w->head_run[0]) proven_sys_mem_copy(w->head_run, w->head, sizeof w->head);
+    g_how = how;
+    (void)rubraview_fmt(w->head, sizeof w->head, how == 0 ? done : how == 1 ? stopped : errors, PROVEN_ARG(w->into));
+    w->dirty = true;
+}
+
+/* It goes on (a password typed, older parts recycled): the head of the work again. */
+static void head_again(jp_win_t *w) {
+    if (w->head_run[0]) proven_sys_mem_copy(w->head, w->head_run, sizeof w->head);
+    g_how = -1;
+    w->head_run[0] = '\0';
+}
+
 static void archive_summary(jp_win_t *pw) {
     archive_dest(pw);
+    {
+        rubraview_archive_result_t r = A.kind == RUBRAVIEW_JOBWIRE_COMPRESS ? A.pk.result : A.ex.result;
+        int how = A.kind == RUBRAVIEW_JOBWIRE_ADD ? (A.add_result == RUBRAVIEW_ARCEDIT_OK ? 0 : 2)
+                : r == RUBRAVIEW_ARCHIVE_CANCELLED || A.stop ? 1
+                : r == RUBRAVIEW_ARCHIVE_DONE || (r == RUBRAVIEW_ARCHIVE_NOTHING && A.kind == RUBRAVIEW_JOBWIRE_EXTRACT) ? (A.failed ? 2 : 0) : 2;
+        if (A.kind == RUBRAVIEW_JOBWIRE_COMPRESS) head_end(pw, T("Compressed into {}"), T("Compressing into {} stopped"), T("Compressing into {} ended with errors"), how);
+        else if (A.kind == RUBRAVIEW_JOBWIRE_ADD) head_end(pw, T("Put files into {}"), T("Putting files into {} ended with errors"), T("Putting files into {} ended with errors"), how);
+        else head_end(pw, T("Extracted {}"), T("Extracting {} stopped"), T("Extracting {} ended with errors"), how);
+        if (A.kind == RUBRAVIEW_JOBWIRE_EXTRACT && how == 0 && A.pn > 0)   /* names already there: the viewer's window asks them, then writes them */
+            (void)rubraview_fmt(pw->head, sizeof pw->head, T("Extracted {}; the names already there are asked in their window"), PROVEN_ARG(pw->into));
+    }
     if (A.kind == RUBRAVIEW_JOBWIRE_ADD) {
         if (A.add_result == RUBRAVIEW_ARCEDIT_OK)
             (void)rubraview_fmt(pw->summary, sizeof pw->summary, T("{} files put into {}"), PROVEN_ARG(A.n / 2), PROVEN_ARG(rubraview_path_basename(cstr(A.made))));
@@ -833,9 +886,11 @@ static bool start_job(proven_arena_t *arena, rubraview_jobwire_msg_t *m, clashui
     pw->moving = st.moving;
     J.quiet = st.quiet;
     g_close_after = st.close_after;
+    g_close_box = st.close_when_done;
     J.began = rubraview_pal_time_now_seconds();
     (void)rubraview_fmt(pw->head, sizeof pw->head, st.moving ? T("moving {} into {}") : T("copying {} into {}"),
                         PROVEN_ARG(st.count), PROVEN_ARG(rubraview_path_basename(st.dir)));
+    (void)rubraview_fmt(pw->into, sizeof pw->into, "{}", PROVEN_ARG(rubraview_path_basename(st.dir)));
     ui->same_recycles_copy = J.recycles = st.same_recycles_copy;
     *temp_dir = st.temp_dir.size ? rubraview_strndup_view(st.temp_dir) : NULL;
     char *d = rubraview_strndup_view(st.dir);
@@ -1005,6 +1060,7 @@ int jobproc_main(const wchar_t *pipe_name) {
                     CloseHandle(A.thread);
                     A.thread = CreateThread(NULL, 0, archive_worker, NULL, 0, NULL);
                     ended = false;
+                    head_again(&pw);   /* R399 */
                     pw.dirty = true;
                 }
             }
@@ -1025,6 +1081,7 @@ int jobproc_main(const wchar_t *pipe_name) {
                     CloseHandle(A.thread);
                     A.thread = CreateThread(NULL, 0, archive_worker, NULL, 0, NULL);
                     ended = false;
+                    head_again(&pw);   /* R399 */
                 } else {
                     (void)rubraview_fmt(A.pk.why, sizeof A.pk.why, "{}", PROVEN_ARG(T("the older parts could not all be moved to the Recycle Bin")));
                     A.pk.older_parts = false;
@@ -1033,7 +1090,7 @@ int jobproc_main(const wchar_t *pipe_name) {
                     archive_summary(&pw);
                 }
             }
-            if (ended && pw.open && !pw.yes && g_close_after > 0 && t - g_ended_at >= (double)g_close_after) pw_close(&pw);   /* RV-299 */
+            if (ended && pw.open && !pw.yes && !pw.asking_pw && g_close_box && g_how == 0 && t - g_ended_at >= (double)g_close_after) pw_close(&pw);   /* RV-299, R400 */
             if (pw_pump(&pw)) {
                 if (!ended) { InterlockedExchange(&A.stop, 1); atomic_store(&A.ex.cancel, true); atomic_store(&A.pk.cancel, true); }
                 else if (pw.asking_pw) { pw.asking_pw = false; pw.yes = NULL; archive_send_done(); note_end(); }   /* RV-312: left locked */
@@ -1091,6 +1148,8 @@ int jobproc_main(const wchar_t *pipe_name) {
             note_end();   /* RV-292: it ended as it should (finished or stopped) */
             if (temp_dir) (void)rubraview_pal_fs_delete_tree(cstr(temp_dir));   /* a page out of an archive, written for the job */
             pw_summary(&pw);
+            head_end(&pw, pw.moving ? T("Moved into {}") : T("Copied into {}"), pw.moving ? T("Moving into {} stopped") : T("Copying into {} stopped"),
+                     pw.moving ? T("Moving into {} ended with errors") : T("Copying into {} ended with errors"), J.stop ? 1 : now.failed ? 2 : 0);   /* R399 */
             clashui_close(&ui);
             if (J.quiet) {   /* RV-297 (owner, 2026-11-16: "창이 자동으로 닫혀야 ... 메인 창에서 잠시 메시지만"): the viewer says it */
                 bool well = now.failed == 0 && J.stop == 0;
@@ -1105,7 +1164,7 @@ int jobproc_main(const wchar_t *pipe_name) {
         (void)clashui_pump(&ui);
         clashui_tick(&ui);
         clashui_draw(&ui);
-        if (ended && pw.open && g_close_after > 0 && t - g_ended_at >= (double)g_close_after) pw_close(&pw);   /* RV-299 */
+        if (ended && pw.open && g_close_box && g_how == 0 && t - g_ended_at >= (double)g_close_after) pw_close(&pw);   /* RV-299, R400 */
         if (ended) pw_where_went(&pw, arena);   /* RV-312 */
         if (pw_pump(&pw)) {   /* closed: while it works, the job stops after the file in hand */
             if (!ended) { InterlockedExchange(&J.stop, 1); SetEvent(J.wake); }

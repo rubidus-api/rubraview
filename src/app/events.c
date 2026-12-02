@@ -31,6 +31,7 @@ static void tools_act(app_state_t *app, double x, double y, double dpi, double w
                 if (pal_rect_has(picker_tool_half(app, k, 0, dpi), x, y) != picker_folders_first(app)) picker_toggle_folders_first(app);
                 break;
             case PICKER_TOOL_ALL:    favpop_close(app); picker_select_everything(app); break;
+            case PICKER_TOOL_FIT:    favpop_close(app); picker_columns_fit(app); break;   /* R394 */
             case PICKER_TOOL_SELECT: favpop_close(app); chooser_open_picker_select(app, t.x, t.y + t.height, t.y); break;
             case PICKER_TOOL_SORT:   favpop_close(app); chooser_open_sort(app, t.x, t.y + t.height, t.y); break;
             case PICKER_TOOL_SORT_DIR: favpop_close(app); picker_toggle_sort_dir(app); break;
@@ -490,7 +491,8 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
                     /* In a book a tap goes to the page, whatever mode was left on outside it: D-286, on the second
                        click (the first shows where it is). */
                     if (app->picker_in_book) {
-                        if (event->mouse.button != RUBRAVIEW_MOUSE_LEFT || picker_taps(app, index) == 2) picker_activate(app, index);
+                        if (event->mouse.button == RUBRAVIEW_MOUSE_RIGHT && !app->picker_listing.entries[index].is_directory) picker_context_page(app, index, event->mouse.x, event->mouse.y);   /* R398 */
+                        else if (event->mouse.button != RUBRAVIEW_MOUSE_LEFT || picker_taps(app, index) == 2) picker_activate(app, index);
                     } else if (!rubraview_picker_tap(&app->picker, index)) picker_activate(app, index);
                 } else if (event->mouse.button == RUBRAVIEW_MOUSE_RIGHT) {
                     picker_context_here(app, event->mouse.x, event->mouse.y);   /* RV-207: past the last tile */

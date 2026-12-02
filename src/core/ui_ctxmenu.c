@@ -15,8 +15,11 @@ static size_t gaps_before(const int32_t *groups, size_t index) {
 rubraview_rect_t rubraview_ctxmenu_frame(double window_width, double window_height, double x, double y,
                                          const rubraview_ctxmenu_metrics_t *m, const int32_t *groups, size_t count) {
     if (!m || !groups || count == 0) return (rubraview_rect_t){ x, y, 0.0, 0.0 };
-    double height = m->pad * 2.0 + m->row_height * (double)count + m->gap * (double)gaps_before(groups, count - 1);
-    double width = m->width;
+    size_t split = m->split < count ? m->split : 0, first = split ? split : count;
+    double height = m->row_height * (double)first + m->gap * (double)gaps_before(groups, first - 1);
+    if (split) height = fmax(height, m->row_height * (double)(count - split) + m->gap * (double)gaps_before(groups + split, count - split - 1));
+    height += m->pad * 2.0;
+    double width = m->width * (split ? 2.0 : 1.0);
     double left = x, top = y;
     if (left + width > window_width) left = x - width;         /* to the left of the point */
     if (top + height > window_height) top = y - height;        /* above it */
@@ -29,8 +32,10 @@ rubraview_rect_t rubraview_ctxmenu_frame(double window_width, double window_heig
 
 rubraview_rect_t rubraview_ctxmenu_row(rubraview_rect_t frame, const rubraview_ctxmenu_metrics_t *m,
                                        const int32_t *groups, size_t index) {
-    double top = frame.y + m->pad + m->row_height * (double)index + m->gap * (double)gaps_before(groups, index);
-    return (rubraview_rect_t){ frame.x, top, frame.width, m->row_height };
+    size_t from = m->split && index >= m->split ? m->split : 0;   /* R397: its column's first row */
+    double top = frame.y + m->pad + m->row_height * (double)(index - from) + m->gap * (double)gaps_before(groups + from, index - from);
+    double width = m->split ? frame.width * 0.5 : frame.width;
+    return (rubraview_rect_t){ frame.x + (from ? width : 0.0), top, width, m->row_height };
 }
 
 int32_t rubraview_ctxmenu_row_at(rubraview_rect_t frame, const rubraview_ctxmenu_metrics_t *m,
@@ -38,9 +43,31 @@ int32_t rubraview_ctxmenu_row_at(rubraview_rect_t frame, const rubraview_ctxmenu
     if (!m || !groups || x < frame.x || x >= frame.x + frame.width) return -1;
     for (size_t i = 0; i < count; ++i) {
         rubraview_rect_t row = rubraview_ctxmenu_row(frame, m, groups, i);
-        if (y >= row.y && y < row.y + row.height) return (int32_t)i;
+        if (x >= row.x && x < row.x + row.width && y >= row.y && y < row.y + row.height) return (int32_t)i;
     }
     return -1;
+}
+
+size_t rubraview_ctxmenu_split(const int32_t *groups, size_t count) {
+    if (!groups || count < 8) return 0;
+    size_t best = (count + 1) / 2, slack = count / 6 + 1;
+    for (size_t d = 0; d <= slack; ++d) {
+        size_t lo = best - d, hi = best + d;
+        if (hi < count && groups[hi] != groups[hi - 1]) return hi;   /* the left one may be the longer */
+        if (lo > 0 && groups[lo] != groups[lo - 1]) return lo;
+    }
+    return best;
+}
+
+int32_t rubraview_ctxmenu_across(const bool *enabled, size_t count, size_t split, int32_t from) {
+    if (!enabled || split == 0 || split >= count || from < 0 || (size_t)from >= count) return from;
+    bool right = (size_t)from >= split;
+    size_t lo = right ? 0 : split, hi = right ? split : count, want = (size_t)from - (right ? split : 0) + lo;
+    for (size_t d = 0; d < count; ++d) {
+        if (want >= d + lo && want - d < hi && enabled[want - d]) return (int32_t)(want - d);
+        if (want + d < hi && enabled[want + d]) return (int32_t)(want + d);
+    }
+    return from;
 }
 
 int32_t rubraview_ctxmenu_step(const bool *enabled, size_t count, int32_t from, int direction) {

@@ -1,4 +1,4 @@
-**한국어** | [English](README.md) — **Rubraview v1.67.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.67.0/rubraview-v1.67.0.zip) · [설치 파일 MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.67.0/rubraview-v1.67.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.67.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE만](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
+**한국어** | [English](README.md) — **Rubraview v1.68.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.68.0/rubraview-v1.68.0.zip) · [설치 파일 MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.68.0/rubraview-v1.68.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.68.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE만](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
 
 # Rubraview
 
@@ -280,6 +280,7 @@
 | 툴바 `Edit` | 텍스트: 설정 > 텍스트의 편집기로 파일 열기 (없으면 메모장) |
 | 툴바 `Delay` | 슬라이드 쇼 딜레이: 탭하면 1, 2, 3, 5, 10초 목록, 위에서 휠을 돌리거나 위아래로 끌면 0.5초씩 |
 | 오른쪽 클릭 `Open` | 탐색기에서 우클릭한 것 열기 |
+| 오른쪽 클릭 `Open in the text viewer` | 우클릭한 파일을 종류와 상관없이 텍스트 뷰어로 열기 |
 | 오른쪽 클릭 `Look inside (an archive)` | 우클릭한 압축 파일 안 보기: 폴더와 파일 |
 | 오른쪽 클릭 `Add to the list`, 오른쪽 클릭 `Add them to the list` | 고른 것을 목록에 추가 |
 | 오른쪽 클릭 `Extract into a folder of its name`, 오른쪽 클릭 `Extract each into a folder of its name` | 고른 압축 파일을 각각 같은 이름의 폴더에 풀기 |
@@ -296,6 +297,7 @@
 | 오른쪽 클릭 `Rename` | 우클릭한 파일이나 폴더의 이름 바꾸기 |
 | 오른쪽 클릭 `Change extensions...`, 오른쪽 클릭 `Change their extensions...` | 고른 파일들의 확장자를, 지금 확장자마다 따로 바꾸기 |
 | 오른쪽 클릭 `Move the date taken...`, 오른쪽 클릭 `Move their dates taken...` | 고른 JPEG·TIFF 사진의 촬영 시각을 입력한 만큼 옮기기(카메라 시계가 틀렸을 때) |
+| 오른쪽 클릭 `Rating` | 고른 사진에 우클릭 목록의 줄에서 별점 1~5 매기기 |
 | 오른쪽 클릭 `Copy to...`, 오른쪽 클릭 `Copy them to...` | 고른 것을 폴더로 복사 |
 | 오른쪽 클릭 `Move to...`, 오른쪽 클릭 `Move them to...` | 고른 것을 폴더로 이동 |
 | 오른쪽 클릭 `To the recycle bin`, 오른쪽 클릭 `Them to the recycle bin` | 고른 것을 휴지통으로 |

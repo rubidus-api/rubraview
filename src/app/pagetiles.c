@@ -249,6 +249,7 @@ void picker_thumbs_step(app_state_t *app) {
        for first and the first one last: they fill in from the top. */
     rubraview_virtual_range_t visible = rubraview_picker_visible(&app->picker);
     int book_reads = 0;
+    rubraview_pal_thumbs_keep_out(app->thumbs, rubraview_settings_get_text(&app->settings, PROVEN_LIT("thumbs"), PROVEN_LIT("skip_dirs")));   /* R396: what a shortcut names */
     for (size_t k = visible.count; k-- > 0;) {
         size_t index = visible.first + k;
         if (index >= app->picker_thumb_count || index >= app->picker_listing.count) continue;

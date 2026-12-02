@@ -349,31 +349,44 @@ typedef struct rubraview_picker_cols {
     double w[RUBRAVIEW_PICKER_SORT_COUNT];      /* how wide (scaled px), 0 when auto-dropped */
 } rubraview_picker_cols_t;
 
+/* R394: every `order` holds all the columns left to right, Name (0) among them. Before the first: the check boxes' room. */
+#define RUBRAVIEW_PICKER_LEAD_W   36.0
+#define RUBRAVIEW_PICKER_TAIL_W   18.0   /* details: the scroll bar's room at the right */
+
 /** Compute column x/w geometry (scaled pixels) from logical widths `col_w` and left-to-right `order`. */
 rubraview_picker_cols_t rubraview_picker_cols_layout(const double col_w[RUBRAVIEW_PICKER_SORT_COUNT],
-                                                     const int order[RUBRAVIEW_PICKER_SORT_COUNT - 1],
+                                                     const int order[RUBRAVIEW_PICKER_SORT_COUNT],
                                                      double win_w, double dpi);
 
 /** A name's column wider than this is not kept (logical px). */
 #define RUBRAVIEW_PICKER_NAME_MAX_W  4000.0
 
 /**
- * R393: the details table, which may be wider than the window: every column is shown, at its width; Name takes what is
- * left of the window, never less than `col_w[0]` (0: RUBRAVIEW_PICKER_NAME_MIN_W). `scroll` (scaled px) moves it all to
- * the left, kept within what there is. `out_total`: the table's width (scaled px, the window's at least).
+ * R393: the details table, which may be wider than the window: every column is shown, at its width. Name is `col_w[0]`
+ * wide; 0: what is left of the window, never less than RUBRAVIEW_PICKER_NAME_MIN_W. `scroll` (scaled px) moves it all to
+ * the left, kept within what there is. `out_total`: the table's width (scaled px).
  */
 rubraview_picker_cols_t rubraview_picker_cols_wide(const double col_w[RUBRAVIEW_PICKER_SORT_COUNT],
-                                                   const int order[RUBRAVIEW_PICKER_SORT_COUNT - 1],
+                                                   const int order[RUBRAVIEW_PICKER_SORT_COUNT],
                                                    double win_w, double dpi, double scroll, double *out_total);
 
 /**
- * R393: the edge between `left_col` (0: Name) and `right_col` (0: none, the table's right end) dragged by `dx_logical`
+ * R393: the edge between `left_col` and `right_col` (either may be Name, 0; -1 at the right: the table's end) dragged by `dx_logical`
  * from where the drag began (`w_left0`, `w_right0`; `slack`: how much wider than the window the table was, logical px).
  * To the right the left column grows and the rest moves along; to the left it shrinks, and once the table is as wide
  * as the window the right column takes the room instead.
  */
 void rubraview_picker_cols_drag(double col_w[RUBRAVIEW_PICKER_SORT_COUNT], int left_col, int right_col,
                                 double w_left0, double w_right0, double slack, double dx_logical);
+
+/**
+ * R394: every column as wide as `need` (logical px) says and Name what is left of the window, so that nothing is beyond
+ * its edge: where too little is left for Name, the others give up room, the widest most.
+ */
+void rubraview_picker_cols_fit(double col_w[RUBRAVIEW_PICKER_SORT_COUNT], const double need[RUBRAVIEW_PICKER_SORT_COUNT], double win_w);
+
+/** R394: about how wide a text is, in letters (a Hangul or Han one nearly two): for choosing which ones to measure. */
+double rubraview_text_width_guess(proven_u8str_view_t text);
 
 /**
  * R393: where a name is parted into two lines: `fits` bytes fit on the first. At a space, '_' or '-' of the first line's
@@ -385,13 +398,14 @@ size_t rubraview_picker_name_break(proven_u8str_view_t name, size_t fits);
  * RV-333: the columns kept in settings ("62,84,...;1,2,3,...") into widths and order. One column fewer than there are
  * now (kept before the rating's) is taken, the last column at the end as it was given; anything else leaves both, and
  * is false. R393: ";<width>" after the order is Name's own width (col_w[0]), 0 without it.
+ * R394: the order may hold 0 (Name); kept before that, Name is the first.
  */
 bool rubraview_picker_cols_read(proven_u8str_view_t text, double col_w[RUBRAVIEW_PICKER_SORT_COUNT],
-                                int order[RUBRAVIEW_PICKER_SORT_COUNT - 1]);
+                                int order[RUBRAVIEW_PICKER_SORT_COUNT]);
 
-/** Return the visible column immediately left of `edge_col` (0 for Name, or >0 for another column). */
+/** The visible column immediately left of `edge_col`, or -1 when it is the first. */
 int rubraview_picker_cols_left_of(const rubraview_picker_cols_t *cols,
-                                  const int order[RUBRAVIEW_PICKER_SORT_COUNT - 1], int edge_col);
+                                  const int order[RUBRAVIEW_PICKER_SORT_COUNT], int edge_col);
 
 /**
  * Resize the single boundary between `left_col` and `right_col` by `dx_logical`
@@ -408,12 +422,12 @@ void rubraview_picker_cols_resize(double col_w[RUBRAVIEW_PICKER_SORT_COUNT],
  * coordinate when dragging `drag_col` to `x`. Returns false when no move occurs.
  */
 bool rubraview_picker_cols_drop_slot(const rubraview_picker_cols_t *cols,
-                                     const int order[RUBRAVIEW_PICKER_SORT_COUNT - 1],
+                                     const int order[RUBRAVIEW_PICKER_SORT_COUNT],
                                      int drag_col, double x, int *out_slot, double *out_drop_x);
 
 /** Apply a completed column drag of `drag_col` released at `x` to `order`. Returns true if changed. */
 bool rubraview_picker_cols_reorder(const rubraview_picker_cols_t *cols,
-                                   int order[RUBRAVIEW_PICKER_SORT_COUNT - 1],
+                                   int order[RUBRAVIEW_PICKER_SORT_COUNT],
                                    int drag_col, double x);
 
 

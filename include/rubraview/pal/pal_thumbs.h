@@ -57,6 +57,8 @@ bool rubraview_pal_thumbs_request_entry(rubraview_thumbs_t *thumbs, uint32_t gen
                                         proven_u8str_view_t archive, proven_u8str_view_t inner);
 /* A finished one of the current generation, or false. */
 bool rubraview_pal_thumbs_take(rubraview_thumbs_t *thumbs, rubraview_thumb_result_t *out);
+/* R396: the folders whose files get no thumbnail (Settings, `;` between): a shortcut (.lnk) into one shows its icon. */
+void rubraview_pal_thumbs_keep_out(rubraview_thumbs_t *thumbs, proven_u8str_view_t folders);
 /* Requests queued or being made. */
 bool rubraview_pal_thumbs_busy(rubraview_thumbs_t *thumbs);
 

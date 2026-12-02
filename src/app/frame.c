@@ -110,6 +110,7 @@ void frame_tick(app_state_t *app, frame_clock_t *fc, size_t handled) {
     handled += clash_pump(app);   /* RV-258 */
     handled += dupwin_pump(app);  /* RV-351 */
     rating_pump(app);   /* RV-333 */
+    text_entry_pump(app);   /* R398 */
     exif_pump(app);     /* RV-336 */
     handled += filejob_pump(app);
     handled += choose_pump(app);   /* RV-314: the choosing windows' answers */

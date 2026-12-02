@@ -3,6 +3,8 @@
  * window drawn, a place's font (RV-116; RV-163, D-197: moved from main.c as it was).
  */
 #include "app.h"
+#include "rubraview/xmpside.h"
+#include <math.h>
 
 /* ---- RV-116: the right-click list, and the slide show's settings ---- */
 
@@ -40,6 +42,30 @@ static bool ctx_on_toolbox(const app_state_t *app, proven_u8str_view_t action) {
     return false;
 }
 
+/* R395: the rating's row is for pictures: the one right-clicked, or the ticked ones (one of them at least). */
+static bool ctx_can_rate(const app_state_t *app) {
+    if (!app->picker_open || app->picker_in_book || picker_in_archive(app)) return false;
+    size_t n = app->picker_listing.count;
+    if (app->picker_ctx_index < n && !(app->picker_selected && app->picker_selected[app->picker_ctx_index]))
+        return !app->picker_listing.entries[app->picker_ctx_index].is_directory && rubraview_xmpside_carrier(app->picker_listing.entries[app->picker_ctx_index].name);
+    for (size_t i = 0; app->picker_selected && i < n; ++i)
+        if (app->picker_selected[i] && !app->picker_listing.entries[i].is_directory && rubraview_xmpside_carrier(app->picker_listing.entries[i].name)) return true;
+    return false;
+}
+
+/* The stars of its row, from the right end: 1 to 5, then none (0). */
+static rubraview_pal_rect_t ctx_star_rect(rubraview_rect_t row, int32_t star, double dpi) {
+    double w = 24.0 * dpi, right = row.x + row.width - 8.0 * dpi;
+    return (rubraview_pal_rect_t){ star == 0 ? right - w : right - w * (double)(7 - star), row.y, w, row.height };
+}
+static int32_t ctx_star_at(rubraview_rect_t row, double x, double dpi) {
+    for (int32_t s = 0; s <= RUBRAVIEW_RATING_MAX; ++s) {
+        rubraview_pal_rect_t c = ctx_star_rect(row, s, dpi);
+        if (x >= c.x && x < c.x + c.width) return s;
+    }
+    return -1;
+}
+
 /* The rows on show: the list's, less (on the picture) what the toolbox has a tile for. 1.23.0: the
    menu's sections are gone from it (owner, 2026-10-19: all of them have another way in). */
 /* RV-279: the registry's verbs go before Explorer's two rows (after Rubraview's own, owner 2026-11-14: "추천대로"),
@@ -57,6 +83,9 @@ static size_t ctx_row_list(const app_state_t *app, ctx_row_t *rows) {
     }
     const rubraview_boxes_doc_t *doc = rubraview_boxes_document();
     bool explorer = explorer_rows_shown(app), verbs_done = false;
+    bool in_archive = app->picker_open && picker_in_archive(app) && app->ctx_list &&
+                      (app->ctx_list == rubraview_boxes_context(doc, PROVEN_LIT("pickerone")) || app->ctx_list == rubraview_boxes_context(doc, PROVEN_LIT("pickermany")) ||
+                       app->ctx_list == rubraview_boxes_context(doc, PROVEN_LIT("pickerhere")));
     size_t room = RUBRAVIEW_SHELLVERBS_MAX;
     if (explorer && app->shell_verb_count > 0) {
         int32_t w = 0, h = 0;
@@ -64,6 +93,7 @@ static size_t ctx_row_list(const app_state_t *app, ctx_row_t *rows) {
         rubraview_ctxmenu_metrics_t m = ctx_metrics(app);
         double fits = m.row_height > 0.0 ? ((double)h - 2.0 * m.pad - 8.0 * m.gap) / m.row_height : 0.0;
         size_t own = (size_t)app->ctx_list->tile_count;
+        if (app->picker_open && (double)w >= m.width * 2.0) fits *= 2.0;   /* R397: two columns */
         room = fits > (double)own ? (size_t)(fits - (double)own) : 0;
     }
     for (int32_t i = 0; i < app->ctx_list->tile_count && n < CTX_ROWS; ++i) {
@@ -75,6 +105,10 @@ static size_t ctx_row_list(const app_state_t *app, ctx_row_t *rows) {
                 rows[n++] = (ctx_row_t){ proven_u8str_view_from_cstr(app->shell_verbs[v].caption), PROVEN_LIT(""), CTX_VERB_GROUP, (int32_t)v };
             verbs_done = true;
         }
+        if (proven_u8str_view_eq(item->action, PROVEN_LIT("picker_rate")) && !ctx_can_rate(app)) continue;
+        if (in_archive && !picker_archive_allows(item->action)) continue;   /* R401: what does nothing there is not offered */
+        if (proven_u8str_view_eq(item->action, PROVEN_LIT("picker_open_text")) &&   /* R398: a file on disk */
+            (app->picker_ctx_index >= app->picker_listing.count || app->picker_listing.entries[app->picker_ctx_index].is_directory)) continue;
         rows[n++] = (ctx_row_t){ item->caption, item->action, item->group, -1 };
     }
     return n;
@@ -115,7 +149,12 @@ static size_t ctx_rows(const app_state_t *app, int32_t *groups, bool *enabled) {
     return n;
 }
 
-/* The list's one column, turned to stay in the window. */
+/* R397: the file browser's lists are long: two columns where the window has room for them. */
+static bool ctx_two_columns(const app_state_t *app, double win_w) {
+    return app->picker_open && app->ctx_list && !app->ctx_pkg_mode && win_w >= ctx_metrics(app).width * 2.0;
+}
+
+/* The list, turned to stay in the window. */
 typedef struct ctx_layout {
     size_t n;
     int32_t groups[CTX_ROWS];
@@ -129,6 +168,7 @@ static void ctx_layout_make(const app_state_t *app, ctx_layout_t *L) {
     int32_t w = 0, h = 0;
     rubraview_pal_window_get_size(ctx_window(app), &w, &h);
     L->m = ctx_metrics(app);
+    if (ctx_two_columns(app, (double)w)) L->m.split = rubraview_ctxmenu_split(L->groups, L->n);   /* R397 */
     L->a = rubraview_ctxmenu_frame((double)w, (double)h, app->ctx_x, app->ctx_y, &L->m, L->groups, L->n);
 }
 
@@ -198,6 +238,15 @@ static void ctx_choose(app_state_t *app, int32_t row) {
         if (app->ctx_in_files) app->files_dirty = true;
         return;
     }
+    if (proven_u8str_view_eq(rows[row].action, PROVEN_LIT("picker_rate"))) {   /* R395: the star pressed; beside them nothing happens */
+        ctx_layout_t L;
+        ctx_layout_make(app, &L);
+        int32_t star = app->ctx_focus == row ? -1 : ctx_star_at(rubraview_ctxmenu_row(L.a, &L.m, L.groups, (size_t)row), app->pointer_x, rubraview_pal_window_dpi_scale(app->window));
+        if (star < 0) return;
+        ctx_close(app);
+        rating_set_picked(app, star);
+        return;
+    }
     if (rows[row].verb >= 0) {   /* RV-279: a registry verb, on the files the list was opened for */
         ctx_close(app);
         explorer_verb_run(app, (size_t)rows[row].verb);
@@ -252,6 +301,7 @@ static void draw_ctxmenu_on_in(app_state_t *app, rubraview_renderer_t *r, double
     rubraview_rect_t f = L.a;
     rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ f.x, f.y, f.width, f.height }, 0xF6202020u, 4.0 * dpi);
     rubraview_pal_render_stroke_rect(r, (rubraview_pal_rect_t){ f.x, f.y, f.width, f.height }, COLOR_BOX_BORDER, 1.0 * dpi, 4.0 * dpi);
+    if (m.split) rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ f.x + f.width * 0.5, f.y + 8.0 * dpi, 1.0 * dpi, f.height - 16.0 * dpi }, 0x40FFFFFFu, 0.0);
     ctx_row_t rows[CTX_ROWS];
     (void)ctx_row_list(app, rows);
     int32_t hover = rubraview_ctxmenu_row_at(L.a, &m, groups, n, px, py);
@@ -260,9 +310,9 @@ static void draw_ctxmenu_on_in(app_state_t *app, rubraview_renderer_t *r, double
     double now = rubraview_pal_time_now_seconds();
     for (size_t i = 0; i < n; ++i) {
         rubraview_rect_t row = rubraview_ctxmenu_row(L.a, &m, groups, i);
-        if (i > 0 && groups[i] != groups[i - 1]) {   /* the line between two groups */
-            rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ f.x + 8.0 * dpi, row.y - m.gap * 0.5 - 0.5 * dpi,
-                                                                      f.width - 16.0 * dpi, 1.0 * dpi }, 0x40FFFFFFu, 0.0);
+        if (i > 0 && i != m.split && groups[i] != groups[i - 1]) {   /* the line between two groups */
+            rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ row.x + 8.0 * dpi, row.y - m.gap * 0.5 - 0.5 * dpi,
+                                                                      row.width - 16.0 * dpi, 1.0 * dpi }, 0x40FFFFFFu, 0.0);
         }
         rubraview_pal_rect_t cell = { row.x + 4.0 * dpi, row.y + 1.0 * dpi, row.width - 8.0 * dpi, row.height - 2.0 * dpi };
         if ((int32_t)i == hover && enabled[i]) rubraview_pal_render_fill_rect(r, cell, 0x40FFFFFFu, 3.0 * dpi);
@@ -280,6 +330,16 @@ static void draw_ctxmenu_on_in(app_state_t *app, rubraview_renderer_t *r, double
             text = rubraview_tile_caption(rubraview_tr_ctx_u8("menu", item->caption), false, st.mark, st.value, rubraview_mem_mut(scratch, sizeof(scratch)));
         }
         rubraview_pal_rect_t words = { cell.x + 10.0 * dpi, cell.y, cell.width - 14.0 * dpi, cell.height };
+        if (proven_u8str_view_eq(item->action, PROVEN_LIT("picker_rate"))) {   /* R395 */
+            int32_t at = (int32_t)i == hover && app->ctx_focus != (int32_t)i ? ctx_star_at(row, px, dpi) : -1;
+            int32_t now_r = app->picker_ctx_index < app->picker_listing.count ? rating_of(app->picker_listing.entries[app->picker_ctx_index].path) : 0;
+            for (int32_t s = 1; s <= RUBRAVIEW_RATING_MAX; ++s) {
+                bool lit = at >= 0 ? s <= at : s <= now_r;
+                rubraview_pal_render_draw_text(r, lit ? PROVEN_LIT("\xE2\x98\x85") : PROVEN_LIT("\xE2\x98\x86"), ctx_star_rect(row, s, dpi), 17.0 * dpi, lit ? 0xFFFFD24Au : COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
+            }
+            rubraview_pal_render_draw_text(r, PROVEN_LIT("\xE2\x9C\x95"), ctx_star_rect(row, 0, dpi), 13.0 * dpi, at == 0 ? 0xFFFFD24Au : 0xB0F0F0F0u, RUBRAVIEW_TEXT_CENTER);
+            words.width = fmax(0.0, ctx_star_rect(row, 1, dpi).x - words.x);
+        }
         rubraview_pal_render_draw_text(r, text, words, 14.0 * dpi * place_size(app, PF_MENU), enabled[i] ? COLOR_TEXT : 0x60F0F0F0u, RUBRAVIEW_TEXT_LEFT);
     }
 }
@@ -470,6 +530,24 @@ bool popups_key(app_state_t *app, rubraview_key_combo_t combo) {
     bool enabled[CTX_ROWS];
     size_t n = ctx_rows(app, groups, enabled);
     if (key_is(combo, "Escape")) { ctx_close(app); return true; }
+    if (combo.key_name.size == 1 && combo.key_name.ptr[0] >= '0' && combo.key_name.ptr[0] <= '5' && !(combo.modifiers & RUBRAVIEW_MOD_CTRL)) {   /* R395: the digit with the list open, Alt or not */
+        ctx_row_t rows[CTX_ROWS];
+        size_t rn = ctx_row_list(app, rows);
+        for (size_t i = 0; i < rn; ++i) {
+            if (!proven_u8str_view_eq(rows[i].action, PROVEN_LIT("picker_rate"))) continue;
+            int32_t star = combo.key_name.ptr[0] - '0';
+            ctx_close(app);
+            rating_set_picked(app, star);
+            return true;
+        }
+    }
+    if (key_is(combo, "Left") || key_is(combo, "Right")) {   /* R397 */
+        ctx_layout_t L;
+        ctx_layout_make(app, &L);
+        if (app->ctx_focus < 0) app->ctx_focus = rubraview_ctxmenu_step(L.enabled, L.n, -1, +1);
+        else if (L.m.split && ((size_t)app->ctx_focus >= L.m.split) == key_is(combo, "Left")) app->ctx_focus = rubraview_ctxmenu_across(L.enabled, L.n, L.m.split, app->ctx_focus);
+        return true;
+    }
     if (key_is(combo, "Down")) { app->ctx_focus = rubraview_ctxmenu_step(enabled, n, app->ctx_focus, +1); return true; }
     if (key_is(combo, "Up")) { app->ctx_focus = rubraview_ctxmenu_step(enabled, n, app->ctx_focus, -1); return true; }
     if (key_is(combo, "Enter")) { if (app->ctx_focus >= 0) ctx_choose(app, app->ctx_focus); return true; }

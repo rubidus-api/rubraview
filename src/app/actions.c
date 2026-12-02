@@ -467,6 +467,14 @@ static bool edit_turn(app_state_t *app, int dir, bool to_end) {
     return true;
 }
 
+/* RV-207: what is listed inside an archive is read and written out, nothing more: the browser's rows that may act on
+   it (R401: its right-click list shows these alone). */
+bool picker_archive_allows(proven_u8str_view_t action) {
+    return proven_u8str_view_eq(action, PROVEN_LIT("picker_open_item")) || proven_u8str_view_eq(action, PROVEN_LIT("picker_deselect_all")) ||
+           proven_u8str_view_eq(action, PROVEN_LIT("picker_copy_paths")) || proven_u8str_view_eq(action, PROVEN_LIT("picker_open_text")) ||
+           proven_u8str_view_starts_with(action, PROVEN_LIT("picker_extract_"));
+}
+
 void handle_action(app_state_t *app, proven_u8str_view_t action) {
     int32_t rate = 0;   /* RV-333 */
     if (action.size > 0) app_log(app, "action", action);   /* RV-256 */
@@ -1001,8 +1009,7 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
         } else {
             size_t at = app->picker_ctx_index;
             bool inside = picker_in_archive(app);   /* RV-207: what is listed inside an archive is read and written out, nothing more */
-            if (inside && !proven_u8str_view_eq(action, PROVEN_LIT("picker_open_item")) && !proven_u8str_view_eq(action, PROVEN_LIT("picker_deselect_all")) &&
-                !proven_u8str_view_eq(action, PROVEN_LIT("picker_copy_paths")) && !proven_u8str_view_starts_with(action, PROVEN_LIT("picker_extract_"))) {
+            if (inside && !picker_archive_allows(action)) {
                 osd_say(app, TU8("inside an archive: extract what you need first"));
             }
             else if (inside && proven_u8str_view_eq(action, PROVEN_LIT("picker_extract_folder"))) archwork_extract_inside(app, RUBRAVIEW_EXTRACT_FOLDER, false);
@@ -1013,6 +1020,8 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
             else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_clip_cut"))) picker_clip_put(app, true);
             else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_paste"))) picker_clip_paste(app);
             else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_open_item"))) { if (at < app->picker_listing.count) picker_activate(app, at); }
+            else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_open_text"))) picker_open_as_text(app, at);   /* R398 */
+            else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_rate"))) { /* its row's stars do it (R395) */ }
             else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_look_inside"))) { if (!picker_enter_book(app, at)) osd_say(app, TU8("that is not an archive")); }
             else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_add_to_list"))) picker_add_to_list(app);
             else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_make_playlist"))) picker_make_playlist(app);

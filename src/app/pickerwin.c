@@ -146,7 +146,7 @@ static int picker_tool_count(const app_state_t *app) {
 static double tool_chip_width(const app_state_t *app, int which, double dpi) {
     char buf[160];
     double w = picker_chip_width(picker_tool_label(app, which, buf, sizeof(buf)), dpi);
-    if (which == PICKER_TOOL_ALL) return 44.0 * dpi;            /* R387: the box alone */
+    if (which == PICKER_TOOL_ALL || which == PICKER_TOOL_FIT) return 44.0 * dpi;            /* R387: the box alone */
     if (which == PICKER_TOOL_FAVS) return 2.0 * 44.0 * dpi;     /* R387: the star and the book */
     if (which == PICKER_TOOL_FIRST)
         return picker_chip_width(TU8("Folders"), dpi) + picker_chip_width(TU8("Files"), dpi);
@@ -341,6 +341,7 @@ proven_u8str_view_t picker_tool_label(const app_state_t *app, int which, char *b
         case PICKER_TOOL_FAVS:
         case PICKER_TOOL_FIRST:
         case PICKER_TOOL_ALL:
+        case PICKER_TOOL_FIT:
             break;   /* signs, or words of their own halves (R387) */
         case PICKER_TOOL_SELECT: {
             const char *word = app->picker.mode == RUBRAVIEW_PICK_INDIVIDUAL ? T("Individual")
@@ -1045,11 +1046,40 @@ void picker_context(app_state_t *app, size_t index, double x, double y) {
     explorer_targets_picker(app, index);   /* RV-279: the registry's verbs of what is picked */
 }
 
+/* R398: a row of the browser as text: a file, an entry of the archive listed, or a page of the book being read. */
+void picker_open_as_text(app_state_t *app, size_t index) {
+    if (index >= app->picker_listing.count || app->picker_listing.entries[index].is_directory) return;
+    char rel[RUBRAVIEW_ARCHIVE_PATH];
+    if (picker_in_archive(app)) {
+        if (picker_archive_rel(app, app->picker_listing.entries[index].path, rel, sizeof rel)) text_open_entry(app, proven_u8str_view_from_cstr(app->picker_arc_path), cstr(rel));
+    } else if (app->picker_in_book) {
+        size_t page = app->picker_page_of && index >= app->picker_page_skip ? app->picker_page_of[index - app->picker_page_skip] : RUBRAVIEW_PICKER_NOT_A_PAGE;
+        if (page == RUBRAVIEW_PICKER_NOT_A_PAGE || page >= page_count(app)) return;
+        if (app->source.archive_path.size > 0) text_open_entry(app, app->source.archive_path, app->source.pages[page].name);
+        else text_open_any(app, app->source.pages[page].path);
+    } else text_open_any(app, app->picker_listing.entries[index].path);
+}
+
+/* R398: a right click on a page of the book. */
+void picker_context_page(app_state_t *app, size_t index, double x, double y) {
+    ctx_close(app);
+    slidepop_close(app);
+    const rubraview_toolbox_profile_t *list = rubraview_boxes_context(rubraview_boxes_document(), PROVEN_LIT("pickerpage"));
+    if (!list || list->tile_count <= 0 || index >= app->picker_listing.count || app->picker_listing.entries[index].is_directory) return;
+    app->ctx_open = true;
+    app->ctx_in_files = false;
+    app->ctx_list = list;
+    app->ctx_x = x;
+    app->ctx_y = y;
+    app->picker_ctx_index = index;
+}
+
 /* RV-207: a right click past the tiles, on the folder itself: a new folder in it. */
 void picker_context_here(app_state_t *app, double x, double y) {
     if (app->picker_in_book) return;
     ctx_close(app);
     slidepop_close(app);
+    if (picker_in_archive(app)) return;   /* R401: no new folder and no paste inside an archive: no list */
     const rubraview_toolbox_profile_t *list = rubraview_boxes_context(rubraview_boxes_document(), PROVEN_LIT("pickerhere"));
     if (!list || list->tile_count <= 0) return;
     app->ctx_open = true;

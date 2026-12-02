@@ -7,9 +7,9 @@ A viewer for images, comic archives and (later) video, for Windows.
 A build puts everything under `dist/`:
 
 ```
-dist/rubraview-v1.67.0.exe              the viewer, as built
-dist/rubraview-v1.67.0/                 the release bundle
-dist/rubraview-v1.67.0.zip              that bundle, zipped — the download
+dist/rubraview-v1.68.0.exe              the viewer, as built
+dist/rubraview-v1.68.0/                 the release bundle
+dist/rubraview-v1.68.0.zip              that bundle, zipped — the download
 dist/rubraview.exe                      the viewer on its own — the other download
 ```
 
@@ -1666,10 +1666,15 @@ others are kept as `name (2)`). A folder already there is merged, its files
 asked about the same way. Close the window without answering and the names
 left are skipped (both files stay as they are) while the rest goes on.
 `Ctrl+Z` takes the whole copy or move back. Each copy or move runs in a
-process of its own, with a window of its own, **Rubraview - copying** (or
-moving): the files and bytes done, the time left, and how many names wait.
+process of its own, with a window of its own, **Rubraview - copy** (or
+move): the files and bytes done, the time left, and how many names wait.
 Closing it (or **Stop**, or `Esc`) stops the copy after the file in hand;
-when the copy is over it stays to say what was done until you close it.
+when the copy is over its first line says whether it is done, was stopped or
+ended with errors, and it stays until you close it. Tick **Close when done**
+in it, even while it works, and it closes by itself once the work has ended
+well (Settings › Files › Copies, moves and extractions sets whether the box
+starts ticked, and after how many seconds it closes). Extracting and
+compressing have the same window.
 Closing or losing the viewer does not stop a copy, and a copy that fails
 does not take the viewer with it.
 A move to another drive is copied, compared and only then its source goes
@@ -2019,15 +2024,19 @@ mode. `Ctrl+A` picks everything here, folders too, and again nothing.
 lets them go. In the details view the
 table may be wider than the window: drag the line between two heads to the
 right and that column grows, the rest moving along (the last line is the last
-column's). The bar over the bottom's buttons scrolls it sideways, as do
+column's). Press a line twice and the column before it is
+as wide as its widest item. A head is dragged to another place, before Name
+too. The button beside the All box makes every column as narrow as what it
+holds and gives Name the rest of the window. The bar over the bottom's buttons scrolls it sideways, as do
 `Shift` with the wheel and a tilting wheel. A date reads `26-12-31 13:08`;
 what does not fit its column is drawn smaller, on one line, and a long name
 in small letters on two lines at most. **Filter names** at the right of the path bar (or `Ctrl+F`)
 shows only the names holding every word you type, parted by spaces, in any
 order (capitals or not): `apple kiwi` shows `kiwi and apple`. What you
 picked stays picked when the filter changes or is cleared (`Esc`, or its
-×). A right click on a tile — or a long press, held still — gives a short
-list: on one thing (that one is picked alone), Open, Look inside (an archive),
+×). A right click on a tile — or a long press, held still — gives a list
+(in two columns, down the left one first), with a picture's **Rating** in stars
+(or press 0 to 5) and **Open in the text viewer** for any file (inside an archive, and on a book's page, too): on one thing (that one is picked alone), Open, Look inside (an archive),
 Add to the list, Copy the whole path, Show in Explorer, Rename, Copy to, Move to
 and To the recycle bin (click it twice); on one of several picked, Add them
 to the list, Make a playlist of them, Copy their paths, Copy or Move them,
@@ -2043,7 +2052,7 @@ stays. Drag the card by its title to move it; it opens again where you left it,
 and the window keeps working under it.
 
 **Extracting from Explorer.** Explorer's Extract here, Extract into a folder
-of its name, Smart extract and Extract to... run in a small window of their own, "Rubraview - extracting": no viewer
+of its name, Smart extract and Extract to... run in a small window of their own, "Rubraview - extract": no viewer
 window opens, and a viewer already open (a film playing in it) is left as it
 is. The window shows the progress and **Stop** (or `Esc`); Extract to... first
 asks the folder with Windows' own picker; an archive with a password asks it
@@ -2584,6 +2593,7 @@ listed under a later heading only means that while that is on screen.
 | Toolbar `Edit` | Text: open the file in the editor Settings > Text names (Notepad without one) |
 | Toolbar `Delay` | The slide show's delay: a tap lists 1, 2, 3, 5 and 10 seconds; the wheel over it, or a drag up or down, moves it half a second |
 | Right click `Open` | Open what was right-clicked in the open-file screen |
+| Right click `Open in the text viewer` | Open the file that was right-clicked in the text viewer, whatever its kind |
 | Right click `Look inside (an archive)` | Look inside the archive right-clicked: its folders and files |
 | Right click `Add to the list`, Right click `Add them to the list` | Add what is picked to the list on screen |
 | Right click `Extract into a folder of its name`, Right click `Extract each into a folder of its name` | The picked archives written out, each into a folder of its name |
@@ -2600,6 +2610,7 @@ listed under a later heading only means that while that is on screen.
 | Right click `Rename` | Rename the file or folder that was right-clicked |
 | Right click `Change extensions...`, Right click `Change their extensions...` | Give the picked files new extensions, one for each extension they have |
 | Right click `Move the date taken...`, Right click `Move their dates taken...` | The date taken of the picked JPEG and TIFF pictures moved by an amount (a camera clock that was wrong) |
+| Right click `Rating` | Rate the picked pictures with 1 to 5 stars, on the row of a right-click list |
 | Right click `Copy to...`, Right click `Copy them to...` | Copy what is picked to a folder |
 | Right click `Move to...`, Right click `Move them to...` | Move what is picked to a folder |
 | Right click `To the recycle bin`, Right click `Them to the recycle bin` | Put what is picked in the recycle bin |

@@ -136,6 +136,7 @@ void tick_timers(app_state_t *app, double dt) {
             if (app->pointer_x >= strip.view_x && app->pointer_x < strip.view_x + strip.view_w) {
                 const char *say = NULL;
                 if (pal_rect_has(picker_tool_rect(app, PICKER_TOOL_ALL, dpi), app->pointer_x, app->pointer_y)) say = T("Tick everything here, or nothing (Ctrl+A)");
+                else if (pal_rect_has(picker_tool_rect(app, PICKER_TOOL_FIT, dpi), app->pointer_x, app->pointer_y)) say = T("Fit every column to the window");
                 else if (picker_can_favorite_current(app) && pal_rect_has(picker_tool_half(app, PICKER_TOOL_FAVS, 0, dpi), app->pointer_x, app->pointer_y))
                     say = rubraview_favorites_contains(&app->favorites, app->picker_dir) ? T("Take this folder out of the favourites (Ctrl+D)")
                                                                                         : T("Add this folder to the favourites (Ctrl+D)");

@@ -17,6 +17,7 @@ proven_u8str_view_t current_file_path(app_state_t *app) {
     if (page < 0 || app->source.kind != RUBRAVIEW_PAGE_SOURCE_FOLDER) {
         return PROVEN_LIT("");
     }
+    if (text_forced_in_memory(app->source.pages[page].path)) return PROVEN_LIT("");   /* R398: no file of its own */
     return app->source.pages[page].path;
 }
 
@@ -866,6 +867,7 @@ void open_set_ordered(app_state_t *app, rubraview_fs_entry_t *entries, size_t co
     char kinds_buf[1024];   /* 1.25.0: text files too while the text viewer is on (a sorted folder kept them out) */
     /* RV-276: comics and archives are rows of a list too, read in their place (listbook.c) */
     app->source = rubraview_page_source_from_listing(app->arena, &listing,
+                                                     count == 1 && text_forced(entries[0].path) ? PROVEN_LIT("*") :   /* R398 */
                                                      kinds_with_text(kinds_buf, sizeof(kinds_buf), IMAGE_FILTER ";" MEDIA_FILTER ";" LIST_BOOK_FILTER), mode, ascending);
     if (app->source.page_count == 0) {
         osd_say(app, TU8("none of those files is a picture or a film"));

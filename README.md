@@ -1,4 +1,4 @@
-[한국어](README.ko.md) | **English** — **Rubraview v1.67.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.67.0/rubraview-v1.67.0.zip) · [MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.67.0/rubraview-v1.67.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.67.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE only](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
+[한국어](README.ko.md) | **English** — **Rubraview v1.68.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.68.0/rubraview-v1.68.0.zip) · [MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.68.0/rubraview-v1.68.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.68.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE only](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
 
 # Rubraview
 
@@ -281,6 +281,7 @@ ships with, so it cannot drift from them.
 | Toolbar `Edit` | Text: open the file in the editor Settings > Text names (Notepad without one) |
 | Toolbar `Delay` | The slide show's delay: a tap lists 1, 2, 3, 5 and 10 seconds; the wheel over it, or a drag up or down, moves it half a second |
 | Right click `Open` | Open what was right-clicked in the open-file screen |
+| Right click `Open in the text viewer` | Open the file that was right-clicked in the text viewer, whatever its kind |
 | Right click `Look inside (an archive)` | Look inside the archive right-clicked: its folders and files |
 | Right click `Add to the list`, Right click `Add them to the list` | Add what is picked to the list on screen |
 | Right click `Extract into a folder of its name`, Right click `Extract each into a folder of its name` | The picked archives written out, each into a folder of its name |
@@ -297,6 +298,7 @@ ships with, so it cannot drift from them.
 | Right click `Rename` | Rename the file or folder that was right-clicked |
 | Right click `Change extensions...`, Right click `Change their extensions...` | Give the picked files new extensions, one for each extension they have |
 | Right click `Move the date taken...`, Right click `Move their dates taken...` | The date taken of the picked JPEG and TIFF pictures moved by an amount (a camera clock that was wrong) |
+| Right click `Rating` | Rate the picked pictures with 1 to 5 stars, on the row of a right-click list |
 | Right click `Copy to...`, Right click `Copy them to...` | Copy what is picked to a folder |
 | Right click `Move to...`, Right click `Move them to...` | Move what is picked to a folder |
 | Right click `To the recycle bin`, Right click `Them to the recycle bin` | Put what is picked in the recycle bin |

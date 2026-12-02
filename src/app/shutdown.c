@@ -28,6 +28,7 @@ void app_end(app_state_t *app) {
     arcadd_quit();   /* RV-260: a writing into an archive stopped, the archive as it was */
     dupwin_close(app);   /* RV-351 */
     rating_free();   /* RV-333 */
+    text_entry_stop();   /* R398 */
     exif_free();     /* RV-336: the file in hand is finished */
     help_close(app);
     mini_close(app);

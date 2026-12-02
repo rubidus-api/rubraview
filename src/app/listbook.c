@@ -21,7 +21,7 @@ bool path_is_list_row_kind(proven_u8str_view_t path) {
 
 bool list_row_is_book(const app_state_t *app, size_t page) {
     return app->list_is_set && app->source.archive_path.size == 0 && page < page_count(app) &&
-           path_is_book_row(app->source.pages[page].path);
+           !text_forced(app->source.pages[page].path) && path_is_book_row(app->source.pages[page].path);
 }
 
 void book_forget(app_state_t *app) {
