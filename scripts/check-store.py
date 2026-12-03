@@ -110,6 +110,32 @@ def check_logos(source):
     return problems
 
 
+def check_thumbs(source):
+    """RV-355 (R391.6, D-429): the package's thumbnail handlers are xthumb.h's kinds less AVIF, on its class."""
+    head = (ROOT / "include" / "rubraview" / "xthumb.h").read_text(encoding="utf-8")
+    clsid = re.search(r'#define RUBRAVIEW_XTHUMB_CLSID +"([^"]+)"', head).group(1).upper()
+    kinds = re.search(r'#define RUBRAVIEW_XTHUMB_EXTS +"([^"]+)"', head).group(1).split(";")
+    want = sorted(k for k in kinds if k != "avif")
+    problems = []
+    have = []
+    for name, body in re.findall(r"^\[handler\.(\w+)\]$\n(.*?)(?=^\[|\Z)", source, re.M | re.S):
+        if re.search(r'^kind = "thumbnail"$', body, re.M) is None:
+            continue
+        cls = re.search(r'^class = "\{([^}]+)\}"', body, re.M)
+        if not cls or cls.group(1).upper() != clsid:
+            problems.append("[handler.%s] is not on the class RUBRAVIEW_XTHUMB_CLSID" % name)
+        have += [e[1:] for e in re.findall(r'"(\.[a-z0-9]+)"', body)]
+    if sorted(have) != want:
+        problems.append("the package's thumbnail types %s are not xthumb.h's less AVIF %s" % (sorted(have), want))
+    com = re.search(r"^\[com\.Thumbs\]$\n(.*?)(?=^\[|\Z)", source, re.M | re.S)
+    if not com or ("{%s}" % clsid) not in com.group(1).upper() or 'file = "file:ThumbsDll"' not in com.group(1):
+        problems.append("[com.Thumbs] is not the class RUBRAVIEW_XTHUMB_CLSID on file:ThumbsDll")
+    for ident, name in (("ThumbsDll", "rubraview_thumbs.dll"), ("ThumbsExe", "rubraview_thumbs.exe")):
+        if not re.search(r"^\[file\.%s\]$\n[^[]*source = \"\$\(STAGE\)/%s\"" % (ident, re.escape(name)), source, re.M):
+            problems.append("[file.%s] does not bring %s" % (ident, name))
+    return problems
+
+
 def main():
     code = (ROOT / "src" / "core" / "filemanage.c").read_text(encoding="utf-8")
     body = code[code.index("rubraview_shell_extensions(void)"):]
@@ -125,6 +151,7 @@ def main():
         problems.append(".%s is the Store package's and not the viewer's" % ext)
     problems += check_menu(code, source)
     problems += check_logos(source)
+    problems += check_thumbs(source)
     for problem in problems:
         print("check-store: " + problem, file=sys.stderr)
     return 1 if problems else 0

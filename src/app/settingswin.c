@@ -1543,9 +1543,11 @@ void settings_event(app_state_t *app, rubraview_settings_event_t event) {
         case RUBRAVIEW_SEVENT_ACTION: {
             const rubraview_settings_node_t *node = rubraview_settings_view_focused_node(&app->settings_view);
             if (!node) break;
-            if (app->packaged && (proven_u8str_view_eq(node->name, PROVEN_LIT("shell.register")) || proven_u8str_view_eq(node->name, PROVEN_LIT("shell.unregister")) ||
+            if (app->packaged && (proven_u8str_view_eq(node->name, PROVEN_LIT("shell.thumbs")) || proven_u8str_view_eq(node->name, PROVEN_LIT("shell.thumbs_all")))) {
+                /* RV-355 (R391.6, D-429): the package gives Explorer its thumbnails with its file types; nothing to press */
+                settings_say(app, T("the Store's copy: its package gives Explorer the thumbnails of .cbz, .cb7, .cbr and .qoi while Rubraview opens them; AVIF is Windows'"));
+            } else if (app->packaged && (proven_u8str_view_eq(node->name, PROVEN_LIT("shell.register")) || proven_u8str_view_eq(node->name, PROVEN_LIT("shell.unregister")) ||
                                   proven_u8str_view_eq(node->name, PROVEN_LIT("shell.register_all")) || proven_u8str_view_eq(node->name, PROVEN_LIT("shell.unregister_all")) ||
-                                  proven_u8str_view_eq(node->name, PROVEN_LIT("shell.thumbs")) || proven_u8str_view_eq(node->name, PROVEN_LIT("shell.thumbs_all")) ||
                                   proven_u8str_view_eq(node->name, PROVEN_LIT("shell.wipe")))) {
                 /* RV-113 (2): what a packaged program registers goes to the
                    package's own registry, which Explorer does not read; the

@@ -65,6 +65,34 @@ path = "$(INSTALLDIR)/lang"
 dir = "INSTALLDIR"
 source = "$(STAGE)/rubraview.exe"
 
+# RV-355 (R391.6, D-429): Explorer's thumbnails from the package. Windows loads the DLL in the package's
+# surrogate; it starts the program for each thumbnail (D-427). A handler goes on a whole file type (RP1613):
+# the Comic type and a type of .qoi alone; AVIF is in the Picture type with JPEG and PNG, and is left to
+# Windows. scripts/check-store.py compares the types and the class with include/rubraview/xthumb.h.
+[file.ThumbsDll]
+dir = "INSTALLDIR"
+source = "$(STAGE)/rubraview_thumbs.dll"
+
+[file.ThumbsExe]
+dir = "INSTALLDIR"
+source = "$(STAGE)/rubraview_thumbs.exe"
+
+[com.Thumbs]
+file = "file:ThumbsDll"
+class = "{D5EC3D0D-ECDC-4DFD-A6C4-2F8852442F47}"
+description = "Rubraview thumbnails"
+threading = "sta"
+
+[handler.ThumbsComic]
+kind = "thumbnail"
+class = "{D5EC3D0D-ECDC-4DFD-A6C4-2F8852442F47}"
+types = [".cbz", ".cb7", ".cbr"]
+
+[handler.ThumbsQoi]
+kind = "thumbnail"
+class = "{D5EC3D0D-ECDC-4DFD-A6C4-2F8852442F47}"
+types = [".qoi"]
+
 [file.Manual]
 dir = "INSTALLDIR"
 source = "$(STAGE)/manual.md"

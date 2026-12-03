@@ -7,9 +7,9 @@ A viewer for images, comic archives and (later) video, for Windows.
 A build puts everything under `dist/`:
 
 ```
-dist/rubraview-v1.70.0.exe              the viewer, as built
-dist/rubraview-v1.70.0/                 the release bundle
-dist/rubraview-v1.70.0.zip              that bundle, zipped — the download
+dist/rubraview-v1.71.0.exe              the viewer, as built
+dist/rubraview-v1.71.0/                 the release bundle
+dist/rubraview-v1.71.0.zip              that bundle, zipped — the download
 dist/rubraview.exe                      the viewer on its own — the other download
 ```
 
@@ -225,8 +225,12 @@ with few rights, and ends. Ending it at any moment harms nothing. The first page
 or QOI, decoded by Windows' built-in decoders or Rubraview's own; a WebP or
 JPEG XL page, an archive with a password or in volumes, a page over 64 MB, or
 one that takes longer than about two seconds to reach keeps the icon.
-Windows keeps the thumbnails it made in its own cache. The Microsoft Store's copy does
-not have this yet. From a command line: `--register-thumbs=cbz,cb7,cbr,qoi,avif`
+Windows keeps the thumbnails it made in its own cache. The Microsoft Store's copy
+gives them from its package, with nothing to press: `.cbz`, `.cb7`, `.cbr` and
+`.qoi`, while Rubraview is the program that opens them (Settings › Default apps).
+They then come before another program's thumbnails, and are not turned off kind by
+kind; `.avif` is left to Windows. Removing or updating that copy while Explorer
+holds the thumbnail DLL can take about a minute and a half. From a command line: `--register-thumbs=cbz,cb7,cbr,qoi,avif`
 (`all`, `none`), with `--all-users` from an administrator's prompt.
 
 **Print** (`Ctrl+P`, or Print... in the right click) prints the picture on screen the
