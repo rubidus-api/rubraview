@@ -18,9 +18,14 @@ extern "C" {
 
 #define RUBRAVIEW_FAVORITES_MAX 32
 
+/* R402.2 (D-428): what a favourite is, kept in its section as `kind = "folder"` or `"file"` from when it was added,
+   so a list shows it without reading it. Not known: an entry from before, or a value this viewer does not know. */
+enum { RUBRAVIEW_FAVORITE_KIND_UNKNOWN = 0, RUBRAVIEW_FAVORITE_KIND_FOLDER = 1, RUBRAVIEW_FAVORITE_KIND_FILE = 2 };
+
 typedef struct rubraview_favorites {
     proven_u8str_view_t paths[RUBRAVIEW_FAVORITES_MAX];
     proven_u8str_view_t names[RUBRAVIEW_FAVORITES_MAX];   /* empty: the folder's own name is shown */
+    uint8_t             kinds[RUBRAVIEW_FAVORITES_MAX];   /* RUBRAVIEW_FAVORITE_KIND_*, R402.2 */
     size_t count;
 } rubraview_favorites_t;
 
@@ -59,6 +64,13 @@ bool rubraview_favorites_group(rubraview_favorites_t *favorites, const bool *is_
 /* R402: a favourite not asked about (a network place, or one that cannot be reached now) taken by its name: a folder
    when its last part has no extension, a drive's or a server's root a folder too. */
 bool rubraview_favorites_named_folder(proven_u8str_view_t path);
+
+/* The index of `path` (compared as Windows compares paths), or `count` when it is not a favourite. */
+size_t rubraview_favorites_find(const rubraview_favorites_t *favorites, proven_u8str_view_t path);
+
+/* R402.2: what `path` was found to be (RUBRAVIEW_FAVORITE_KIND_FOLDER or _FILE; anything else changes nothing). True
+   when that changed the favourite. */
+bool rubraview_favorites_set_kind(rubraview_favorites_t *favorites, proven_u8str_view_t path, int kind);
 
 #ifdef __cplusplus
 }

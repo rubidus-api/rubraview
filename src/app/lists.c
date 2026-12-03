@@ -1046,10 +1046,26 @@ bool recentwin_release(app_state_t *app) {
    is taken by its name: no extension, a folder */
 /* R402 (owner, 2026-12-02: "즐겨찾기에 smb 또는 네트워크 드라이브 같이 접속이 필요한 경로가 있으면 그걸 읽으려 시도하지 말고
    그냥 목록 상의 하나로 취급"): a network place is never asked, only taken by its name. */
+/* R402.2 (D-428; owner, 2026-12-02: "일단 미리 저장해 놓은 유형 데이터를 찾고, 없으면 이름으로 짐작하고, 아니면 별수없이
+   정석대로"): the kind kept in favorites.ini first; a local one without it read (and kept, written with the next save),
+   a network one taken by its name. */
 bool favorite_is_folder(app_state_t *app, proven_u8str_view_t path) {
+    size_t i = rubraview_favorites_find(&app->favorites, path);
+    if (i < app->favorites.count && app->favorites.kinds[i] != RUBRAVIEW_FAVORITE_KIND_UNKNOWN)
+        return app->favorites.kinds[i] == RUBRAVIEW_FAVORITE_KIND_FOLDER;
     rubraview_fs_entry_t st;
-    if (!rubraview_pal_net_is_remote(path) && rubraview_pal_fs_stat(app->arena, path, &st)) return st.is_directory;
+    if (!rubraview_pal_net_is_remote(path) && rubraview_pal_fs_stat(app->arena, path, &st)) {
+        app->favorites_learned |= rubraview_favorites_set_kind(&app->favorites, path,
+            st.is_directory ? RUBRAVIEW_FAVORITE_KIND_FOLDER : RUBRAVIEW_FAVORITE_KIND_FILE);
+        return st.is_directory;
+    }
     return rubraview_favorites_named_folder(path);
+}
+
+/* R402.2: what a favourite was found to be when it was opened, kept (written at once) when it was not known. */
+void favorite_learn_kind(app_state_t *app, proven_u8str_view_t path, bool folder) {
+    if (rubraview_favorites_set_kind(&app->favorites, path, folder ? RUBRAVIEW_FAVORITE_KIND_FOLDER : RUBRAVIEW_FAVORITE_KIND_FILE))
+        favorites_save(app);
 }
 
 /* R402 ("클릭을 하면 로그인 여부를 확인하여 필요하면 로그인 창을 먼저"): a network favourite reached when it is clicked,
@@ -1075,7 +1091,9 @@ void favorites_reload(app_state_t *app) {
     rubraview_fs_entry_t st;
     if (text.size > 0) app->favorites = rubraview_favorites_parse(app->arena, text);
     else if (rubraview_pal_fs_stat(app->arena, app->favorites_path, &st) && st.size_bytes == 0) app->favorites = (rubraview_favorites_t){ 0 };   /* emptied there, not a failed read */
+    app->favorites_learned = false;
     (void)favorites_grouped(app);
+    if (app->favorites_learned) favorites_save(app);   /* R402.2: a local one's kind, read once, kept */
 }
 
 bool favorite_toggle_path(app_state_t *app, proven_u8str_view_t path) {
@@ -1087,6 +1105,11 @@ bool favorite_toggle_path(app_state_t *app, proven_u8str_view_t path) {
     }
     bool was = rubraview_favorites_contains(&app->favorites, path);
     bool now = rubraview_favorites_toggle(app->arena, &app->favorites, app_keep(app, path));
+    if (now && !was) {   /* R402.2: what it is, kept from now on; the place is open, so reading it costs nothing */
+        rubraview_fs_entry_t st;
+        if (rubraview_pal_fs_stat(app->arena, path, &st))
+            (void)rubraview_favorites_set_kind(&app->favorites, path, st.is_directory ? RUBRAVIEW_FAVORITE_KIND_FOLDER : RUBRAVIEW_FAVORITE_KIND_FILE);
+    }
     (void)favorites_grouped(app);   /* R359: a new folder goes up among the folders */
     bool written = (!was && !now) || app->favorites_path.size == 0 ||
         rubraview_pal_fs_write_file_atomic(app->favorites_path, rubraview_favorites_serialize(app->arena, &app->favorites));
@@ -1101,7 +1124,9 @@ void favwin_build(app_state_t *app) {
     for (size_t i = 0; i < app->favorites.count && i < RUBRAVIEW_FAVORITES_MAX; ++i) {
         rubraview_fs_entry_t st;
         proven_u8str_view_t p = app->favorites.paths[i];
-        app->fav_kind[i] = rubraview_pal_net_is_remote(p) ? (rubraview_favorites_named_folder(p) ? 1 : 2)   /* R402: not asked */
+        uint8_t kept = app->favorites.kinds[i];   /* R402.2: the kind kept first */
+        app->fav_kind[i] = kept != RUBRAVIEW_FAVORITE_KIND_UNKNOWN ? kept
+                         : rubraview_pal_net_is_remote(p) ? (rubraview_favorites_named_folder(p) ? 1 : 2)   /* R402: not asked */
                          : rubraview_pal_fs_stat(app->arena, p, &st) ? (st.is_directory ? 1 : 2) : 0;
         if (i >= app->fav_checked_n) app->fav_checked[i] = false;
     }
@@ -1285,10 +1310,12 @@ bool favwin_press(app_state_t *app, double x, double y) {
             if (index < count) {
                 proven_u8str_view_t path = app_keep(app, app->favorites.paths[index]);
                 int kind = app->fav_kind[index];
-                if (rubraview_pal_net_is_remote(path)) {   /* R402: signed into first, then asked what it is */
+                if (rubraview_pal_net_is_remote(path) || app->favorites.kinds[index] != RUBRAVIEW_FAVORITE_KIND_UNKNOWN) {
+                    /* R402: signed into first, then asked what it is; R402.2: a kept kind checked now too */
                     if (!favorite_reach(app, path)) break;
                     rubraview_fs_entry_t st;
                     kind = rubraview_pal_fs_stat(app->arena, path, &st) ? (st.is_directory ? 1 : 2) : 0;
+                    if (kind) favorite_learn_kind(app, path, kind == 1);
                 }
                 if (!kind) { osd_say(app, TU8("that is no longer there")); break; }
                 lw->open = false;

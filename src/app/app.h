@@ -1611,6 +1611,7 @@ typedef struct app_state {
     char                  *open_wanted_entry;   /* once it opens, after its password too */
     rubraview_favorites_t  favorites;       /* D-43: the reader's own, first on the places bar */
     proven_u8str_view_t                favorites_path;
+    bool                               favorites_learned;   /* R402.2: a kind found by reading, not written yet */
     rubraview_fs_listing_t picker_listing;
     rubraview_confirm_t    menu_confirm;    /* a destructive menu item asks first */
     rubraview_picker_t     picker;
@@ -2357,6 +2358,7 @@ void favorites_save(app_state_t *app);
 void favorites_reload(app_state_t *app);
 bool favorite_is_folder(app_state_t *app, proven_u8str_view_t path);
 bool favorite_reach(app_state_t *app, proven_u8str_view_t path);
+void favorite_learn_kind(app_state_t *app, proven_u8str_view_t path, bool folder); /* R402.2 */
 bool favorites_grouped(app_state_t *app);
 void favorites_add_picked(app_state_t *app);
 size_t favpop_picked_files(const app_state_t *app, size_t *out, size_t cap);

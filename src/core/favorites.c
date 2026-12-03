@@ -16,14 +16,20 @@ rubraview_favorites_t rubraview_favorites_parse(proven_arena_t *arena, proven_u8
         if (e->value.size == 0 || rubraview_favorites_contains(&favorites, e->value)) continue;
         sections[favorites.count] = e->section;
         favorites.names[favorites.count] = PROVEN_LIT("");
+        favorites.kinds[favorites.count] = RUBRAVIEW_FAVORITE_KIND_UNKNOWN;
         favorites.paths[favorites.count++] = e->value;
     }
-    /* A name belongs to the path in its own section, wherever it stands in it. */
+    /* A name and a kind (R402.2) belong to the path in their own section, wherever they stand in it. */
     for (size_t i = 0; i < doc.count; ++i) {
         const rubraview_ini_entry_t *e = &doc.entries[i];
-        if (!proven_u8str_view_eq(e->key, PROVEN_LIT("name"))) continue;
+        int which = proven_u8str_view_eq(e->key, PROVEN_LIT("name")) ? 1 : proven_u8str_view_eq(e->key, PROVEN_LIT("kind")) ? 2 : 0;
+        if (!which) continue;
         for (size_t f = 0; f < favorites.count; ++f) {
-            if (proven_u8str_view_eq(sections[f], e->section)) favorites.names[f] = e->value;
+            if (!proven_u8str_view_eq(sections[f], e->section)) continue;
+            if (which == 1) favorites.names[f] = e->value;
+            else favorites.kinds[f] = proven_u8str_view_eq(e->value, PROVEN_LIT("folder")) ? RUBRAVIEW_FAVORITE_KIND_FOLDER
+                                    : proven_u8str_view_eq(e->value, PROVEN_LIT("file")) ? RUBRAVIEW_FAVORITE_KIND_FILE
+                                    : RUBRAVIEW_FAVORITE_KIND_UNKNOWN;
         }
     }
     return favorites;
@@ -43,6 +49,9 @@ proven_u8str_view_t rubraview_favorites_serialize(proven_arena_t *arena, const r
         proven_u8str_view_t section = { .ptr = (const proven_byte_t *)(const char*)res.value.ptr, .size = (size_t)n };
         rubraview_ini_set_string(arena, &doc, section, PROVEN_LIT("path"), favorites->paths[i]);
         if (favorites->names[i].size > 0) rubraview_ini_set_string(arena, &doc, section, PROVEN_LIT("name"), favorites->names[i]);
+        if (favorites->kinds[i] == RUBRAVIEW_FAVORITE_KIND_FOLDER || favorites->kinds[i] == RUBRAVIEW_FAVORITE_KIND_FILE)
+            rubraview_ini_set_string(arena, &doc, section, PROVEN_LIT("kind"),
+                                     favorites->kinds[i] == RUBRAVIEW_FAVORITE_KIND_FOLDER ? PROVEN_LIT("folder") : PROVEN_LIT("file"));
     }
     return rubraview_ini_serialize(arena, &doc);
 }
@@ -62,11 +71,13 @@ bool rubraview_favorites_toggle(proven_arena_t *arena, rubraview_favorites_t *fa
         if (!rubraview_path_same(favorites->paths[i], path)) continue;
         proven_sys_mem_move(&favorites->paths[i], &favorites->paths[i + 1], (favorites->count - i - 1) * sizeof(favorites->paths[0]));
         proven_sys_mem_move(&favorites->names[i], &favorites->names[i + 1], (favorites->count - i - 1) * sizeof(favorites->names[0]));
+        proven_sys_mem_move(&favorites->kinds[i], &favorites->kinds[i + 1], (favorites->count - i - 1) * sizeof(favorites->kinds[0]));
         favorites->count--;
         return false;
     }
     if (favorites->count >= RUBRAVIEW_FAVORITES_MAX) return false;
     favorites->names[favorites->count] = PROVEN_LIT("");
+    favorites->kinds[favorites->count] = RUBRAVIEW_FAVORITE_KIND_UNKNOWN;
     favorites->paths[favorites->count++] = path;
     return true;
 }
@@ -107,21 +118,26 @@ bool rubraview_favorites_rename(rubraview_favorites_t *favorites, size_t index, 
 bool rubraview_favorites_move(rubraview_favorites_t *favorites, size_t from, size_t to) {
     if (!favorites || from >= favorites->count || to >= favorites->count) return false;
     proven_u8str_view_t path = favorites->paths[from], name = favorites->names[from];
+    uint8_t kind = favorites->kinds[from];
     if (from < to) {
         proven_sys_mem_move(&favorites->paths[from], &favorites->paths[from + 1], (to - from) * sizeof(path));
         proven_sys_mem_move(&favorites->names[from], &favorites->names[from + 1], (to - from) * sizeof(name));
+        proven_sys_mem_move(&favorites->kinds[from], &favorites->kinds[from + 1], (to - from) * sizeof(kind));
     } else if (from > to) {
         proven_sys_mem_move(&favorites->paths[to + 1], &favorites->paths[to], (from - to) * sizeof(path));
         proven_sys_mem_move(&favorites->names[to + 1], &favorites->names[to], (from - to) * sizeof(name));
+        proven_sys_mem_move(&favorites->kinds[to + 1], &favorites->kinds[to], (from - to) * sizeof(kind));
     }
     favorites->paths[to] = path;
     favorites->names[to] = name;
+    favorites->kinds[to] = kind;
     return true;
 }
 
 bool rubraview_favorites_group(rubraview_favorites_t *favorites, const bool *is_folder) {
     if (!favorites || !is_folder) return false;
     proven_u8str_view_t paths[RUBRAVIEW_FAVORITES_MAX], names[RUBRAVIEW_FAVORITES_MAX];
+    uint8_t kinds[RUBRAVIEW_FAVORITES_MAX];
     size_t n = favorites->count < RUBRAVIEW_FAVORITES_MAX ? favorites->count : RUBRAVIEW_FAVORITES_MAX, k = 0;
     bool changed = false;
     for (int pass = 0; pass < 2; ++pass)
@@ -129,8 +145,26 @@ bool rubraview_favorites_group(rubraview_favorites_t *favorites, const bool *is_
             if (is_folder[i] != (pass == 0)) continue;
             changed |= k != i;
             paths[k] = favorites->paths[i];
+            kinds[k] = favorites->kinds[i];
             names[k++] = favorites->names[i];
         }
-    for (size_t i = 0; i < n; ++i) { favorites->paths[i] = paths[i]; favorites->names[i] = names[i]; }
+    for (size_t i = 0; i < n; ++i) {
+        favorites->paths[i] = paths[i]; favorites->names[i] = names[i]; favorites->kinds[i] = kinds[i];
+    }
     return changed;
+}
+
+size_t rubraview_favorites_find(const rubraview_favorites_t *favorites, proven_u8str_view_t path) {
+    if (!favorites) return 0;
+    for (size_t i = 0; i < favorites->count; ++i)
+        if (path.size > 0 && rubraview_path_same(favorites->paths[i], path)) return i;
+    return favorites->count;
+}
+
+bool rubraview_favorites_set_kind(rubraview_favorites_t *favorites, proven_u8str_view_t path, int kind) {
+    size_t i = rubraview_favorites_find(favorites, path);
+    if (!favorites || i >= favorites->count) return false;
+    if ((kind != RUBRAVIEW_FAVORITE_KIND_FOLDER && kind != RUBRAVIEW_FAVORITE_KIND_FILE) || favorites->kinds[i] == kind) return false;
+    favorites->kinds[i] = (uint8_t)kind;
+    return true;
 }

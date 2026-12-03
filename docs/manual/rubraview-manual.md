@@ -7,9 +7,9 @@ A viewer for images, comic archives and (later) video, for Windows.
 A build puts everything under `dist/`:
 
 ```
-dist/rubraview-v1.69.0.exe              the viewer, as built
-dist/rubraview-v1.69.0/                 the release bundle
-dist/rubraview-v1.69.0.zip              that bundle, zipped — the download
+dist/rubraview-v1.70.0.exe              the viewer, as built
+dist/rubraview-v1.70.0/                 the release bundle
+dist/rubraview-v1.70.0.zip              that bundle, zipped — the download
 dist/rubraview.exe                      the viewer on its own — the other download
 ```
 
@@ -2017,7 +2017,10 @@ the favourites' list and their places' row show it by its name (a name with an e
 computer that is off or asks for a sign-in never holds them up. Clicked, it is reached first, and when it
 needs a sign-in Windows' own asks for it (a network drive not connected now is connected again, as
 Explorer does). A recent file on another computer is treated the same: Recent and the recent files'
-window list it by its name, without its size, dates or picture, and reach it when you open it. **Every file** at the end
+window list it by its name, without its size, dates or picture, and reach it when you open it. A
+favourite remembers whether it is a folder or a file from when you add it, so even a folder with a dot
+in its name on another computer shows as a folder. Favourites from before learn this the next time you
+open them. **Every file** at the end
 of the tool row switches to **Viewer's files** — folders and what
 Rubraview opens — and back, and is remembered (Settings › Files). In a
 book the files in it that are no page are listed too; extract them with

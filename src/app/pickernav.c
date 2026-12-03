@@ -435,6 +435,9 @@ static void picker_navigate_to(app_state_t *app, proven_u8str_view_t dir, bool f
         if (!net_place_reach(app, dir)) return;
         listing = rubraview_pal_fs_list_dir(pa, dir);
     }
+    /* R402.2: a favourite entered as a folder is one, kept so */
+    if (!places && !recent && !desktop && !in_arc && !in_book && listing.count > 0 &&
+        rubraview_favorites_find(&app->favorites, dir) < app->favorites.count) favorite_learn_kind(app, dir, true);
     /* The reader's favourites first on the PC page, every one of them (owner,
        2026-10-17: the places bar shows as many as fit; the list shows all). */
     if (places && app->favorites.count > 0) {
@@ -444,7 +447,9 @@ static void picker_navigate_to(app_state_t *app, proven_u8str_view_t dir, bool f
             for (size_t i = 0; i < app->favorites.count; ++i) {
                 rubraview_fs_entry_t st;   /* 1.24.0: a favourite may be a file */
                 proven_u8str_view_t p = app->favorites.paths[i];
-                bool folder = rubraview_pal_net_is_remote(p) ? rubraview_favorites_named_folder(p)   /* R402: not asked */
+                uint8_t kept = app->favorites.kinds[i];   /* R402.2: the kind kept first */
+                bool folder = kept != RUBRAVIEW_FAVORITE_KIND_UNKNOWN ? kept == RUBRAVIEW_FAVORITE_KIND_FOLDER
+                            : rubraview_pal_net_is_remote(p) ? rubraview_favorites_named_folder(p)   /* R402: not asked */
                             : !rubraview_pal_fs_stat(pa, p, &st) || st.is_directory;
                 all[i] = (rubraview_fs_entry_t){ .name = rubraview_favorites_title(&app->favorites, i),
                                                  .path = app->favorites.paths[i], .is_directory = folder };
