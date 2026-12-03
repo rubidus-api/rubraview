@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>10 The title bar and the Floating Icon Group — Rubraview Manual</title><style>@font-face { font-family:"Doc Serif"; src:url("../fonts/serif.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../fonts/serif-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../fonts/serif-italic.woff2") format("woff2");
+  font-weight:400; font-style:italic; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../fonts/serif-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Serif"; src:url("../fonts/serif-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../fonts/sans.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../fonts/sans-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../fonts/sans-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../fonts/sans-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../fonts/mono.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../fonts/mono-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+:root { color-scheme: light dark; --bg:#fafaf8; --bg2:#f2f2f0; --bg3:#e6e6e3; --fg:#141414; --muted:#555555; --line:#c9c9c9; --line-strong:#8a8a8a; --accent:#1a4f8a; --accent-fg:#ffffff; --accent2:#96530f; --honey:#f2b04a; --honey-fg:#2b1d00; --honey-text:#855400; --honey-soft:#fbebc6; --danger:#9b1b30; --ok:#1d6e37; --warn:#855400; --select:#d4dde8;
+  --rule:var(--line); --box-bg:var(--bg2); --code-bg:var(--bg2); --box-rule:var(--line); --link:var(--accent);
+  --tok-c:#3f5b4a; --tok-k:#123c87; --tok-t:#0f5b63; --tok-s:#7a3b0a;
+  --tok-n:#8a2222; --tok-p:#6b2d8a; --tok-x:#555555; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#121314; --bg2:#1c1e20; --bg3:#2a2c2f; --fg:#e8e8e8; --muted:#a6a6a6; --line:#3a3d40; --line-strong:#75787c; --accent:#8ab4e8; --accent-fg:#121314; --accent2:#d4883b; --honey:#f2b04a; --honey-fg:#121314; --honey-text:#f2b04a; --honey-soft:#3b311e; --danger:#f07a8c; --ok:#7bcb95; --warn:#f2b04a; --select:#2f3d52;
+    --tok-c:#9fbfa8; --tok-k:#9fc0f0; --tok-t:#7fcbd4; --tok-s:#e0b080;
+  --tok-n:#e79a9a; --tok-p:#c79ae0; --tok-x:#a6a6a6; } }
+:root[data-theme="dark"] { color-scheme: dark; --bg:#121314; --bg2:#1c1e20; --bg3:#2a2c2f; --fg:#e8e8e8; --muted:#a6a6a6; --line:#3a3d40; --line-strong:#75787c; --accent:#8ab4e8; --accent-fg:#121314; --accent2:#d4883b; --honey:#f2b04a; --honey-fg:#121314; --honey-text:#f2b04a; --honey-soft:#3b311e; --danger:#f07a8c; --ok:#7bcb95; --warn:#f2b04a; --select:#2f3d52;
+  --tok-c:#9fbfa8; --tok-k:#9fc0f0; --tok-t:#7fcbd4; --tok-s:#e0b080;
+  --tok-n:#e79a9a; --tok-p:#c79ae0; --tok-x:#a6a6a6; }
+:root[data-theme="light"] { color-scheme: light; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); line-height:1.75;
+       font-family:"Doc Serif","Noto Serif CJK KR","Noto Serif KR",Georgia,serif; }
+.here-head { display:flex; align-items:center; gap:.8rem; padding:.2rem 0 .5rem;
+  border-bottom:1px solid var(--rule,#ddd); margin-bottom:.5rem; }
+.here-head .sp { flex:1; }
+.here-all { margin-left:auto; font-size:.9rem; }
+.here-x { font:inherit; font-size:.9rem; cursor:pointer; background:none;
+  border:1px solid var(--line-strong); padding:.05rem .45rem;
+  color:inherit; }
+.here-body a, .tf-secs a { display:block; text-decoration:none; padding:.12rem 0;
+  line-height:1.45; }
+.here-body a:hover, .tf-secs a:hover { text-decoration:underline; }
+.here-body a.lv4, .tf-secs a.lv4 { padding-left:1.6rem; font-size:.94rem;
+  color:var(--muted,#555); }
+.tf-no { display:inline-block; min-width:3.2rem; color:var(--muted,#666);
+  font-variant-numeric:tabular-nums; }
+.toc-full .tf-ch { margin:.9rem 0 .15rem; font-weight:700; }
+.toc-full .tf-secs { margin:0 0 .5rem .2rem; border-left:2px solid var(--rule,#e2e2e2);
+  padding-left:.7rem; }
+.toc-full h4.toc-part { margin-top:1.8rem; }
+.toc a.toc-detail { font-weight:700; }
+@media print { .here-btn, .here-panel { display:none; } }
+.bar { position:sticky; top:0; z-index:20; display:flex; flex-wrap:nowrap; gap:.25rem; align-items:center;
+       min-height:44px; padding:0 clamp(.4rem,2vw,1.6rem); background:var(--bg2);
+       border-bottom:1px solid var(--line); font-size:.9rem;
+       font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.bar a { color:var(--fg); text-decoration:none; } .bar a:hover { text-decoration:none; }
+.bar .sp { display:none; }
+main { width:100%; padding:1.6rem clamp(.9rem,3vw,2.5rem) 5rem; }
+.wrap { width:100%; }
+main .wrap { max-width:960px; margin-inline:auto; }
+:root[data-measure="fit"] main .wrap { max-width:none; margin:0; }
+h1,h2,h3,h4 { font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; line-height:1.35;
+  padding-bottom:.18rem; border-bottom:1px solid var(--rule); }
+h1 { font-size:clamp(1.5rem,3.4vw,2.1rem); margin:.2rem 0 .9rem; }
+h2 { font-size:clamp(1.35rem,3vw,1.8rem); margin:0 0 .7rem; padding-bottom:.35rem;
+     border-bottom:2px solid var(--fg); }
+h3 { font-size:clamp(1.05rem,2.2vw,1.25rem); margin:1.5rem 0 .5rem;
+     padding-bottom:.22rem; border-bottom:1.5px solid var(--fg); }
+p { margin:.9rem 0; } a { color:var(--link); }
+main p { text-indent: 1em; }
+.cover p, .note p, .toc p, .float-caption, .metalist p, .memrow p,
+.colophon-meta p, li p, td p, th p, figure p, blockquote p,
+.demo-src p, .demo-out p, pre, pre p,
+.dev-label, p.dev-label { text-indent: 0; }
+.src-note { font-size: .86em; color: var(--muted, #666); }
+.src-note code { font-size: .95em; }
+sup.fnref { font-size: .72em; line-height: 0; vertical-align: super; }
+sup.fnref a { text-decoration: none; padding: 0 .1em; }
+sup.fnref a::before { content: "["; }
+sup.fnref a::after  { content: "]"; }
+.chapter-notes { margin: 3rem 0 1rem; padding-top: .9rem;
+                 border-top: 2px solid var(--rule, #333); }
+.chapter-notes h2 { font-size: 1.05rem; margin: 0 0 .6rem; }
+.chapter-notes ol { margin: 0; padding-left: 1.6em; }
+.chapter-notes li { font-size: .92em; margin: .35em 0; text-indent: 0; }
+.chapter-notes a.fnback { text-decoration: none; }
+.dev p { text-indent: 0; }
+.dev p + p { text-indent: 1em; }
+.dev p:has(> span.dev-label:first-child) { text-indent: 0; }
+.chapter-head p { text-indent: 0; }
+pre,code,kbd { font-family:"Doc Mono","D2Coding",ui-monospace,SFMono-Regular,Menlo,monospace; }
+code { background:none; padding:0; font-size:.95em; }
+pre { background:none; border:1px solid var(--fg); border-radius:0;
+      padding:.95rem 1.05rem; overflow-x:auto; line-height:1.6; font-size:.95rem;
+      margin:1.2rem 0; }
+.tok-c { color:var(--tok-c); font-style:italic; }
+.tok-k { color:var(--tok-k); font-weight:700; }
+.tok-s { color:var(--tok-s); }
+.tok-n { color:var(--tok-n); }
+.tok-t { color:var(--tok-t); font-weight:700; }
+.tok-x { color:var(--tok-x); }
+.tok-p { color:var(--tok-p); }
+pre code { background:none; padding:0; }
+.tblwrap { overflow-x:auto; text-align:center; }
+.tblwrap > table { display:inline-table; width:auto; max-width:none; margin:1.1rem 0; }
+table { border-collapse:collapse; margin:1.1rem auto; font-size:.95rem;
+        width:auto; max-width:100%; border:2px solid var(--fg);
+        table-layout:auto; }
+th, td { white-space:normal; }
+th,td { border:1px solid var(--rule); padding:.42rem .6rem; text-align:left; vertical-align:top; }
+th { background:rgba(128,128,128,.16); font-weight:700;
+     border-bottom:2px solid var(--fg);
+     font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+table tr:first-child th, table tr:first-child td { border-bottom:1px solid var(--fg); }
+ul,ol { padding-left:1.4rem; } li { margin:.3rem 0; }
+.float-list { list-style:none; padding-left:0; }
+.float-list li { margin:.12rem 0; }
+.memrow { overflow-x:auto; text-align:center; margin:1.1rem 0 .2rem; }
+.memrow table.mem { display:inline-table; border-collapse:collapse;
+  border:none; margin:0; width:auto; }
+.memrow td.cell { border:1px solid var(--fg); padding:.3rem .5rem;
+  font-family:"Doc Mono","D2Coding",ui-monospace,monospace; font-size:.9rem;
+  text-align:center; background:none; }
+.memrow td.cell.hi { border-width:2px; }
+.memrow td.addr { border:none; padding:.15rem .5rem 0; text-align:center;
+  font-family:"Doc Mono","D2Coding",ui-monospace,monospace; font-size:.82rem;
+  color:var(--muted); }
+.demo { border:1px solid var(--fg); margin:1.15rem 0; }
+.demo > .demo-head { margin:0; padding:.5rem .9rem; text-indent:0;
+  border-bottom:1px solid var(--fg); font-weight:700; font-size:.92rem; }
+.demo-src > .demo-head { font-family:"Doc Mono","D2Coding",ui-monospace,monospace; }
+.demo-in > .demo-head, .demo-out > .demo-head {
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.demo > .demo-body { padding:0; }
+.demo > .demo-body pre { border:none; border-radius:0; margin:0;
+  padding:.6rem .9rem; }
+.dev { margin:1.15rem 0; padding:0; background:none; border:none; border-radius:0; }
+.dev > .dev-label { border-left:4px solid var(--fg);
+  padding:.1rem .8rem .25rem .8rem; margin:0 0 .34rem; }
+.dev > .dev-body { border-left:2px solid var(--box-rule);
+  padding:.35rem .8rem .35rem .8rem; margin:0; }
+.dev > .dev-body > *:first-child { margin-top:0; }
+.dev > .dev-body > *:last-child { margin-bottom:0; }
+.float-caption { text-align:center; font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif;
+  font-size:.92rem; color:var(--muted); margin:.35rem 0 1.2rem; }
+figure { margin:1.2rem 0; }
+figure.tbl table { margin-bottom:.2rem; }
+figure.tbl { text-align:center; }
+.dev > p:first-child { margin-top:0; } .dev > p:last-child { margin-bottom:0; }
+.dev-label { font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+             font-size:.92rem; color:var(--muted); margin-bottom:.4rem; }
+.dev.open { border:none; border-radius:0; background:none;
+  padding:0; margin:.75rem 0; }
+.dev.open > .dev-label { margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem;
+  text-indent:0; border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.98rem; color:var(--fg); text-transform:none; letter-spacing:0; }
+.dev.open > .open-body { margin:0; padding:.35rem .8rem;
+  border-left:2px solid var(--box-rule); }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open > .open-body > * { margin:.4rem 0; }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open .open-body > ol.qlist { margin:0; padding-left:1.35rem; }
+.dev.open ol.qlist li { margin:.18rem 0; padding-left:.15rem; }
+.dev.open ol.qlist li::marker { color:var(--muted); font-weight:700; }
+.dev.open .qa-a { border:none; border-left:2px solid var(--box-rule);
+  padding:.06rem 0 .06rem .7rem; margin:.32rem 0 0; }
+.prereq .dev-label, .deepqa .dev-label, .why .dev-label,
+.organizer .dev-label, .questions .dev-label {
+  text-transform:none; letter-spacing:0; font-size:1.12rem; font-weight:700;
+  color:var(--fg); margin-bottom:.45rem; }
+.deepqa .qa-a { border-left:2px solid var(--muted); padding-left:.75rem; }
+.qa-box { border:none; margin:1.15rem 0; }
+.qa-box .dev { margin:0; border:none; border-radius:0; padding:0; background:none; }
+.qa-box .qa-q { border-left:4px solid var(--fg);
+  padding:.1rem .8rem .25rem .8rem; margin:0; }
+.qa-box .qa-a { border:none; border-left:2px solid var(--box-rule);
+  padding:.35rem .8rem; margin:.34rem 0 0; }
+.qa-box .qa-q > p, .qa-box .qa-a > p { margin:0; }
+.dev.recap { border:none; background:none; padding:0; margin:1.15rem 0; }
+.dev.recap > .dev-label { margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem;
+  text-indent:0; border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.95rem; color:var(--fg); }
+.dev.recap > .dev-body > p, .dev.recap > .dev-body > div:not(.demo),
+.dev.recap > .dev-body > figure { margin:.3rem 0; padding:0; }
+.dev > .dev-body > .demo { margin:.7rem 0; }
+.deepqa .qa-a { border-left:2px solid var(--muted); padding-left:.75rem; }
+.qa-q .dev-label, .qa-a .dev-label, .deepqa .qa-a .dev-label {
+  display:inline; margin-bottom:0; }
+.qa-q .dev-label + p, .qa-a .dev-label + p { display:inline; }
+.qa-q .dev-label, .qa-q .dev-label + p {
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  color:var(--fg); font-size:1rem; }
+.qa-a .dev-label { color:var(--muted); }
+.qa-a .dev-label + p { font-family:inherit; font-weight:400; }
+span.dev-label { display:inline; font-size:1rem; margin:0; }
+.dev.misconception, .dev.realcase, .dev.antipattern, .dev.mathbox,
+.dev.platform, .dev.recap {
+  border:none; border-radius:0; background:none; padding:0; margin:1.15rem 0; }
+.dev.misconception > .dev-label, .dev.realcase > .dev-label,
+.dev.antipattern > .dev-label, .dev.mathbox > .dev-label,
+.dev.platform > .dev-label, .dev.recap > .dev-label {
+  margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem; text-indent:0;
+  border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.95rem; color:var(--fg); }
+.dev > .dev-body > p, .dev > .dev-body > div:not(.demo),
+.dev > .dev-body > figure, .dev > .open-body > p {
+  margin:.35rem 0; padding:0; }
+.bar .menu-btn { flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center;
+  min-width:38px; min-height:38px; padding:0; font:inherit; font-size:1.25rem; line-height:1;
+  color:var(--fg); background:none; border:0; cursor:pointer; text-decoration:none; }
+.bar .back, .bar .bar-nav .nb { flex:0 0 auto; display:inline-flex; align-items:center; gap:.3em;
+  min-height:32px; padding:0 .65rem; border:1px solid var(--line); background:var(--bg);
+  color:var(--fg); font-weight:600; white-space:nowrap; text-decoration:none; }
+.bar .menu-btn[aria-expanded="true"] { background:var(--bg3); }
+.bar .place { flex:1 1 auto; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+  padding:0 .35rem; }
+.bar .place strong a { color:var(--honey-text); }
+.bar .place .cur { color:var(--fg); }
+.bar .bar-nav { flex:0 0 auto; display:flex; gap:.3rem; align-items:center; white-space:nowrap; }
+.bar .bar-nav .off { color:var(--muted); border-color:var(--line); opacity:.45; }
+.bar .back:hover, .bar .menu-btn:hover, .bar .bar-nav a.nb:hover, .bar .place a:hover { background:var(--bg3); }
+.dev p, .dev div, .dev ul, .dev ol, .qa-box p, .qa-box div {
+  margin-top:.4rem; margin-bottom:.4rem; }
+.dev > *:first-child, .qa-box .dev > *:first-child { margin-top:0; }
+.dev > *:last-child, .qa-box .dev > *:last-child { margin-bottom:0; }
+.dev ul, .dev ol { padding-left:1.3rem; }
+.dev li { margin:.15rem 0; }
+.dev.antipattern > .dev-label { border-left-style:solid; }
+.dev.mathbox { font-size:.95rem; }
+.note { border:1px solid var(--rule); background:none; padding:.65rem .9rem;
+        margin:0 0 1.6rem; font-size:.9rem; }
+.cover { text-align:center; margin:1.4rem 0 2rem; padding-bottom:1.2rem; }
+.cover h1 { font-size:clamp(1.9rem,5vw,2.9rem); margin:0; letter-spacing:.01em;
+            padding-bottom:0; border-bottom:none; }
+.cover p { margin:.45rem 0; }
+.cover-sub { font-size:clamp(1rem,2.2vw,1.2rem); color:var(--fg); }
+.badge { display:inline-block; margin-top:.5rem; padding:.16rem .6rem;
+         border:1px solid var(--fg); font-size:.8rem; font-weight:700;
+         font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.cover-meta { color:var(--muted); font-size:.9rem;
+              font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.cover-author { margin-top:1.1rem; font-size:1.05rem; }
+.cover-links { font-size:.87rem; }
+.cover-links a { margin:0 .6rem; }
+.cover-blurb { max-width:44rem; margin:1.7rem auto 0; font-size:.95rem; color:var(--muted); }
+.cover-blurb p { margin:.5rem 0; }
+.metalist { display:grid; grid-template-columns:max-content 1fr; gap:.35rem 1.2rem;
+  margin:.6rem 0 1rem; }
+.metalist dt { color:var(--muted); font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif;
+  font-size:.92rem; }
+.metalist dd { margin:0; }
+.colophon-meta { display:grid; grid-template-columns:max-content 1fr; gap:.35rem 1.2rem;
+                 margin:1.2rem 0 1.8rem; font-size:.93rem; }
+.colophon-meta dt { color:var(--muted);
+                    font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-size:.88rem; }
+.colophon-meta dd { margin:0; }
+.colophon { font-size:.93rem; }
+.colophon > div { margin:.9rem 0; padding-left:.9rem; border-left:1px solid var(--rule); }
+figure.fig { margin:1.6rem 0; text-align:center; }
+figure.fig img { max-width:100%; height:auto; }
+figure.fig figcaption { margin-top:.5rem; font-size:.92rem; color:var(--muted); }
+@media (prefers-color-scheme: dark) { figure.fig img { filter:invert(1) hue-rotate(180deg); } }
+:root[data-theme="dark"] figure.fig img { filter:invert(1) hue-rotate(180deg); }
+:root[data-theme="light"] figure.fig img { filter:none; }
+.toc { columns:24rem; column-gap:2.4rem; }
+.toc-part { break-inside:avoid; margin:1.1rem 0 .3rem; font-size:.95rem; letter-spacing:.02em;
+            font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.toc > .toc-part:first-child, .toc > .toc-keep:first-child > .toc-part, .toc-full > .toc-part:first-child { margin-top:0; }
+.toc-front { margin-bottom:.4rem; }
+.toc-group { padding-left:.85rem; }
+.toc-keep, .toc a { break-inside:avoid; }
+.toc a { display:block; padding:.28rem 0; text-decoration:none; }
+.toc a:hover { text-decoration:underline; }
+.nav { display:flex; gap:1rem; align-items:center; margin-top:3rem; padding-top:1rem;
+       border-top:1px solid var(--rule); font-size:.9rem;
+       font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.nav .sp { flex:1 1 auto; }
+code.style-name { font-family:"Doc Mono","D2Coding",ui-monospace,monospace;
+  font-size:.72em; color:var(--muted); background:var(--rule);
+  padding:.05em .35em; border-radius:3px; white-space:nowrap;
+  font-weight:400; letter-spacing:0; }
+.dev.open > .dev-label { padding-top:.42rem; padding-bottom:.42rem; }
+.dev.open > .open-body { padding-top:.4rem; padding-bottom:.4rem; }
+.dev.open > .open-body > p { margin:.6rem 0; }
+.dev > .dev-body { padding-top:.5rem; padding-bottom:.5rem; }
+.dev > .dev-body > p, .dev > .dev-body > div:not(.demo),
+.dev > .dev-body > figure { margin:.55rem 0; }
+main { line-height:1.85; }
+p { margin:1.15rem 0; }
+h2 { margin-top:2.4rem; }
+h3 { margin-top:2rem; }
+li { margin:.3rem 0; }
+h1, h2, h3, h4 { border-bottom-color:var(--box-rule) !important; }
+.toc { line-height:1.45; }
+.toc a { padding:.16rem 0; }
+.toc-part { margin:.85rem 0 .2rem; }
+.metalist { line-height:1.45; gap:.2rem 1.2rem; }
+.metalist dt, .metalist dd { margin:0; }
+.demo { border-color:var(--box-rule); }
+.demo > .demo-head { border-bottom-color:var(--box-rule); }
+.dev > .dev-label,
+.dev.open > .dev-label,
+.qa-box .qa-q,
+.dev.misconception > .dev-label, .dev.realcase > .dev-label,
+.dev.antipattern > .dev-label, .dev.mathbox > .dev-label,
+.dev.platform > .dev-label, .dev.recap > .dev-label {
+  border-left-color:var(--box-rule); }
+.dev > .dev-body,
+.dev > .open-body,
+.dev.open .qa-a,
+.qa-box .qa-a,
+.deepqa .qa-a { border-left-color:var(--box-rule); }
+.dev, .dev *, .qa-box, .qa-box *, .demo, .demo *,
+h1, h2, h3, h4, .colophon > div {
+  border-color:var(--box-rule); }
+.tbl table, .tbl th, .tbl td { border-color:initial; }
+.dev.open > .open-body,
+.dev.open > .qa-a,
+.dev.open .qa-a,
+.dev.deepqa .qa-a,
+.qa-box > .qa-a,
+.qa-box > .qa-q { border-left-color:var(--box-rule); }
+.bar .bar-toc { font-size:1.15em; line-height:1; text-decoration:none; }
+.dev, .dev-body, .open-body, .qa-box, .qa-q, .qa-a, .dev-label,
+.toc-full, .toc-full .tf-secs { line-height:inherit; font-size:1rem; }
+.dev > .dev-body > p, .dev > .open-body > p,
+.qa-box .qa-q > p, .qa-box .qa-a > p { margin:1.15rem 0; }
+.dev > .dev-body > *:first-child, .dev > .open-body > *:first-child,
+.qa-box .qa-q > p:first-child, .qa-box .qa-a > p:first-child { margin-top:0; }
+.dev > .dev-body > *:last-child, .dev > .open-body > *:last-child,
+.qa-box .qa-q > p:last-child, .qa-box .qa-a > p:last-child { margin-bottom:0; }
+.dev > .dev-label, .dev.open > .dev-label { font-size:.98rem; line-height:1.4; }
+h1,h2,h3,h4 { padding-bottom:.34rem; }
+h1 { margin:.2rem 0 1.3rem; }
+h2 { padding-bottom:.42rem; margin-bottom:1.15rem; }
+h3 { padding-bottom:.36rem; margin-bottom:.95rem; }
+.dev.open > .open-body > * { margin:.3rem 0; }
+.dev.open > .open-body > p { margin:.5rem 0; }
+.dev.open > .open-body > div { margin:.15rem 0; }
+.dev.open ul, .dev.open ol { margin:.3rem 0; }
+.dev.open li, .dev.open ol.qlist li { margin:0; }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open .qa-a > p { margin:.35rem 0; }
+.dev, .dev *, .qa-box, .qa-box *, .demo, .demo *,
+h1, h2, h3, h4, .colophon > div { border-color:var(--box-rule); }
+.tbl table, .tbl th, .tbl td { border-color:initial; }
+a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visible {
+  outline:2px solid var(--accent2); outline-offset:2px; }
+:target, h1, h2, h3, h4, [id] { scroll-margin-top:4.2rem; }
+.skip { position:absolute; left:-9999px; top:0; z-index:30;
+        background:var(--bg); color:var(--fg); border:1px solid var(--fg);
+        padding:.5rem .8rem; font-size:.9rem; text-decoration:none; }
+.skip:focus { left:.5rem; top:.5rem; }
+.here-panel { position:fixed; top:46px; left:clamp(.2rem,1vw,1rem); z-index:19;
+  width:min(32rem, calc(100vw - .4rem)); max-height:calc(100vh - 54px); overflow:auto;
+  padding:.7rem .9rem .9rem; border:1px solid var(--line); --k:var(--line-strong);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-size:.9rem; line-height:1.4;
+  background:
+    linear-gradient(var(--k),var(--k)) left top / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) left top / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) right top / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) right top / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) left bottom / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) left bottom / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) right bottom / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) right bottom / 3px 8px no-repeat,
+    color-mix(in srgb, var(--bg) 97%, transparent); }
+.here-panel .tools { display:flex; flex-wrap:wrap; gap:.3rem .4rem; align-items:center;
+  margin-bottom:.6rem; }
+.tool, .segb { font:inherit; font-size:.88rem; color:var(--fg); background:none;
+  border:1px solid var(--line-strong); padding:0 .6rem; min-height:30px;
+  display:inline-flex; align-items:center; text-decoration:none; cursor:pointer; white-space:nowrap; }
+.tool:hover, .segb:hover, .nav a:hover, .here-panel .here-body a:hover { background:var(--bg3); }
+.segb[aria-pressed="true"] { background:var(--select); border-color:var(--accent); font-weight:700; }
+.tool, .segb, .bar a, .bar button, .nav a, .here-panel a { transition:background-color .08s; }
+@media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+main a { text-decoration:underline; text-decoration-color:var(--box-rule);
+  text-underline-offset:2px; }
+main a:hover { background:var(--box-bg); text-decoration-color:var(--link); }
+main .toc a, main .toc-full a, main .here-body a { text-decoration:none; }
+main .toc a:hover, main .toc-full a:hover { background:var(--box-bg); text-decoration:underline; }
+.setbox { margin:0 0 .6rem; }
+.setrow { display:flex; flex-wrap:wrap; gap:.4rem .5rem; align-items:center; margin:.35rem 0; }
+.setlbl { min-width:4.2rem; font-size:.82rem; font-weight:700; }
+.seg { display:inline-flex; flex-wrap:wrap; gap:.25rem; }
+.col { display:inline-flex; align-items:center; gap:.3rem; }
+.col input[type=color] { width:2rem; height:1.4rem; padding:0; border:1px solid var(--line-strong);
+  background:none; cursor:pointer; }
+.setnote { margin:.5rem 0 0; font-size:.82rem; }
+.here-panel .ver { font-size:.82rem; color:var(--muted); padding:.2rem .45rem .2rem 0;
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; white-space:nowrap; }
+.demo pre, .demo pre code {
+  white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; }
+.demo > .demo-body { overflow-x:visible; }
+.plink {
+  margin-left: .4em; font-weight: 400; text-decoration: none;
+  color: var(--muted, #888); opacity: 0;
+}
+h3:hover > .plink, h4:hover > .plink,
+h3 > .plink:focus, h4 > .plink:focus { opacity: 1; }
+@media (hover: none) { .plink { opacity: .45; } }
+.searchbox { margin:.6em 0 0; }
+.searchbox input[type=search] {
+  width: 100%; padding: .45em .6em; font: inherit;
+  border: 1px solid var(--line-strong);
+  background: var(--bg); color: var(--fg);
+}
+.search-hint { color: var(--muted, #777); font-size: .85em; margin:.3em 0 0; }
+.search-results { list-style: none; padding: 0; margin: .5em 0 0; }
+.search-results li { margin: .15em 0; }
+.search-results .where { color: var(--muted, #777); font-size: .85em; margin-left: .4em; }
+@media (max-width: 900px), (orientation: portrait) {
+  :root:not([data-layout="desktop"]) .bar .place .cur { display:none; }
+  :root:not([data-layout="desktop"]) .bar .back,
+  :root:not([data-layout="desktop"]) .bar .bar-nav .nb { min-height:40px; padding:0 .5rem; }
+}
+@media (max-width: 480px) {
+  :root:not([data-layout="desktop"]) .bar .bar-nav .prev .lbl,
+  :root:not([data-layout="desktop"]) .bar .bar-nav .next .lbl { display:none; }
+  :root:not([data-layout="desktop"]) .bar .bar-nav .nb { min-width:44px; justify-content:center; }
+  :root:not([data-layout="desktop"]) .bar { gap:.2rem; }
+}
+:root[data-layout="mobile"] .bar .place .cur { display:none; }
+:root[data-layout="mobile"] .bar .back, :root[data-layout="mobile"] .bar .bar-nav .nb { min-height:40px; padding:0 .5rem; }
+:root[data-layout="mobile"] main .wrap { max-width:34rem; }
+@media (pointer: coarse), (max-width: 900px) {
+  .bar .menu-btn { min-width:44px; min-height:44px; }
+  .tool, .segb { min-height:38px; }
+}
+@media print { .bar, .here-panel { display:none; } }
+
+body { font-family:Georgia,serif; }
+h1,h2,h3,h4,.bar,.dev-label,.toc-part,.cover-meta,.badge,
+.colophon-meta dt { font-family:system-ui,sans-serif; }
+pre,code,kbd { font-family:ui-monospace,Consolas,monospace; }
+p code, li code, td code { overflow-wrap: anywhere; }
+</style>
+<script>(function(){try{var L=localStorage,o='doc-read';if(o&&o!=='doc-read'&&L.getItem(o)!==null&&L.getItem('doc-read')===null){var v=JSON.parse(L.getItem(o)||'{}');delete v.width;L.setItem('doc-read',JSON.stringify(v));L.removeItem(o);}var s=JSON.parse(L.getItem('doc-read')||'{}');var r=document.documentElement;if(s.theme&&s.theme!=='auto')r.setAttribute('data-theme',s.theme);if(s.fg)r.style.setProperty('--fg',s.fg);if(s.bg)r.style.setProperty('--bg',s.bg);if(s.link)r.style.setProperty('--link',s.link);if(s.width==='fit')r.setAttribute('data-measure','fit');if(s.layout==='desktop'||s.layout==='mobile')r.setAttribute('data-layout',s.layout);if(s.layout==='desktop'){var m=document.querySelector('meta[name=viewport]');if(m)m.setAttribute('content','width=1100');}}catch(e){}})();</script></head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="bar"><button class="menu-btn" id="set-open" type="button" aria-expanded="false" aria-controls="here-panel" aria-label="Menu" title="Menu">☰</button><a class="back" href="index.html" title="Back">← <span class="lbl">Back</span></a><span class="place"><strong><a href="index.html">Rubraview Manual</a></strong><span class="cur"> › ch. 10</span></span><span class="bar-nav"><a class="nb prev" href="rubraview-text-files.html">‹ <span class="lbl">Prev</span></a><a class="nb toc" href="index.html"><span class="lbl">TOC</span></a><a class="nb next" href="rubraview-settings.html"><span class="lbl">Next</span> ›</a></span></div><div id="here-panel" class="here-panel" hidden><div class="setbox" id="setbox"><div class="setrow"><span class="setlbl">Language</span><span class="seg"><a class="segb" href="../ko/">한국어</a></span></div><div class="setrow"><span class="setlbl">Text width</span><span class="seg" id="s-width"><button type="button" class="segb" data-width="960">960</button><button type="button" class="segb" data-width="fit">Fit the window</button></span></div><div class="setrow"><span class="setlbl">Layout</span><span class="seg" id="s-layout"><button type="button" class="segb" data-layout="auto">Auto</button><button type="button" class="segb" data-layout="desktop">PC</button><button type="button" class="segb" data-layout="mobile">Mobile</button></span></div><div class="setrow"><span class="setlbl">Theme</span><span class="seg"><button type="button" class="segb" data-theme="auto">System</button><button type="button" class="segb" data-theme="light">Light</button><button type="button" class="segb" data-theme="dark">Dark</button></span></div><div class="setrow"><span class="setlbl">Colours</span><label class="col"><span>Text</span><input type="color" id="s-fg"></label><label class="col"><span>Background</span><input type="color" id="s-bg"></label><label class="col"><span>Link</span><input type="color" id="s-link"></label></div><p class="setnote">Settings are kept in this browser only.</p></div><div class="tools"><span class="ver">v1.71.0</span><a class="tool" href="toc.html">▤ Detailed contents</a><a class="tool" href="https://github.com/rubidus-api/rubraview" title="rubraview on GitHub">Git</a><a class="tool" href="https://rubidus-api.github.io/" title="rubidus-api.github.io - every published project">⌂ All projects</a><a class="tool" href="https://github.com/rubidus-api" title="github.com/rubidus-api - every repository">≡ All repos</a></div></div>
+<main id="content"><div class="wrap">
+<h2>10 The title bar and the Floating Icon Group</h2><p>The title bar starts with <strong>☰</strong>, a list of what the window does: Align the Floating Icon Group, New window, Open file, Recent files, Batch, Print; the copies and moves to a folder and Classify; Playlist, Settings and Help; after them everything a right click on the picture, the film or the text would offer (also what the Toolbar has; not Slide show, Adjust picture or the Explorer menus), and Quit last, all at once under their headings — Open and lists, Move, File and folders, View and reading, Play and sound, Subtitles, Edit and output, Archives, Widgets and help — each on a line of its own; a heading with nothing under it on this screen is left out. A heading is only words: the arrows and a click pass it by. Each item is a button as wide as its words, with its key in small print at its right, laid along the line and onto the next at the window's right edge. When the window is too low for them all, the wheel over the list scrolls it a line at a time. The arrow keys move between them (Up and Down to the nearest on the next line) and <code>Enter</code> presses one. <code>Esc</code> closes what is open — a list, a panel, a box, the Toolbar — and with nothing open turns the sound off and puts the window down at once; <code>Ctrl+Q</code> quits. After it comes the name of the file on screen (the folder's, in the open-file screen), only shown: pressed and dragged, it moves the window as the rest of the bar does. At the right are <strong>P</strong> (the title bar stays shown, and the picture or the film is shown below it instead of under it), <strong>R</strong> (a diagonal two-headed arrow: drag it to size the window), <strong>F</strong> (full screen, a frame with a small filled square in its corner), <strong>_</strong>, <strong>[]</strong> (maximise, or back to a window: <code>Shift+Enter</code>) and <strong>X</strong>. What is on is lit and bold; resting the pointer on a button says what it does.</p><p>A button that chooses one of several — zoom, fit, layout, speed, what the end does, the equaliser, the analyser, the slide show's delay, line breaks, the encoding, the sound track — opens a list of them to tap, rows a finger wide, and the wheel over it goes to the one before or after; its key still steps to the next one. A panel's choice (printing, exporting, Edit) opens the same list, and a panel's slider takes a typed number: press its number (or its name). A name or a text to type comes in a card over the dimmed window — what it is for, the keys, the field and its buttons (Find and the playlist's filter stay beside what they search, undimmed). Every box that takes typing has its buttons under it — <strong>OK</strong>, <strong>Cancel</strong>, and <strong>Browse…</strong> where a folder is asked for. The buttons do not show their keys; their tooltips do. What the Toolbar has no button for is in the right click, on a key (the help, <code>?</code>, lists them) or in Settings; the keys are changed on the Settings window's <strong>Keys</strong> page. The Toolbar's last group has <strong>Settings</strong>, <strong>Bar pin</strong>, <strong>Info bar</strong> (<code>Shift+I</code>) and <strong>Hide</strong> (the struck-through eye: the title bar and the boxes go until you click the picture, as the title bar's H does); a picture's Toolbar also has <strong>Centre</strong> (the picture's middle on the window's, as a double click does) and <strong>Wheel strip</strong>: off, turning pages with the wheel brings up no thumbnails.</p><p>The <strong>Floating Icon Group</strong> sits at the bottom right (over the information bar while it shows; ☰ › Align the Floating Icon Group puts it back there):</p><ul><li><strong>F</strong> — a click opens or folds the <strong>Toolbar</strong> (it never pins it); dragged, the widget moves, and past the window's edge the Toolbar gets a window of its own. The wheel over F makes the whole widget bigger or smaller, F staying under the pointer while the wheel turns; a moment after, the widget is brought back inside the window. <code>Alt</code> + wheel how see-through the widget and the Toolbar are (never below 30 %).</li><li><strong>T</strong> — rest the pointer on it and the Toolbar opens, folding again when the pointer leaves. Dragged up or down it goes through the files, a step every few millimetres; sideways, through the folders (or the archives) beside this one. The wheel over T sets the buttons' size.</li><li><strong>P</strong> — while the Toolbar is open: on, it stays open when the pointer leaves; off, it folds.</li><li><strong>R</strong> — dragged sideways, more or fewer buttons a row; away or back, bigger or smaller buttons. The wheel over R makes the Floating Icon Group itself — F, T, P and R — bigger or smaller, 10 % a notch from 50 % to 250 %; Settings › Display › Floating Icon Group size holds the same number, and settings.ini keeps it (<code>[ui] widget_size</code>; settings.ini's sections are its own, not the keys').</li></ul><p>The Toolbar changes with what is on screen — playing controls for a video or music, frame steps for an animation, layout and the next or previous archive for a comic archive. It never opens past the window's edge.</p><p>The Toolbar is a strip: the seek bar (click or drag to go there) with the file's name under it, then small icon buttons in groups — moving between files, playing, sound, size, turning and layout, files, the window — each group in a rounded frame of its own. Groups go along a row while they fit and the next one starts a new row, as words wrap; a group longer than a row has rows of its own (R beside P sets how many buttons a row). An open box stays on the side of its anchor it opened on, so a longer name or another layout does not make it jump. A film's and a song's first row is Play / Pause, Stop, five seconds back and forward, then the file before and after. A long name takes two or three rows instead of being cut. Pointing at a button puts what it does where the name was. For a film or a song the line under the bar ends with the time, the volume, the speed and the A-B repeat; for a picture, with its place in the folder or archive (<code>4 / 6</code>), and the bar is a page bar; where the name needs the whole width, that goes on a row of its own under it. The seek bar is only in the Toolbar. The information bar (<code>Shift+I</code>, off until asked for) runs along the bottom: the file's name at the left — a name too long for the room keeps its beginning and its last ten characters, with "…" between — and at the right the file's size, the picture's size in pixels and, at the very right, which file it is of how many in the folder or archive (<code>3 / 120</code>).</p><p>The Toolbar and the right click read the same way: a switch says whether it is on, the layout and fit in use have a blue edge, and a grey button or row cannot do anything with what is on screen (<code>Next archive</code> in a plain folder, <code>Track</code> on a film with one sound track). <code>Delete</code> in the right click asks first: its row turns into <code>Delete?</code>, and a second click within five seconds moves the file to the recycle bin. The Layout tile says the layout in use and whether it runs right to left (<code>Layout: book rtl</code>). Open folder lists folders and the files the viewer can open, and says how many others it left out.</p><p>The <strong>shape</strong> (<code>Ctrl+Shift+A</code>) shows the picture or the film in another shape without touching the file: 4:3, 5:4, 3:2, 16:10, 16:9, the cinema's 1.85:1 and 2.39:1, 21:9, 1:1, A4 / B4 and US Letter paper, or <strong>Custom</strong> — the two numbers under Settings › Viewer › Shape. <strong>On its side</strong> turns the chosen ratio over (9:16; paper lying down). <code>Ctrl+Shift+A</code> goes round them, back to the file's own shape. The choice lasts until the viewer is closed.</p><p>The Floating Icon Group starts in the bottom-right corner, and ☰ › Align the Floating Icon Group puts it back there. It is always whole inside the window, and when the window changes size it stays the same part of the way across and down.</p><p>100 % is the size the fit option gives. The zoom button shows the zoom from there (<code>100%</code>, <code>250%</code>). Real size — one screen pixel for each of the picture's own — is 0 %, and the button reads <code>Real size</code>, on two rows, while it is on screen. A tap on the button goes round: real size, then 20 % to 200 % by twenties, then real size again. The fit button beside it goes round the fits: window, width, height, smart (never enlarged), stretched to fill, and names the one in force. The wheel turned over the button, or <code>Ctrl</code> and the wheel over the picture, zooms by one step — 10 % as it comes (Settings > Viewer > Zoom step) — to the next round figure: 100 %, 110 %, 120 %. <code>0</code> puts 100 % back with the picture in the middle; <code>4</code> shows real size.</p><p>The picture follows the pointer when it is dragged, at any zoom. When it is larger than the window <code>Shift</code> and an arrow move it too — a picture's or a film's: a seventh of the window a press toward the side the arrow points to, stopping at the picture's edge (a picture that fits stays). The arrows alone turn the page (<code>Left</code> / <code>Right</code>; a film seeks with them) and set the volume (<code>Up</code> / <code>Down</code>, for a film, a song or the music behind the pictures; in the webtoon strip and a text Up and Down scroll). A click without a drag is what it was: a page turned at the window's sides, the boxes shown in its middle.</p><p>The Toolbar keeps what is used most: turning pages, the zoom and the fit, turning, the layout and the slide show, opening, the lists and the information, editing and exporting; for a film, playing, 5 s back and on (held, those two offer steps up to 5 min), the sound and the subtitles. Ten on and back, zooming by steps, the single fits, the filmstrip and flipping are on keys (the help, <code>?</code>, lists them); renaming is in the right click. A film's, a song's and a picture's Toolbar have the volume's group right after the going buttons: <strong>Volume</strong> opens a bar beside it — press or drag along it; the percent at its right end, pressed, takes a typed percent (<code>Enter</code> keeps it, <code>Esc</code> drops it) — and the wheel over Volume sets it at once, showing the percent by the button; resting on it says the percent. <strong>Mute</strong>, and <strong>Output</strong>: the sound devices Windows has on, twice — under "Every app (Windows)" a device becomes Windows' default for every program; under "This app only" Rubraview alone plays there (or as Windows does), the rest left as it is. ● marks what is in force. <strong>Send</strong> (after Info) lists where the file on screen goes: Copy to the folder set for copies, Move to the one set for moves (or "choose it" when none is set), Copy to another folder…, Move to another folder… and Classify… — a page inside an archive only the copies; a film or a song playing is moved as it plays and the next file opens. <strong>On top</strong> (always on top) is in the last group, with the information bar and Hide; full screen is the title bar's, and Settings the title bar's and its menu's. Its buttons come in the same order of groups for every kind of page: going and playing, how it plays, sound, subtitles, view, turning, the file. Resting the pointer on a box's anchor, pin, grip or seek bar says what a click or a drag does there, and <code>Esc</code> folds an open box before it closes anything else. While a box is open, a second square beside its pin, with three dots, sizes it: drag it sideways for more or fewer buttons a row, and away from the box or back for bigger or smaller ones; the size is kept, and Settings › Display has the same four numbers.</p><p>At each side of the window — a tenth of its width — a plain click is the smallest move: a page turn back or on, or 5 seconds for a film or a song; clicks in a row there, each within a second of the last, keep stepping. Rest the pointer there for a moment and a tall column of four buttons shows: a click then runs the one under it. With a finger (or the button held), press at the side and draw along it: the column shows, the button under the finger lights, and letting go runs it (letting go off the column runs nothing). For pictures the left ones are a page turn back, ten back and the first, the right ones a page turn on, ten on and the last; for a film or a song they go 5 s and 5 % of its length back or on, and to the previous or next file (<code>Shift+PageDown</code> / <code>Shift+PageUp</code> go 30 s). The fourth, |◁ or ▷|, opens the archive before or after this one in its folder — or, for files in a folder, the folder before or after — as <code>[</code> / <code>]</code> do, and the Toolbar's |◁ ▷|, which stand beside its page buttons (◁◁ ▷▷) for every kind of file.</p><p><code>P</code> or the playlist button shows what is open as a list floating over the picture: the playlist, or the folder's or the archive's files when there is none. The file on screen is marked and kept in view; a click goes to a file, the wheel scrolls, the title drags it, <code>X</code> or <code>Esc</code> closes it. <strong>R</strong>, beside the <code>X</code>, sizes it (see below; a book's list too). The square left of <code>R</code> maximizes it: it fills the viewer below its title bar, and the same button, now two squares, puts it back where it was. Dragged by its title while maximized, it goes back to its size under the pointer. The recent files and the favourites have the same button.</p><p>For a folder's files or a playlist (not the pages of a book) the list can be changed there. At the left of every row are a checkbox, an <code>x</code> that takes the row out of the list, and arrows that move it up or down one place. Drag a row by its name to put it somewhere else — a line shows where it will go — and a checked row takes every other checked row along. Under the title, <strong>Add</strong> puts files you pick in the open dialog at the end of the list, <strong>Del</strong> takes the checked rows out (the files themselves stay on the disk), <strong>Save</strong> writes the list to a file (<code>.m3u8</code>, or <code>.rvlist</code>; the box opens in the folder of the file picked in the list, else of the one on screen), <strong>Load</strong> opens such a file, <strong>Edit to all</strong> writes an edited copy of every picture (see Edit), and <strong>Rel</strong> / <strong>Abs</strong> says how a saved list names its files: from the list's own folder, so that the folder can be moved or copied whole, or by their whole paths (Settings > Files > A saved list names its files). Files dragged from Explorer onto the list go in at the row you let them go over. The box at the left of the bar checks every row, or, when they all are, none. <strong>R</strong>, beside the <code>X</code>, sizes the window: press it and drag, and it stays under the pointer — the top and the right edge follow it, the bottom and the left stay. A folder whose list you change is from then on a playlist: it keeps your order.</p><p><code>Ctrl+L</code> (the Files button) opens the same list in <strong>a window of its own</strong>, with a preview. The viewer goes on showing its page; the other window lists what the archive holds — or the folder, or the playlist — each file with its size, the one on screen marked. Point at a row, or move to it with <code>Up</code> and <code>Down</code> (<code>PageUp</code>, <code>PageDown</code>, <code>Home</code>, <code>End</code> go further), and its picture is shown on the right with its name, its pixels and its size. A click, or <code>Enter</code>, turns the viewer to that file. Any other key pressed there does what it does in the viewer, so <code>Ctrl+L</code> or <code>Esc</code> closes it. A film or a sound has no preview, and a page far inside a solid archive is not decoded for a glance: both say so, and open with <code>Enter</code>. For a folder's files or a playlist it is changed exactly as the floating list is — the boxes, <code>x</code>, the arrows, a row dragged by its name, the box for all, <strong>Add</strong>, <strong>Del</strong>, <strong>Save</strong>, <strong>Load</strong>, <strong>Rel</strong>/<strong>Abs</strong>, and files dropped on it from Explorer — and both show the same list, so a change in one is in the other. The two differ in what they are for: the floating list lies over the picture, see-through; this one is a window of its own with the pictures shown large.</p><p>Both lists have a row of tools under their buttons. <strong>.ext</strong> lists the extensions in the list, each with a box: untick one and its files are not shown (the list keeps them; <strong>All</strong> shows every one again). <strong>Shape</strong> ticks or unticks the rows of wide, tall or square pictures and films, as in the open-file screen; it acts on the rows shown. <strong>Sort</strong> has <strong>Length</strong> too: the films' and songs' lengths are read first (how far is shown), and what has none (a picture) goes last. <strong>Filter</strong> shows only the names holding what is typed — in the floating list the typing box opens over the picture and the rows follow each letter; in the window it is typed in place; <code>Esc</code> or the <strong>×</strong> shows them all. <strong>Sort</strong> puts the list itself in order by name, extension, size, date modified or created, and ▲ / ▼ turns it rising or falling. While a filter or an extension hides rows, rows are not moved by dragging or by their arrows. In the floating list, the row under the pointer shows its file as a thumbnail beside the list.</p><p>A right click on a file in either list opens its own short list: <strong>Open</strong>; <strong>Copy the whole path</strong> (to the clipboard); <strong>Show in Explorer</strong>, the file picked out there; <strong>Take out of the list</strong> (the file stays on the disk); and <strong>Delete the file…</strong>, which first asks in a warning of Windows' own — No is the answer it starts on — and then moves the file to the recycle bin, from where it can be put back.</p><p><strong>Into an archive.</strong> While the open-file screen shows a folder inside a ZIP or a 7z, files and folders pasted there (<code>Ctrl+V</code>) or dropped on it go into that folder of the archive; a name already in it is asked about as below. A cut (<code>Ctrl+X</code>) moves them in, a copy and a drop copy them. <code>Ctrl+Z</code> brings the archive back as it was before the last writing. A RAR, ALZ or EGG cannot be written as it is: it asks to become a ZIP or a 7z of its name (the old one goes to the Recycle Bin).</p><p><strong>Choosing a folder or a file.</strong> Wherever Rubraview asks for a folder, a file or a name to save as — Copy or Move to another folder, Extract into, Settings' folders and files, a list opened or saved, the log saved, Edit's steps, Batch's choices, keys exported or imported, language packs, a previous version copied out — it opens its own open-file screen in a window of its own, <strong>Rubraview - choose</strong>, over the window that asked; that window and the main window go on meanwhile. It lists folders and the files of the kind asked (the kind's button at the bottom left switches it when there are several), with everything the open-file screen has: the places, the favourites, typing a path (<code>Ctrl+L</code>), the filter, the tiles or details. <strong>Choose this folder</strong> takes the folder shown (or a folder ticked), <strong>Open</strong> the file ticked or focused (a double tap opens it at once), <strong>Save</strong> the name typed at the bottom (its kind's extension added; a name already there asks once, a second Save replaces it; <code>Tab</code> goes between the name and the list). <strong>Cancel</strong>, <code>Esc</code> or the window's X leave it unanswered. A choice for a window that has closed meanwhile (or does not answer) is not sent: the window says so and stays until Cancel. <strong>Windows' window</strong> asks Windows' own dialog instead and gives its answer. (Settings › General's Windows' dialog for opening still opens Windows' own Open.)</p><p><strong>Names already there.</strong> Paste, Move to, Copy to and a basket's Copy or Move here first check every name in the folder. What clashes with nothing is copied or moved at once, in the background (the line at the top counts it); the names already there wait in <strong>Rubraview - names already there</strong>: for each, the one coming and the one there (a picture of each, the size, date and folder) and two ticks; a long list scrolls with its bar or the wheel. The box under <strong>coming</strong> and under <strong>there</strong> at the top ticks or unticks the whole column (a dash: some are ticked). Both ticked keeps both (the one coming as <code>name (2).jpg</code>), only the one coming replaces the one there (that one goes to the Recycle Bin), and otherwise it is left. <strong>What is removed: to the Recycle Bin</strong> switches (red) to <strong>deleted for good</strong>: the files replaced, a move's sources and a same file's source are then deleted, not recycled, and no undo brings them back. <strong>Apply the ticks</strong> (<code>Enter</code>), or answer all at once: <strong>Overwrite all</strong>, <strong>Keep both, all</strong>, <strong>Skip all</strong>, <strong>Only the same ones</strong> (the same size and bytes: the one there is kept — a move's source goes to the Recycle Bin, a copy's is left or recycled as the last button says; others are kept as <code>name (2)</code>). A folder already there is merged, its files asked about the same way. Close the window without answering and the names left are skipped (both files stay as they are) while the rest goes on. <code>Ctrl+Z</code> takes the whole copy or move back. Each copy or move runs in a process of its own, with a window of its own, <strong>Rubraview - copy</strong> (or move): the files and bytes done, the time left, and how many names wait. Closing it (or <strong>Stop</strong>, or <code>Esc</code>) stops the copy after the file in hand; when the copy is over its first line says whether it is done, was stopped or ended with errors, and it stays until you close it. Tick <strong>Close when done</strong> in it, even while it works, and it closes by itself once the work has ended well (Settings › Files › Copies, moves and extractions sets whether the box starts ticked, and after how many seconds it closes). Extracting and compressing have the same window. Closing or losing the viewer does not stop a copy, and a copy that fails does not take the viewer with it. A move to another drive is copied, compared and only then its source goes to the Recycle Bin. Extracting an archive checks its names the same way: what is not there yet is written at once, and each name already there waits in the same window, the one coming being the archive's entry.</p><p>In the open-file screen <code>Delete</code> sends what is picked — or, with nothing picked, the tile with the focus — to the Recycle Bin (press it twice, as the Recycle button), <code>Ctrl+M</code> or <code>F2</code> renames the tile with the focus, and <code>Ctrl+Shift+C</code> / <code>Ctrl+Shift+M</code> copy or move what is picked to a folder, as the Copy and Move buttons do. They never act on the picture behind.</p><p><code>Ctrl+Shift+L</code> (or ☰ › Log) opens this window's log: each thing it did — files opened, actions, its messages, what Explorer sent, what was dropped, and what waited — one line each with the seconds since the window opened. <strong>Save as text…</strong> (<code>Ctrl+S</code>) writes it to a file, <strong>Copy all</strong> (<code>Ctrl+C</code>) puts it on the clipboard, <strong>Clear</strong> empties it. A drag over the lines marks part of them, and <code>Ctrl+C</code> then copies only that part (<code>Ctrl+A</code> marks all); the scroll bar at its right moves through it. It is kept in memory only and ends with the window; past its size (Settings › General › Log, 1 MB as it comes) the oldest lines go. A file, a drop or an Explorer menu item that arrives while the window is asking something or taking typed input waits ("2 waiting"), and opens after it, in the order they came.</p><p><code>I</code> (or <code>Ctrl+I</code>, the Info button, or Info in the right click) opens the file's information: its size, dates, pixels and format, and for a photo what the camera wrote — camera and lens, when it was taken (with the time zone), exposure, aperture, ISO, focal length, program, metering, white balance, colour space, and where it was: the place in degrees and minutes, the same in decimal degrees for a map's search box, the altitude, the direction the camera faced and the GPS time. A picture without any says so. For a film, <strong>Display</strong> says how its pictures reach the screen: which decoder, on the graphics card or the processor (and its threads), where the colours are turned into BGRA, how a picture gets into the window, what draws it (Direct2D 1.1 on Direct3D 11, the feature level and the card, or WARP, Windows' software rasteriser), the card's memory, the swap chain (flip or copy model) and whether it waits for the screen's refresh, how many video decoders the card offers, and GPU decoding's setting with the reason a film is decoded in software. An HDR film adds <strong>HDR</strong>: PQ or HLG, the peak it is tone mapped from and the white it is mapped to, or why it is not tone mapped. When the sound is played in another format than the decoder named (see below), <strong>Sound played at</strong> says which. <code>I</code> again or <code>Esc</code> closes it.</p><p>For a picture it also gives the aspect ratio, the size it prints at its DPI, how much memory it takes on screen, how long it took to decode and how many different colours it has (up to 24 megapixels); and the rest of what a camera writes — the flash in full, the widest aperture and the lens's range, the light source, contrast, saturation and sharpness, the subject's distance, the owner, a comment, the EXIF version — and an IPTC block's title, headline, caption, keywords, credit, place and copyright, as photo agencies write them.</p><p>It also says all the file tells of how it was made. For a film or a song, each stream in the file has its own block: the codec in words, its profile and level, the frame and the shape of a pixel, the frame rate, whether it is interlaced, the bit rate and how much that is against the unpacked picture or sound, the colour range, primaries, transfer and matrix; for sound the sample rate, the channels and their speakers, the bits a sample, and what it was decoded as. For a picture: the bits a pixel it is stored at and the compression ratio, then what the format itself records — a JPEG's process, chroma sampling, restart interval and an estimate of the quality it was saved at; a PNG's depth, colour type, interlace, gamma, texts and deflate level; a GIF's palette, frames, playing time and repeats; a WebP's and a BMP's likewise. How much there is depends on the file and on what opened it (FFmpeg reads more out of a container than Windows does).</p><p>The title bar (point at the top edge) has, after the pin, a <code>Size</code> button: press it and drag, and it stays under the pointer — the top and the right edge follow it, the bottom and the left stay. A double click on the title bar maximises the window or gives it back its size.</p><p><code>Shift+T</code> pins the Toolbar open; <code>Ctrl+T</code> gives it a small window of its own that stays on top, and <code>Dock</code> puts it back. The <code>Pin</code> button on the title bar (point at the top edge) and <code>Ctrl+Shift+T</code> keep the viewer itself on top of other windows. <code>Ctrl</code> + arrows size the window, <code>Alt</code> + arrows move it.</p>
+<div class="nav"><a href="rubraview-text-files.html">← Prev</a><span class="sp"></span><a href="index.html">Contents</a><span class="sp"></span><a href="rubraview-settings.html">Next →</a></div>
+</div></main>
+<script>(function(){var b=document.querySelector('.menu-btn'),p=document.getElementById('here-panel');function open(o){if(!p)return;p.hidden=!o;if(b)b.setAttribute('aria-expanded',o);}if(b)b.addEventListener('click',function(){open(p.hidden);});if(p)p.addEventListener('click',function(e){if(e.target.tagName==='A'&&e.target.getAttribute('href').charAt(0)==='#')open(false);});document.addEventListener('keydown',function(e){if(e.key==='Escape'&&p&&!p.hidden){open(false);if(b)b.focus();}});document.addEventListener('click',function(e){if(p&&!p.hidden&&!p.contains(e.target)&&!(b&&b.contains(e.target)))open(false);});var bk=document.querySelector('.bar .back');if(bk)bk.addEventListener('click',function(e){if(history.length>1&&document.referrer){e.preventDefault();history.back();}});var box=document.getElementById('setbox');if(!box)return;var r=document.documentElement;function load(){try{return JSON.parse(localStorage.getItem('doc-read')||'{}');}catch(e){return {};}}function save(s){try{localStorage.setItem('doc-read',JSON.stringify(s));}catch(e){}}function css(n){return getComputedStyle(r).getPropertyValue(n).trim();}function col(i,v){var e=document.getElementById(i);if(e)e.value=v;}function paint(){var s=load();var t=s.theme||'auto',w=s.width==='fit'?'fit':'960';[].forEach.call(box.querySelectorAll('.segb[data-theme]'),function(x){x.setAttribute('aria-pressed',x.dataset.theme===t);});[].forEach.call(box.querySelectorAll('.segb[data-width]'),function(x){x.setAttribute('aria-pressed',x.dataset.width===w);});var ly=s.layout||'auto';[].forEach.call(box.querySelectorAll('.segb[data-layout]'),function(x){x.setAttribute('aria-pressed',x.dataset.layout===ly);});col('s-fg',s.fg||hex(css('--fg')));col('s-bg',s.bg||hex(css('--bg')));col('s-link',s.link||hex(css('--link')));}function hex(v){var m=v.match(/^rgba?\((\d+)[ ,]+(\d+)[ ,]+(\d+)/);if(!m)return v.charAt(0)==='#'?v:'#000000';return '#'+[1,2,3].map(function(i){return ('0'+parseInt(m[i],10).toString(16)).slice(-2);}).join('');}paint();[].forEach.call(box.querySelectorAll('.segb[data-width]'),function(x){x.addEventListener('click',function(){var s=load();if(x.dataset.width==='fit'){s.width='fit';r.setAttribute('data-measure','fit');}else{delete s.width;r.removeAttribute('data-measure');}save(s);setTimeout(paint,0);});});[].forEach.call(box.querySelectorAll('.segb[data-layout]'),function(x){x.addEventListener('click',function(){var s=load(),v=x.dataset.layout;if(v==='auto'){delete s.layout;r.removeAttribute('data-layout');}else{s.layout=v;r.setAttribute('data-layout',v);}save(s);var m=document.querySelector('meta[name=viewport]');var want=v==='desktop'?'width=1100':'width=device-width, initial-scale=1';if(m&&m.getAttribute('content')!==want)location.reload();else setTimeout(paint,0);});});[].forEach.call(box.querySelectorAll('.segb[data-theme]'),function(x){x.addEventListener('click',function(){var s=load();s.theme=x.dataset.theme;delete s.fg;delete s.bg;delete s.link;save(s);['--fg','--bg','--link'].forEach(function(n){r.style.removeProperty(n);});if(s.theme==='auto')r.removeAttribute('data-theme');else r.setAttribute('data-theme',s.theme);setTimeout(paint,0);});});[['s-fg','--fg','fg'],['s-bg','--bg','bg'],['s-link','--link','link']].forEach(function(a){var e=document.getElementById(a[0]);if(e)e.addEventListener('input',function(){var s=load();s[a[2]]=this.value;save(s);r.style.setProperty(a[1],this.value);});});})();</script><script>
+(function(){
+  var q=document.getElementById('q'), out=document.getElementById('qr');
+  if(!q||!out) return;
+  var data=null, NONE="Nothing found";
+  function esc(s){var d=document.createElement('div');d.textContent=s;return d.innerHTML;}
+  function run(){
+    var v=q.value.trim().toLowerCase();
+    out.innerHTML='';
+    if(!v||!data) return;
+    var hits=[];
+    for(var i=0;i<data.length && hits.length<40;i++){
+      if(data[i][0].toLowerCase().indexOf(v)>=0) hits.push(data[i]);
+    }
+    if(!hits.length){ out.innerHTML='<li>'+NONE+'</li>'; return; }
+    out.innerHTML=hits.map(function(h){
+      return '<li><a href="'+h[1]+'">'+esc(h[0])+'</a>'+
+             (h[2]?'<span class="where">'+esc(h[2])+'</span>':'')+'</li>';
+    }).join('');
+  }
+  q.addEventListener('input',function(){
+    if(data){ run(); return; }
+    fetch('search-index.json').then(function(r){return r.json();})
+      .then(function(j){ data=j; run(); })
+      .catch(function(){ out.innerHTML='<li>'+NONE+'</li>'; });
+  });
+})();
+</script></body></html>

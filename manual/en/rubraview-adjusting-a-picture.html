@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>5 Adjusting a picture — Rubraview Manual</title><style>@font-face { font-family:"Doc Serif"; src:url("../fonts/serif.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../fonts/serif-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../fonts/serif-italic.woff2") format("woff2");
+  font-weight:400; font-style:italic; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../fonts/serif-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Serif"; src:url("../fonts/serif-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../fonts/sans.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../fonts/sans-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../fonts/sans-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../fonts/sans-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../fonts/mono.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../fonts/mono-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+:root { color-scheme: light dark; --bg:#fafaf8; --bg2:#f2f2f0; --bg3:#e6e6e3; --fg:#141414; --muted:#555555; --line:#c9c9c9; --line-strong:#8a8a8a; --accent:#1a4f8a; --accent-fg:#ffffff; --accent2:#96530f; --honey:#f2b04a; --honey-fg:#2b1d00; --honey-text:#855400; --honey-soft:#fbebc6; --danger:#9b1b30; --ok:#1d6e37; --warn:#855400; --select:#d4dde8;
+  --rule:var(--line); --box-bg:var(--bg2); --code-bg:var(--bg2); --box-rule:var(--line); --link:var(--accent);
+  --tok-c:#3f5b4a; --tok-k:#123c87; --tok-t:#0f5b63; --tok-s:#7a3b0a;
+  --tok-n:#8a2222; --tok-p:#6b2d8a; --tok-x:#555555; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#121314; --bg2:#1c1e20; --bg3:#2a2c2f; --fg:#e8e8e8; --muted:#a6a6a6; --line:#3a3d40; --line-strong:#75787c; --accent:#8ab4e8; --accent-fg:#121314; --accent2:#d4883b; --honey:#f2b04a; --honey-fg:#121314; --honey-text:#f2b04a; --honey-soft:#3b311e; --danger:#f07a8c; --ok:#7bcb95; --warn:#f2b04a; --select:#2f3d52;
+    --tok-c:#9fbfa8; --tok-k:#9fc0f0; --tok-t:#7fcbd4; --tok-s:#e0b080;
+  --tok-n:#e79a9a; --tok-p:#c79ae0; --tok-x:#a6a6a6; } }
+:root[data-theme="dark"] { color-scheme: dark; --bg:#121314; --bg2:#1c1e20; --bg3:#2a2c2f; --fg:#e8e8e8; --muted:#a6a6a6; --line:#3a3d40; --line-strong:#75787c; --accent:#8ab4e8; --accent-fg:#121314; --accent2:#d4883b; --honey:#f2b04a; --honey-fg:#121314; --honey-text:#f2b04a; --honey-soft:#3b311e; --danger:#f07a8c; --ok:#7bcb95; --warn:#f2b04a; --select:#2f3d52;
+  --tok-c:#9fbfa8; --tok-k:#9fc0f0; --tok-t:#7fcbd4; --tok-s:#e0b080;
+  --tok-n:#e79a9a; --tok-p:#c79ae0; --tok-x:#a6a6a6; }
+:root[data-theme="light"] { color-scheme: light; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); line-height:1.75;
+       font-family:"Doc Serif","Noto Serif CJK KR","Noto Serif KR",Georgia,serif; }
+.here-head { display:flex; align-items:center; gap:.8rem; padding:.2rem 0 .5rem;
+  border-bottom:1px solid var(--rule,#ddd); margin-bottom:.5rem; }
+.here-head .sp { flex:1; }
+.here-all { margin-left:auto; font-size:.9rem; }
+.here-x { font:inherit; font-size:.9rem; cursor:pointer; background:none;
+  border:1px solid var(--line-strong); padding:.05rem .45rem;
+  color:inherit; }
+.here-body a, .tf-secs a { display:block; text-decoration:none; padding:.12rem 0;
+  line-height:1.45; }
+.here-body a:hover, .tf-secs a:hover { text-decoration:underline; }
+.here-body a.lv4, .tf-secs a.lv4 { padding-left:1.6rem; font-size:.94rem;
+  color:var(--muted,#555); }
+.tf-no { display:inline-block; min-width:3.2rem; color:var(--muted,#666);
+  font-variant-numeric:tabular-nums; }
+.toc-full .tf-ch { margin:.9rem 0 .15rem; font-weight:700; }
+.toc-full .tf-secs { margin:0 0 .5rem .2rem; border-left:2px solid var(--rule,#e2e2e2);
+  padding-left:.7rem; }
+.toc-full h4.toc-part { margin-top:1.8rem; }
+.toc a.toc-detail { font-weight:700; }
+@media print { .here-btn, .here-panel { display:none; } }
+.bar { position:sticky; top:0; z-index:20; display:flex; flex-wrap:nowrap; gap:.25rem; align-items:center;
+       min-height:44px; padding:0 clamp(.4rem,2vw,1.6rem); background:var(--bg2);
+       border-bottom:1px solid var(--line); font-size:.9rem;
+       font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.bar a { color:var(--fg); text-decoration:none; } .bar a:hover { text-decoration:none; }
+.bar .sp { display:none; }
+main { width:100%; padding:1.6rem clamp(.9rem,3vw,2.5rem) 5rem; }
+.wrap { width:100%; }
+main .wrap { max-width:960px; margin-inline:auto; }
+:root[data-measure="fit"] main .wrap { max-width:none; margin:0; }
+h1,h2,h3,h4 { font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; line-height:1.35;
+  padding-bottom:.18rem; border-bottom:1px solid var(--rule); }
+h1 { font-size:clamp(1.5rem,3.4vw,2.1rem); margin:.2rem 0 .9rem; }
+h2 { font-size:clamp(1.35rem,3vw,1.8rem); margin:0 0 .7rem; padding-bottom:.35rem;
+     border-bottom:2px solid var(--fg); }
+h3 { font-size:clamp(1.05rem,2.2vw,1.25rem); margin:1.5rem 0 .5rem;
+     padding-bottom:.22rem; border-bottom:1.5px solid var(--fg); }
+p { margin:.9rem 0; } a { color:var(--link); }
+main p { text-indent: 1em; }
+.cover p, .note p, .toc p, .float-caption, .metalist p, .memrow p,
+.colophon-meta p, li p, td p, th p, figure p, blockquote p,
+.demo-src p, .demo-out p, pre, pre p,
+.dev-label, p.dev-label { text-indent: 0; }
+.src-note { font-size: .86em; color: var(--muted, #666); }
+.src-note code { font-size: .95em; }
+sup.fnref { font-size: .72em; line-height: 0; vertical-align: super; }
+sup.fnref a { text-decoration: none; padding: 0 .1em; }
+sup.fnref a::before { content: "["; }
+sup.fnref a::after  { content: "]"; }
+.chapter-notes { margin: 3rem 0 1rem; padding-top: .9rem;
+                 border-top: 2px solid var(--rule, #333); }
+.chapter-notes h2 { font-size: 1.05rem; margin: 0 0 .6rem; }
+.chapter-notes ol { margin: 0; padding-left: 1.6em; }
+.chapter-notes li { font-size: .92em; margin: .35em 0; text-indent: 0; }
+.chapter-notes a.fnback { text-decoration: none; }
+.dev p { text-indent: 0; }
+.dev p + p { text-indent: 1em; }
+.dev p:has(> span.dev-label:first-child) { text-indent: 0; }
+.chapter-head p { text-indent: 0; }
+pre,code,kbd { font-family:"Doc Mono","D2Coding",ui-monospace,SFMono-Regular,Menlo,monospace; }
+code { background:none; padding:0; font-size:.95em; }
+pre { background:none; border:1px solid var(--fg); border-radius:0;
+      padding:.95rem 1.05rem; overflow-x:auto; line-height:1.6; font-size:.95rem;
+      margin:1.2rem 0; }
+.tok-c { color:var(--tok-c); font-style:italic; }
+.tok-k { color:var(--tok-k); font-weight:700; }
+.tok-s { color:var(--tok-s); }
+.tok-n { color:var(--tok-n); }
+.tok-t { color:var(--tok-t); font-weight:700; }
+.tok-x { color:var(--tok-x); }
+.tok-p { color:var(--tok-p); }
+pre code { background:none; padding:0; }
+.tblwrap { overflow-x:auto; text-align:center; }
+.tblwrap > table { display:inline-table; width:auto; max-width:none; margin:1.1rem 0; }
+table { border-collapse:collapse; margin:1.1rem auto; font-size:.95rem;
+        width:auto; max-width:100%; border:2px solid var(--fg);
+        table-layout:auto; }
+th, td { white-space:normal; }
+th,td { border:1px solid var(--rule); padding:.42rem .6rem; text-align:left; vertical-align:top; }
+th { background:rgba(128,128,128,.16); font-weight:700;
+     border-bottom:2px solid var(--fg);
+     font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+table tr:first-child th, table tr:first-child td { border-bottom:1px solid var(--fg); }
+ul,ol { padding-left:1.4rem; } li { margin:.3rem 0; }
+.float-list { list-style:none; padding-left:0; }
+.float-list li { margin:.12rem 0; }
+.memrow { overflow-x:auto; text-align:center; margin:1.1rem 0 .2rem; }
+.memrow table.mem { display:inline-table; border-collapse:collapse;
+  border:none; margin:0; width:auto; }
+.memrow td.cell { border:1px solid var(--fg); padding:.3rem .5rem;
+  font-family:"Doc Mono","D2Coding",ui-monospace,monospace; font-size:.9rem;
+  text-align:center; background:none; }
+.memrow td.cell.hi { border-width:2px; }
+.memrow td.addr { border:none; padding:.15rem .5rem 0; text-align:center;
+  font-family:"Doc Mono","D2Coding",ui-monospace,monospace; font-size:.82rem;
+  color:var(--muted); }
+.demo { border:1px solid var(--fg); margin:1.15rem 0; }
+.demo > .demo-head { margin:0; padding:.5rem .9rem; text-indent:0;
+  border-bottom:1px solid var(--fg); font-weight:700; font-size:.92rem; }
+.demo-src > .demo-head { font-family:"Doc Mono","D2Coding",ui-monospace,monospace; }
+.demo-in > .demo-head, .demo-out > .demo-head {
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.demo > .demo-body { padding:0; }
+.demo > .demo-body pre { border:none; border-radius:0; margin:0;
+  padding:.6rem .9rem; }
+.dev { margin:1.15rem 0; padding:0; background:none; border:none; border-radius:0; }
+.dev > .dev-label { border-left:4px solid var(--fg);
+  padding:.1rem .8rem .25rem .8rem; margin:0 0 .34rem; }
+.dev > .dev-body { border-left:2px solid var(--box-rule);
+  padding:.35rem .8rem .35rem .8rem; margin:0; }
+.dev > .dev-body > *:first-child { margin-top:0; }
+.dev > .dev-body > *:last-child { margin-bottom:0; }
+.float-caption { text-align:center; font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif;
+  font-size:.92rem; color:var(--muted); margin:.35rem 0 1.2rem; }
+figure { margin:1.2rem 0; }
+figure.tbl table { margin-bottom:.2rem; }
+figure.tbl { text-align:center; }
+.dev > p:first-child { margin-top:0; } .dev > p:last-child { margin-bottom:0; }
+.dev-label { font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+             font-size:.92rem; color:var(--muted); margin-bottom:.4rem; }
+.dev.open { border:none; border-radius:0; background:none;
+  padding:0; margin:.75rem 0; }
+.dev.open > .dev-label { margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem;
+  text-indent:0; border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.98rem; color:var(--fg); text-transform:none; letter-spacing:0; }
+.dev.open > .open-body { margin:0; padding:.35rem .8rem;
+  border-left:2px solid var(--box-rule); }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open > .open-body > * { margin:.4rem 0; }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open .open-body > ol.qlist { margin:0; padding-left:1.35rem; }
+.dev.open ol.qlist li { margin:.18rem 0; padding-left:.15rem; }
+.dev.open ol.qlist li::marker { color:var(--muted); font-weight:700; }
+.dev.open .qa-a { border:none; border-left:2px solid var(--box-rule);
+  padding:.06rem 0 .06rem .7rem; margin:.32rem 0 0; }
+.prereq .dev-label, .deepqa .dev-label, .why .dev-label,
+.organizer .dev-label, .questions .dev-label {
+  text-transform:none; letter-spacing:0; font-size:1.12rem; font-weight:700;
+  color:var(--fg); margin-bottom:.45rem; }
+.deepqa .qa-a { border-left:2px solid var(--muted); padding-left:.75rem; }
+.qa-box { border:none; margin:1.15rem 0; }
+.qa-box .dev { margin:0; border:none; border-radius:0; padding:0; background:none; }
+.qa-box .qa-q { border-left:4px solid var(--fg);
+  padding:.1rem .8rem .25rem .8rem; margin:0; }
+.qa-box .qa-a { border:none; border-left:2px solid var(--box-rule);
+  padding:.35rem .8rem; margin:.34rem 0 0; }
+.qa-box .qa-q > p, .qa-box .qa-a > p { margin:0; }
+.dev.recap { border:none; background:none; padding:0; margin:1.15rem 0; }
+.dev.recap > .dev-label { margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem;
+  text-indent:0; border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.95rem; color:var(--fg); }
+.dev.recap > .dev-body > p, .dev.recap > .dev-body > div:not(.demo),
+.dev.recap > .dev-body > figure { margin:.3rem 0; padding:0; }
+.dev > .dev-body > .demo { margin:.7rem 0; }
+.deepqa .qa-a { border-left:2px solid var(--muted); padding-left:.75rem; }
+.qa-q .dev-label, .qa-a .dev-label, .deepqa .qa-a .dev-label {
+  display:inline; margin-bottom:0; }
+.qa-q .dev-label + p, .qa-a .dev-label + p { display:inline; }
+.qa-q .dev-label, .qa-q .dev-label + p {
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  color:var(--fg); font-size:1rem; }
+.qa-a .dev-label { color:var(--muted); }
+.qa-a .dev-label + p { font-family:inherit; font-weight:400; }
+span.dev-label { display:inline; font-size:1rem; margin:0; }
+.dev.misconception, .dev.realcase, .dev.antipattern, .dev.mathbox,
+.dev.platform, .dev.recap {
+  border:none; border-radius:0; background:none; padding:0; margin:1.15rem 0; }
+.dev.misconception > .dev-label, .dev.realcase > .dev-label,
+.dev.antipattern > .dev-label, .dev.mathbox > .dev-label,
+.dev.platform > .dev-label, .dev.recap > .dev-label {
+  margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem; text-indent:0;
+  border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.95rem; color:var(--fg); }
+.dev > .dev-body > p, .dev > .dev-body > div:not(.demo),
+.dev > .dev-body > figure, .dev > .open-body > p {
+  margin:.35rem 0; padding:0; }
+.bar .menu-btn { flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center;
+  min-width:38px; min-height:38px; padding:0; font:inherit; font-size:1.25rem; line-height:1;
+  color:var(--fg); background:none; border:0; cursor:pointer; text-decoration:none; }
+.bar .back, .bar .bar-nav .nb { flex:0 0 auto; display:inline-flex; align-items:center; gap:.3em;
+  min-height:32px; padding:0 .65rem; border:1px solid var(--line); background:var(--bg);
+  color:var(--fg); font-weight:600; white-space:nowrap; text-decoration:none; }
+.bar .menu-btn[aria-expanded="true"] { background:var(--bg3); }
+.bar .place { flex:1 1 auto; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+  padding:0 .35rem; }
+.bar .place strong a { color:var(--honey-text); }
+.bar .place .cur { color:var(--fg); }
+.bar .bar-nav { flex:0 0 auto; display:flex; gap:.3rem; align-items:center; white-space:nowrap; }
+.bar .bar-nav .off { color:var(--muted); border-color:var(--line); opacity:.45; }
+.bar .back:hover, .bar .menu-btn:hover, .bar .bar-nav a.nb:hover, .bar .place a:hover { background:var(--bg3); }
+.dev p, .dev div, .dev ul, .dev ol, .qa-box p, .qa-box div {
+  margin-top:.4rem; margin-bottom:.4rem; }
+.dev > *:first-child, .qa-box .dev > *:first-child { margin-top:0; }
+.dev > *:last-child, .qa-box .dev > *:last-child { margin-bottom:0; }
+.dev ul, .dev ol { padding-left:1.3rem; }
+.dev li { margin:.15rem 0; }
+.dev.antipattern > .dev-label { border-left-style:solid; }
+.dev.mathbox { font-size:.95rem; }
+.note { border:1px solid var(--rule); background:none; padding:.65rem .9rem;
+        margin:0 0 1.6rem; font-size:.9rem; }
+.cover { text-align:center; margin:1.4rem 0 2rem; padding-bottom:1.2rem; }
+.cover h1 { font-size:clamp(1.9rem,5vw,2.9rem); margin:0; letter-spacing:.01em;
+            padding-bottom:0; border-bottom:none; }
+.cover p { margin:.45rem 0; }
+.cover-sub { font-size:clamp(1rem,2.2vw,1.2rem); color:var(--fg); }
+.badge { display:inline-block; margin-top:.5rem; padding:.16rem .6rem;
+         border:1px solid var(--fg); font-size:.8rem; font-weight:700;
+         font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.cover-meta { color:var(--muted); font-size:.9rem;
+              font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.cover-author { margin-top:1.1rem; font-size:1.05rem; }
+.cover-links { font-size:.87rem; }
+.cover-links a { margin:0 .6rem; }
+.cover-blurb { max-width:44rem; margin:1.7rem auto 0; font-size:.95rem; color:var(--muted); }
+.cover-blurb p { margin:.5rem 0; }
+.metalist { display:grid; grid-template-columns:max-content 1fr; gap:.35rem 1.2rem;
+  margin:.6rem 0 1rem; }
+.metalist dt { color:var(--muted); font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif;
+  font-size:.92rem; }
+.metalist dd { margin:0; }
+.colophon-meta { display:grid; grid-template-columns:max-content 1fr; gap:.35rem 1.2rem;
+                 margin:1.2rem 0 1.8rem; font-size:.93rem; }
+.colophon-meta dt { color:var(--muted);
+                    font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-size:.88rem; }
+.colophon-meta dd { margin:0; }
+.colophon { font-size:.93rem; }
+.colophon > div { margin:.9rem 0; padding-left:.9rem; border-left:1px solid var(--rule); }
+figure.fig { margin:1.6rem 0; text-align:center; }
+figure.fig img { max-width:100%; height:auto; }
+figure.fig figcaption { margin-top:.5rem; font-size:.92rem; color:var(--muted); }
+@media (prefers-color-scheme: dark) { figure.fig img { filter:invert(1) hue-rotate(180deg); } }
+:root[data-theme="dark"] figure.fig img { filter:invert(1) hue-rotate(180deg); }
+:root[data-theme="light"] figure.fig img { filter:none; }
+.toc { columns:24rem; column-gap:2.4rem; }
+.toc-part { break-inside:avoid; margin:1.1rem 0 .3rem; font-size:.95rem; letter-spacing:.02em;
+            font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.toc > .toc-part:first-child, .toc > .toc-keep:first-child > .toc-part, .toc-full > .toc-part:first-child { margin-top:0; }
+.toc-front { margin-bottom:.4rem; }
+.toc-group { padding-left:.85rem; }
+.toc-keep, .toc a { break-inside:avoid; }
+.toc a { display:block; padding:.28rem 0; text-decoration:none; }
+.toc a:hover { text-decoration:underline; }
+.nav { display:flex; gap:1rem; align-items:center; margin-top:3rem; padding-top:1rem;
+       border-top:1px solid var(--rule); font-size:.9rem;
+       font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.nav .sp { flex:1 1 auto; }
+code.style-name { font-family:"Doc Mono","D2Coding",ui-monospace,monospace;
+  font-size:.72em; color:var(--muted); background:var(--rule);
+  padding:.05em .35em; border-radius:3px; white-space:nowrap;
+  font-weight:400; letter-spacing:0; }
+.dev.open > .dev-label { padding-top:.42rem; padding-bottom:.42rem; }
+.dev.open > .open-body { padding-top:.4rem; padding-bottom:.4rem; }
+.dev.open > .open-body > p { margin:.6rem 0; }
+.dev > .dev-body { padding-top:.5rem; padding-bottom:.5rem; }
+.dev > .dev-body > p, .dev > .dev-body > div:not(.demo),
+.dev > .dev-body > figure { margin:.55rem 0; }
+main { line-height:1.85; }
+p { margin:1.15rem 0; }
+h2 { margin-top:2.4rem; }
+h3 { margin-top:2rem; }
+li { margin:.3rem 0; }
+h1, h2, h3, h4 { border-bottom-color:var(--box-rule) !important; }
+.toc { line-height:1.45; }
+.toc a { padding:.16rem 0; }
+.toc-part { margin:.85rem 0 .2rem; }
+.metalist { line-height:1.45; gap:.2rem 1.2rem; }
+.metalist dt, .metalist dd { margin:0; }
+.demo { border-color:var(--box-rule); }
+.demo > .demo-head { border-bottom-color:var(--box-rule); }
+.dev > .dev-label,
+.dev.open > .dev-label,
+.qa-box .qa-q,
+.dev.misconception > .dev-label, .dev.realcase > .dev-label,
+.dev.antipattern > .dev-label, .dev.mathbox > .dev-label,
+.dev.platform > .dev-label, .dev.recap > .dev-label {
+  border-left-color:var(--box-rule); }
+.dev > .dev-body,
+.dev > .open-body,
+.dev.open .qa-a,
+.qa-box .qa-a,
+.deepqa .qa-a { border-left-color:var(--box-rule); }
+.dev, .dev *, .qa-box, .qa-box *, .demo, .demo *,
+h1, h2, h3, h4, .colophon > div {
+  border-color:var(--box-rule); }
+.tbl table, .tbl th, .tbl td { border-color:initial; }
+.dev.open > .open-body,
+.dev.open > .qa-a,
+.dev.open .qa-a,
+.dev.deepqa .qa-a,
+.qa-box > .qa-a,
+.qa-box > .qa-q { border-left-color:var(--box-rule); }
+.bar .bar-toc { font-size:1.15em; line-height:1; text-decoration:none; }
+.dev, .dev-body, .open-body, .qa-box, .qa-q, .qa-a, .dev-label,
+.toc-full, .toc-full .tf-secs { line-height:inherit; font-size:1rem; }
+.dev > .dev-body > p, .dev > .open-body > p,
+.qa-box .qa-q > p, .qa-box .qa-a > p { margin:1.15rem 0; }
+.dev > .dev-body > *:first-child, .dev > .open-body > *:first-child,
+.qa-box .qa-q > p:first-child, .qa-box .qa-a > p:first-child { margin-top:0; }
+.dev > .dev-body > *:last-child, .dev > .open-body > *:last-child,
+.qa-box .qa-q > p:last-child, .qa-box .qa-a > p:last-child { margin-bottom:0; }
+.dev > .dev-label, .dev.open > .dev-label { font-size:.98rem; line-height:1.4; }
+h1,h2,h3,h4 { padding-bottom:.34rem; }
+h1 { margin:.2rem 0 1.3rem; }
+h2 { padding-bottom:.42rem; margin-bottom:1.15rem; }
+h3 { padding-bottom:.36rem; margin-bottom:.95rem; }
+.dev.open > .open-body > * { margin:.3rem 0; }
+.dev.open > .open-body > p { margin:.5rem 0; }
+.dev.open > .open-body > div { margin:.15rem 0; }
+.dev.open ul, .dev.open ol { margin:.3rem 0; }
+.dev.open li, .dev.open ol.qlist li { margin:0; }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open .qa-a > p { margin:.35rem 0; }
+.dev, .dev *, .qa-box, .qa-box *, .demo, .demo *,
+h1, h2, h3, h4, .colophon > div { border-color:var(--box-rule); }
+.tbl table, .tbl th, .tbl td { border-color:initial; }
+a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visible {
+  outline:2px solid var(--accent2); outline-offset:2px; }
+:target, h1, h2, h3, h4, [id] { scroll-margin-top:4.2rem; }
+.skip { position:absolute; left:-9999px; top:0; z-index:30;
+        background:var(--bg); color:var(--fg); border:1px solid var(--fg);
+        padding:.5rem .8rem; font-size:.9rem; text-decoration:none; }
+.skip:focus { left:.5rem; top:.5rem; }
+.here-panel { position:fixed; top:46px; left:clamp(.2rem,1vw,1rem); z-index:19;
+  width:min(32rem, calc(100vw - .4rem)); max-height:calc(100vh - 54px); overflow:auto;
+  padding:.7rem .9rem .9rem; border:1px solid var(--line); --k:var(--line-strong);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-size:.9rem; line-height:1.4;
+  background:
+    linear-gradient(var(--k),var(--k)) left top / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) left top / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) right top / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) right top / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) left bottom / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) left bottom / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) right bottom / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) right bottom / 3px 8px no-repeat,
+    color-mix(in srgb, var(--bg) 97%, transparent); }
+.here-panel .tools { display:flex; flex-wrap:wrap; gap:.3rem .4rem; align-items:center;
+  margin-bottom:.6rem; }
+.tool, .segb { font:inherit; font-size:.88rem; color:var(--fg); background:none;
+  border:1px solid var(--line-strong); padding:0 .6rem; min-height:30px;
+  display:inline-flex; align-items:center; text-decoration:none; cursor:pointer; white-space:nowrap; }
+.tool:hover, .segb:hover, .nav a:hover, .here-panel .here-body a:hover { background:var(--bg3); }
+.segb[aria-pressed="true"] { background:var(--select); border-color:var(--accent); font-weight:700; }
+.tool, .segb, .bar a, .bar button, .nav a, .here-panel a { transition:background-color .08s; }
+@media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+main a { text-decoration:underline; text-decoration-color:var(--box-rule);
+  text-underline-offset:2px; }
+main a:hover { background:var(--box-bg); text-decoration-color:var(--link); }
+main .toc a, main .toc-full a, main .here-body a { text-decoration:none; }
+main .toc a:hover, main .toc-full a:hover { background:var(--box-bg); text-decoration:underline; }
+.setbox { margin:0 0 .6rem; }
+.setrow { display:flex; flex-wrap:wrap; gap:.4rem .5rem; align-items:center; margin:.35rem 0; }
+.setlbl { min-width:4.2rem; font-size:.82rem; font-weight:700; }
+.seg { display:inline-flex; flex-wrap:wrap; gap:.25rem; }
+.col { display:inline-flex; align-items:center; gap:.3rem; }
+.col input[type=color] { width:2rem; height:1.4rem; padding:0; border:1px solid var(--line-strong);
+  background:none; cursor:pointer; }
+.setnote { margin:.5rem 0 0; font-size:.82rem; }
+.here-panel .ver { font-size:.82rem; color:var(--muted); padding:.2rem .45rem .2rem 0;
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; white-space:nowrap; }
+.demo pre, .demo pre code {
+  white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; }
+.demo > .demo-body { overflow-x:visible; }
+.plink {
+  margin-left: .4em; font-weight: 400; text-decoration: none;
+  color: var(--muted, #888); opacity: 0;
+}
+h3:hover > .plink, h4:hover > .plink,
+h3 > .plink:focus, h4 > .plink:focus { opacity: 1; }
+@media (hover: none) { .plink { opacity: .45; } }
+.searchbox { margin:.6em 0 0; }
+.searchbox input[type=search] {
+  width: 100%; padding: .45em .6em; font: inherit;
+  border: 1px solid var(--line-strong);
+  background: var(--bg); color: var(--fg);
+}
+.search-hint { color: var(--muted, #777); font-size: .85em; margin:.3em 0 0; }
+.search-results { list-style: none; padding: 0; margin: .5em 0 0; }
+.search-results li { margin: .15em 0; }
+.search-results .where { color: var(--muted, #777); font-size: .85em; margin-left: .4em; }
+@media (max-width: 900px), (orientation: portrait) {
+  :root:not([data-layout="desktop"]) .bar .place .cur { display:none; }
+  :root:not([data-layout="desktop"]) .bar .back,
+  :root:not([data-layout="desktop"]) .bar .bar-nav .nb { min-height:40px; padding:0 .5rem; }
+}
+@media (max-width: 480px) {
+  :root:not([data-layout="desktop"]) .bar .bar-nav .prev .lbl,
+  :root:not([data-layout="desktop"]) .bar .bar-nav .next .lbl { display:none; }
+  :root:not([data-layout="desktop"]) .bar .bar-nav .nb { min-width:44px; justify-content:center; }
+  :root:not([data-layout="desktop"]) .bar { gap:.2rem; }
+}
+:root[data-layout="mobile"] .bar .place .cur { display:none; }
+:root[data-layout="mobile"] .bar .back, :root[data-layout="mobile"] .bar .bar-nav .nb { min-height:40px; padding:0 .5rem; }
+:root[data-layout="mobile"] main .wrap { max-width:34rem; }
+@media (pointer: coarse), (max-width: 900px) {
+  .bar .menu-btn { min-width:44px; min-height:44px; }
+  .tool, .segb { min-height:38px; }
+}
+@media print { .bar, .here-panel { display:none; } }
+
+body { font-family:Georgia,serif; }
+h1,h2,h3,h4,.bar,.dev-label,.toc-part,.cover-meta,.badge,
+.colophon-meta dt { font-family:system-ui,sans-serif; }
+pre,code,kbd { font-family:ui-monospace,Consolas,monospace; }
+p code, li code, td code { overflow-wrap: anywhere; }
+</style>
+<script>(function(){try{var L=localStorage,o='doc-read';if(o&&o!=='doc-read'&&L.getItem(o)!==null&&L.getItem('doc-read')===null){var v=JSON.parse(L.getItem(o)||'{}');delete v.width;L.setItem('doc-read',JSON.stringify(v));L.removeItem(o);}var s=JSON.parse(L.getItem('doc-read')||'{}');var r=document.documentElement;if(s.theme&&s.theme!=='auto')r.setAttribute('data-theme',s.theme);if(s.fg)r.style.setProperty('--fg',s.fg);if(s.bg)r.style.setProperty('--bg',s.bg);if(s.link)r.style.setProperty('--link',s.link);if(s.width==='fit')r.setAttribute('data-measure','fit');if(s.layout==='desktop'||s.layout==='mobile')r.setAttribute('data-layout',s.layout);if(s.layout==='desktop'){var m=document.querySelector('meta[name=viewport]');if(m)m.setAttribute('content','width=1100');}}catch(e){}})();</script></head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="bar"><button class="menu-btn" id="set-open" type="button" aria-expanded="false" aria-controls="here-panel" aria-label="Menu" title="Menu">☰</button><a class="back" href="index.html" title="Back">← <span class="lbl">Back</span></a><span class="place"><strong><a href="index.html">Rubraview Manual</a></strong><span class="cur"> › ch. 5</span></span><span class="bar-nav"><a class="nb prev" href="rubraview-animated-images.html">‹ <span class="lbl">Prev</span></a><a class="nb toc" href="index.html"><span class="lbl">TOC</span></a><a class="nb next" href="rubraview-sorting-your-files.html"><span class="lbl">Next</span> ›</a></span></div><div id="here-panel" class="here-panel" hidden><div class="setbox" id="setbox"><div class="setrow"><span class="setlbl">Language</span><span class="seg"><a class="segb" href="../ko/">한국어</a></span></div><div class="setrow"><span class="setlbl">Text width</span><span class="seg" id="s-width"><button type="button" class="segb" data-width="960">960</button><button type="button" class="segb" data-width="fit">Fit the window</button></span></div><div class="setrow"><span class="setlbl">Layout</span><span class="seg" id="s-layout"><button type="button" class="segb" data-layout="auto">Auto</button><button type="button" class="segb" data-layout="desktop">PC</button><button type="button" class="segb" data-layout="mobile">Mobile</button></span></div><div class="setrow"><span class="setlbl">Theme</span><span class="seg"><button type="button" class="segb" data-theme="auto">System</button><button type="button" class="segb" data-theme="light">Light</button><button type="button" class="segb" data-theme="dark">Dark</button></span></div><div class="setrow"><span class="setlbl">Colours</span><label class="col"><span>Text</span><input type="color" id="s-fg"></label><label class="col"><span>Background</span><input type="color" id="s-bg"></label><label class="col"><span>Link</span><input type="color" id="s-link"></label></div><p class="setnote">Settings are kept in this browser only.</p></div><div class="tools"><span class="ver">v1.71.0</span><a class="tool" href="toc.html">▤ Detailed contents</a><a class="tool" href="https://github.com/rubidus-api/rubraview" title="rubraview on GitHub">Git</a><a class="tool" href="https://rubidus-api.github.io/" title="rubidus-api.github.io - every published project">⌂ All projects</a><a class="tool" href="https://github.com/rubidus-api" title="github.com/rubidus-api - every repository">≡ All repos</a></div><div class="here-head"><strong>In this chapter</strong></div><div class="here-body"><a class="lv3" href="#plug-ins-filters-from-outside"><span class="tf-no">5.1</span>Plug-ins: filters from outside</a><a class="lv3" href="#gmic-a-thousand-filters"><span class="tf-no">5.2</span>G&#x27;MIC: a thousand filters</a><a class="lv3" href="#ffmpegs-filters"><span class="tf-no">5.3</span>FFmpeg&#x27;s filters</a></div></div>
+<main id="content"><div class="wrap">
+<h2>5 Adjusting a picture</h2><p><code>E</code> opens Edit, a window of its own beside the viewer, as the settings window is: everything that changes the picture is there, while the picture, the selection drawn on it and the preview stay in the viewer. Its tabs say what you are doing: <strong>Adjust</strong> (where, light, colour, levels and the curve, blur and sharpness), <strong>Effects</strong> (effects, plug-ins, G'MIC, FFmpeg filters), <strong>Size</strong> (the area, cropping, resizing) and <strong>Edits</strong> (the list of edits, and doing them to many pictures). At the right of the tabs <strong>Undo</strong>, <strong>Redo</strong>, <strong>Save a copy</strong> and <strong>Save</strong> (over the original; it asks for a second press) are always there — on a narrow window as icons. In a tab each part has its name over it; the parts follow the width: one column that scrolls on a narrow window, two on a middle one, three on a wide one (each column scrolls on its own). Its size and place are kept while the program runs; its <code>X</code> or <code>Esc</code> closes Edit, and the viewer's keys work from it. Drag a slider and the picture follows; press a slider's name to type its value. The curve box shows the histogram behind the curve; its corner button (<strong>RGB ></strong>) picks which curve you edit.</p><p><strong>An area first.</strong> At the top left of the Adjust and Effects tabs, and in Size, <strong>Choose an area on the picture</strong>: the pointer becomes a cross over the picture, and a drag there marks a part of it — a rectangle, or an ellipse (<strong>Shape</strong> in the selection's box), with a soft edge if you give it a <strong>Feather</strong>. Drag inside it to move it, drag one of its eight handles to size it, or type X, Y, W and H in the selection's box. Press the button again, or <code>Esc</code>, to stop choosing: a drag then moves the picture and the wheel turns, as without Edit. With an area, what you do next is done to it alone; without one, to the whole picture. <strong>Copy the area to the clipboard</strong> puts that part of the picture, with the edits in force, on the clipboard (an ellipse's corners clear); with no area, the whole picture.</p><p><strong>The edits.</strong> Under it, every edit is a row: what it moved ("Saturation -100: whole") and where. Each has its own area, so several faces can be blurred each by an edit of its own. A click on a row shows the picture as it stood after that edit; <code>Ctrl+Z</code> and <code>Ctrl+Y</code> step back and on. Drag a row by its name to another place (a line shows where), or use its arrows; its <code>x</code> takes it out, and <strong>Remove the ticked edits</strong> every ticked one. An edit after a crop or a resize keeps to the same part of the picture when the order changes. <strong>Copies of every picture in the list…</strong> does the edits to every picture of the folder or playlist and writes each as a copy (the name typed with <code>*</code>, below); <strong>Apply to every original in the list…</strong> writes them over the pictures themselves — it asks first and needs a second press, and each old file goes to the Recycle Bin. Copies named as the copies' pattern (<code>*_edit</code>) are left out of both, and a picture inside an archive is never written over. After it the list starts empty, as the pictures now hold the edits.</p><p><strong>Pixels or ratios.</strong> On another picture each edit keeps its sizes as they were given. An area drawn or moved on the picture, a resize by <strong>Resize %</strong>, and any number switched to a ratio are that part, or that share, of every picture: a quarter in from the left is a quarter in on a small picture and a large one. A number typed in pixels, or a size from <strong>or a size</strong>, stays those pixels — a 1920-wide resize is 1920 wide on every picture — held inside a smaller picture. A soft edge stays in pixels.</p><p><strong>Save the steps (for Batch)…</strong> writes the edits to a <code>.rvsteps</code> file and <strong>Load steps…</strong> puts a file's edits on the picture on screen. Batch runs them on many pictures (below). A file says when loaded how many of its edits run G'MIC, a plug-in or FFmpeg: those run with your rights, so load files you trust.</p><p><strong>Then a change.</strong> The tones, <strong>Colour balance</strong> (red, green, blue), <strong>Automatic colour</strong> (each channel stretched, a colour cast drawn in), an <strong>Effect</strong> with its amount, chosen by kind — <strong>Colour</strong> (grey, sepia, negative, black and white, black and white dithered, fewer colours (2 to 256, dithered or not), posterize, solarize), <strong>Artistic</strong> (mosaic, oil paint, pencil sketch, emboss, edges, 3D button), <strong>Blur and noise</strong>, <strong>Distort</strong> (swirl, wave, fragment, explosion) and <strong>Fix and light</strong> (red eye, colour fringe, vignette) — <strong>Crop to the selection</strong>, the turns and mirrors (<strong>turn left</strong>, <strong>turn right</strong>, <strong>turn over</strong>, <strong>mirror left to right</strong>, <strong>mirror upside down</strong>, of the whole picture; <code>Y</code>, <code>Shift+Y</code> and the mirror keys (<code>B</code>, <code>Shift+B</code>) do the same while Edit is open), <strong>Resize</strong>. Every button that adds a step says so: <strong>Add: …</strong> and what it adds. A change is done at once, to the selection or, without one, to the whole picture, and is a step: moving more sliders changes that step, until <strong>Done</strong> (<code>Enter</code>), another kind of change, or another selection starts the next. <code>Ctrl+Z</code> undoes the last step, <code>Ctrl+Y</code> does it again, and the undo list (its own movable box, closed by its <code>X</code>) goes back to any of them. <strong>Reset</strong> goes back to the picture as it was. <strong>Show the original</strong> compares.</p><p><strong>As it saves.</strong> Edit shows the picture as it will be written: a turn or mirror of the view made before Edit opened is set aside while Edit is open (said once on screen) and comes back when it closes; turn the picture in Edit to keep the turn. A resize looks on screen as it saves.</p><p><strong>What works with Edit open.</strong> Turning the pages (over pictures only: a film, a sound or a text is passed by), the file list and the playlist, Export, the view's size and fit, and the information; the Toolbar shows only these, and the other keys say they wait until Edit is closed. Export from Edit writes the picture with its edits, and Edit comes back after it with them. A film is edited by its frame: pause it, and <code>E</code> saves the frame beside the film as a picture (as Save frame does) and opens Edit on it; turning on from there does not come back to the film.</p><p><strong>On the next picture.</strong> Turn the page with Edit open and its steps are shown done to the new picture too — a selection or a crop at the same place, in proportion to its size. Only shown: no file is changed until you save. <strong>Edit to all</strong>, on the floating list's bar, does the steps to every picture of the folder or playlist and writes each as a copy beside it: you type the copy's name with <code>*</code> for the picture's own (<code>*_edit</code> as it comes, or <code>edited_*</code>); each copy is in its picture's format, or PNG when that cannot be written.</p><p><strong>Resize.</strong> <strong>Resize %</strong>, or <strong>or a size</strong>: half, double, fit the screen, 640x480 to 8K (turned to the picture's way), the long side, or megapixels. <strong>Size: … px (… cm)…</strong> types it in a card with <strong>OK</strong> and <strong>Cancel</strong> (Cancel leaves the size, and a crop's area, as they were): a number is pixels, and a unit makes it a length — <code>21cm</code>, <code>210mm</code>, <code>8.5in</code>, <code>50%</code> — at <strong>DPI for cm and in</strong>. Under each number its button (or <code>/</code>) switches it between pixels and a <strong>ratio</strong> of the picture: <code>0.5</code> is half, <code>1.5</code> half as big again, as fine as you type it (<code>0.1234</code>). The crop's box has the same for X, Y, W and H (<code>0.25</code> is a quarter of the way in). <strong>Keep the shape</strong>, the <strong>Filter</strong>, <strong>In linear light</strong> (truer when shrinking: fine light detail does not darken) and <strong>Sharpen after</strong>. A resize is always of the whole picture.</p><p><strong>Saving.</strong> <strong>Save a copy</strong> writes <code>&lt;name>_edit.&lt;ext></code> beside the original. <strong>Save over the original</strong> asks for a second press, then puts the old file in the Recycle Bin. A page inside an archive is written back into the archive.</p><p><code>Ctrl+E</code> opens Export: pick a format, and the panel shows what that format has: JPEG its quality and progressive; PNG its level and colours; WebP its quality (not when lossless), lossless and effort; GIF, BMP and ICO nothing more ("as the file" shows the file's own format's). <strong>AVIF (FFmpeg)</strong> and <strong>JPEG XL (FFmpeg)</strong> are written by FFmpeg's encoders, when the FFmpeg the viewer uses has them (BtbN's 9.0 build has libjxl, libaom, SVT-AV1 and rav1e; Settings › External › FFmpeg names those it found): their quality (100 being lossless JPEG XL) and, for AVIF, <strong>AVIF colour</strong> (4:2:0, or 4:4:4 for the sharpest colour) and <strong>AVIF depth</strong> (8 or 10 bits). Transparency is kept in both (AVIF's needs libaom; another AV1 encoder lays it over white), so are the file's details (EXIF and XMP), and an animation stays moving in both (JPEG XL's needs libjxl_anim; without it the first picture is written). Tick <strong>Privacy clean</strong> (JPEG, PNG, WebP, TIFF) to strip GPS and camera details, and press Export. <strong>PNG colours</strong> writes a PNG with or without transparency, in 256 colours or in grey; <strong>Progressive JPEG</strong> writes one that a browser shows whole and coarse first.</p><p>More, by format (1.16.0):</p><ul><li>JPEG: <strong>Colour subsampling</strong> (4:2:0 is smallest, 4:4:4 keeps colour edges sharpest), <strong>Grey JPEG</strong>, <strong>Optimised tables</strong> (a smaller file, the same picture) and <strong>Restart markers</strong> (one every N rows of blocks, so a damaged file loses less).</li><li>PNG: <strong>PNG filter</strong> and <strong>Interlaced (Adam7)</strong>. With <strong>PNG colours</strong> at <em>a palette</em>, <strong>Palette colours</strong> (2 to 256, made from the picture; 16 or fewer write a smaller 4-, 2- or 1-bit PNG) and <strong>Dither</strong>.</li><li>GIF: <strong>Palette colours</strong> and <strong>Dither</strong>.</li><li>BMP: <strong>BMP bits</strong> (32 with transparency, 24, or 8 with a palette).</li><li>TIFF: <strong>TIFF compression</strong> (none, LZW, ZIP).</li><li>WebP: lossy, <strong>Alpha quality</strong> and <strong>Sharp colour edges</strong>; lossless, <strong>Near-lossless</strong> (100 is off; lower lets nearby values change for a smaller file); <strong>WebP preset</strong> (picture, photo, drawing, icon, text).</li><li>JPEG and lossy WebP: <strong>File size at most</strong> (KB): the best quality, up to the one set, whose file fits.</li><li>TIFF: <strong>CMYK (for print)</strong>.</li></ul><p><strong>Camera details, comments</strong> (also Settings › Cache): when a picture is written again — exported to another format, edited, or by the batch — what it said (camera and GPS details, XMP, IPTC captions and keywords, comments) is <strong>kept in the file</strong> where its format has a place: JPEG, PNG and WebP take the EXIF and XMP as they were (the orientation set to upright), JPEG its IPTC and comments, PNG and GIF the rest written in words in their comment. <strong>In the file, or a .txt beside it</strong> also writes what the new file cannot hold (a BMP, TIFF or ICO; a WebP's comments and IPTC) as a text file of the same name beside it (<code>photo.txt</code>, or <code>photo-1.txt</code> when that is taken). <strong>Dropped</strong> writes the pixels only. The text file starts with <code># Rubraview &lt;version> details</code> and is a small TOML file (<code>file = "photo.bmp"</code> names the picture it belongs to). When a picture has such a file beside it, Rubraview reads it back: the information window (<code>I</code>) shows it under <strong>Kept beside it in photo.txt</strong>, as if it were in the picture, and saving that picture again carries it on (into the new file where it has a place). A text file that is not Rubraview's, or names another picture, is left alone. Privacy clean drops them all.</p><p>A JPEG exported as a JPEG with nothing changed but <strong>Progressive JPEG</strong>, <strong>Optimised tables</strong> or <strong>Restart markers</strong> is rewritten without being encoded again: the picture is exactly the same.</p><p>AVIF pictures (<code>.avif</code>) are read by Rubraview itself, on any Windows — stills and animations, with their transparency, 10-bit ones shown as 8. JPEG XL (<code>.jxl</code>) is read by Windows, when a JPEG XL codec is installed in it, or else by FFmpeg, when its DLLs are found (Settings > External, "FFmpeg") and were built with libjxl; without either a <code>.jxl</code> says what is missing. The DLLs must be FFmpeg 9.0's (<code>avcodec-63.dll</code> and its fellows): an older set is not loaded, and a picture or a film that needed it says that the DLLs beside the program are another version. All five are needed: with one missing, the notice says the FFmpeg 9.0 DLLs could not be loaded. One that moves plays through FFmpeg, and is its first picture where only Windows' codec reads it; a very large one plays as many of its pictures as fit in memory and says how many. Neither kind is written. Both have their thumbnails — in a book too — whether or not Windows has a codec for them.</p><p>A BigTIFF (the TIFF kind made for very large files) opens like any TIFF, every page of it, as long as the file is under 4 GB; its camera and GPS details are not shown.</p><p>A film whose picture neither Windows nor FFmpeg can decode says that a codec is missing instead of playing its sound over a black window.</p><p>WebP is written by Rubraview itself, on any Windows: <strong>Quality</strong> decides how good a lossy one is, <strong>WebP lossless</strong> keeps every visible pixel, and <strong>WebP effort</strong> (0 to 6) trades time for a smaller file. An animated GIF, PNG or WebP exported as WebP stays an animation, every frame at its time — as long as it was not edited; an edited one is written as the one picture on screen. The same holds for <code>--batch --format=webp</code> without a resize, a turn or an adjustment.</p><p>While a film or an animation is on screen, <code>Ctrl+C</code> copies the frame you see to the clipboard and <code>Ctrl+Shift+E</code> saves it as a PNG beside the file (<code>film_00-23-792.png</code>: the minute, second and thousandth). On a still picture <code>Ctrl+C</code> (or Copy picture in the right-click list) copies the picture itself, whole and as its file holds it — not turned or adjusted as it is shown.</p><p>Privacy clean on a JPEG that is otherwise unchanged does not re-encode the picture — the metadata is cut out and every pixel is left exactly as it was.</p><h3 id="plug-ins-filters-from-outside">5.1 Plug-ins: filters from outside<a class="plink" href="#plug-ins-filters-from-outside" aria-label="Link to this section" title="Link to this section">#</a></h3><p>Settings › External › <strong>Plug-ins</strong> (off until you turn it on) lets filters written by others into Edit and the batch. A plug-in is a 64-bit DLL named <code>*.rvf.dll</code> in the <strong>Plug-in folder</strong> (empty: <code>%LOCALAPPDATA%\Rubraview\plugins</code>, made when plug-ins are turned on). The settings page lists what it found — name, version, licence and file — and why one is not used (a 32-bit DLL, another interface version). In Edit, under the effects, <strong>Plug-in</strong> chooses one, its own parameters follow, and <strong>Run the plug-in</strong> makes it a step on the whole picture or the selection; <code>Esc</code> cancels a long run.</p><p>Each plug-in runs in a process of its own, never in the viewer: one that crashes is said to have crashed, one that does not stop when cancelled is ended five seconds later, and the viewer goes on either way. A step remembers the plug-in's file and fingerprint (SHA-256): a plug-in replaced by another file is not run for an older step. A plug-in is somebody's product — check its licence before you use it, in the batch especially.</p><p>Writing one: <code>docs/manual/plugins/</code> holds the interface (<code>include/rubraview/plugin_filter.h</code>, two functions over BGRA rows and up to eight parameters) and a complete sample, <code>posterise.c</code>.</p><h3 id="gmic-a-thousand-filters">5.2 G'MIC: a thousand filters<a class="plink" href="#gmic-a-thousand-filters" aria-label="Link to this section" title="Link to this section">#</a></h3><p><a href="https://gmic.eu">G'MIC</a> is a free image processor with about a thousand filters. Rubraview does not ship it; it runs G'MIC's own program, so you choose which version you use and its licence is between you and G'MIC.</p><ol><li>Get the <strong>command-line</strong> zip for Windows from gmic.eu/download.html: under <em>G'MIC for Windows - Other interfaces</em>, the row <em>Command-line interface (CLI)</em>, its <em>.zip archive</em> (<code>gmic_&lt;version>_cli_win64.zip</code>; Settings › External › G'MIC has the link). The GIMP, Photoshop, Paint.NET and Qt stand-alone downloads hold no <code>gmic.exe</code>. Unpack it anywhere.</li><li>In Settings › External › G'MIC, name <code>gmic.exe</code> or its folder; <strong>Open the folder</strong> shows it in Explorer.</li><li>Press <strong>Make the filter list</strong>, once. G'MIC fetches its filter definitions from gmic.eu (step 1 of 2) and lists them (step 2 of 2); it takes a few minutes. The G'MIC line counts the time, and from the second time on says about how far it is in percent, by how long the last run took. Press it again after updating G'MIC.</li><li>The list made is shown under it, a row a category with how many filters it has; <strong>Open the whole list</strong> opens every filter, by category and with its command, in a window of its own, where <code>Ctrl+F</code> finds one.</li></ol><p>In Edit, <strong>G'MIC</strong> chooses a category, <strong>filter</strong> one of its filters, and the filter's own settings follow as rows (a text, a colour or a point is typed in the box). <strong>Run G'MIC</strong> makes it a step — on the whole picture, or on the selection — that the preview shows and Save writes; <code>Esc</code> stops a long run. Some filters change the picture's size. <strong>Type a G'MIC command…</strong> runs any G'MIC command line (<code>blur 3</code>, <code>fx_watercolor 1,1,0</code>); G'MIC's own error is shown when it refuses one.</p><p>In the batch: <code>--gmic="&lt;command>" --gmic-exe=&lt;gmic.exe or its folder></code>.</p><p>G'MIC runs as a program of its own with your rights, given only the picture as a file in the temporary folder, and is ended with everything it started if it does not finish in ten minutes. A command you type can do whatever G'MIC can do, so type only commands you understand.</p><h3 id="ffmpegs-filters">5.3 FFmpeg's filters<a class="plink" href="#ffmpegs-filters" aria-label="Link to this section" title="Link to this section">#</a></h3><p>FFmpeg's own video filters (about 160 in the LGPL build) are in Edit too, once <code>avfilter-12.dll</code> is in the FFmpeg folder beside the other five (it is in the same zip). Settings › External › FFmpeg › <strong>Filters</strong> says how many were found, or why there are none.</p><p>In Edit, <strong>FFmpeg filters</strong> chooses a group by letter (<code>a – c</code>), <strong>filter</strong> one of its filters (with what it does), and its options follow as rows; a size, a colour or an expression is typed in the box, and an option left alone keeps FFmpeg's default. <strong>Run the FFmpeg filter</strong> makes it a step, on the whole picture or on the selection; some filters change the size. <strong>Type an FFmpeg filter graph…</strong> runs any graph — <code>unsharp=5:5:1.0</code>, <code>hflip,scale=iw/2:ih/2</code>, <code>colorlevels=rimin=0.1</code> — and FFmpeg's own words are shown when it refuses one. (<code>eq</code> and some others are in FFmpeg's GPL build only.)</p><p>In the batch: <code>--ffmpeg-filter="&lt;graph>"</code>.</p><p>The filters run inside Rubraview, as FFmpeg's decoders do, so a slow one cannot be stopped with <code>Esc</code>. Filters that would open files or addresses (<code>movie</code>, <code>amovie</code>), listen on the network (<code>zmq</code>, <code>azmq</code>) or load other code (<code>frei0r</code>, <code>ladspa</code>, <code>lv2</code>) are refused wherever they appear in a graph.</p>
+<div class="nav"><a href="rubraview-animated-images.html">← Prev</a><span class="sp"></span><a href="index.html">Contents</a><span class="sp"></span><a href="rubraview-sorting-your-files.html">Next →</a></div>
+</div></main>
+<script>(function(){var b=document.querySelector('.menu-btn'),p=document.getElementById('here-panel');function open(o){if(!p)return;p.hidden=!o;if(b)b.setAttribute('aria-expanded',o);}if(b)b.addEventListener('click',function(){open(p.hidden);});if(p)p.addEventListener('click',function(e){if(e.target.tagName==='A'&&e.target.getAttribute('href').charAt(0)==='#')open(false);});document.addEventListener('keydown',function(e){if(e.key==='Escape'&&p&&!p.hidden){open(false);if(b)b.focus();}});document.addEventListener('click',function(e){if(p&&!p.hidden&&!p.contains(e.target)&&!(b&&b.contains(e.target)))open(false);});var bk=document.querySelector('.bar .back');if(bk)bk.addEventListener('click',function(e){if(history.length>1&&document.referrer){e.preventDefault();history.back();}});var box=document.getElementById('setbox');if(!box)return;var r=document.documentElement;function load(){try{return JSON.parse(localStorage.getItem('doc-read')||'{}');}catch(e){return {};}}function save(s){try{localStorage.setItem('doc-read',JSON.stringify(s));}catch(e){}}function css(n){return getComputedStyle(r).getPropertyValue(n).trim();}function col(i,v){var e=document.getElementById(i);if(e)e.value=v;}function paint(){var s=load();var t=s.theme||'auto',w=s.width==='fit'?'fit':'960';[].forEach.call(box.querySelectorAll('.segb[data-theme]'),function(x){x.setAttribute('aria-pressed',x.dataset.theme===t);});[].forEach.call(box.querySelectorAll('.segb[data-width]'),function(x){x.setAttribute('aria-pressed',x.dataset.width===w);});var ly=s.layout||'auto';[].forEach.call(box.querySelectorAll('.segb[data-layout]'),function(x){x.setAttribute('aria-pressed',x.dataset.layout===ly);});col('s-fg',s.fg||hex(css('--fg')));col('s-bg',s.bg||hex(css('--bg')));col('s-link',s.link||hex(css('--link')));}function hex(v){var m=v.match(/^rgba?\((\d+)[ ,]+(\d+)[ ,]+(\d+)/);if(!m)return v.charAt(0)==='#'?v:'#000000';return '#'+[1,2,3].map(function(i){return ('0'+parseInt(m[i],10).toString(16)).slice(-2);}).join('');}paint();[].forEach.call(box.querySelectorAll('.segb[data-width]'),function(x){x.addEventListener('click',function(){var s=load();if(x.dataset.width==='fit'){s.width='fit';r.setAttribute('data-measure','fit');}else{delete s.width;r.removeAttribute('data-measure');}save(s);setTimeout(paint,0);});});[].forEach.call(box.querySelectorAll('.segb[data-layout]'),function(x){x.addEventListener('click',function(){var s=load(),v=x.dataset.layout;if(v==='auto'){delete s.layout;r.removeAttribute('data-layout');}else{s.layout=v;r.setAttribute('data-layout',v);}save(s);var m=document.querySelector('meta[name=viewport]');var want=v==='desktop'?'width=1100':'width=device-width, initial-scale=1';if(m&&m.getAttribute('content')!==want)location.reload();else setTimeout(paint,0);});});[].forEach.call(box.querySelectorAll('.segb[data-theme]'),function(x){x.addEventListener('click',function(){var s=load();s.theme=x.dataset.theme;delete s.fg;delete s.bg;delete s.link;save(s);['--fg','--bg','--link'].forEach(function(n){r.style.removeProperty(n);});if(s.theme==='auto')r.removeAttribute('data-theme');else r.setAttribute('data-theme',s.theme);setTimeout(paint,0);});});[['s-fg','--fg','fg'],['s-bg','--bg','bg'],['s-link','--link','link']].forEach(function(a){var e=document.getElementById(a[0]);if(e)e.addEventListener('input',function(){var s=load();s[a[2]]=this.value;save(s);r.style.setProperty(a[1],this.value);});});})();</script><script>
+(function(){
+  var q=document.getElementById('q'), out=document.getElementById('qr');
+  if(!q||!out) return;
+  var data=null, NONE="Nothing found";
+  function esc(s){var d=document.createElement('div');d.textContent=s;return d.innerHTML;}
+  function run(){
+    var v=q.value.trim().toLowerCase();
+    out.innerHTML='';
+    if(!v||!data) return;
+    var hits=[];
+    for(var i=0;i<data.length && hits.length<40;i++){
+      if(data[i][0].toLowerCase().indexOf(v)>=0) hits.push(data[i]);
+    }
+    if(!hits.length){ out.innerHTML='<li>'+NONE+'</li>'; return; }
+    out.innerHTML=hits.map(function(h){
+      return '<li><a href="'+h[1]+'">'+esc(h[0])+'</a>'+
+             (h[2]?'<span class="where">'+esc(h[2])+'</span>':'')+'</li>';
+    }).join('');
+  }
+  q.addEventListener('input',function(){
+    if(data){ run(); return; }
+    fetch('search-index.json').then(function(r){return r.json();})
+      .then(function(j){ data=j; run(); })
+      .catch(function(){ out.innerHTML='<li>'+NONE+'</li>'; });
+  });
+})();
+</script></body></html>

@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>11 Settings — Rubraview Manual</title><style>@font-face { font-family:"Doc Serif"; src:url("../fonts/serif.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../fonts/serif-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../fonts/serif-italic.woff2") format("woff2");
+  font-weight:400; font-style:italic; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../fonts/serif-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Serif"; src:url("../fonts/serif-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../fonts/sans.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../fonts/sans-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../fonts/sans-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../fonts/sans-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../fonts/mono.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../fonts/mono-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+:root { color-scheme: light dark; --bg:#fafaf8; --bg2:#f2f2f0; --bg3:#e6e6e3; --fg:#141414; --muted:#555555; --line:#c9c9c9; --line-strong:#8a8a8a; --accent:#1a4f8a; --accent-fg:#ffffff; --accent2:#96530f; --honey:#f2b04a; --honey-fg:#2b1d00; --honey-text:#855400; --honey-soft:#fbebc6; --danger:#9b1b30; --ok:#1d6e37; --warn:#855400; --select:#d4dde8;
+  --rule:var(--line); --box-bg:var(--bg2); --code-bg:var(--bg2); --box-rule:var(--line); --link:var(--accent);
+  --tok-c:#3f5b4a; --tok-k:#123c87; --tok-t:#0f5b63; --tok-s:#7a3b0a;
+  --tok-n:#8a2222; --tok-p:#6b2d8a; --tok-x:#555555; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#121314; --bg2:#1c1e20; --bg3:#2a2c2f; --fg:#e8e8e8; --muted:#a6a6a6; --line:#3a3d40; --line-strong:#75787c; --accent:#8ab4e8; --accent-fg:#121314; --accent2:#d4883b; --honey:#f2b04a; --honey-fg:#121314; --honey-text:#f2b04a; --honey-soft:#3b311e; --danger:#f07a8c; --ok:#7bcb95; --warn:#f2b04a; --select:#2f3d52;
+    --tok-c:#9fbfa8; --tok-k:#9fc0f0; --tok-t:#7fcbd4; --tok-s:#e0b080;
+  --tok-n:#e79a9a; --tok-p:#c79ae0; --tok-x:#a6a6a6; } }
+:root[data-theme="dark"] { color-scheme: dark; --bg:#121314; --bg2:#1c1e20; --bg3:#2a2c2f; --fg:#e8e8e8; --muted:#a6a6a6; --line:#3a3d40; --line-strong:#75787c; --accent:#8ab4e8; --accent-fg:#121314; --accent2:#d4883b; --honey:#f2b04a; --honey-fg:#121314; --honey-text:#f2b04a; --honey-soft:#3b311e; --danger:#f07a8c; --ok:#7bcb95; --warn:#f2b04a; --select:#2f3d52;
+  --tok-c:#9fbfa8; --tok-k:#9fc0f0; --tok-t:#7fcbd4; --tok-s:#e0b080;
+  --tok-n:#e79a9a; --tok-p:#c79ae0; --tok-x:#a6a6a6; }
+:root[data-theme="light"] { color-scheme: light; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); line-height:1.75;
+       font-family:"Doc Serif","Noto Serif CJK KR","Noto Serif KR",Georgia,serif; }
+.here-head { display:flex; align-items:center; gap:.8rem; padding:.2rem 0 .5rem;
+  border-bottom:1px solid var(--rule,#ddd); margin-bottom:.5rem; }
+.here-head .sp { flex:1; }
+.here-all { margin-left:auto; font-size:.9rem; }
+.here-x { font:inherit; font-size:.9rem; cursor:pointer; background:none;
+  border:1px solid var(--line-strong); padding:.05rem .45rem;
+  color:inherit; }
+.here-body a, .tf-secs a { display:block; text-decoration:none; padding:.12rem 0;
+  line-height:1.45; }
+.here-body a:hover, .tf-secs a:hover { text-decoration:underline; }
+.here-body a.lv4, .tf-secs a.lv4 { padding-left:1.6rem; font-size:.94rem;
+  color:var(--muted,#555); }
+.tf-no { display:inline-block; min-width:3.2rem; color:var(--muted,#666);
+  font-variant-numeric:tabular-nums; }
+.toc-full .tf-ch { margin:.9rem 0 .15rem; font-weight:700; }
+.toc-full .tf-secs { margin:0 0 .5rem .2rem; border-left:2px solid var(--rule,#e2e2e2);
+  padding-left:.7rem; }
+.toc-full h4.toc-part { margin-top:1.8rem; }
+.toc a.toc-detail { font-weight:700; }
+@media print { .here-btn, .here-panel { display:none; } }
+.bar { position:sticky; top:0; z-index:20; display:flex; flex-wrap:nowrap; gap:.25rem; align-items:center;
+       min-height:44px; padding:0 clamp(.4rem,2vw,1.6rem); background:var(--bg2);
+       border-bottom:1px solid var(--line); font-size:.9rem;
+       font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.bar a { color:var(--fg); text-decoration:none; } .bar a:hover { text-decoration:none; }
+.bar .sp { display:none; }
+main { width:100%; padding:1.6rem clamp(.9rem,3vw,2.5rem) 5rem; }
+.wrap { width:100%; }
+main .wrap { max-width:960px; margin-inline:auto; }
+:root[data-measure="fit"] main .wrap { max-width:none; margin:0; }
+h1,h2,h3,h4 { font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; line-height:1.35;
+  padding-bottom:.18rem; border-bottom:1px solid var(--rule); }
+h1 { font-size:clamp(1.5rem,3.4vw,2.1rem); margin:.2rem 0 .9rem; }
+h2 { font-size:clamp(1.35rem,3vw,1.8rem); margin:0 0 .7rem; padding-bottom:.35rem;
+     border-bottom:2px solid var(--fg); }
+h3 { font-size:clamp(1.05rem,2.2vw,1.25rem); margin:1.5rem 0 .5rem;
+     padding-bottom:.22rem; border-bottom:1.5px solid var(--fg); }
+p { margin:.9rem 0; } a { color:var(--link); }
+main p { text-indent: 1em; }
+.cover p, .note p, .toc p, .float-caption, .metalist p, .memrow p,
+.colophon-meta p, li p, td p, th p, figure p, blockquote p,
+.demo-src p, .demo-out p, pre, pre p,
+.dev-label, p.dev-label { text-indent: 0; }
+.src-note { font-size: .86em; color: var(--muted, #666); }
+.src-note code { font-size: .95em; }
+sup.fnref { font-size: .72em; line-height: 0; vertical-align: super; }
+sup.fnref a { text-decoration: none; padding: 0 .1em; }
+sup.fnref a::before { content: "["; }
+sup.fnref a::after  { content: "]"; }
+.chapter-notes { margin: 3rem 0 1rem; padding-top: .9rem;
+                 border-top: 2px solid var(--rule, #333); }
+.chapter-notes h2 { font-size: 1.05rem; margin: 0 0 .6rem; }
+.chapter-notes ol { margin: 0; padding-left: 1.6em; }
+.chapter-notes li { font-size: .92em; margin: .35em 0; text-indent: 0; }
+.chapter-notes a.fnback { text-decoration: none; }
+.dev p { text-indent: 0; }
+.dev p + p { text-indent: 1em; }
+.dev p:has(> span.dev-label:first-child) { text-indent: 0; }
+.chapter-head p { text-indent: 0; }
+pre,code,kbd { font-family:"Doc Mono","D2Coding",ui-monospace,SFMono-Regular,Menlo,monospace; }
+code { background:none; padding:0; font-size:.95em; }
+pre { background:none; border:1px solid var(--fg); border-radius:0;
+      padding:.95rem 1.05rem; overflow-x:auto; line-height:1.6; font-size:.95rem;
+      margin:1.2rem 0; }
+.tok-c { color:var(--tok-c); font-style:italic; }
+.tok-k { color:var(--tok-k); font-weight:700; }
+.tok-s { color:var(--tok-s); }
+.tok-n { color:var(--tok-n); }
+.tok-t { color:var(--tok-t); font-weight:700; }
+.tok-x { color:var(--tok-x); }
+.tok-p { color:var(--tok-p); }
+pre code { background:none; padding:0; }
+.tblwrap { overflow-x:auto; text-align:center; }
+.tblwrap > table { display:inline-table; width:auto; max-width:none; margin:1.1rem 0; }
+table { border-collapse:collapse; margin:1.1rem auto; font-size:.95rem;
+        width:auto; max-width:100%; border:2px solid var(--fg);
+        table-layout:auto; }
+th, td { white-space:normal; }
+th,td { border:1px solid var(--rule); padding:.42rem .6rem; text-align:left; vertical-align:top; }
+th { background:rgba(128,128,128,.16); font-weight:700;
+     border-bottom:2px solid var(--fg);
+     font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+table tr:first-child th, table tr:first-child td { border-bottom:1px solid var(--fg); }
+ul,ol { padding-left:1.4rem; } li { margin:.3rem 0; }
+.float-list { list-style:none; padding-left:0; }
+.float-list li { margin:.12rem 0; }
+.memrow { overflow-x:auto; text-align:center; margin:1.1rem 0 .2rem; }
+.memrow table.mem { display:inline-table; border-collapse:collapse;
+  border:none; margin:0; width:auto; }
+.memrow td.cell { border:1px solid var(--fg); padding:.3rem .5rem;
+  font-family:"Doc Mono","D2Coding",ui-monospace,monospace; font-size:.9rem;
+  text-align:center; background:none; }
+.memrow td.cell.hi { border-width:2px; }
+.memrow td.addr { border:none; padding:.15rem .5rem 0; text-align:center;
+  font-family:"Doc Mono","D2Coding",ui-monospace,monospace; font-size:.82rem;
+  color:var(--muted); }
+.demo { border:1px solid var(--fg); margin:1.15rem 0; }
+.demo > .demo-head { margin:0; padding:.5rem .9rem; text-indent:0;
+  border-bottom:1px solid var(--fg); font-weight:700; font-size:.92rem; }
+.demo-src > .demo-head { font-family:"Doc Mono","D2Coding",ui-monospace,monospace; }
+.demo-in > .demo-head, .demo-out > .demo-head {
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.demo > .demo-body { padding:0; }
+.demo > .demo-body pre { border:none; border-radius:0; margin:0;
+  padding:.6rem .9rem; }
+.dev { margin:1.15rem 0; padding:0; background:none; border:none; border-radius:0; }
+.dev > .dev-label { border-left:4px solid var(--fg);
+  padding:.1rem .8rem .25rem .8rem; margin:0 0 .34rem; }
+.dev > .dev-body { border-left:2px solid var(--box-rule);
+  padding:.35rem .8rem .35rem .8rem; margin:0; }
+.dev > .dev-body > *:first-child { margin-top:0; }
+.dev > .dev-body > *:last-child { margin-bottom:0; }
+.float-caption { text-align:center; font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif;
+  font-size:.92rem; color:var(--muted); margin:.35rem 0 1.2rem; }
+figure { margin:1.2rem 0; }
+figure.tbl table { margin-bottom:.2rem; }
+figure.tbl { text-align:center; }
+.dev > p:first-child { margin-top:0; } .dev > p:last-child { margin-bottom:0; }
+.dev-label { font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+             font-size:.92rem; color:var(--muted); margin-bottom:.4rem; }
+.dev.open { border:none; border-radius:0; background:none;
+  padding:0; margin:.75rem 0; }
+.dev.open > .dev-label { margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem;
+  text-indent:0; border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.98rem; color:var(--fg); text-transform:none; letter-spacing:0; }
+.dev.open > .open-body { margin:0; padding:.35rem .8rem;
+  border-left:2px solid var(--box-rule); }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open > .open-body > * { margin:.4rem 0; }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open .open-body > ol.qlist { margin:0; padding-left:1.35rem; }
+.dev.open ol.qlist li { margin:.18rem 0; padding-left:.15rem; }
+.dev.open ol.qlist li::marker { color:var(--muted); font-weight:700; }
+.dev.open .qa-a { border:none; border-left:2px solid var(--box-rule);
+  padding:.06rem 0 .06rem .7rem; margin:.32rem 0 0; }
+.prereq .dev-label, .deepqa .dev-label, .why .dev-label,
+.organizer .dev-label, .questions .dev-label {
+  text-transform:none; letter-spacing:0; font-size:1.12rem; font-weight:700;
+  color:var(--fg); margin-bottom:.45rem; }
+.deepqa .qa-a { border-left:2px solid var(--muted); padding-left:.75rem; }
+.qa-box { border:none; margin:1.15rem 0; }
+.qa-box .dev { margin:0; border:none; border-radius:0; padding:0; background:none; }
+.qa-box .qa-q { border-left:4px solid var(--fg);
+  padding:.1rem .8rem .25rem .8rem; margin:0; }
+.qa-box .qa-a { border:none; border-left:2px solid var(--box-rule);
+  padding:.35rem .8rem; margin:.34rem 0 0; }
+.qa-box .qa-q > p, .qa-box .qa-a > p { margin:0; }
+.dev.recap { border:none; background:none; padding:0; margin:1.15rem 0; }
+.dev.recap > .dev-label { margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem;
+  text-indent:0; border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.95rem; color:var(--fg); }
+.dev.recap > .dev-body > p, .dev.recap > .dev-body > div:not(.demo),
+.dev.recap > .dev-body > figure { margin:.3rem 0; padding:0; }
+.dev > .dev-body > .demo { margin:.7rem 0; }
+.deepqa .qa-a { border-left:2px solid var(--muted); padding-left:.75rem; }
+.qa-q .dev-label, .qa-a .dev-label, .deepqa .qa-a .dev-label {
+  display:inline; margin-bottom:0; }
+.qa-q .dev-label + p, .qa-a .dev-label + p { display:inline; }
+.qa-q .dev-label, .qa-q .dev-label + p {
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  color:var(--fg); font-size:1rem; }
+.qa-a .dev-label { color:var(--muted); }
+.qa-a .dev-label + p { font-family:inherit; font-weight:400; }
+span.dev-label { display:inline; font-size:1rem; margin:0; }
+.dev.misconception, .dev.realcase, .dev.antipattern, .dev.mathbox,
+.dev.platform, .dev.recap {
+  border:none; border-radius:0; background:none; padding:0; margin:1.15rem 0; }
+.dev.misconception > .dev-label, .dev.realcase > .dev-label,
+.dev.antipattern > .dev-label, .dev.mathbox > .dev-label,
+.dev.platform > .dev-label, .dev.recap > .dev-label {
+  margin:0 0 .34rem; padding:.1rem .8rem .25rem .8rem; text-indent:0;
+  border-left:4px solid var(--fg);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-weight:700;
+  font-size:.95rem; color:var(--fg); }
+.dev > .dev-body > p, .dev > .dev-body > div:not(.demo),
+.dev > .dev-body > figure, .dev > .open-body > p {
+  margin:.35rem 0; padding:0; }
+.bar .menu-btn { flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center;
+  min-width:38px; min-height:38px; padding:0; font:inherit; font-size:1.25rem; line-height:1;
+  color:var(--fg); background:none; border:0; cursor:pointer; text-decoration:none; }
+.bar .back, .bar .bar-nav .nb { flex:0 0 auto; display:inline-flex; align-items:center; gap:.3em;
+  min-height:32px; padding:0 .65rem; border:1px solid var(--line); background:var(--bg);
+  color:var(--fg); font-weight:600; white-space:nowrap; text-decoration:none; }
+.bar .menu-btn[aria-expanded="true"] { background:var(--bg3); }
+.bar .place { flex:1 1 auto; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+  padding:0 .35rem; }
+.bar .place strong a { color:var(--honey-text); }
+.bar .place .cur { color:var(--fg); }
+.bar .bar-nav { flex:0 0 auto; display:flex; gap:.3rem; align-items:center; white-space:nowrap; }
+.bar .bar-nav .off { color:var(--muted); border-color:var(--line); opacity:.45; }
+.bar .back:hover, .bar .menu-btn:hover, .bar .bar-nav a.nb:hover, .bar .place a:hover { background:var(--bg3); }
+.dev p, .dev div, .dev ul, .dev ol, .qa-box p, .qa-box div {
+  margin-top:.4rem; margin-bottom:.4rem; }
+.dev > *:first-child, .qa-box .dev > *:first-child { margin-top:0; }
+.dev > *:last-child, .qa-box .dev > *:last-child { margin-bottom:0; }
+.dev ul, .dev ol { padding-left:1.3rem; }
+.dev li { margin:.15rem 0; }
+.dev.antipattern > .dev-label { border-left-style:solid; }
+.dev.mathbox { font-size:.95rem; }
+.note { border:1px solid var(--rule); background:none; padding:.65rem .9rem;
+        margin:0 0 1.6rem; font-size:.9rem; }
+.cover { text-align:center; margin:1.4rem 0 2rem; padding-bottom:1.2rem; }
+.cover h1 { font-size:clamp(1.9rem,5vw,2.9rem); margin:0; letter-spacing:.01em;
+            padding-bottom:0; border-bottom:none; }
+.cover p { margin:.45rem 0; }
+.cover-sub { font-size:clamp(1rem,2.2vw,1.2rem); color:var(--fg); }
+.badge { display:inline-block; margin-top:.5rem; padding:.16rem .6rem;
+         border:1px solid var(--fg); font-size:.8rem; font-weight:700;
+         font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.cover-meta { color:var(--muted); font-size:.9rem;
+              font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.cover-author { margin-top:1.1rem; font-size:1.05rem; }
+.cover-links { font-size:.87rem; }
+.cover-links a { margin:0 .6rem; }
+.cover-blurb { max-width:44rem; margin:1.7rem auto 0; font-size:.95rem; color:var(--muted); }
+.cover-blurb p { margin:.5rem 0; }
+.metalist { display:grid; grid-template-columns:max-content 1fr; gap:.35rem 1.2rem;
+  margin:.6rem 0 1rem; }
+.metalist dt { color:var(--muted); font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif;
+  font-size:.92rem; }
+.metalist dd { margin:0; }
+.colophon-meta { display:grid; grid-template-columns:max-content 1fr; gap:.35rem 1.2rem;
+                 margin:1.2rem 0 1.8rem; font-size:.93rem; }
+.colophon-meta dt { color:var(--muted);
+                    font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-size:.88rem; }
+.colophon-meta dd { margin:0; }
+.colophon { font-size:.93rem; }
+.colophon > div { margin:.9rem 0; padding-left:.9rem; border-left:1px solid var(--rule); }
+figure.fig { margin:1.6rem 0; text-align:center; }
+figure.fig img { max-width:100%; height:auto; }
+figure.fig figcaption { margin-top:.5rem; font-size:.92rem; color:var(--muted); }
+@media (prefers-color-scheme: dark) { figure.fig img { filter:invert(1) hue-rotate(180deg); } }
+:root[data-theme="dark"] figure.fig img { filter:invert(1) hue-rotate(180deg); }
+:root[data-theme="light"] figure.fig img { filter:none; }
+.toc { columns:24rem; column-gap:2.4rem; }
+.toc-part { break-inside:avoid; margin:1.1rem 0 .3rem; font-size:.95rem; letter-spacing:.02em;
+            font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.toc > .toc-part:first-child, .toc > .toc-keep:first-child > .toc-part, .toc-full > .toc-part:first-child { margin-top:0; }
+.toc-front { margin-bottom:.4rem; }
+.toc-group { padding-left:.85rem; }
+.toc-keep, .toc a { break-inside:avoid; }
+.toc a { display:block; padding:.28rem 0; text-decoration:none; }
+.toc a:hover { text-decoration:underline; }
+.nav { display:flex; gap:1rem; align-items:center; margin-top:3rem; padding-top:1rem;
+       border-top:1px solid var(--rule); font-size:.9rem;
+       font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; }
+.nav .sp { flex:1 1 auto; }
+code.style-name { font-family:"Doc Mono","D2Coding",ui-monospace,monospace;
+  font-size:.72em; color:var(--muted); background:var(--rule);
+  padding:.05em .35em; border-radius:3px; white-space:nowrap;
+  font-weight:400; letter-spacing:0; }
+.dev.open > .dev-label { padding-top:.42rem; padding-bottom:.42rem; }
+.dev.open > .open-body { padding-top:.4rem; padding-bottom:.4rem; }
+.dev.open > .open-body > p { margin:.6rem 0; }
+.dev > .dev-body { padding-top:.5rem; padding-bottom:.5rem; }
+.dev > .dev-body > p, .dev > .dev-body > div:not(.demo),
+.dev > .dev-body > figure { margin:.55rem 0; }
+main { line-height:1.85; }
+p { margin:1.15rem 0; }
+h2 { margin-top:2.4rem; }
+h3 { margin-top:2rem; }
+li { margin:.3rem 0; }
+h1, h2, h3, h4 { border-bottom-color:var(--box-rule) !important; }
+.toc { line-height:1.45; }
+.toc a { padding:.16rem 0; }
+.toc-part { margin:.85rem 0 .2rem; }
+.metalist { line-height:1.45; gap:.2rem 1.2rem; }
+.metalist dt, .metalist dd { margin:0; }
+.demo { border-color:var(--box-rule); }
+.demo > .demo-head { border-bottom-color:var(--box-rule); }
+.dev > .dev-label,
+.dev.open > .dev-label,
+.qa-box .qa-q,
+.dev.misconception > .dev-label, .dev.realcase > .dev-label,
+.dev.antipattern > .dev-label, .dev.mathbox > .dev-label,
+.dev.platform > .dev-label, .dev.recap > .dev-label {
+  border-left-color:var(--box-rule); }
+.dev > .dev-body,
+.dev > .open-body,
+.dev.open .qa-a,
+.qa-box .qa-a,
+.deepqa .qa-a { border-left-color:var(--box-rule); }
+.dev, .dev *, .qa-box, .qa-box *, .demo, .demo *,
+h1, h2, h3, h4, .colophon > div {
+  border-color:var(--box-rule); }
+.tbl table, .tbl th, .tbl td { border-color:initial; }
+.dev.open > .open-body,
+.dev.open > .qa-a,
+.dev.open .qa-a,
+.dev.deepqa .qa-a,
+.qa-box > .qa-a,
+.qa-box > .qa-q { border-left-color:var(--box-rule); }
+.bar .bar-toc { font-size:1.15em; line-height:1; text-decoration:none; }
+.dev, .dev-body, .open-body, .qa-box, .qa-q, .qa-a, .dev-label,
+.toc-full, .toc-full .tf-secs { line-height:inherit; font-size:1rem; }
+.dev > .dev-body > p, .dev > .open-body > p,
+.qa-box .qa-q > p, .qa-box .qa-a > p { margin:1.15rem 0; }
+.dev > .dev-body > *:first-child, .dev > .open-body > *:first-child,
+.qa-box .qa-q > p:first-child, .qa-box .qa-a > p:first-child { margin-top:0; }
+.dev > .dev-body > *:last-child, .dev > .open-body > *:last-child,
+.qa-box .qa-q > p:last-child, .qa-box .qa-a > p:last-child { margin-bottom:0; }
+.dev > .dev-label, .dev.open > .dev-label { font-size:.98rem; line-height:1.4; }
+h1,h2,h3,h4 { padding-bottom:.34rem; }
+h1 { margin:.2rem 0 1.3rem; }
+h2 { padding-bottom:.42rem; margin-bottom:1.15rem; }
+h3 { padding-bottom:.36rem; margin-bottom:.95rem; }
+.dev.open > .open-body > * { margin:.3rem 0; }
+.dev.open > .open-body > p { margin:.5rem 0; }
+.dev.open > .open-body > div { margin:.15rem 0; }
+.dev.open ul, .dev.open ol { margin:.3rem 0; }
+.dev.open li, .dev.open ol.qlist li { margin:0; }
+.dev.open > .open-body > *:first-child { margin-top:0; }
+.dev.open > .open-body > *:last-child { margin-bottom:0; }
+.dev.open .qa-a > p { margin:.35rem 0; }
+.dev, .dev *, .qa-box, .qa-box *, .demo, .demo *,
+h1, h2, h3, h4, .colophon > div { border-color:var(--box-rule); }
+.tbl table, .tbl th, .tbl td { border-color:initial; }
+a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visible {
+  outline:2px solid var(--accent2); outline-offset:2px; }
+:target, h1, h2, h3, h4, [id] { scroll-margin-top:4.2rem; }
+.skip { position:absolute; left:-9999px; top:0; z-index:30;
+        background:var(--bg); color:var(--fg); border:1px solid var(--fg);
+        padding:.5rem .8rem; font-size:.9rem; text-decoration:none; }
+.skip:focus { left:.5rem; top:.5rem; }
+.here-panel { position:fixed; top:46px; left:clamp(.2rem,1vw,1rem); z-index:19;
+  width:min(32rem, calc(100vw - .4rem)); max-height:calc(100vh - 54px); overflow:auto;
+  padding:.7rem .9rem .9rem; border:1px solid var(--line); --k:var(--line-strong);
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; font-size:.9rem; line-height:1.4;
+  background:
+    linear-gradient(var(--k),var(--k)) left top / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) left top / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) right top / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) right top / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) left bottom / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) left bottom / 3px 8px no-repeat,
+    linear-gradient(var(--k),var(--k)) right bottom / 8px 3px no-repeat,
+    linear-gradient(var(--k),var(--k)) right bottom / 3px 8px no-repeat,
+    color-mix(in srgb, var(--bg) 97%, transparent); }
+.here-panel .tools { display:flex; flex-wrap:wrap; gap:.3rem .4rem; align-items:center;
+  margin-bottom:.6rem; }
+.tool, .segb { font:inherit; font-size:.88rem; color:var(--fg); background:none;
+  border:1px solid var(--line-strong); padding:0 .6rem; min-height:30px;
+  display:inline-flex; align-items:center; text-decoration:none; cursor:pointer; white-space:nowrap; }
+.tool:hover, .segb:hover, .nav a:hover, .here-panel .here-body a:hover { background:var(--bg3); }
+.segb[aria-pressed="true"] { background:var(--select); border-color:var(--accent); font-weight:700; }
+.tool, .segb, .bar a, .bar button, .nav a, .here-panel a { transition:background-color .08s; }
+@media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+main a { text-decoration:underline; text-decoration-color:var(--box-rule);
+  text-underline-offset:2px; }
+main a:hover { background:var(--box-bg); text-decoration-color:var(--link); }
+main .toc a, main .toc-full a, main .here-body a { text-decoration:none; }
+main .toc a:hover, main .toc-full a:hover { background:var(--box-bg); text-decoration:underline; }
+.setbox { margin:0 0 .6rem; }
+.setrow { display:flex; flex-wrap:wrap; gap:.4rem .5rem; align-items:center; margin:.35rem 0; }
+.setlbl { min-width:4.2rem; font-size:.82rem; font-weight:700; }
+.seg { display:inline-flex; flex-wrap:wrap; gap:.25rem; }
+.col { display:inline-flex; align-items:center; gap:.3rem; }
+.col input[type=color] { width:2rem; height:1.4rem; padding:0; border:1px solid var(--line-strong);
+  background:none; cursor:pointer; }
+.setnote { margin:.5rem 0 0; font-size:.82rem; }
+.here-panel .ver { font-size:.82rem; color:var(--muted); padding:.2rem .45rem .2rem 0;
+  font-family:"Doc Sans","Noto Sans CJK KR",system-ui,sans-serif; white-space:nowrap; }
+.demo pre, .demo pre code {
+  white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; }
+.demo > .demo-body { overflow-x:visible; }
+.plink {
+  margin-left: .4em; font-weight: 400; text-decoration: none;
+  color: var(--muted, #888); opacity: 0;
+}
+h3:hover > .plink, h4:hover > .plink,
+h3 > .plink:focus, h4 > .plink:focus { opacity: 1; }
+@media (hover: none) { .plink { opacity: .45; } }
+.searchbox { margin:.6em 0 0; }
+.searchbox input[type=search] {
+  width: 100%; padding: .45em .6em; font: inherit;
+  border: 1px solid var(--line-strong);
+  background: var(--bg); color: var(--fg);
+}
+.search-hint { color: var(--muted, #777); font-size: .85em; margin:.3em 0 0; }
+.search-results { list-style: none; padding: 0; margin: .5em 0 0; }
+.search-results li { margin: .15em 0; }
+.search-results .where { color: var(--muted, #777); font-size: .85em; margin-left: .4em; }
+@media (max-width: 900px), (orientation: portrait) {
+  :root:not([data-layout="desktop"]) .bar .place .cur { display:none; }
+  :root:not([data-layout="desktop"]) .bar .back,
+  :root:not([data-layout="desktop"]) .bar .bar-nav .nb { min-height:40px; padding:0 .5rem; }
+}
+@media (max-width: 480px) {
+  :root:not([data-layout="desktop"]) .bar .bar-nav .prev .lbl,
+  :root:not([data-layout="desktop"]) .bar .bar-nav .next .lbl { display:none; }
+  :root:not([data-layout="desktop"]) .bar .bar-nav .nb { min-width:44px; justify-content:center; }
+  :root:not([data-layout="desktop"]) .bar { gap:.2rem; }
+}
+:root[data-layout="mobile"] .bar .place .cur { display:none; }
+:root[data-layout="mobile"] .bar .back, :root[data-layout="mobile"] .bar .bar-nav .nb { min-height:40px; padding:0 .5rem; }
+:root[data-layout="mobile"] main .wrap { max-width:34rem; }
+@media (pointer: coarse), (max-width: 900px) {
+  .bar .menu-btn { min-width:44px; min-height:44px; }
+  .tool, .segb { min-height:38px; }
+}
+@media print { .bar, .here-panel { display:none; } }
+
+body { font-family:Georgia,serif; }
+h1,h2,h3,h4,.bar,.dev-label,.toc-part,.cover-meta,.badge,
+.colophon-meta dt { font-family:system-ui,sans-serif; }
+pre,code,kbd { font-family:ui-monospace,Consolas,monospace; }
+p code, li code, td code { overflow-wrap: anywhere; }
+</style>
+<script>(function(){try{var L=localStorage,o='doc-read';if(o&&o!=='doc-read'&&L.getItem(o)!==null&&L.getItem('doc-read')===null){var v=JSON.parse(L.getItem(o)||'{}');delete v.width;L.setItem('doc-read',JSON.stringify(v));L.removeItem(o);}var s=JSON.parse(L.getItem('doc-read')||'{}');var r=document.documentElement;if(s.theme&&s.theme!=='auto')r.setAttribute('data-theme',s.theme);if(s.fg)r.style.setProperty('--fg',s.fg);if(s.bg)r.style.setProperty('--bg',s.bg);if(s.link)r.style.setProperty('--link',s.link);if(s.width==='fit')r.setAttribute('data-measure','fit');if(s.layout==='desktop'||s.layout==='mobile')r.setAttribute('data-layout',s.layout);if(s.layout==='desktop'){var m=document.querySelector('meta[name=viewport]');if(m)m.setAttribute('content','width=1100');}}catch(e){}})();</script></head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="bar"><button class="menu-btn" id="set-open" type="button" aria-expanded="false" aria-controls="here-panel" aria-label="Menu" title="Menu">☰</button><a class="back" href="index.html" title="Back">← <span class="lbl">Back</span></a><span class="place"><strong><a href="index.html">Rubraview Manual</a></strong><span class="cur"> › ch. 11</span></span><span class="bar-nav"><a class="nb prev" href="rubraview-the-title-bar-and-the-floating-icon-group.html">‹ <span class="lbl">Prev</span></a><a class="nb toc" href="index.html"><span class="lbl">TOC</span></a><a class="nb next" href="rubraview-what-is-not-there-yet.html"><span class="lbl">Next</span> ›</a></span></div><div id="here-panel" class="here-panel" hidden><div class="setbox" id="setbox"><div class="setrow"><span class="setlbl">Language</span><span class="seg"><a class="segb" href="../ko/">한국어</a></span></div><div class="setrow"><span class="setlbl">Text width</span><span class="seg" id="s-width"><button type="button" class="segb" data-width="960">960</button><button type="button" class="segb" data-width="fit">Fit the window</button></span></div><div class="setrow"><span class="setlbl">Layout</span><span class="seg" id="s-layout"><button type="button" class="segb" data-layout="auto">Auto</button><button type="button" class="segb" data-layout="desktop">PC</button><button type="button" class="segb" data-layout="mobile">Mobile</button></span></div><div class="setrow"><span class="setlbl">Theme</span><span class="seg"><button type="button" class="segb" data-theme="auto">System</button><button type="button" class="segb" data-theme="light">Light</button><button type="button" class="segb" data-theme="dark">Dark</button></span></div><div class="setrow"><span class="setlbl">Colours</span><label class="col"><span>Text</span><input type="color" id="s-fg"></label><label class="col"><span>Background</span><input type="color" id="s-bg"></label><label class="col"><span>Link</span><input type="color" id="s-link"></label></div><p class="setnote">Settings are kept in this browser only.</p></div><div class="tools"><span class="ver">v1.71.0</span><a class="tool" href="toc.html">▤ Detailed contents</a><a class="tool" href="https://github.com/rubidus-api/rubraview" title="rubraview on GitHub">Git</a><a class="tool" href="https://rubidus-api.github.io/" title="rubidus-api.github.io - every published project">⌂ All projects</a><a class="tool" href="https://github.com/rubidus-api" title="github.com/rubidus-api - every repository">≡ All repos</a></div></div>
+<main id="content"><div class="wrap">
+<h2>11 Settings</h2><p>What can be pressed is blue and underlined, like a link: the pages on the left, the actions (Register, Import, …), the buttons at the top, a switch, a choice, a slider, an extension's boxes, and the box of a folder or a font. The buttons (<strong>Revert</strong>, <strong>Reset: all</strong>, <strong>Reset: this page</strong>, <strong>Reset: this setting</strong>, <strong>Close</strong>) are under the page's name; the last row says what the last change did. A long explanation is wrapped to the window.</p><p>A choice opens a list of its words where it is: click one (or the arrow keys and <code>Enter</code>; <code>Esc</code> leaves it). A slider's number is typed: click the number after its bar, or press <code>Enter</code> on it, and the box under it takes the number (<strong>OK</strong>, <strong>Cancel</strong>; a folder's box has <strong>Browse…</strong> too). The left and right arrows still step either.</p><p>Rest the pointer on a setting's name and a fuller explanation comes up for the harder ones. <strong>Reset: all</strong> puts every setting back to its default, <strong>Reset: this page</strong> only the page you are on, <strong>Reset: this setting</strong> only the one with the focus; <strong>Revert</strong> undoes any of them. An information line too long for the window is wrapped under itself.</p><p><strong>Fonts.</strong> <strong>General › UI font</strong> is the face of every word the program writes — menus, tiles, lists, panels, messages (empty is Segoe UI); the text viewer's <strong>Font</strong> and <strong>Subtitle font</strong> are their own. A click on one opens the font picker: type to find a family (the first whose name begins with what you typed is chosen), <code>Up</code> / <code>Down</code> to move, a click to choose. Right of each name a short sample — <code>Iil1 aoO0</code> and a word of the language in use — is drawn in that family once its row has been in sight a moment. Under the list: the weight (<code>&lt;</code> <code>></code>, or <code>Left</code> / <code>Right</code>), <strong>Italic</strong> (<code>Ctrl+I</code>; <code>Ctrl+B</code> for bold), a large preview, <strong>Default</strong> (the program's own font), <strong>OK</strong> (<code>Enter</code>, or a double click) and <strong>Cancel</strong> (<code>Esc</code>). A setting keeps the font as <code>Family, Weight, Italic</code>, the weight and italic only when they are not the plain ones. Under it each place may have a face and a size of its own: the title bar's name, the right-click lists, file names and messages, the lists, the buttons and the settings window (with its line spacing); an empty face is the UI font. The settings window is best in a face whose letters are all one width, so its columns stay lined up; it has a scroll bar when the page is longer than the window.</p><p><strong>Scroll bars.</strong> A list longer than its window — the playlist, the files window, recent files, favourites, the subtitle window, the settings page, the font list, a list of choices, the open-file screen and the information window — has a bar at its right edge. Drag its thumb and the list follows; press the track above or below it and the list moves a screenful that way, again and again while held, until the thumb reaches the pointer. The two buttons together at the bar's foot, ▲ over ▼, move it a row (a row of tiles on the open-file screen), again while held. Edit's panel has one to each of its columns, and its list of edits one; so does every other panel taller than the window (Export, Print, Batch, Classify), and a text file's page, where the bar also says where in the file you are.</p><p><code>Ctrl+,</code> opens the settings. A click on a choice's word goes to the next one; the <code>&lt;</code> before it goes back. On <strong>Keys</strong>, resting the pointer on a row says what its action does. Every setting there now does what it says; most take effect at once, a few the next time something is opened (the archive filename code page, the memory cap). Some worth knowing:</p><ul><li><strong>General › Language</strong> — the language the viewer speaks: <code>Auto</code> (as it comes) follows Windows' display language, or choose English, 한국어, 日本語, 简体中文, 繁體中文 or فارسی; each is named in its own words so it can be found whatever is on screen. The change is at once. A language is a text file, <code>lang\&lt;code>.txt</code> beside <code>rubraview.exe</code> (the zip, the installer and the Store package carry them; <code>rubraview.exe</code> on its own is English). A file of the same name in the settings folder's <code>lang</code> folder is read first, so a translation can be put right there. <strong>Import language packs…</strong> under it copies chosen packs (<code>ko.txt</code> and the like) to <code>lang</code> beside the program, or, where that folder takes no files (the Store's copy, Program Files), to the settings folder's. Each line is <code>"English" = "translation"</code>; a line whose <code>%</code> placeholders differ from the English is left out. Persian is shown in its letters, but the windows are still laid out left to right.</li><li><strong>General › On startup</strong> — started with no file, the viewer shows nothing (<code>blank</code>), reopens what you read last (<code>last_file</code>), opens the picker in its folder (<code>last_folder</code>, the default), or opens the picker where you left it (<code>file_screen</code>; the PC page the first time). <strong>Frameless window</strong> off gives the window Windows' own title bar and borders.</li><li><strong>Viewer</strong> — the fit a new session starts with, the layout (the one <code>B</code> changes), the gap between two pages, how much one zoom step is, and whether a narrow window shows one page at a time.</li><li><strong>Viewer</strong> also has <strong>Turning a page</strong> — a cut, a fade (as it comes), a slide, a zoom, or a dissolve (the new page laid over the old one, only its opacity rising, so nothing dims in between) — and <strong>Enlarge by whole steps only</strong>: a small drawing is then shown at twice, three times … its size, never in between, so every pixel of it is as wide as the next.</li><li><strong>Files</strong> — <strong>Sort by</strong> orders a folder (by name as text, as Explorer does, by date changed or made, by size, or <code>random</code>: another order each time). <strong>Include subfolders</strong> reads the folders under a folder into the same sequence, folder by folder. <strong>Show</strong> lists everything, or pictures, films or music only; <strong>Only names like</strong> takes patterns such as <code>*.png;IMG_*</code> and lists only those. The file you opened is listed whatever these say. Changing any of them lists the open folder again.</li><li><strong>Files</strong> — <strong>Remember the page</strong> off keeps no reading history; <strong>Offer to resume</strong> off opens where you stopped without asking. <strong>Keep the list</strong> off writes nothing more to the recent files. Under <strong>Folders that are not written down</strong> is a list as long as you like: a file in a folder named there, or in any folder under it, is written neither to the recent list nor to the reading history (and leaves the list if it was on it). The list ends in a box for typing a folder: click it, or press <code>Enter</code> on it, then type, paste or (<code>Ctrl+O</code>) browse one, and <code>Enter</code> adds it. <code>Enter</code> on a folder in the list puts it in the same box to change (the row says it is being changed); <code>Esc</code> leaves it as it was. <code>Delete</code>, or a click on the <strong>X</strong> at the end of its row, takes a folder off. <strong>Folders shown without thumbnails</strong> is a list of the same kind: a folder named there, and every folder under it, is shown from the folder above as a plain tile with its name, and no picture of what is in it is made. Inside it, its files show their own thumbnails as anywhere else.</li><li><strong>Display</strong> — the opacity of the Floating Icon Group, the Toolbar, the title bar and the thumbnail strip; the Toolbar's buttons a row and their size; the size of the Toolbar's buttons and anchors (48, 64 or 96); the size of file names and messages (the wheel over the Toolbar's bar sets it too); the colour that marks the choice in use, and whether a picture's own colour profile is used.</li><li><strong>Audio</strong> — <strong>Gapless playback</strong> runs one song into the next with no silence between; <strong>Crossfade</strong> (0 to 5 seconds) fades one into the next instead; <strong>Audio latency</strong> is how much sound is kept ready (20 to 100 ms).</li><li><strong>Video</strong> — <strong>GPU decoding</strong> lets the graphics card decode a film (<code>on</code>, as it comes, falls back to the processor when the card cannot; <code>always</code> insists on the card; <code>off</code> never uses it). It applies to both decoders: Windows' (Media Foundation) and, with Decoder set to <code>ffmpeg</code>, FFmpeg's, which then decodes through D3D11VA and has the card turn the pictures into colour. An HDR film (PQ or HLG) goes to the card too while <strong>HDR tone mapping</strong> is on and the card gives it as 10-bit 4:2:0 (P010): the tone mapping reads the card's picture there. With tone mapping off, or another HDR format, FFmpeg decodes it on the processor. On the processor FFmpeg uses a thread a core. The information window's <strong>Display</strong> says which it is and, on the processor, why.</li><li><strong>Video</strong> › <strong>HDR tone mapping</strong> (<code>bt2390</code>, the default, or <code>off</code>) brings an HDR film (HDR10 or HLG) to an ordinary screen: on the graphics card, its brightest parts are folded under the screen's white (BT.2390, from the peak its metadata gives, 1000 nits when it gives none; the white stands for 203 nits) and its BT.2020 colours are brought into sRGB, so it no longer looks grey and washed out. It needs FFmpeg: an HDR film that Windows' decoder opens and names as HDR is handed to FFmpeg. A VP9 or AV1 film Windows names nothing for (VP9 in MP4) is looked at by FFmpeg too, and handed over when FFmpeg finds it HDR.</li><li><strong>Video</strong> › <strong>HDR output</strong> (<code>auto</code>, the default, <code>off</code> or <code>always</code>): on a screen with Windows' HDR on, an HDR film that is tone mapped goes out as HDR — its highlights up to the screen's own peak, its colours wider than sRGB — while the rest of the window stays at Windows' SDR brightness ("SDR content brightness"), as other windows do. Moving the window to another screen, or switching Windows' HDR, opens the film again for that screen. <code>always</code> does it even on an ordinary screen (for testing). The information window's <strong>Presented</strong> then says "scRGB FP16", and <strong>HDR</strong> "sent to the screen as HDR"; otherwise <strong>HDR output</strong> says why not. A frame taken out of such a film is clipped at SDR white.</li><li><strong>Video</strong> › <strong>Match a film to the screen</strong> (on): a film whose frames nearly fit the screen's refresh — 29.97 or 59.94 on 60 Hz, 23.976 on 24, 120 or 144 Hz — plays up to 1 % faster or slower, the sound with it, so every frame stays on screen as long as the next, as mpv's display-resample does; 24 frames on 60 Hz stay as they are (three refreshes, then two). The information window's Live rows say <strong>Matched to the screen</strong> and by how much, or that it is played as it is.</li><li><strong>Video</strong> › <strong>Blend frames</strong> (off): a film whose frames do not fit the refresh — 24 on 60 Hz — moves evenly instead of three refreshes, then two: a frame that starts within a refresh is shown at once, mixed with the one before it by how much of that refresh is still the earlier frame's, as mpv's interpolation does. Not with HDR output.</li><li><strong>Video</strong> › <strong>Film scaling filter</strong> (bilinear): how a film is drawn when the window shows it larger or smaller than it is. <strong>bilinear</strong> draws each frame in one light pass, as players do; <strong>bicubic</strong> is the pictures' filter, finer on a film made smaller but several times the work every frame (without a graphics card, most of the processor); <strong>nearest</strong> keeps its pixels square. Pictures keep <strong>Viewer</strong> › <strong>Scaling filter</strong>.</li><li><strong>Video</strong> › <strong>Arrows seek to keyframes</strong> (off): <code>Left</code> and <code>Right</code> (and the long seeks) land on a keyframe at once, as other players do: forward the one at or after the place, back the one before. Off, a seek goes to the exact frame and shows the keyframe it starts from first, so something new is on screen at once even when the exact frame takes a moment to decode. The seek bar, frame steps and the repeat are always exact.</li><li><strong>Video</strong> also has the subtitle's <strong>font</strong> (type a family's name, such as <code>Malgun Gothic</code>) and <strong>colour</strong>, and <strong>Preferred sound</strong> and <strong>Preferred subtitles</strong>: a language as films name it (<code>kor</code>, <code>eng</code>, <code>jpn</code>), chosen when a film has it.</li><li><p><strong>External</strong> — first, the folder Rubraview runs from, with <strong>Open its folder</strong> and <strong>Copy the path</strong>. Then what Rubraview can use but does not ship, each in a section of its own: a <strong>Get it</strong> link that opens its makers' download page in the browser, a note of which file to take, and the place you put it, with <strong>Open the folder</strong> under it (FFmpeg's: the one in use; the plug-ins' is made if it is not there yet). Nothing is copied anywhere; each tool's licence is its own.</p><ul><li><strong>FFmpeg</strong> — FFmpeg 9.0's <em>shared</em> build (BtbN's <code>ffmpeg-n9.0-latest-win64-lgpl-shared-9.0.zip</code>; the LGPL build is enough). <strong>FFmpeg folder</strong> names its <code>bin</code> folder, which must hold all five DLLs. Empty, or when that folder does not hold them: beside <code>rubraview.exe</code>, then the settings folder's <code>ffmpeg</code>, where versions before 1.33.0 imported a copy. The line above says which was found. <strong>In a process of its own</strong> (on as it comes) runs FFmpeg apart from Rubraview: a film, a song or a station each in a second <code>rubraview.exe</code>, the pictures and filters in another, all of them ending with the viewer. A damaged file that breaks FFmpeg ends only that process; a film then goes on with Windows' decoder from where it was, and the viewer says so ("FFmpeg stopped on this file: it was opened with Windows' decoder"). Off, FFmpeg is loaded into Rubraview itself, as before 1.39.31. The process of a film that ends waits half a minute for the next film or song, so a playlist does not start one for every track.</li><li><strong>Rubraview plug-ins</strong> — see "Plug-ins: filters from outside".</li></ul></li><li><strong>Viewer › Behind and between pages</strong> — dark, black, grey or white.</li><li><strong>General › Open with Windows' own dialog</strong> — <code>Ctrl+O</code> then opens Windows' dialog, not the picker.</li><li><strong>Cache</strong> has <strong>In use now</strong> (pages and megabytes of the cap), <strong>Clear the picker's thumbnails</strong>, <strong>Forget every reading place</strong>, and <strong>A picture's details when it is written again</strong> (see Export). <strong>The program's memory</strong> shows what the session keeps (and the most it kept), what the song playing carries, the windows open, what is read for a moment and all it holds; <strong>Restart Rubraview where it is</strong> writes the settings and starts it again on the file or archive on screen, a book on its page. When its memory is nearly used up, Rubraview offers that restart once (<code>Y</code> restarts, <code>N</code> carries on).</li><li><strong>Cache</strong> — how much memory pages may take (up to 16 GB) and how many are read ahead and kept behind (up to 99 each; as many as the memory holds, the nearest first); <strong>Always strip metadata on export</strong> starts Export with that box ticked.</li><li><strong>Cache</strong> › <strong>Read into memory, up to</strong> (2048 MB): a film is read into memory as it plays, its start first and then on to the end, so seeking and playing never wait for the disk or the network. It never takes so much that less than a fifth of the computer's memory stays free, and always takes at least 64 MB; a film larger than that keeps the part around where it plays. The memory is given back when the film closes. 0 MB: none. Once a film has played steadily for a few seconds, the next film in the folder is opened and its start read, so moving on to it shows it at once. The information window's Live rows say <strong>Film in memory</strong>.</li><li><strong>Keys › Use keymap.ini</strong> off uses the built-in keys whatever the file says.</li></ul><p><strong>H</strong> on the title bar puts the title bar and the Floating Icon Group away, so nothing comes up under the pointer. The next click anywhere in the window brings them back, and does nothing else.</p><p>The file picker has a band across its top that holds nothing to press; pointing at the window's top edge brings the title bar down over it (the folder's path, and the window's buttons), as it does over a picture.</p><p>In the file picker each tile shows its picture — softened and a little dark, so the name drawn over it stays readable — and a folder shows the first picture in it (or its first film). The tiles fill in as they come into view; an archive keeps a plain tile.</p><p>The arrows move from tile to tile, <code>Home</code> to the first and <code>End</code> to the last; <code>Enter</code> opens it and <code>Backspace</code> goes up a folder.</p><p>Every file in the folder is listed. One Rubraview does not show (a document, a PDF, a settings file) opens in the program Windows opens it with — Rubraview reads the type's command from the registry and starts it itself, as a double click in Explorer does; an app Windows alone can start (a Store app) is started by Windows — and a program or a script (<code>.exe</code>, <code>.com</code>, <code>.bat</code>, <code>.cmd</code>, <code>.ps1</code>, an installer's <code>.msi</code> or <code>.msix</code>, a shortcut …) is run — each as a program of its own, which goes on when Rubraview ends. A program from another computer, or one asking to be administrator, goes through Windows, which warns or asks first. A file inside an archive is never run: extract it first. When the window is narrow, drag the places' row or the tool row sideways (or turn the wheel over it) to reach what it cuts off; a press that is not dragged acts as before, and a favourite dragged still moves. A favourite on another computer (<code>\\server\share\...</code>) or on a network drive is not looked at until you click it: the PC page, the favourites' list and their places' row show it by its name (a name with an extension is a file), so a computer that is off or asks for a sign-in never holds them up. Clicked, it is reached first, and when it needs a sign-in Windows' own asks for it (a network drive not connected now is connected again, as Explorer does). A recent file on another computer is treated the same: Recent and the recent files' window list it by its name, without its size, dates or picture, and reach it when you open it. A favourite remembers whether it is a folder or a file from when you add it, so even a folder with a dot in its name on another computer shows as a folder. Favourites from before learn this the next time you open them. <strong>Every file</strong> at the end of the tool row switches to <strong>Viewer's files</strong> — folders and what Rubraview opens — and back, and is remembered (Settings › Files). In a book the files in it that are no page are listed too; extract them with Look inside.</p><p>Every tile (and every row of the details view) has a check box at its top left: a click on it picks that file or folder, or lets it go, whatever the mode. <code>Ctrl+A</code> picks everything here, folders too, and again nothing. <strong>Media</strong> picks the pictures, films, music and text files here, and again lets them go. In the details view the table may be wider than the window: drag the line between two heads to the right and that column grows, the rest moving along (the last line is the last column's). Press a line twice and the column before it is as wide as its widest item. A head is dragged to another place, before Name too. The button beside the All box makes every column as narrow as what it holds and gives Name the rest of the window. The bar over the bottom's buttons scrolls it sideways, as do <code>Shift</code> with the wheel and a tilting wheel. A date reads <code>26-12-31 13:08</code>; what does not fit its column is drawn smaller, on one line, and a long name in small letters on two lines at most. <strong>Filter names</strong> at the right of the path bar (or <code>Ctrl+F</code>) shows only the names holding every word you type, parted by spaces, in any order (capitals or not): <code>apple kiwi</code> shows <code>kiwi and apple</code>. What you picked stays picked when the filter changes or is cleared (<code>Esc</code>, or its ×). A right click on a tile — or a long press, held still — gives a list (in two columns, down the left one first), with a picture's <strong>Rating</strong> in stars (or press 0 to 5) and <strong>Open in the text viewer</strong> for any file (inside an archive, and on a book's page, too): on one thing (that one is picked alone), Open, Look inside (an archive), Add to the list, Copy the whole path, Show in Explorer, Rename, Copy to, Move to and To the recycle bin (click it twice); on one of several picked, Add them to the list, Make a playlist of them, Copy their paths, Copy or Move them, Them to the recycle bin and Pick none. A folder picked is copied or moved whole; added to a list, it brings its pictures, films, music and text.</p><p><strong>Progress.</strong> While an archive is extracted, compressed or written again, or files are copied or moved, a card in the window shows it: a bar, the size done of the whole and the percent, the file it is on of how many, about how long is left (worked out after the first second) and the speed a second. <strong>Stop</strong> (or <code>Esc</code>) stops an extraction, a compression or an archive being written; what is already written stays. Drag the card by its title to move it; it opens again where you left it, and the window keeps working under it.</p><p><strong>Extracting from Explorer.</strong> Explorer's Extract here, Extract into a folder of its name, Smart extract and Extract to… run in a small window of their own, "Rubraview - extract": no viewer window opens, and a viewer already open (a film playing in it) is left as it is. The window shows the progress and <strong>Stop</strong> (or <code>Esc</code>); Extract to… first asks the folder with Windows' own picker; an archive with a password asks it in the window (<code>Enter</code>; <strong>Show</strong> lets you see it and type any letter). When it is done, what follows is <strong>Settings</strong> › <strong>Files</strong> › <strong>When an extraction from Explorer is done</strong>: <strong>stay</strong> (the default) shows what was done with <strong>Open it here</strong> (the folder in the open-file screen), <strong>Show in Explorer</strong> and <strong>Close</strong>; <strong>close</strong> closes it (and Rubraview, when nothing else is open); <strong>explorer</strong> and <strong>rubraview</strong> open the folder there and close it. The window's <strong>Close when done</strong> box sets close, and unticked gives back what was chosen before. A failure or a stop always stays, to say why; names already there are asked in the clashes window (Ctrl+Shift+K). More archives sent while one is extracted follow it in turn.</p><p><strong>Archives.</strong> Explorer's right click on an archive offers Extract here (everything straight into the archive's folder), Extract into a folder of its name, Smart extract (here when everything in it is in one top folder, else into a folder of its name) and Extract to…; the open-file screen's right click offers Extract into a folder of its name, Extract here (smart) and Extract to…; on files and folders, Compress to a ZIP and Compress… (a window: the place and name — its ending, .zip or .7z, says which — then <strong>Format</strong> ZIP or 7z, <strong>Level</strong> Store, Fastest, Fast, Normal, Maximum or Ultra, <strong>Codec</strong> (ZIP: Deflate, which Windows opens too; 7z: LZMA2, LZMA, PPMd, BZip2 or Deflate), <strong>Solid</strong> or file by file for a 7z, and <strong>Split</strong> (a size typed — <code>700M</code>, <code>4G</code>, <code>5m</code>, <code>7Kb</code>, <code>10,000,000</code>: K, M, G, T and P in either case count by 1024, commas are ignored, 64K at least; empty for none; the 10 MB … 4 GB chips fill one in. 7z as <code>name.7z.001, .002 ...</code>, ZIP as <code>name.z01 ... name.zip</code>; open the first, or any: the viewer finds the rest), <strong>Password</strong> and <strong>Again</strong> (typed twice, shown as dots; <code>Tab</code> or a click moves between the name, them and the split size; empty for none) and <strong>Names</strong> readable or hidden by the password (7z: then it is not even listed without it); <code>Enter</code> compresses. A new archive's password takes English letters, digits and symbols only (Hangul and other letters are dropped, and the screen says so). The password is AES-256; a ZIP with one needs 7-Zip or Bandizip, not Windows' own. A ZIP packs each file on its own and cannot hide its names: those chips are greyed for it. The window keeps what you chose for the next time (Settings › Files › Compressing), the password never. When parts of an older split archive of the same name are in the way, it asks to send them to the Recycle Bin and compress again. Maximum and Ultra with LZMA or LZMA2 pack as 7-Zip does: a large file may take about 1.5 GB or 3 GB of memory, and the window says so. The bar at the foot has <strong>Extract</strong> and <strong>Compress</strong>, when they fit what is picked. <strong>Extract</strong> (and Extract to…) first asks into which folder, the archive's own offered (<strong>Browse…</strong> or <code>Ctrl+O</code> picks another; one not there is made), and puts a folder of the archive's name in it as Settings › Files › Extracting says. The work runs in a window of its own, beside Rubraview's, which goes on as before: a locked archive asks its password there, and when it is done that window offers <strong>Open it here</strong> (the folder in this open-file screen), <strong>Show in Explorer</strong> and <strong>Close</strong>; a compression's and a copy's or move's window do the same for where they put things. Names an archive stores in the computer's own code page (a Korean Windows' CP949, without the Unicode flag) are read in that code page, in the list, in a book and in what is extracted. <strong>Look inside (an archive)</strong> (or <code>Shift+Enter</code>) lists all of an archive's folders and files, as a folder is listed. Opening an archive opens it that way too: a ZIP, 7z, RAR, ALZ or EGG, from here, Explorer, a drop on the window, Open, Recent or a favourite; a comic (CBZ, CB7, CBR) opens as a book, unless it has no picture, film or song in it. The next archive (<code>]</code>, the end of a book) opens as a book, a ZIP too. One whose names are locked opens as a book and asks its password. A password box takes English letters, digits and symbols as dots; the eye at its right end shows the password as you type and then takes any letter, Hangul too, for an archive someone made that way. Inside it, pick what you want and Extract it (a folder brings all that is in it; nothing picked, the whole archive); a picture opens the book at that page; <code>..</code> leaves it. Dragging them out, <code>Ctrl+C</code> and <code>Ctrl+X</code> work there too (Out of an archive, below); renaming and recycling are for files on disk: extract first. Work goes on while the screen is used; a line says how far it is and <code>Esc</code> stops it.</p><p><strong>A new folder.</strong> <code>Ctrl+Shift+N</code>, New folder here on a right click, or a right click past the last tile makes a new folder in the folder on screen and opens its name to type (<code>Enter</code> keeps it, <code>Esc</code> leaves it "New folder").</p><p><strong>Cut, copy and paste.</strong> <code>Ctrl+C</code> copies and <code>Ctrl+X</code> cuts what is picked (nothing picked, the tile in focus); in another folder <code>Ctrl+V</code> (or Paste on a right click past the tiles) puts them there. Files copied in Explorer paste here, and what you copy here pastes in Explorer. A name there already gets -1; <code>Ctrl+Z</code> takes the paste back.</p><p><strong>Dragging out.</strong> Drag what is picked (or the tile you press, alone) to an Explorer window, the desktop or another program: a left drag copies, a right drag ends in Windows' own menu — Copy here, Move here (Create shortcuts here for files on disk), Cancel. A right click that does not move still opens this screen's own list. While Explorer copies what you let go — or asks about a name already there — the viewer goes on.</p><p><strong>Onto a folder here.</strong> Let what is picked go on a folder of this screen (or on <code>..</code>, the folder above) and it moves there; hold <code>Ctrl</code> to copy. A right drag let go on a folder asks: Move here, Copy here, Cancel. A folder cannot take itself or what is inside it, nor files already in it. Names already there are asked about, as with Paste, and <code>Ctrl+Z</code> takes it back.</p><p><strong>Out of an archive.</strong> Inside an archive the same works. A drag takes what is picked out of the archive when you let go over a place that takes it (a small window counts the share; <code>Esc</code> stops it), so a drag let go nowhere costs nothing. <code>Ctrl+C</code> and <code>Ctrl+X</code> take them out at once (the line under the picture counts; <code>Esc</code> stops it), and Explorer or another program then pastes them. A move — Move here, or <code>Ctrl+X</code> pasted — takes them out of a ZIP or a 7z once they have arrived; one that did not arrive stays in it, and <code>Ctrl+Z</code> brings the archive back as it was. A RAR, an ALZ, an EGG, a split set or one whose files are locked only copies. The copies are kept in the system's temporary folder until the viewer closes; a copy not yet pasted then leaves the clipboard.</p><p><strong>Baskets.</strong> The basket icon at the right end of the tool row gathers files from several folders before they go somewhere together. Pick files (or folders) and press it, or drag them onto it, and choose one of five baskets: their places are kept, the files stay where they are. Go to the folder they go into and press the arrow icon beside it: choose Copy here or Move here at the top of the list (Copy here each time it opens), then the basket. A name already there gets -1, <code>Ctrl+Z</code> takes it back; a move takes the moved ones out of the basket, a copy leaves it as it was, so it can be copied elsewhere again. The arrow's list empties a basket. To see what a basket holds, press the basket icon with nothing picked (or Show basket N's files in either list): each file is listed with the folder it is in, and a click on one takes it out of the basket (the file stays where it is). The number on the icon counts what the baskets hold; they are emptied when the viewer closes. An archive's files go into a basket once extracted.</p><p>Inside an archive the pictures show their thumbnails too (not those locked by a password, nor one deep inside a large solid 7z).</p><p>With nothing open, this screen opens at the folder you left it in, the next time the viewer starts too (in an archive, the folder the archive is in); with a file open, at that file's folder. <strong>Add</strong> on the list's bar opens this screen at the folder of the file on screen, picking at a tap; <strong>Add to the list</strong> (where Playlist is) joins what is picked to the list.</p><p>Above the tiles (and the rows) is a line of column heads — Name, Type, Size, Created, Modified, Resolution, Length, as many as the width holds. A click on a head sorts by that column, and again the other way round (▲ rising, ▼ falling). <strong>Open</strong>, at the bottom right, opens what is picked — several files open together as one set, and the files the viewer does not show (documents, settings files) each in its Windows program, up to twenty, a program never — or, with nothing picked, the one in focus; <strong>Cancel</strong> beside it closes the screen. Opened while an archive is being read, the screen shows what the archive holds. <code>Ctrl+Z</code> here takes back a rename, a move or a copy made here; a move or a copy of many is taken back at once, and a copied folder goes whole.</p><p><strong>Remove duplicate files…</strong>, in the ☰ menu under Edit and output, looks for the same files in the folder on screen: of one size, then by their first and last 4 KB, then by all they hold. They are shown set by set; what is ticked stays. <strong>Keep the newest</strong> and <strong>Keep the oldest</strong> tick one of every set, and one always stays. <strong>Remove</strong>, pressed twice, compares each once more and moves it to the Recycle Bin. <strong>Write a text list of what is removed</strong> leaves <code>duplicates-&lt;date>-&lt;time>.txt</code> in the folder, with a line such as <code>bbb.txt (=aaa.txt)</code> for each. Links, hidden and online-only files are not looked at.</p><p>At the path bar's left end, ⟳ reads the list again (<code>F5</code>): what was ticked, the filter, the focus and the place in the list stay. Beside it, ◀ goes back to the folder you were in before, ▲ up a folder and ▶ forward again (<code>Alt+Left</code>, <code>Alt+Up</code>, <code>Alt+Right</code>). The title bar stays over this screen, and the window's title is <strong>Rubraview - &lt;the folder></strong>. The tiles a row follow the window's width. A click picks that file or folder alone, as in Explorer; a double click (or <code>Enter</code>) opens the file or enters the folder, a book's page too. <code>Ctrl+click</code> picks or lets go of one, <code>Shift+click</code> picks everything from the last one clicked.</p><p>The row over the list begins with the All/None box and <strong>Select</strong>, then the star (this folder added to the favourites or taken out, <code>Ctrl+D</code>) and the book (favourites and places); <strong>Folders</strong> | <strong>Files</strong>, beside <strong>View</strong>, says which come first. It picks without holding a key: the <strong>All</strong> box picks everything here but <code>..</code> (a dash when some are), <strong>Individual</strong> makes every tap turn one file on or off (a tap only picks; two quick taps open the file or enter the folder, in any mode), <strong>Range</strong> takes two taps and turns over everything between them, <strong>Same type</strong> takes every file with the same extension as the one in focus, <strong>Media</strong> the pictures, films, music and text. <strong>.ext ▾</strong>, first in the row, lists the folder's extensions, each with how many of its files are picked of how many; a choice picks them all, the same choice again lets them go. <strong>Shape ▾</strong> lists <strong>Wide</strong>, <strong>Tall</strong> and <strong>Square</strong>, each with how many are picked of how many: a choice picks every picture and film of that shape, and the same choice again lets them go; the list stays open for another. A photo turned by its camera, or a phone's film stored on its side, counts as it is shown, and square means width and height exactly equal. The sizes and lengths are read from a small piece at the head of each file by Rubraview itself, and read ahead: while a folder is shown here (or a list in the floating list), they are read in the background, so Shape and sorting by <strong>Resolution</strong> or <strong>Length</strong> are usually ready at once. When they are not, a small window under <strong>Shape ▾</strong> shows how many are read of how many, with a bar; the list opens there when they are all read, and <code>Esc</code> stops the reading. What was read is kept in <code>media-facts.txt</code> beside the history, so a folder seen before is known straight away; it is not written when Settings › Recent keeps no list, and nothing of a folder kept out of Recent goes into it. <strong>Sort by ▾</strong> and <strong>Rising ▾</strong> each open a list to choose from, and <strong>Details</strong> (or <strong>Tiles</strong>) at its end changes the view. The bottom row acts on what is picked and shows only what fits it: with nothing picked, <strong>Cancel</strong> and <strong>Open</strong> alone; <strong>Add to the list</strong> when something the viewer opens is picked, <strong>Extract</strong> when an archive is, <strong>Compress</strong>, <strong>Recycle</strong> (press it twice), <strong>Move to</strong> and <strong>Copy to</strong> when anything is; inside an archive <strong>Extract</strong> (all of it when nothing is picked), in a book none of them; <strong>Cancel</strong> and <strong>Open</strong> (<strong>OK</strong> when files are being picked for the list) — send them to one of the numbered folders: press the number after the button, or <code>0</code> for another folder, typed or browsed (<strong>Browse…</strong> under the box, or <code>Ctrl+O</code>) in the same box as <code>Alt+C</code>, a new one made on a second <code>Enter</code> (with no numbered folder set, the button opens that box at once). A playlist file of them and <strong>Change extensions…</strong> are on the right click: the latter lists each extension the picked files have, a new one beside each (<code>.txt → .text</code>, <code>.nfo → .inf</code>; a row left as it was leaves its files alone), edited a row at a time (a click on a row, <code>Tab</code>, or <code>Enter</code> for the next) and done by <strong>Apply</strong>. <strong>Details</strong> shows the files as a list — a row a file, with its type (the extension), size, created and modified times, resolution and, for a film or a song, its length; resolution and length fill in as each row comes on screen. Drag the line between two column names to make the one on its right wider or narrower, and drag a name to put that column somewhere else (Name stays first); both are kept. A click on a column's name sorts by it, rising (▲); again, falling (▼); folders stay first, and the choice is kept (Settings > Files sorted by). <strong>Tiles</strong> brings the pictures back (the same switch is in Settings > Files). <code>Ctrl+Z</code> undoes any of it; what was done to many at once is undone at once. A mode stays on until you press its button again, and <code>..</code> at the start of the list goes up a folder.</p><p><strong>Recent</strong> on the bar under the path shows the files opened lately on this same screen — newest first, in tiles or details, sorted and picked like any folder.</p><p>Your favourites come first on the bar under the path (<code>Ctrl+D</code> or the star adds or removes the folder on screen; a file or a folder is added or taken off by its right click, <strong>Favourite (in or out)</strong>). Right-click one to give it a name of your own (an empty name gives the folder's back); drag one sideways to put it somewhere else on the bar. <strong>★ Favourites</strong> at the bar's right end (or <strong>Favourites…</strong> in any right click) opens all of them in a list window, as the recent files' is: a click opens one — a folder here, a file in the viewer — ▲ and ▼ move it up or down, its X or the ticked ones' <strong>Remove</strong> take it off, and <strong>Add this file</strong> adds the file on screen (<strong>Add to favourites</strong> on a right click does the same). All is kept in <code>favorites.ini</code>.</p><p><code>Ctrl+M</code> renames the file, the extension included — correcting <code>.jgp</code> to <code>.jpg</code> is a rename like any other, and nothing is asked.</p><p><code>?</code> or <code>F1</code> opens the help in a window of its own (<code>F1</code> is the one function key bound by default). Its first lines say the version and the day it was released, and give the project's page on GitHub as a link a click opens. It lists every key that is bound, grouped by where it works, and it stays open while you use the viewer, so you can try a key with the list in front of you. The wheel or <code>PageUp</code> / <code>PageDown</code> scrolls it, <code>?</code>, <code>F1</code> or <code>Esc</code> closes it. The keys it shows are the ones in force, so a key you change appears changed.</p><p><code>Ctrl+,</code> opens the settings window, a window of its own. A change takes effect at once; <strong>Revert</strong> goes back to what was there when it opened, <strong>Reset: all</strong> to the defaults, and the file is written when the window closes. The <strong>Keys</strong> page lists every key, under a heading for each kind of file that says when its keys are asked (everywhere; files; moving about; pictures; pages inside one file; the slide show; playing — a film, music or an animation; films; music; text): select one and press <code>Enter</code>, then the key to add; <code>Delete</code> takes the last one off. A key another action already uses where the two are asked together is refused, and the message says which. <strong>Show by key / by function</strong> turns the list round: the keys in order, each key's family together (<code>A</code>, <code>Shift+A</code>, <code>Ctrl+A</code>, …), with a row for each kind of file it does something in (<code>Space</code>: next page, play or pause, auto-scroll). <strong>By key, in the order of</strong> puts the keys as they lie on the keyboard (Esc, F1 to F12, the number row, Q W E R T Y …) or A to Z, then 0 to 9 and F1 to F12. <strong>Show by keyboard row</strong> lists the keys as the keyboard's rows lie — Esc and the function keys, the number row, the three rows of letters, the space bar, the editing keys, the arrows, the number pad, then any other key — each row's keys first, then under it every one of them with what it does on the screen <strong>By keyboard row, on</strong> names (everywhere, a picture, a film, music or a text): each of a key's combinations on its own line (<code>R</code>, <code>Shift+R</code>, <code>Ctrl+R</code>), a key with nothing on it <em>not set</em>, a common key marked <em>[everywhere]</em>, and a key that an earlier one hides named after it (<em>hides: …</em>). There <code>Enter</code> on a key and then another key gives the action that key instead; <code>Delete</code> takes the key off. <strong>By keyboard row, show</strong> keeps the combinations of one kind — a key alone, with <code>Shift</code>, with <code>Ctrl</code> or with <code>Alt</code> alone, or combined (two or more of them) — every row staying and saying how many it leaves out; <strong>By keyboard row, find</strong> keeps only the keys whose name or action has the letters typed (<code>Shift+R</code>, <em>zoom</em>), the rows with none going away (empty: every key). The help (<code>?</code> or <code>H</code>) ends with a list by key too.</p><p><strong>The left hand's keys (RFC-0010).</strong> <code>W</code> <code>A</code> <code>S</code> <code>D</code> do what the arrows do where the arrows mean the same: <code>A</code> / <code>D</code> the page before and after on a picture or a book, 5 seconds back and on in a film or a song; <code>W</code> / <code>S</code> the volume, a text's lines. <code>Q</code> closes the card, menu or panel on top, as <code>Esc</code> does, and with nothing open does nothing — it never ends the program (<code>Esc</code> and <code>Ctrl+Q</code> do). <code>E</code> stays Edit. <code>R</code> / <code>V</code> zoom a picture in and out (the text's letters bigger and smaller), <code>Y</code> turns, <code>B</code> mirrors, <code>N</code> changes the layout, <code>U</code> starts the slide show, <code>L</code> opens the file list, <code>M</code> mutes. In a film <code>R</code> is the next sound track, <code>B</code> the next subtitle, <code>U</code> / <code>Shift+U</code> move the subtitles. A <code>keymap.ini</code> from 1.48 or before keeps every key its owner changed; a key still as it came moves to its new place.</p><p>One key does one thing, or a like one, wherever it is pressed: <code>]</code> / <code>[</code> the folder or archive, <code>Ctrl+]</code> / <code>Ctrl+[</code> faster and slower (a film's speed, the slide show's delay, a text's auto-scroll), <code>+</code> / <code>-</code> bigger and smaller, <code>N</code> a text's next code page. A <code>keymap.ini</code> written by an earlier version is read into these headings by what each key does, and what came after it gets its built-in keys, unless that key is already yours for something else. <strong>Export keys to a file</strong> saves them to share or keep; <strong>Import keys from a file</strong> puts a saved set on the page, and Revert takes it back off.</p><p>Settings live in <code>settings.ini</code>. If there is one <strong>beside <code>rubraview.exe</code></strong>, that is the one used and nothing is written anywhere else on the machine — this is portable mode, for a USB stick. Otherwise they live in <code>%APPDATA%\rubraview\</code>.</p><p>Settings shown greyed are ones the program does not read yet. They are listed rather than hidden so you can see what is coming.</p>
+<div class="nav"><a href="rubraview-the-title-bar-and-the-floating-icon-group.html">← Prev</a><span class="sp"></span><a href="index.html">Contents</a><span class="sp"></span><a href="rubraview-what-is-not-there-yet.html">Next →</a></div>
+</div></main>
+<script>(function(){var b=document.querySelector('.menu-btn'),p=document.getElementById('here-panel');function open(o){if(!p)return;p.hidden=!o;if(b)b.setAttribute('aria-expanded',o);}if(b)b.addEventListener('click',function(){open(p.hidden);});if(p)p.addEventListener('click',function(e){if(e.target.tagName==='A'&&e.target.getAttribute('href').charAt(0)==='#')open(false);});document.addEventListener('keydown',function(e){if(e.key==='Escape'&&p&&!p.hidden){open(false);if(b)b.focus();}});document.addEventListener('click',function(e){if(p&&!p.hidden&&!p.contains(e.target)&&!(b&&b.contains(e.target)))open(false);});var bk=document.querySelector('.bar .back');if(bk)bk.addEventListener('click',function(e){if(history.length>1&&document.referrer){e.preventDefault();history.back();}});var box=document.getElementById('setbox');if(!box)return;var r=document.documentElement;function load(){try{return JSON.parse(localStorage.getItem('doc-read')||'{}');}catch(e){return {};}}function save(s){try{localStorage.setItem('doc-read',JSON.stringify(s));}catch(e){}}function css(n){return getComputedStyle(r).getPropertyValue(n).trim();}function col(i,v){var e=document.getElementById(i);if(e)e.value=v;}function paint(){var s=load();var t=s.theme||'auto',w=s.width==='fit'?'fit':'960';[].forEach.call(box.querySelectorAll('.segb[data-theme]'),function(x){x.setAttribute('aria-pressed',x.dataset.theme===t);});[].forEach.call(box.querySelectorAll('.segb[data-width]'),function(x){x.setAttribute('aria-pressed',x.dataset.width===w);});var ly=s.layout||'auto';[].forEach.call(box.querySelectorAll('.segb[data-layout]'),function(x){x.setAttribute('aria-pressed',x.dataset.layout===ly);});col('s-fg',s.fg||hex(css('--fg')));col('s-bg',s.bg||hex(css('--bg')));col('s-link',s.link||hex(css('--link')));}function hex(v){var m=v.match(/^rgba?\((\d+)[ ,]+(\d+)[ ,]+(\d+)/);if(!m)return v.charAt(0)==='#'?v:'#000000';return '#'+[1,2,3].map(function(i){return ('0'+parseInt(m[i],10).toString(16)).slice(-2);}).join('');}paint();[].forEach.call(box.querySelectorAll('.segb[data-width]'),function(x){x.addEventListener('click',function(){var s=load();if(x.dataset.width==='fit'){s.width='fit';r.setAttribute('data-measure','fit');}else{delete s.width;r.removeAttribute('data-measure');}save(s);setTimeout(paint,0);});});[].forEach.call(box.querySelectorAll('.segb[data-layout]'),function(x){x.addEventListener('click',function(){var s=load(),v=x.dataset.layout;if(v==='auto'){delete s.layout;r.removeAttribute('data-layout');}else{s.layout=v;r.setAttribute('data-layout',v);}save(s);var m=document.querySelector('meta[name=viewport]');var want=v==='desktop'?'width=1100':'width=device-width, initial-scale=1';if(m&&m.getAttribute('content')!==want)location.reload();else setTimeout(paint,0);});});[].forEach.call(box.querySelectorAll('.segb[data-theme]'),function(x){x.addEventListener('click',function(){var s=load();s.theme=x.dataset.theme;delete s.fg;delete s.bg;delete s.link;save(s);['--fg','--bg','--link'].forEach(function(n){r.style.removeProperty(n);});if(s.theme==='auto')r.removeAttribute('data-theme');else r.setAttribute('data-theme',s.theme);setTimeout(paint,0);});});[['s-fg','--fg','fg'],['s-bg','--bg','bg'],['s-link','--link','link']].forEach(function(a){var e=document.getElementById(a[0]);if(e)e.addEventListener('input',function(){var s=load();s[a[2]]=this.value;save(s);r.style.setProperty(a[1],this.value);});});})();</script><script>
+(function(){
+  var q=document.getElementById('q'), out=document.getElementById('qr');
+  if(!q||!out) return;
+  var data=null, NONE="Nothing found";
+  function esc(s){var d=document.createElement('div');d.textContent=s;return d.innerHTML;}
+  function run(){
+    var v=q.value.trim().toLowerCase();
+    out.innerHTML='';
+    if(!v||!data) return;
+    var hits=[];
+    for(var i=0;i<data.length && hits.length<40;i++){
+      if(data[i][0].toLowerCase().indexOf(v)>=0) hits.push(data[i]);
+    }
+    if(!hits.length){ out.innerHTML='<li>'+NONE+'</li>'; return; }
+    out.innerHTML=hits.map(function(h){
+      return '<li><a href="'+h[1]+'">'+esc(h[0])+'</a>'+
+             (h[2]?'<span class="where">'+esc(h[2])+'</span>':'')+'</li>';
+    }).join('');
+  }
+  q.addEventListener('input',function(){
+    if(data){ run(); return; }
+    fetch('search-index.json').then(function(r){return r.json();})
+      .then(function(j){ data=j; run(); })
+      .catch(function(){ out.innerHTML='<li>'+NONE+'</li>'; });
+  });
+})();
+</script></body></html>
