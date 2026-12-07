@@ -365,7 +365,7 @@ static void list_row(app_state_t *app, rubraview_pal_rect_t *keep, double y, dou
     *keep = r;
     if (r.width <= 0.0) return;
     bool over = pal_rect_has(r, app->props_px, app->props_py);
-    if (chosen || over) rubraview_pal_render_fill_rect(app->props_renderer, r, chosen ? 0xFF2F4A6Au : 0xFF262B32u, 3.0 * dpi);
+    if (chosen || over) rubraview_pal_render_fill_rect(app->props_renderer, r, chosen ? THEMED(ACCENT, 0xFF2F4A6Au) : THEMED(SURFACE_RAISED, 0xFF262B32u), 3.0 * dpi);
 }
 
 static void heading(app_state_t *app, double y, const char *words) {
@@ -416,7 +416,7 @@ double propsec_draw_signatures(app_state_t *app, double y) {
     const char *stat = rubraview_tr(rubraview_props_sig_status_words(s->status));
     double mw = 0.0, mh = 20.0 * dpi;
     (void)rubraview_pal_render_measure_text_wrapped(r, proven_u8str_view_from_cstr(stat), 13.0 * dpi, avail, &mw, &mh);
-    uint32_t color = s->status == RUBRAVIEW_SIG_OK ? 0xFF7FD08Au : s->status == RUBRAVIEW_SIG_UNCHECKED ? PW_DIM : 0xFFE88080u;
+    uint32_t color = s->status == RUBRAVIEW_SIG_OK ? THEMED(SUCCESS, 0xFF7FD08Au) : s->status == RUBRAVIEW_SIG_UNCHECKED ? PW_DIM : THEMED(DANGER, 0xFFE88080u);
     pw_text_at(r, stat, (rubraview_pal_rect_t){ lx, y, avail, mh + 2.0 * dpi }, 13.0 * dpi, color);
     y += mh + 8.0 * dpi;
     heading(app, y, T("Signer information"));
@@ -453,8 +453,8 @@ static void right_box(app_state_t *app, int col, int32_t right, double x, double
     double dpi = dpi_of(app), s = 16.0 * dpi;
     rubraview_pal_rect_t box = { x, y + 2.0 * dpi, s, s };
     v->right_box[col][right] = enabled ? (rubraview_pal_rect_t){ x - 6.0 * dpi, y, s + 12.0 * dpi, 20.0 * dpi } : (rubraview_pal_rect_t){0};
-    rubraview_pal_render_fill_rect(r, box, 0xFF15181Cu, 2.0 * dpi);
-    rubraview_pal_render_stroke_rect(r, box, enabled ? 0xFF6A737Du : PW_LINE, 1.0, 2.0 * dpi);
+    rubraview_pal_render_fill_rect(r, box, THEMED(SURFACE_SUNKEN, 0xFF15181Cu), 2.0 * dpi);
+    rubraview_pal_render_stroke_rect(r, box, enabled ? THEMED(TEXT_DIM, 0xFF6A737Du) : PW_LINE, 1.0, 2.0 * dpi);
     if (own || inherited)
         rubraview_pal_render_draw_text(r, PROVEN_LIT("\xe2\x9c\x93"), box, 14.0 * dpi, own ? PW_TEXT : PW_DIM, RUBRAVIEW_TEXT_CENTER);
 }
@@ -497,7 +497,7 @@ static double name_field(app_state_t *app, double y, const char *label) {
     if (bx > lx) pw_cell_fit(r, label, (rubraview_pal_rect_t){ lx, y, bx - lx - 6.0 * dpi, 22.0 * dpi }, 13.0 * dpi, PW_DIM);
     else { pw_cell_fit(r, label, (rubraview_pal_rect_t){ lx, y, w - 2.0 * lx, 20.0 * dpi }, 13.0 * dpi, PW_DIM); y += 22.0 * dpi; }
     rubraview_pal_rect_t box = { bx, y - 2.0 * dpi, w - bx - lx > 40.0 * dpi ? w - bx - lx : 40.0 * dpi, 24.0 * dpi };
-    rubraview_pal_render_fill_rect(r, box, 0xFF15181Cu, 3.0 * dpi);
+    rubraview_pal_render_fill_rect(r, box, THEMED(SURFACE_SUNKEN, 0xFF15181Cu), 3.0 * dpi);
     rubraview_pal_render_stroke_rect(r, box, PW_ACCENT, 1.0, 3.0 * dpi);
     v->view.box = box;   /* RV-293: the shared field */
     v->view.size = 13.0 * dpi;
@@ -626,7 +626,7 @@ double propsec_draw_security(app_state_t *app, double y) {
         (void)rubraview_fmt(text, sizeof text, T("The permissions could not be read: {}"), PROVEN_ARG(v->sec.why));
         double mw = 0.0, mh = 20.0 * dpi;
         (void)rubraview_pal_render_measure_text_wrapped(r, proven_u8str_view_from_cstr(text), 13.0 * dpi, right - lx, &mw, &mh);
-        pw_text_at(r, text, (rubraview_pal_rect_t){ lx, y + 6.0 * dpi, right - lx, mh + 2.0 * dpi }, 13.0 * dpi, 0xFFE8C46Fu);
+        pw_text_at(r, text, (rubraview_pal_rect_t){ lx, y + 6.0 * dpi, right - lx, mh + 2.0 * dpi }, 13.0 * dpi, THEMED(WARNING, 0xFFE8C46Fu));
         y += mh + 12.0 * dpi;
         const int id = PB_ADVANCED; const char *lbl = T("Advanced"); bool ena = false;
         return y + pw_buttons_row(app, &id, &lbl, NULL, &ena, 1, lx, right, y, 86.0 * dpi, 26.0 * dpi);

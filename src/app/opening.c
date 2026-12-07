@@ -150,6 +150,24 @@ void layout_load(app_state_t *app) {
         }
     }
 
+    /* RV-369 (R404.3): the lyrics box, as shares of the window. */
+    {
+        double l = ini_number(&doc, PROVEN_LIT("lyrics_box"), PROVEN_LIT("left"), -1.0), t = ini_number(&doc, PROVEN_LIT("lyrics_box"), PROVEN_LIT("top"), -1.0);
+        double w = ini_number(&doc, PROVEN_LIT("lyrics_box"), PROVEN_LIT("width"), -1.0), h = ini_number(&doc, PROVEN_LIT("lyrics_box"), PROVEN_LIT("height"), -1.0);
+        if (l >= 0.0 && l < 1.0 && t >= 0.0 && t < 1.0 && w > 0.0 && w <= 1.0 && h > 0.0 && h <= 1.0)
+            app->lyricbox_share = (rubraview_lyricbox_share_t){ l, t, w, h, true };
+    }
+    /* RV-371 (R410.3, R410.4): the notices' box and its icon, as shares of the window. */
+    {
+        double l = ini_number(&doc, PROVEN_LIT("notices"), PROVEN_LIT("left"), -1.0), t = ini_number(&doc, PROVEN_LIT("notices"), PROVEN_LIT("top"), -1.0);
+        double w = ini_number(&doc, PROVEN_LIT("notices"), PROVEN_LIT("width"), -1.0), h = ini_number(&doc, PROVEN_LIT("notices"), PROVEN_LIT("height"), -1.0);
+        if (l >= 0.0 && l < 1.0 && t >= 0.0 && t < 1.0 && w > 0.0 && w <= 1.0 && h > 0.0 && h <= 1.0)
+            app->notice_share = (rubraview_lyricbox_share_t){ l, t, w, h, true };
+        double ix = ini_number(&doc, PROVEN_LIT("notices"), PROVEN_LIT("icon_x"), -1.0), iy = ini_number(&doc, PROVEN_LIT("notices"), PROVEN_LIT("icon_y"), -1.0);
+        if (ix >= 0.0 && ix <= 1.0 && iy >= 0.0 && iy <= 1.0) { app->notice_icon_x = ix; app->notice_icon_y = iy; app->notice_icon_known = true; }
+        app->notices.minimised = ini_number(&doc, PROVEN_LIT("notices"), PROVEN_LIT("minimised"), 0.0) > 0.5;
+    }
+
     /* The settings window's frame; the PAL pulls it onto a screen when it is placed. */
     static const char *const FRAME_KEYS[4] = { "x", "y", "width", "height" };
     int32_t frame[4];
@@ -208,6 +226,23 @@ void layout_save(app_state_t *app) {
         rubraview_ini_set_float(app->arena, &doc, PROVEN_LIT("subtitle_box"), PROVEN_LIT("bottom"), app->subbox.bottom);
         rubraview_ini_set_float(app->arena, &doc, PROVEN_LIT("subtitle_box"), PROVEN_LIT("width"), app->subbox.width);
     }
+    if (app->lyricbox_share.known) {   /* RV-369 */
+        rubraview_ini_set_float(app->arena, &doc, PROVEN_LIT("lyrics_box"), PROVEN_LIT("left"), app->lyricbox_share.left);
+        rubraview_ini_set_float(app->arena, &doc, PROVEN_LIT("lyrics_box"), PROVEN_LIT("top"), app->lyricbox_share.top);
+        rubraview_ini_set_float(app->arena, &doc, PROVEN_LIT("lyrics_box"), PROVEN_LIT("width"), app->lyricbox_share.width);
+        rubraview_ini_set_float(app->arena, &doc, PROVEN_LIT("lyrics_box"), PROVEN_LIT("height"), app->lyricbox_share.height);
+    }
+    if (app->notice_share.known) {   /* RV-371 */
+        rubraview_ini_set_float(app->arena, &doc, PROVEN_LIT("notices"), PROVEN_LIT("left"), app->notice_share.left);
+        rubraview_ini_set_float(app->arena, &doc, PROVEN_LIT("notices"), PROVEN_LIT("top"), app->notice_share.top);
+        rubraview_ini_set_float(app->arena, &doc, PROVEN_LIT("notices"), PROVEN_LIT("width"), app->notice_share.width);
+        rubraview_ini_set_float(app->arena, &doc, PROVEN_LIT("notices"), PROVEN_LIT("height"), app->notice_share.height);
+    }
+    if (app->notice_icon_known) {
+        rubraview_ini_set_float(app->arena, &doc, PROVEN_LIT("notices"), PROVEN_LIT("icon_x"), app->notice_icon_x);
+        rubraview_ini_set_float(app->arena, &doc, PROVEN_LIT("notices"), PROVEN_LIT("icon_y"), app->notice_icon_y);
+    }
+    rubraview_ini_set_float(app->arena, &doc, PROVEN_LIT("notices"), PROVEN_LIT("minimised"), app->notices.minimised ? 1.0 : 0.0);
     if (app->settings_frame[2] > 0 && app->settings_frame[3] > 0) {
         rubraview_ini_set_int(app->arena, &doc, PROVEN_LIT("settings_window"), PROVEN_LIT("x"), app->settings_frame[0]);
         rubraview_ini_set_int(app->arena, &doc, PROVEN_LIT("settings_window"), PROVEN_LIT("y"), app->settings_frame[1]);

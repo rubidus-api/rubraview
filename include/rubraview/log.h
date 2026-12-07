@@ -44,6 +44,14 @@ bool rubraview_log_resize(rubraview_log_t *log, size_t cap);
 
 void rubraview_log_clear(rubraview_log_t *log);
 
+/* RV-374 (owner, 2026-12-03: "로그에 어떤 파일을 압축 풀거나 옮겼는지 ... 여러 파일일 경우는 경로명 안의 파일 n개 정도로
+   줄여서"): `n` paths said short for a line of the log, into `out` (NUL-ended, cut at `cap`): one path whole; else by
+   their folder, in the order first met, at most `groups` folders ("; " apart): a path alone in its folder whole, more
+   than one `many` with (their count, the folder, the first one's name); the paths past those folders `more` with their
+   count. Its length. `many` and `more` are formats for rubraview_fmt (translated by the caller). */
+size_t rubraview_log_paths(char *out, size_t cap, const proven_u8str_view_t *paths, size_t n, size_t groups,
+                           const char *many, const char *more);
+
 #ifdef __cplusplus
 }
 #endif

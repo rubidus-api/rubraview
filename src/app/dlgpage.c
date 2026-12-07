@@ -25,15 +25,15 @@ bool dlgpage_end_in(dlgpage_t *p, rubraview_renderer_t *r, double x, double y, d
         rubraview_scrollbar_part_t over = rubraview_scrollbar_hit(&p->sb, px, py);
         rubraview_rect_t tr = rubraview_scrollbar_track(&p->sb), th = rubraview_scrollbar_thumb(&p->sb);
         double radius = sbw * 0.5;
-        rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ tr.x, tr.y, tr.width, tr.height }, 0x28FFFFFFu, radius);
-        uint32_t thumb = p->hold.part == RUBRAVIEW_SCROLLBAR_THUMB ? 0xF0B0B0B0u : over != RUBRAVIEW_SCROLLBAR_NONE ? 0xE0909090u : 0xB0808080u;
+        rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ tr.x, tr.y, tr.width, tr.height }, THEMED(HOVER, 0x28FFFFFFu), radius);
+        uint32_t thumb = p->hold.part == RUBRAVIEW_SCROLLBAR_THUMB ? THEMED(TEXT_DIM, 0xF0B0B0B0u) : over != RUBRAVIEW_SCROLLBAR_NONE ? THEMED(TEXT_DIM, 0xE0909090u) : THEMED(TEXT_DIM, 0xB0808080u);
         rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ th.x + 2.0 * dpi, th.y + 1.0 * dpi, th.width - 4.0 * dpi, th.height - 2.0 * dpi }, thumb, radius - 2.0 * dpi);
         for (int i = 0; i < 2; ++i) {
             rubraview_scrollbar_part_t part = i == 0 ? RUBRAVIEW_SCROLLBAR_UP : RUBRAVIEW_SCROLLBAR_DOWN;
             rubraview_rect_t b = i == 0 ? rubraview_scrollbar_up(&p->sb) : rubraview_scrollbar_down(&p->sb);
             rubraview_pal_rect_t bx = { b.x, b.y + 1.0 * dpi, b.width, b.height - 1.0 * dpi };
-            rubraview_pal_render_fill_rect(r, bx, p->hold.part == part ? 0x70FFFFFFu : over == part ? 0x40FFFFFFu : 0x20FFFFFFu, 2.0 * dpi);
-            rubraview_pal_render_draw_text(r, i == 0 ? PROVEN_LIT("\xE2\x96\xB2") : PROVEN_LIT("\xE2\x96\xBC"), bx, b.width * 0.62, 0xE0F0F0F0u, RUBRAVIEW_TEXT_CENTER);
+            rubraview_pal_render_fill_rect(r, bx, p->hold.part == part ? THEMED(HOVER, 0x70FFFFFFu) : over == part ? THEMED(HOVER, 0x40FFFFFFu) : THEMED(HOVER, 0x20FFFFFFu), 2.0 * dpi);
+            rubraview_pal_render_draw_text(r, i == 0 ? PROVEN_LIT("\xE2\x96\xB2") : PROVEN_LIT("\xE2\x96\xBC"), bx, b.width * 0.62, THEMED(TEXT, 0xE0F0F0F0u), RUBRAVIEW_TEXT_CENTER);
         }
     }
     return changed;

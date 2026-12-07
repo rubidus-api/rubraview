@@ -42,6 +42,13 @@ static const char *const PARTS[] = {
 "  note \"Auto follows Windows' display language. A language is a file in the lang folder beside rubraview.exe.\"\n"
 "  note \"Import copies a pack (ko.txt and the like) to where rubraview reads it.\"\n"
 "  action lang.import              \"Import language packs...\"\n"
+"",   /* the General page goes on in the next part (4095 a literal) */
+"  section \"Theme\"\n"   /* RV-368 (R405) */
+"  choice general.theme            \"Theme\"                   dark | light | system | file = dark wired\n"
+"  file   general.theme_file       \"Theme file (.rvtheme, .rvskin)\" wired\n"
+"  action theme.import             \"Import a theme...\"\n"
+"  action theme.export             \"Export this theme...\"\n"
+"  note \"System follows Windows' light or dark apps. A theme file holds colours and the fonts below; choosing one brings its fonts. Export writes the theme in use with these fonts, to give to another computer.\"\n"
 "  section \"Font\"\n"
 "  font   general.ui_font          \"UI font\"                 wired\n"
 "  note   \"Each place below may have a face and a size of its own; an empty face is the UI font.\"\n"
@@ -63,6 +70,8 @@ static const char *const PARTS[] = {
 "  section \"Log\"\n"   /* RV-256 */
 "  int    general.log_limit_mb     \"Log size limit\"          1..64 step 1 unit \"MB\" = 1 wired\n"
 "  note \"This window's log (Ctrl+Shift+L, ☰ › Log): kept in memory apart from the rest, the oldest lines dropped past this; written only when saved from its window.\"\n"
+"  section \"Window size\"\n"   /* R403 */
+"  choice general.window_size_mode \"A window size preset sets\" both | size | place = both wired\n"
 "\n",
 "page explorer \"Explorer\"\n"
 "  section \"What Rubraview is given\"\n"
@@ -278,6 +287,7 @@ static const char *const PARTS[] = {
 "  choice archive.convert_format   \"Becomes\"                 zip | 7z = zip wired\n"
 "  choice archive.convert_method   \"Method\"                  compress | store = compress wired\n"
 "  int    archive.convert_level    \"Level\"                   1..9 step 1 = 1 wired\n"
+"  int    archive.undo_keep_mb     \"Kept for undo\"           0..65536 step 256 unit \"MB\" = 2048 wired\n"
 "  note \"For a page deleted, renamed or saved inside an archive. A ZIP is packed with Deflate and a 7z with LZMA, or stored as it is; 9 is the smallest and the slowest. Pictures and films hardly pack further. The same choices are offered when an archive has to become a ZIP or a 7z.\"\n"
 "  section \"Printing\"\n"
 "  choice print.turn               \"Turn\"                    auto | none | right | half | left = auto wired\n"
@@ -345,6 +355,15 @@ static const char *const PARTS[] = {
 "  float  audio.eq_band9          \"8 kHz\"                    -12.0..12.0 step 0.5 unit \"dB\" = 0.0 wired\n"
 "  float  audio.eq_band10         \"16 kHz\"                   -12.0..12.0 step 0.5 unit \"dB\" = 0.0 wired\n"
 "  note \"Used when the equaliser is Custom. The equaliser widget (EQ bands) moves them, and moving one there makes it Custom.\"\n"
+"  section \"Lyrics\"\n"   /* RV-369, R404.6 */
+"  int    audio.lyrics_size        \"Lyrics size\"             8..96 step 1 unit \"pt\" = 18 wired\n"
+"  int    audio.lyrics_spacing     \"  their line spacing\"    100..250 step 10 unit \"%\" = 160 wired\n"
+"  font   audio.lyrics_font        \"  their font\"            wired\n"
+"  toggle audio.lyrics_bold        \"  bold\"                  = false wired\n"
+"  toggle audio.lyrics_italic      \"  italic\"                = false wired\n"
+"  toggle audio.lyrics_outline     \"  outline\"               = false wired\n"
+"  toggle audio.lyrics_shadow      \"  shadow\"                = false wired\n"
+"  choice audio.lyrics_times       \"Times beside the lines\"  off | left | right = off wired\n"
 "\n",
 "page video \"Video\"\n"
 "  section \"Decoding\"\n"
@@ -631,6 +650,7 @@ static const char *const PARTS[] = {
 "help display.gpu_resize \"On: pictures are scaled on the graphics card, faster for very large photos. Off if a picture looks wrong on this computer.\"\n"
 "help cache.memory_cap_mb \"How much memory the pages kept ready may take. More makes turning back and forth instant; less leaves room for other programs.\"\n"
 "help archive.after_extract \"What follows an extraction asked from Explorer's menu, which runs in a small window of its own with no viewer: close it, keep it showing the result, or open the folder in Explorer or in Rubraview. A failed or stopped extraction always stays to say why.\"\n"
+"help archive.undo_keep_mb \"An archive written again keeps its file before beside it (name.rvold.<n>) so that Ctrl+Z can bring it back: this much for all of them, never more than a tenth of the drive's free space, the oldest let go first. 0 keeps none, and such a change cannot be undone. They are removed when the program ends.\"\n",
 "help archive.extract_mode \"What the Extract button at the open-file screen's foot does: each archive into a folder of its name beside it, or smart: as it is when everything in it is in one top folder or it is one file, else into a folder of its name. The right click and Explorer's menu offer both.\"\n"
 "help cache.film_gb \"How much room the copies of films and songs on network drives may take; the least recently played go first. Nothing of a folder kept out of Recent is copied, nor anything when Recent keeps nothing.\"\n"
 "help cache.film_ahead \"On: while a network film plays, the rest of it is fetched as fast as the link allows, so a film the link is too slow for plays smoothly once enough is here.\"\n"
@@ -646,7 +666,7 @@ static const char *const PARTS[] = {
 "help text.autoscroll_mode \"smooth: the text glides at the speed below. pages: it moves a screen at a time (one line kept), every so many seconds.\"\n",
 };
 
-static char g_document[49152];   /* RV-167: 32 KB was full, and the help lines at the end were cut off */
+static char g_document[65536];   /* RV-167: 32 KB was full, and the help lines at the end were cut off; RV-368: 48 KB nearly */
 static size_t g_document_len;
 
 proven_u8str_view_t rubraview_default_settings_document(void) {

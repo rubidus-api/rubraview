@@ -358,3 +358,145 @@ void rubraview_jobwire_get_archive_done(rubraview_jobwire_msg_t *msg, rubraview_
     d->older_parts = rubraview_jobwire_get_u8(msg) != 0;
     d->parked = rubraview_jobwire_get_u32(msg);
 }
+
+/* ---- RV-378: an archive job's rows ---- */
+
+bool rubraview_jobwire_put_made(rubraview_jobwire_out_t *out, const uint8_t *kinds, const char *const *paths, size_t n) {
+    if (!out || (n && (!kinds || !paths))) return false;
+    for (size_t at = 0; at < n; at += RUBRAVIEW_JOBWIRE_MADE_ROWS) {
+        size_t k = n - at < RUBRAVIEW_JOBWIRE_MADE_ROWS ? n - at : RUBRAVIEW_JOBWIRE_MADE_ROWS;
+        rubraview_jobwire_begin(out, RUBRAVIEW_JOBWIRE_MADE);
+        rubraview_jobwire_put_u32(out, (uint32_t)k);
+        for (size_t i = at; i < at + k; ++i) {
+            rubraview_jobwire_put_u8(out, kinds[i]);
+            rubraview_jobwire_put_str(out, proven_u8str_view_from_cstr(paths[i] ? paths[i] : ""));
+        }
+        if (!rubraview_jobwire_finish(out)) return false;
+    }
+    return true;
+}
+
+uint32_t rubraview_jobwire_get_made_count(rubraview_jobwire_msg_t *msg) {
+    uint32_t n = rubraview_jobwire_get_u32(msg);
+    if (n > RUBRAVIEW_JOBWIRE_MADE_ROWS) { msg->bad = true; return 0; }   /* never sent so: not ours */
+    return n;
+}
+
+void rubraview_jobwire_get_made_row(rubraview_jobwire_msg_t *msg, uint8_t *kind, proven_u8str_view_t *path) {
+    uint8_t k = rubraview_jobwire_get_u8(msg);
+    proven_u8str_view_t p = rubraview_jobwire_get_str(msg);
+    if (kind) *kind = k;
+    if (path) *path = p;
+}
+
+/* ---- RV-378 (R411.13): an entry undone by a job ---- */
+
+void rubraview_jobwire_put_undo(rubraview_jobwire_out_t *out, const rubraview_jobwire_undo_t *u) {
+    if (!out || !u) return;
+    rubraview_jobwire_begin(out, RUBRAVIEW_JOBWIRE_UNDO);
+    rubraview_jobwire_put_u8(out, u->redo ? 1 : 0);
+    rubraview_jobwire_put_u32(out, u->serial);
+    rubraview_jobwire_put_u32(out, u->count);
+    (void)rubraview_jobwire_finish(out);
+}
+
+void rubraview_jobwire_get_undo(rubraview_jobwire_msg_t *msg, rubraview_jobwire_undo_t *u) {
+    u->redo = rubraview_jobwire_get_u8(msg) != 0;
+    u->serial = rubraview_jobwire_get_u32(msg);
+    u->count = rubraview_jobwire_get_u32(msg);
+}
+
+static proven_u8str_view_t or_empty(const char *s) { return proven_u8str_view_from_cstr(s ? s : ""); }
+
+bool rubraview_jobwire_put_steps(rubraview_jobwire_out_t *out, const rubraview_fhist_step_t *steps, size_t n) {
+    if (!out || (n && !steps)) return false;
+    for (size_t at = 0; at < n;) {
+        rubraview_jobwire_begin(out, RUBRAVIEW_JOBWIRE_STEPS);
+        size_t count_at = out->len;
+        rubraview_jobwire_put_u32(out, 0);   /* the count, written below */
+        uint32_t k = 0;
+        while (at < n && k < RUBRAVIEW_JOBWIRE_STEPS_MOST && out->len - out->start < RUBRAVIEW_JOBWIRE_STEPS_BYTES) {
+            const rubraview_fhist_step_t *s = &steps[at++];
+            rubraview_jobwire_put_u8(out, (uint8_t)s->op);
+            rubraview_jobwire_put_u8(out, (uint8_t)s->state);
+            rubraview_jobwire_put_u8(out, (uint8_t)s->why);
+            rubraview_jobwire_put_u8(out, (uint8_t)((s->sidecar ? 1 : 0) | (s->renamed ? 2 : 0) | (s->id.folder ? 4 : 0) | (s->id.known ? 8 : 0)));
+            rubraview_jobwire_put_str(out, or_empty(s->from));
+            rubraview_jobwire_put_str(out, or_empty(s->to));
+            rubraview_jobwire_put_str(out, or_empty(s->bin));
+            rubraview_jobwire_put_u64(out, s->id.volume);
+            rubraview_jobwire_put_u64(out, s->id.file);
+            rubraview_jobwire_put_u64(out, s->id.size);
+            rubraview_jobwire_put_u64(out, s->id.mtime);
+            rubraview_jobwire_put_u64(out, s->bytes);
+            k++;
+        }
+        if (out->failed || out->len < count_at + 4) { (void)rubraview_jobwire_finish(out); return false; }
+        for (size_t i = 0; i < 4; ++i) out->data[count_at + i] = (uint8_t)(k >> (8 * i));
+        if (!rubraview_jobwire_finish(out)) return false;
+    }
+    return true;
+}
+
+static char *text_of(proven_u8str_view_t v, bool *ok) {
+    if (v.size == 0) return NULL;
+    char *s = rubraview_strndup_view(v);
+    if (!s) *ok = false;
+    return s;
+}
+
+bool rubraview_jobwire_get_steps(rubraview_jobwire_msg_t *msg, rubraview_fhist_entry_t *e, size_t most) {
+    if (!msg || !e) return false;
+    uint32_t n = rubraview_jobwire_get_u32(msg);
+    if (msg->bad || n > RUBRAVIEW_JOBWIRE_STEPS_MOST || e->count + n > most) { msg->bad = true; return false; }
+    for (uint32_t i = 0; i < n; ++i) {
+        rubraview_fhist_step_t s = { 0 };
+        uint8_t op = rubraview_jobwire_get_u8(msg), state = rubraview_jobwire_get_u8(msg), why = rubraview_jobwire_get_u8(msg);
+        uint8_t flags = rubraview_jobwire_get_u8(msg);
+        proven_u8str_view_t from = rubraview_jobwire_get_str(msg), to = rubraview_jobwire_get_str(msg), bin = rubraview_jobwire_get_str(msg);
+        s.id.volume = rubraview_jobwire_get_u64(msg);
+        s.id.file = rubraview_jobwire_get_u64(msg);
+        s.id.size = rubraview_jobwire_get_u64(msg);
+        s.id.mtime = rubraview_jobwire_get_u64(msg);
+        s.bytes = rubraview_jobwire_get_u64(msg);
+        if (msg->bad || op > RUBRAVIEW_FHIST_ARCHIVE || state > RUBRAVIEW_FHIST_STEP_CANNOT || why > RUBRAVIEW_FHIST_WHY_NO_BIN) { msg->bad = true; return false; }
+        s.op = (rubraview_fhist_op_t)op;
+        s.state = (rubraview_fhist_step_state_t)state;
+        s.why = (rubraview_fhist_why_t)why;
+        s.sidecar = (flags & 1) != 0;
+        s.renamed = (flags & 2) != 0;
+        s.id.folder = (flags & 4) != 0;
+        s.id.known = (flags & 8) != 0;
+        bool ok = true;
+        char *f = text_of(from, &ok), *t = text_of(to, &ok), *b = text_of(bin, &ok);
+        s.from = f; s.to = t; s.bin = b;
+        bool added = ok && rubraview_fhist_entry_append(e, &s);
+        rubraview_free(f); rubraview_free(t); rubraview_free(b);
+        if (!added) return false;
+    }
+    return true;
+}
+
+void rubraview_jobwire_put_undo_done(rubraview_jobwire_out_t *out, const rubraview_jobwire_undo_done_t *d) {
+    if (!out || !d) return;
+    rubraview_jobwire_begin(out, RUBRAVIEW_JOBWIRE_UNDO_DONE);
+    rubraview_jobwire_put_u8(out, d->result);
+    rubraview_jobwire_put_u8(out, d->state);
+    rubraview_jobwire_put_u64(out, d->done);
+    rubraview_jobwire_put_u64(out, d->failed);
+    rubraview_jobwire_put_u64(out, d->renamed);
+    rubraview_jobwire_put_u8(out, d->why);
+    rubraview_jobwire_put_u64(out, d->why_step);
+    (void)rubraview_jobwire_finish(out);
+}
+
+void rubraview_jobwire_get_undo_done(rubraview_jobwire_msg_t *msg, rubraview_jobwire_undo_done_t *d) {
+    d->result = rubraview_jobwire_get_u8(msg);
+    d->state = rubraview_jobwire_get_u8(msg);
+    d->done = rubraview_jobwire_get_u64(msg);
+    d->failed = rubraview_jobwire_get_u64(msg);
+    d->renamed = rubraview_jobwire_get_u64(msg);
+    d->why = rubraview_jobwire_get_u8(msg);
+    d->why_step = rubraview_jobwire_get_u64(msg);
+    if (d->result > RUBRAVIEW_FHIST_NONE || d->state > RUBRAVIEW_FHIST_PASSED || d->why > RUBRAVIEW_FHIST_WHY_NO_BIN) msg->bad = true;
+}

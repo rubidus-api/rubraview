@@ -4,11 +4,11 @@
 #include "rubraview/fontspec.h"
 #include "rubraview/picker.h"
 
-#define CW_BACK   0xFF1B1E23u
-#define CW_TEXT   0xFFE6E6E6u
-#define CW_DIM    0xFF9AA2ACu
-#define CW_LINE   0xFF30353Cu
-#define CW_ON     0xFF3E8BF0u
+#define CW_BACK   THEMED(SURFACE, 0xFF1B1E23u)
+#define CW_TEXT   THEMED(TEXT, 0xFFE6E6E6u)
+#define CW_DIM    THEMED(TEXT_DIM, 0xFF9AA2ACu)
+#define CW_LINE   THEMED(SURFACE_RAISED, 0xFF30353Cu)
+#define CW_ON     THEMED(ACCENT, 0xFF3E8BF0u)
 
 enum { CW_BTN_APPLY = 0, CW_BTN_OVERWRITE, CW_BTN_BOTH, CW_BTN_SKIP, CW_BTN_SAME, CW_BTN_RECYCLE, CW_BTN_FOR_GOOD, CW_BTNS };
 static rubraview_pal_rect_t cw_btn[CW_BTNS];
@@ -131,12 +131,13 @@ bool clashui_show(clashui_t *ui, proven_arena_t *arena) {
     if (ui->nrows == 0 || !arena) return false;
     /* RV-289: no owner — a job's window outlives the viewer that started it */
     rubraview_window_config_t config = { .title = T("Rubraview - names already there"), .width = 980, .height = 620,
-                                         .no_activate = true,   /* RV-298 (owner, 2026-11-16: "포커스는 여전히 메인 창에 유지"): shown, not given the keys */
+                                         /* RV-372 (R408): in front with the keys (was RV-298: the viewer kept them) */
                                          .stands_alone = true };   /* R401: its end is not the program's: closed in the viewer (an extraction's names
                                                                       answered), it took the viewer with it */
     ui->window = rubraview_pal_window_create(arena, &config);
     if (!ui->window) return false;
     if (ui->frame[2] > 0 && ui->frame[3] > 0) rubraview_pal_window_set_frame(ui->window, ui->frame[0], ui->frame[1], ui->frame[2], ui->frame[3]);
+    rubraview_pal_window_set_visible(ui->window, true);   /* RV-372: in front, with the keys */
     int32_t w = 0, h = 0;
     rubraview_pal_window_get_size(ui->window, &w, &h);
     ui->renderer = rubraview_pal_render_create(arena, rubraview_pal_window_native_handle(ui->window), w, h);
@@ -166,7 +167,8 @@ void clashui_draw(clashui_t *ui) {
     double pic = 64.0 * dpi, sbw = 14.0 * dpi;
     rubraview_pal_render_begin(r, CW_BACK);
     char head[200];
-    int n = rubraview_fmt(head, sizeof head, T("{} names already there — the other files go on being copied or moved meanwhile"), PROVEN_ARG(ui->nrows));
+    int n = ui->extraction ? rubraview_fmt(head, sizeof head, T("{} names already there: the rest are written; these after the answers"), PROVEN_ARG(ui->nrows))
+                           : rubraview_fmt(head, sizeof head, T("{} names already there — the other files go on being copied or moved meanwhile"), PROVEN_ARG(ui->nrows));
     if (n > 0) rubraview_pal_render_draw_text(r, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)head, .size = (size_t)n },
                                               (rubraview_pal_rect_t){ pad, pad * 0.5, (double)w - 2 * pad, 26.0 * dpi }, 15.0 * dpi, CW_TEXT, RUBRAVIEW_TEXT_LEFT);
     double col0 = pad + 10.0 * dpi, col1 = pad + 64.0 * dpi, pics_x = pad + 100.0 * dpi, text_x = pics_x + 2.0 * pic + 20.0 * dpi, top = 38.0 * dpi;
@@ -176,9 +178,9 @@ void clashui_draw(clashui_t *ui) {
         rubraview_pal_rect_t b = { c == 0 ? col0 : col1, top + 20.0 * dpi, box, box };
         rubraview_fileop_ticks_t st = rubraview_fileop_ticks_of(ticked_in(ui, c), ui->nrows);
         bool over = pal_rect_has(b, ui->px, ui->py);
-        rubraview_pal_render_fill_rect(r, b, st == RUBRAVIEW_FILEOP_TICKS_ALL ? CW_ON : over ? 0xFF3A414Bu : 0xFF2A2F36u, 3.0 * dpi);
-        rubraview_pal_render_stroke_rect(r, b, over ? 0xFFB0BCCAu : 0xFF6A7685u, 1.0, 3.0 * dpi);
-        if (st == RUBRAVIEW_FILEOP_TICKS_ALL) rubraview_pal_render_draw_text(r, TU8("\xE2\x9C\x93"), b, 14.0 * dpi, 0xFFFFFFFFu, RUBRAVIEW_TEXT_CENTER);
+        rubraview_pal_render_fill_rect(r, b, st == RUBRAVIEW_FILEOP_TICKS_ALL ? CW_ON : over ? THEMED(BORDER, 0xFF3A414Bu) : THEMED(SURFACE_RAISED, 0xFF2A2F36u), 3.0 * dpi);
+        rubraview_pal_render_stroke_rect(r, b, over ? THEMED(TEXT_DIM, 0xFFB0BCCAu) : THEMED(TEXT_DIM, 0xFF6A7685u), 1.0, 3.0 * dpi);
+        if (st == RUBRAVIEW_FILEOP_TICKS_ALL) rubraview_pal_render_draw_text(r, TU8("\xE2\x9C\x93"), b, 14.0 * dpi, THEMED(TEXT_ON_ACCENT, 0xFFFFFFFFu), RUBRAVIEW_TEXT_CENTER);
         else if (st == RUBRAVIEW_FILEOP_TICKS_SOME)
             rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ b.x + box * 0.25, b.y + box * 0.5 - 1.5 * dpi, box * 0.5, 3.0 * dpi }, CW_ON, 1.0 * dpi);
         cw_head[c] = b;
@@ -219,9 +221,9 @@ void clashui_draw(clashui_t *ui) {
         for (int c = 0; c < 2; ++c) {
             rubraview_pal_rect_t b = { c == 0 ? col0 : col1, ry + (row_h - box) * 0.5, box, box };
             bool on = c == 0 ? row->keep_coming : row->keep_there;
-            rubraview_pal_render_fill_rect(r, b, on ? CW_ON : 0xFF2A2F36u, 3.0 * dpi);
-            rubraview_pal_render_stroke_rect(r, b, 0xFF6A7685u, 1.0, 3.0 * dpi);
-            if (on) rubraview_pal_render_draw_text(r, TU8("\xE2\x9C\x93"), b, 14.0 * dpi, 0xFFFFFFFFu, RUBRAVIEW_TEXT_CENTER);
+            rubraview_pal_render_fill_rect(r, b, on ? CW_ON : THEMED(SURFACE_RAISED, 0xFF2A2F36u), 3.0 * dpi);
+            rubraview_pal_render_stroke_rect(r, b, THEMED(TEXT_DIM, 0xFF6A7685u), 1.0, 3.0 * dpi);
+            if (on) rubraview_pal_render_draw_text(r, TU8("\xE2\x9C\x93"), b, 14.0 * dpi, THEMED(TEXT_ON_ACCENT, 0xFFFFFFFFu), RUBRAVIEW_TEXT_CENTER);
             if (cw_nbox < 256) { cw_box[cw_nbox][c] = b; }
         }
         if (cw_nbox < 256) cw_box_row[cw_nbox++] = (size_t)(ui->scroll + k);
@@ -232,7 +234,7 @@ void clashui_draw(clashui_t *ui) {
                 if (ui->cache[i].size == (c == 0 ? row->ssize : row->tsize) && ui->cache[i].mtime == (c == 0 ? row->smtime : row->tmtime) &&
                     rubraview_cstr_cmp(ui->cache[i].path, path) == 0) k = i;
             rubraview_pal_rect_t frame = { pics_x + (double)c * (pic + 8.0 * dpi), ry + (row_h - pic) * 0.5, pic, pic };
-            rubraview_pal_render_fill_rect(r, frame, 0xFF22262Cu, 3.0 * dpi);
+            rubraview_pal_render_fill_rect(r, frame, THEMED(SURFACE_RAISED, 0xFF22262Cu), 3.0 * dpi);
             const clashui_thumb_t *t = k != SIZE_MAX ? &ui->cache[k] : NULL;
             if (t && t->texture) {
                 int32_t tw = 0, th = 0;
@@ -262,15 +264,15 @@ void clashui_draw(clashui_t *ui) {
         rubraview_scrollbar_part_t over = rubraview_scrollbar_hit(&ui->sb, ui->px, ui->py);
         rubraview_rect_t tr = rubraview_scrollbar_track(&ui->sb), th = rubraview_scrollbar_thumb(&ui->sb);
         double radius = sbw * 0.5;
-        rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ tr.x, tr.y, tr.width, tr.height }, 0x28FFFFFFu, radius);
-        uint32_t thumb = ui->hold.part == RUBRAVIEW_SCROLLBAR_THUMB ? 0xF0B0B0B0u : over != RUBRAVIEW_SCROLLBAR_NONE ? 0xE0909090u : 0xB0808080u;
+        rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ tr.x, tr.y, tr.width, tr.height }, THEMED(HOVER, 0x28FFFFFFu), radius);
+        uint32_t thumb = ui->hold.part == RUBRAVIEW_SCROLLBAR_THUMB ? THEMED(TEXT_DIM, 0xF0B0B0B0u) : over != RUBRAVIEW_SCROLLBAR_NONE ? THEMED(TEXT_DIM, 0xE0909090u) : THEMED(TEXT_DIM, 0xB0808080u);
         rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ th.x + 2.0 * dpi, th.y + 1.0 * dpi, th.width - 4.0 * dpi, th.height - 2.0 * dpi }, thumb, radius - 2.0 * dpi);
         for (int i = 0; i < 2; ++i) {
             rubraview_scrollbar_part_t part = i == 0 ? RUBRAVIEW_SCROLLBAR_UP : RUBRAVIEW_SCROLLBAR_DOWN;
             rubraview_rect_t b = i == 0 ? rubraview_scrollbar_up(&ui->sb) : rubraview_scrollbar_down(&ui->sb);
             rubraview_pal_rect_t bx = { b.x, b.y + 1.0 * dpi, b.width, b.height - 1.0 * dpi };
-            rubraview_pal_render_fill_rect(r, bx, ui->hold.part == part ? 0x70FFFFFFu : over == part ? 0x40FFFFFFu : 0x20FFFFFFu, 2.0 * dpi);
-            rubraview_pal_render_draw_text(r, i == 0 ? PROVEN_LIT("\xE2\x96\xB2") : PROVEN_LIT("\xE2\x96\xBC"), bx, b.width * 0.62, 0xE0F0F0F0u, RUBRAVIEW_TEXT_CENTER);
+            rubraview_pal_render_fill_rect(r, bx, ui->hold.part == part ? THEMED(HOVER, 0x70FFFFFFu) : over == part ? THEMED(HOVER, 0x40FFFFFFu) : THEMED(HOVER, 0x20FFFFFFu), 2.0 * dpi);
+            rubraview_pal_render_draw_text(r, i == 0 ? PROVEN_LIT("\xE2\x96\xB2") : PROVEN_LIT("\xE2\x96\xBC"), bx, b.width * 0.62, THEMED(TEXT, 0xE0F0F0F0u), RUBRAVIEW_TEXT_CENTER);
         }
     }
     /* the foot: what the boxes mean, the answers for all, the copy's same file */
@@ -282,11 +284,12 @@ void clashui_draw(clashui_t *ui) {
         rubraview_pal_rect_t b = { pad + bx_of[k], foot + 32.0 * dpi + (double)brow[k] * (bh + 6.0 * dpi), bw_of[k], bh };
         cw_btn[i] = b;
         bool over = pal_rect_has(b, ui->px, ui->py);
-        uint32_t fill = i == 0 ? (over ? 0xFF4F9CF7u : CW_ON) : over ? 0x50FFFFFFu : 0xFF2A2F36u;
-        if (i == CW_BTN_FOR_GOOD && ui->for_good) fill = over ? 0xFFD0504Au : 0xFFB03A35u;   /* RV-313: red while it deletes for good */
+        uint32_t fill = i == 0 ? (over ? THEMED(ACCENT_HOVER, 0xFF4F9CF7u) : CW_ON) : over ? THEMED(HOVER, 0x50FFFFFFu) : THEMED(SURFACE_RAISED, 0xFF2A2F36u);
+        if (i == CW_BTN_FOR_GOOD && ui->for_good) fill = over ? THEMED(DANGER, 0xFFD0504Au) : THEMED(DANGER, 0xFFB03A35u);   /* RV-313: red while it deletes for good */
         rubraview_pal_render_fill_rect(r, b, fill, 4.0 * dpi);
-        rubraview_pal_render_stroke_rect(r, b, 0xFF4A525Cu, 1.0, 4.0 * dpi);
-        rubraview_pal_render_draw_text(r, cstr(words[i]), b, 13.0 * dpi, CW_TEXT, RUBRAVIEW_TEXT_CENTER);
+        rubraview_pal_render_stroke_rect(r, b, THEMED(BORDER, 0xFF4A525Cu), 1.0, 4.0 * dpi);
+        bool filled = i == 0 || (i == CW_BTN_FOR_GOOD && ui->for_good);   /* RV-368: words on the blue or the red */
+        rubraview_pal_render_draw_text(r, cstr(words[i]), b, 13.0 * dpi, filled ? THEMED(TEXT_ON_ACCENT, 0xFFE6E6E6u) : CW_TEXT, RUBRAVIEW_TEXT_CENTER);
     }
     if (!rubraview_pal_render_end(r)) ui->dirty = true;
 }

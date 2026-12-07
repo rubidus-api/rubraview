@@ -564,3 +564,27 @@ rubraview_paste_check_t rubraview_paste_check(proven_u8str_view_t source, proven
         (dir.size == source.size || rubraview_path_is_sep((char)dir.ptr[source.size]))) return RUBRAVIEW_PASTE_INTO_ITSELF;
     return RUBRAVIEW_PASTE_GO;
 }
+
+/* RV-377 (R412.3): inner / top's name / the rest under top, with '/'. */
+size_t rubraview_paste_entry_name(proven_u8str_view_t inner, proven_u8str_view_t top, proven_u8str_view_t path, char *out, size_t cap) {
+    if (!out || cap == 0) return 0;
+    out[0] = '\0';
+    while (top.size > 1 && rubraview_path_is_sep((char)top.ptr[top.size - 1])) top.size--;
+    while (inner.size > 0 && (inner.ptr[inner.size - 1] == '/' || inner.ptr[inner.size - 1] == '\\')) inner.size--;
+    while (inner.size > 0 && (inner.ptr[0] == '/' || inner.ptr[0] == '\\')) { inner.ptr++; inner.size--; }
+    if (path.size < top.size || !rubraview_path_same((proven_u8str_view_t){ .ptr = path.ptr, .size = top.size }, top)) return 0;
+    if (path.size > top.size && !rubraview_path_is_sep((char)path.ptr[top.size])) return 0;   /* "a/bc" is not under "a/b" */
+    proven_u8str_view_t base = rubraview_path_basename(top);
+    proven_u8str_view_t rest = { .ptr = path.ptr + top.size, .size = path.size - top.size };
+    size_t at = 0;
+    for (int part = 0; part < 3; ++part) {
+        proven_u8str_view_t v = part == 0 ? inner : part == 1 ? base : rest;
+        if (part == 2) while (v.size > 0 && rubraview_path_is_sep((char)v.ptr[0])) { v.ptr++; v.size--; }
+        if (v.size == 0) continue;
+        if (at > 0) { if (at + 1 >= cap) return 0; out[at++] = '/'; }
+        if (at + v.size >= cap) return 0;
+        for (size_t i = 0; i < v.size; ++i) out[at++] = rubraview_path_is_sep((char)v.ptr[i]) ? '/' : (char)v.ptr[i];
+    }
+    out[at] = '\0';
+    return at;
+}

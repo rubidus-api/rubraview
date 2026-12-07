@@ -116,6 +116,14 @@ bool navbox_press(app_state_t *app, double x, double y) {
     return true;
 }
 
+/* RV-378 (R411.9): a right click on Undo opens the undo history's list (as Ctrl+H); true when it was on Undo. */
+bool navbox_right_press(app_state_t *app, double x, double y) {
+    if (!app->navbox_shown || rubraview_navbox_hit(&app->navbox, x, y) != RUBRAVIEW_NAVBOX_UNDO) return false;
+    app->navbox_shown = false;
+    if (!app->undo_list_open) undo_list_toggle(app);
+    return true;
+}
+
 /* R358: the volume bar dragged; let go. */
 bool navbox_motion(app_state_t *app, double x) {
     if (!app->navbox_vol_drag) return false;
@@ -138,8 +146,8 @@ static void draw_navbox_hint(app_state_t *app) {
     double dpi = rubraview_pal_window_dpi_scale(app->window);
     rubraview_rect_t m = rubraview_navbox_middle((double)w, (double)h);
     rubraview_pal_rect_t box = { m.x, m.y, m.width, m.height };
-    rubraview_pal_render_fill_rect(app->renderer, box, 0x1CFFFFFFu, 12.0 * dpi);
-    rubraview_pal_render_stroke_rect(app->renderer, box, 0x60FFFFFFu, 1.5 * dpi, 12.0 * dpi);
+    rubraview_pal_render_fill_rect(app->renderer, box, THEMED(HOVER, 0x1CFFFFFFu), 12.0 * dpi);
+    rubraview_pal_render_stroke_rect(app->renderer, box, THEMED(HOVER, 0x60FFFFFFu), 1.5 * dpi, 12.0 * dpi);
 }
 
 void draw_navbox(app_state_t *app) {
@@ -149,7 +157,7 @@ void draw_navbox(app_state_t *app) {
     const rubraview_navbox_t *nav = &app->navbox;
     double dpi = rubraview_pal_window_dpi_scale(app->window);
     rubraview_pal_rect_t box = { nav->box.x, nav->box.y, nav->box.width, nav->box.height };
-    rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ box.x + 2.0 * dpi, box.y + 4.0 * dpi, box.width, box.height }, 0x50000000u, 8.0 * dpi);
+    rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ box.x + 2.0 * dpi, box.y + 4.0 * dpi, box.width, box.height }, THEMED(SHADE, 0x50000000u), 8.0 * dpi);
     rubraview_pal_render_fill_rect(r, box, COLOR_BOX_FILL, 8.0 * dpi);
     rubraview_pal_render_stroke_rect(r, box, COLOR_BOX_BORDER, 1.0, 8.0 * dpi);
     rubraview_navbox_part_t over = rubraview_navbox_hit(nav, app->pointer_x, app->pointer_y);
@@ -158,7 +166,7 @@ void draw_navbox(app_state_t *app) {
     bool media = nav->media;
     rubraview_rect_t b = rubraview_navbox_part_rect(nav, RUBRAVIEW_NAVBOX_BAR);
     rubraview_pal_rect_t track = { b.x, b.y + b.height * 0.5 - 3.0 * dpi, b.width, 6.0 * dpi };
-    rubraview_pal_render_fill_rect(r, track, 0x40FFFFFFu, 3.0 * dpi);
+    rubraview_pal_render_fill_rect(r, track, THEMED(HOVER, 0x40FFFFFFu), 3.0 * dpi);
     int32_t at = current_page_index(app);
     double length = media ? play_duration(app) : 0.0, now_at = media ? play_position(app) : 0.0;
     double f = media ? (length > 0.0 ? now_at / length : 0.0)
@@ -167,7 +175,7 @@ void draw_navbox(app_state_t *app) {
     rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ track.x, track.y, track.width * f, track.height }, COLOR_TILE_CURRENT, 3.0 * dpi);
     double knob = 12.0 * dpi;
     rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ track.x + track.width * f - knob * 0.5, b.y + b.height * 0.5 - knob * 0.5, knob, knob },
-                                   over == RUBRAVIEW_NAVBOX_BAR ? 0xFFFFFFFFu : 0xFFD8D8D8u, knob * 0.5);
+                                   over == RUBRAVIEW_NAVBOX_BAR ? THEMED(TEXT, 0xFFFFFFFFu) : THEMED(TEXT, 0xFFD8D8D8u), knob * 0.5);
     char place[64];
     int n = 0;
     if (media) {
@@ -179,11 +187,11 @@ void draw_navbox(app_state_t *app) {
         n = rubraview_fmt(place, sizeof place, "{} / {}", PROVEN_ARG((size_t)(at >= 0 ? at + 1 : 0)), PROVEN_ARG(page_count(app)));
     }
     if (n > 0) rubraview_pal_render_draw_text(r, (proven_u8str_view_t){ (const proven_byte_t *)place, (size_t)n },
-                                              (rubraview_pal_rect_t){ b.x, b.y - 2.0 * dpi, b.width, b.height * 0.5 }, 10.0 * dpi, 0xC0F0F0F0u, RUBRAVIEW_TEXT_RIGHT);
+                                              (rubraview_pal_rect_t){ b.x, b.y - 2.0 * dpi, b.width, b.height * 0.5 }, 10.0 * dpi, THEMED(TEXT, 0xC0F0F0F0u), RUBRAVIEW_TEXT_RIGHT);
     if (media) {   /* play / pause, left of the bar */
         rubraview_rect_t pr = rubraview_navbox_part_rect(nav, RUBRAVIEW_NAVBOX_PLAY);
         rubraview_pal_rect_t pb = { pr.x, pr.y, pr.width, pr.height };
-        rubraview_pal_render_fill_rect(r, pb, over == RUBRAVIEW_NAVBOX_PLAY ? 0x50FFFFFFu : COLOR_TILE_FILL, 4.0 * dpi);
+        rubraview_pal_render_fill_rect(r, pb, over == RUBRAVIEW_NAVBOX_PLAY ? THEMED(HOVER, 0x50FFFFFFu) : COLOR_TILE_FILL, 4.0 * dpi);
         if (!rubraview_pal_render_draw_icon(r, app->media_paused ? 0xE768 : 0xE769, pb, pb.height * 0.5, COLOR_TEXT))
             rubraview_pal_render_draw_text(r, app->media_paused ? PROVEN_LIT(">") : PROVEN_LIT("||"), pb, pb.height * 0.55, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
     }
@@ -192,7 +200,7 @@ void draw_navbox(app_state_t *app) {
         bool muted = rubraview_settings_get(&app->settings, PROVEN_LIT("audio"), PROVEN_LIT("mute")) > 0.5;
         rubraview_rect_t mr = rubraview_navbox_part_rect(nav, RUBRAVIEW_NAVBOX_MUTE);
         rubraview_pal_rect_t mb = { mr.x, mr.y, mr.width, mr.height };
-        rubraview_pal_render_fill_rect(r, mb, over == RUBRAVIEW_NAVBOX_MUTE ? 0x50FFFFFFu : COLOR_TILE_FILL, 4.0 * dpi);
+        rubraview_pal_render_fill_rect(r, mb, over == RUBRAVIEW_NAVBOX_MUTE ? THEMED(HOVER, 0x50FFFFFFu) : COLOR_TILE_FILL, 4.0 * dpi);
         rubraview_pal_render_stroke_rect(r, mb, COLOR_BOX_BORDER, 1.0, 4.0 * dpi);
         if (!rubraview_pal_render_draw_icon(r, muted ? 0xE74F : 0xE767, mb, mb.height * 0.5, COLOR_TEXT))
             rubraview_pal_render_draw_text(r, muted ? PROVEN_LIT("x") : PROVEN_LIT("))"), mb, mb.height * 0.5, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
@@ -201,11 +209,11 @@ void draw_navbox(app_state_t *app) {
         double vf = (muted ? 0.0 : pct) / 100.0;
         vf = vf < 0.0 ? 0.0 : vf > 1.0 ? 1.0 : vf;
         rubraview_pal_rect_t vt = { vr.x, vr.y + vr.height * 0.5 - 3.0 * dpi, vr.width, 6.0 * dpi };
-        rubraview_pal_render_fill_rect(r, vt, 0x40FFFFFFu, 3.0 * dpi);
+        rubraview_pal_render_fill_rect(r, vt, THEMED(HOVER, 0x40FFFFFFu), 3.0 * dpi);
         rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ vt.x, vt.y, vt.width * vf, vt.height }, COLOR_TILE_CURRENT, 3.0 * dpi);
         double vk = 12.0 * dpi;
         rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ vt.x + vt.width * vf - vk * 0.5, vr.y + vr.height * 0.5 - vk * 0.5, vk, vk },
-                                       over == RUBRAVIEW_NAVBOX_VOLUME || app->navbox_vol_drag ? 0xFFFFFFFFu : 0xFFD8D8D8u, vk * 0.5);
+                                       over == RUBRAVIEW_NAVBOX_VOLUME || app->navbox_vol_drag ? THEMED(TEXT, 0xFFFFFFFFu) : THEMED(TEXT, 0xFFD8D8D8u), vk * 0.5);
         char pw[24];
         int pn = rubraview_fmt(pw, sizeof pw, "{}%", PROVEN_ARG(pct));
         if (pn > 0) rubraview_pal_render_draw_text(r, (proven_u8str_view_t){ (const proven_byte_t *)pw, (size_t)pn },
@@ -226,7 +234,7 @@ void draw_navbox(app_state_t *app) {
         rubraview_navbox_part_t part = k ? RUBRAVIEW_NAVBOX_MOVE : RUBRAVIEW_NAVBOX_COPY;
         rubraview_rect_t pr = rubraview_navbox_part_rect(nav, part);
         rubraview_pal_rect_t pb = { pr.x, pr.y, pr.width, pr.height };
-        rubraview_pal_render_fill_rect(r, pb, over == part ? 0x50FFFFFFu : COLOR_TILE_FILL, 4.0 * dpi);
+        rubraview_pal_render_fill_rect(r, pb, over == part ? THEMED(HOVER, 0x50FFFFFFu) : COLOR_TILE_FILL, 4.0 * dpi);
         rubraview_pal_render_stroke_rect(r, pb, COLOR_BOX_BORDER, 1.0, 4.0 * dpi);
         char words[200];
         int wn = dd.size ? rubraview_fmt(words, sizeof words, k ? T("Move to {}") : T("Copy to {}"), PROVEN_ARG(dd))
@@ -238,7 +246,7 @@ void draw_navbox(app_state_t *app) {
     {   /* RFC-0010 §5: Undo, as Z */
         rubraview_rect_t ur = rubraview_navbox_part_rect(nav, RUBRAVIEW_NAVBOX_UNDO);
         rubraview_pal_rect_t ub = { ur.x, ur.y, ur.width, ur.height };
-        rubraview_pal_render_fill_rect(r, ub, over == RUBRAVIEW_NAVBOX_UNDO ? 0x50FFFFFFu : COLOR_TILE_FILL, 4.0 * dpi);
+        rubraview_pal_render_fill_rect(r, ub, over == RUBRAVIEW_NAVBOX_UNDO ? THEMED(HOVER, 0x50FFFFFFu) : COLOR_TILE_FILL, 4.0 * dpi);
         rubraview_pal_render_stroke_rect(r, ub, COLOR_BOX_BORDER, 1.0, 4.0 * dpi);
         if (!rubraview_pal_render_draw_icon(r, 0xE7A7, ub, ub.height * 0.5, COLOR_TEXT))
             rubraview_pal_render_draw_text(r, PROVEN_LIT("Z"), ub, ub.height * 0.5, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
@@ -253,7 +261,7 @@ void draw_navbox(app_state_t *app) {
         rubraview_navbox_part_t part = (rubraview_navbox_part_t)(RUBRAVIEW_NAVBOX_PAGE_PREV + i);
         rubraview_rect_t pr = rubraview_navbox_part_rect(nav, part);
         rubraview_pal_rect_t pb = { pr.x, pr.y, pr.width, pr.height };
-        rubraview_pal_render_fill_rect(r, pb, over == part ? 0x50FFFFFFu : COLOR_TILE_FILL, 4.0 * dpi);
+        rubraview_pal_render_fill_rect(r, pb, over == part ? THEMED(HOVER, 0x50FFFFFFu) : COLOR_TILE_FILL, 4.0 * dpi);
         rubraview_pal_render_stroke_rect(r, pb, COLOR_BOX_BORDER, 1.0, 4.0 * dpi);
         if (!ICON[media][i] || !rubraview_pal_render_draw_icon(r, ICON[media][i], pb, pb.height * 0.42, COLOR_TEXT))
             rubraview_pal_render_draw_text(r, cstr(SIGN[media][i]), pb, pb.height * (media ? 0.34 : 0.4), COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
@@ -261,7 +269,7 @@ void draw_navbox(app_state_t *app) {
             rubraview_rect_t next = rubraview_navbox_part_rect(nav, (rubraview_navbox_part_t)(part + 1));
             rubraview_pal_rect_t words = { pr.x - 6.0 * dpi, pr.y + pr.height + 2.0 * dpi, next.x + next.width - pr.x + 12.0 * dpi, nav->label_h };
             rubraview_pal_render_draw_text(r, cstr(rubraview_tr(rubraview_navbox_pair_caption(i / 2, media))), words, 11.0 * dpi,
-                                           0xB0F0F0F0u, RUBRAVIEW_TEXT_CENTER);
+                                           THEMED(TEXT, 0xB0F0F0F0u), RUBRAVIEW_TEXT_CENTER);
         }
     }
 }

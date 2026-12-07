@@ -1,4 +1,4 @@
-[한국어](README.ko.md) | **English** — **Rubraview v1.71.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.71.0/rubraview-v1.71.0.zip) · [MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.71.0/rubraview-v1.71.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.71.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE only](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
+[한국어](README.ko.md) | **English** — **Rubraview v1.72.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.72.0/rubraview-v1.72.0.zip) · [MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.72.0/rubraview-v1.72.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.72.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE only](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
 
 # Rubraview
 
@@ -67,6 +67,7 @@ ships with, so it cannot drift from them.
 | `Ctrl+T` | Give the Toolbar a window of its own, or dock it |
 | `Ctrl+Shift+T` | Always on top of other windows |
 | `Shift+Enter` | Maximise the window, or back to a window |
+| `Ctrl+Shift+Enter` | Window size presets: size and place, size only or place only |
 | `Shift+I` | Information bar |
 | `Ctrl+N` | A new window: the viewer once more, nothing open |
 | `Ctrl+,` | Settings |
@@ -104,7 +105,9 @@ ships with, so it cannot drift from them.
 | `Ctrl+B` | Convert many files |
 | `Delete` | To the recycle bin; inside an archive it asks: this page, or the whole archive |
 | `Shift+Delete` | Delete for good (asks first) |
-| `Z`, `Ctrl+Z` | Undo a move, copy or rename |
+| `Z`, `Ctrl+Z` | Undo the last file operation (a delete, move, copy, rename, archive change); one that cannot be is said and passed |
+| `Ctrl+Y`, `Ctrl+Shift+Z` | Redo what was undone |
+| `Ctrl+H` | The undo history: every file operation, a click goes back or forward to it |
 | `Ctrl+M`, `F2` | Rename, keeping the extension; a page inside an archive too |
 | `Ctrl+Enter` | An Explorer window with this file picked out (the archive, for a page inside one) |
 | `Ctrl+P` | Print the picture on screen: a panel for the turn, size, scale, place, margin and pictures a sheet, then the system's dialog |
@@ -215,16 +218,16 @@ ships with, so it cannot drift from them.
 | `\` | Repeat off |
 | `Shift+\` | Repeat by number: the A-B box (Toolbar `Set A-B`), A = now and B = now take the moment playing |
 | `Ctrl+R` | At the end of a film or a song: stop, the next file, this one again, all round, shuffle; a tap on its button lists them to choose from |
-
-**Films**
-
-| Keys | What it does |
-|---|---|
 | `U` | Subtitles half a second earlier |
 | `Shift+U` | Subtitles half a second later |
 | `Ctrl+U` | Subtitles a tenth of a second earlier |
 | `Ctrl+Shift+U` | Subtitles a tenth of a second later |
 | `Alt+U` | Subtitles back to the file's own times |
+
+**Films**
+
+| Keys | What it does |
+|---|---|
 | `R` | Next sound track; a tap on its button lists them to choose from |
 | `B` | Next subtitles |
 | `Shift+B` | The film's subtitles as a list in a window of their own: a click goes to one, the boxes choose, Earlier and Later move the chosen |

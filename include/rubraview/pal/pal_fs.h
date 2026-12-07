@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "rubraview/core.h"
+#include "rubraview/fhistory.h"
 #include "rubraview/sort.h"
 
 #ifdef __cplusplus
@@ -255,11 +256,42 @@ bool rubraview_pal_fs_recycle_was_delete(void);
 bool rubraview_pal_fs_delete(proven_u8str_view_t path);
 
 /**
- * Restore the most recently recycled file. Returns false when the
- * platform cannot do it — the caller must then say so rather than
- * reporting a success it did not have.
+ * RV-376 (R411.7, T643): the Recycle Bin read through its own files. Each drive's bin keeps, for each user, a record
+ * `$I<id>` (the original path, the time) beside the file itself `$R<id>`. Measured on the VM: a file, a folder and the
+ * same name recycled twice come back whole when `$R` is moved to the original path and `$I` removed; the shell's
+ * enumeration found folders but not files by their shown names.
+ *
+ * rubraview_pal_fs_recycled_where: the bin's file of the last rubraview_pal_fs_recycle that succeeded (the name the
+ * shell was given: a staged one for a path the shell cannot take, RV-329); false when it was deleted for good or is
+ * not found. rubraview_pal_fs_bin_find: the newest record of `original` made at or after `since` (FILETIME units,
+ * 0: any). rubraview_pal_fs_bin_restore: the bin's file to `to`, its record removed.
  */
-bool rubraview_pal_fs_restore_last_recycled(proven_u8str_view_t original_path);
+bool rubraview_pal_fs_recycled_where(char *bin, size_t cap);
+
+/** RV-379: `n` files or folders to the Recycle Bin, as many at one shell call as fit (on a drive with a bin, plain
+    paths); the rest one by one. `done[i]` says which went; returns how many. Where there is no bin nothing is deleted
+    for good: those are left (`done` false). */
+size_t rubraview_pal_fs_recycle_many(const char *const *paths, size_t n, bool *done);
+
+/** RV-380: whether `path`'s drive has a Recycle Bin (a fixed drive; not a share or a removable one). */
+bool rubraview_pal_fs_has_bin(proven_u8str_view_t path);
+bool rubraview_pal_fs_bin_find(proven_u8str_view_t original, uint64_t since, char *bin, size_t cap);
+bool rubraview_pal_fs_bin_restore(proven_u8str_view_t bin, proven_u8str_view_t to);
+
+/** The file a copy or a move replaced at `target` (core fileop swaps it out as `.rubraview-tmp-<n>-<name>.old` beside
+    it and recycles that): the newest such record of `target`'s folder and name since `since`. */
+bool rubraview_pal_fs_bin_find_replaced(proven_u8str_view_t target, uint64_t since, char *bin, size_t cap);
+
+/** RV-379: between on and off, a drive's bin records are read once and the finds above look them up in memory (a job's
+    many results taken in at once); off lets them go. */
+void rubraview_pal_fs_bin_batch(bool on);
+
+/** The time now in the units rubraview_pal_fs_bin_find takes. */
+uint64_t rubraview_pal_fs_bin_now(void);
+
+/** RV-376 (R411.5): what a file is (its volume and number, size and time); false when it is not there. A drive whose
+    numbers may not stay (FAT, exFAT, a share) gives no number: size and time are compared instead. */
+bool rubraview_pal_fs_identity(proven_u8str_view_t path, rubraview_fhist_id_t *out);
 
 /** Move or rename a file. Used by both §3.18.2 and §3.18.3. */
 bool rubraview_pal_fs_move(proven_u8str_view_t from, proven_u8str_view_t to);

@@ -1,0 +1,65 @@
+# Microsoft Store submission: Rubraview 1.71.0 (after 1.39.95)
+
+Partner Center's fields, pasted as they are. scripts/package-store.sh copies this file beside the package as
+dist/rubraview-v<version>-store.txt. Before the next submission, write "What's new" again from ops/CHANGELOG.md
+since the version the Store has.
+
+## What's new in this version (English)
+
+Rubraview 1.71.0 — changes since 1.39.95:
+- Explorer thumbnails: comics (CBZ, CB7, CBR) show their first page, and QOI pictures themselves, while Rubraview opens them.
+- A new file browser: thumbnails or a details table sorted by any column, check boxes, filter by words, favourites, five baskets, drag to move or copy, run programs, rename in place, refresh with F5.
+- Archives: ISO, CAB, LZH and TAR (gzip, bzip2, xz, zstd) read as books; extract and compress in windows of their own that say when they are done; names already there asked side by side with pictures.
+- Pictures: ratings with Alt+1 to Alt+5 kept in .xmp files; date taken and GPS position changed in the Information window; colour picker; Set as wallpaper; Edit with boxes, words in any font, mosaics, all movable; remove duplicate files.
+- Music: audiobooks (.m4b) with chapters; WMA, AIFF, W64 and ADPCM WAV; APE, WavPack, TTA, DSD and more through FFmpeg; tags and covers of every song; lyrics found online (LRCLIB).
+- Films: picture adjustment while playing; read ahead into memory for instant seeking; the next film opened in advance.
+- Network places (\\server\share) with Windows' own sign-in; favourites on them listed without delay; long paths.
+- The navigator, keys W A S D, a Keys page by keyboard row, a menu under headings, a properties window of its own, a log window.
+- Many fixes.
+
+## 이 버전의 새로운 기능 (한국어)
+
+Rubraview 1.71.0 — 1.39.95 이후 바뀐 점:
+- 탐색기 썸네일: Rubraview로 여는 만화(CBZ, CB7, CBR)는 첫 쪽이, QOI 그림은 그림 자체가 썸네일로 보입니다.
+- 새 파일 브라우저: 썸네일 또는 아무 열로나 정렬하는 자세히 보기, 체크박스, 단어 필터, 즐겨찾기, 장바구니 다섯 개, 끌어서 옮기기·복사, 프로그램 실행, 제자리 이름 바꾸기, F5 새로 고침.
+- 압축 파일: ISO, CAB, LZH, TAR(gzip, bzip2, xz, zstd)도 책으로 읽기. 풀기와 압축은 각자의 창에서 하고 끝났는지 알려 줍니다. 이미 있는 이름은 그림과 나란히 보여 주며 묻습니다.
+- 사진: Alt+1~Alt+5 별점(.xmp 파일에 저장), 정보 창에서 촬영 시각·위치 바꾸기, 색 추출기, 바탕 화면으로 설정, 편집에서 상자·아무 글꼴의 글자·모자이크(넣은 뒤에도 옮기고 바꾸기), 중복 파일 제거.
+- 음악: 장(章)이 있는 오디오북(.m4b), WMA, AIFF, W64, ADPCM WAV. FFmpeg로 APE, WavPack, TTA, DSD 등. 모든 곡의 태그와 표지, 온라인 가사(LRCLIB).
+- 동영상: 재생 중 화면 보정, 메모리로 미리 읽어 바로 탐색, 다음 동영상 미리 열기.
+- 네트워크 위치(\\server\share)와 Windows 로그인 창, 네트워크 즐겨찾기는 기다림 없이 목록에 표시, 긴 경로.
+- 내비게이터, W A S D 키, 키보드 줄별 키 설정, 갈래별 메뉴, 자체 속성 창, 로그 창.
+- 그 밖의 많은 수정.
+
+## Description (English)
+
+Rubraview is a fast viewer for pictures, comic archives, video, music and text, with a file browser and archive tools of its own.
+
+- Pictures: JPEG, PNG, GIF, APNG, WebP, AVIF, QOI, TIFF, BMP and more, zoomed smoothly on the graphics card; JPEG XL where Windows can read it. Ratings, EXIF, date taken and position, a colour picker, wallpaper.
+- Comics and books: CBZ, CB7 and CBR (solid, split or locked) read without unpacking, also ISO, CAB, LZH and TAR. One or two pages, right to left for manga, webtoon strips; each book opens where you stopped. Explorer shows a comic's first page as its thumbnail.
+- The file browser: thumbnails or details, sorted by any column, check boxes, filter, favourites, baskets, copy and move, run programs and open documents.
+- Archives: browse ZIP, 7z, RAR, ALZ, EGG and TAR as folders, extract where you choose, and pack ZIP or 7z with a password and split parts.
+- Video: Windows' decoders on the graphics card, subtitles (SRT, SAMI, WebVTT, ASS, DVD) moved and edited while you watch, A-B repeat, speed, frame steps, picture adjustment.
+- Music: MP3, FLAC, M4A, AAC, WMA, OGG, Opus and WAV with covers, tags and timed lyrics, cue sheets, audiobooks with chapters, a ten-band equaliser, gapless play and a mini player.
+- Edit, export and batch: adjustments as steps, 21 effects, crop, resize, words in any font; export to JPEG, PNG, WebP, AVIF; batch over hundreds of files.
+- Text: TXT, LOG, NFO and MD read as pages, in Korean, Japanese and Chinese encodings.
+- Every action has a key you can change. In English, Korean, Japanese, Chinese and Persian.
+
+Home page: https://rubidus-api.github.io/rubraview/
+GitHub: https://github.com/rubidus-api/rubraview
+
+## 설명 (한국어)
+
+Rubraview는 사진, 만화 압축 파일, 동영상, 음악, 텍스트를 빠르게 보는 뷰어입니다. 파일 브라우저와 압축 도구도 들어 있습니다.
+
+- 사진: JPEG, PNG, GIF, APNG, WebP, AVIF, QOI, TIFF, BMP 등을 그래픽 카드로 부드럽게 확대해 봅니다. JPEG XL은 Windows가 읽을 수 있으면 열립니다. 별점, EXIF, 촬영 시각과 위치, 색 추출기, 바탕 화면 설정.
+- 만화와 책: CBZ, CB7, CBR(솔리드·분할·암호 포함)을 풀지 않고 읽고, ISO, CAB, LZH, TAR도 책으로 읽습니다. 한 쪽 또는 두 쪽, 일본 만화는 오른쪽부터, 웹툰은 위에서 아래로. 책마다 읽던 곳에서 다시 열립니다. 탐색기에는 만화의 첫 쪽이 썸네일로 보입니다.
+- 파일 브라우저: 썸네일 또는 자세히 보기, 아무 열로나 정렬, 체크박스, 필터, 즐겨찾기, 장바구니, 복사와 이동, 프로그램 실행과 문서 열기.
+- 압축 파일: ZIP, 7z, RAR, ALZ, EGG, TAR의 안을 폴더처럼 보고 원하는 곳에 풀며, ZIP이나 7z로 암호·분할까지 묶습니다.
+- 동영상: Windows 디코더로 그래픽 카드에서 재생, 보면서 자막(SRT, SAMI, WebVTT, ASS, DVD)을 옮기고 고치기, A-B 반복, 속도, 프레임 이동, 화면 보정.
+- 음악: MP3, FLAC, M4A, AAC, WMA, OGG, Opus, WAV를 표지·태그·시간 맞춘 가사와 함께. 큐 시트, 장이 있는 오디오북, 10밴드 이퀄라이저, 끊김 없는 재생, 미니 플레이어.
+- 편집, 내보내기, 일괄 처리: 단계로 쌓는 보정, 효과 21가지, 자르기, 크기 조정, 아무 글꼴의 글자. JPEG, PNG, WebP, AVIF로 내보내기, 수백 개 파일 일괄 처리.
+- 텍스트: TXT, LOG, NFO, MD를 읽기 좋은 쪽으로, 한국어·일본어·중국어 인코딩까지.
+- 모든 기능에 바꿀 수 있는 단축키가 있습니다. 영어, 한국어, 일본어, 중국어, 페르시아어.
+
+홈페이지: https://rubidus-api.github.io/rubraview/
+GitHub: https://github.com/rubidus-api/rubraview

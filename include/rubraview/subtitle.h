@@ -34,6 +34,9 @@ typedef enum rubraview_subtitle_format {
     /* A Blu-ray's pictures: `movie.sup` beside the film (owner,
        2026-09-24). Not text either — `pgs.h` reads it. */
     RUBRAVIEW_SUBTITLE_PGS,
+    /* RV-369 (R404.1, D-431): a song's words, `song.lrc`. Each time tag is a cue; a line with several tags keeps
+       one text for all of them (`group`). Saved whole by its own writer, not patched. */
+    RUBRAVIEW_SUBTITLE_LRC,
 } rubraview_subtitle_format_t;
 
 /**
@@ -69,6 +72,7 @@ typedef struct rubraview_subtitle_cue {
     bool    added;          /* RV-115: new; the save writes it in, made from a neighbour's block */
     bool    text_changed;   /* edited: `written` is what goes into the file */
     proven_u8str_view_t written;
+    uint32_t group;         /* LRC: the line it was read from (1 up), shared by that line's times; an added one a new number */
 } rubraview_subtitle_cue_t;
 
 typedef struct rubraview_subtitle_track {
@@ -154,6 +158,20 @@ int32_t rubraview_subtitle_cue_add(proven_arena_t *arena, rubraview_subtitle_tra
 
 /** Has any cue been moved or edited since the track was read? */
 bool rubraview_subtitle_changed(const rubraview_subtitle_track_t *track);
+
+/**
+ * RV-369 (R404.1): an LRC track written whole: the file's own tag lines (`[ti:]`, `[ar:]` ..., not `[offset:]`,
+ * which the times already hold), then each line once, in the order of its first time, its tags in time order and
+ * its words. Lines made in the editor are lines of their own. The file's own line ends. `rubraview_subtitle_patched`
+ * gives this for an LRC track.
+ */
+proven_u8str_view_t rubraview_subtitle_lrc_written(proven_arena_t *arena, const rubraview_subtitle_track_t *track);
+
+/**
+ * RV-369 (R404.2): words without times (a song's tags, a found text) as an LRC track to edit: one cue a line,
+ * spread evenly over `length_seconds` (as they are shown), to be timed with "set to now". Empty lines left out.
+ */
+rubraview_subtitle_track_t rubraview_subtitle_lrc_from_words(proven_arena_t *arena, proven_u8str_view_t words, double length_seconds);
 
 /**
  * The file's text with the changed cues written in (see

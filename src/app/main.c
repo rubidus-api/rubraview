@@ -27,6 +27,7 @@ bool g_cli_subfolders = false;      /* --recursive, without --batch */
 rubraview_transition_pose_t g_pose = { 0.0, 1.0, 1.0 };   /* where draw_spread puts what it draws */
 bool g_pose_on = false;
 uint32_t g_canvas = 0xFF101010u;    /* Settings > Viewer > Behind and between pages */
+rubraview_theme_t g_theme = { .builtin_dark = true, .name = "Dark" };   /* RV-368: the theme in use; Dark draws the numbers */
 uint32_t g_subtitle_argb = 0xFFFFFFFFu;
 unsigned g_subtitle_style = 0;      /* stepped when the subtitle's font changes: a kept layout is measured again */
 double g_gutter = 8.0;
@@ -65,7 +66,6 @@ void open_set_ordered(app_state_t *app, rubraview_fs_entry_t *entries, size_t co
                              bool as_given, proven_u8str_view_t start);
 void source_close(app_state_t *app);
 void triage_delete(app_state_t *app, bool permanent);
-void triage_undo(app_state_t *app);
 void triage_curate(app_state_t *app, int32_t digit);
 void classify_mark(app_state_t *app, int32_t digit);
 void batch_typed(app_state_t *app);
@@ -249,7 +249,6 @@ void arc_edit_request(app_state_t *app, rubraview_arcedit_op_t op, size_t entry,
 void arc_edit_on_page(app_state_t *app, rubraview_arcedit_op_t op, const char *name);
 bool arc_ask_key(app_state_t *app, rubraview_key_combo_t combo);
 void arc_job_poll(app_state_t *app, bool quitting);
-bool arc_undo(app_state_t *app);
 void print_archive_page(app_state_t *app);
 void picker_open(app_state_t *app);
 void media_toggle_pause(app_state_t *app);

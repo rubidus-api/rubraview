@@ -312,8 +312,8 @@ void pw_button_at(app_state_t *app, int which, const char *words, rubraview_pal_
     v->button[which] = b;
     if (b.width <= 0.0 || b.height <= 0.0) return;
     bool over = enabled && pal_rect_has(b, app->props_px, app->props_py);
-    rubraview_pal_render_fill_rect(r, b, over ? 0xFF3A4350u : accent ? 0xFF2F5F95u : 0xFF2A2F36u, 4.0 * dpi);
-    rubraview_pal_render_stroke_rect(r, b, accent ? PW_ACCENT : 0xFF4A525Cu, 1.0, 4.0 * dpi);
+    rubraview_pal_render_fill_rect(r, b, over ? THEMED(BORDER, 0xFF3A4350u) : accent ? THEMED(ACCENT, 0xFF2F5F95u) : THEMED(SURFACE_RAISED, 0xFF2A2F36u), 4.0 * dpi);
+    rubraview_pal_render_stroke_rect(r, b, accent ? PW_ACCENT : THEMED(BORDER, 0xFF4A525Cu), 1.0, 4.0 * dpi);
     char fit[128];
     proven_u8str_view_t text = b.width > 8.0 * dpi ? fit_text_measured(r, fit, sizeof(fit), proven_u8str_view_from_cstr(words), b.width - 8.0 * dpi, 13.0 * dpi) : PROVEN_LIT("");
     if (text.size > 0) rubraview_pal_render_draw_text(r, text, b, 13.0 * dpi, enabled ? PW_TEXT : PW_DIM, RUBRAVIEW_TEXT_CENTER);
@@ -345,8 +345,8 @@ double pw_check_at(app_state_t *app, int which, const char *words, rubraview_tri
     double row_h = th + 2.0 * dpi;
     rubraview_pal_rect_t box = { x, y + 2.0 * dpi, s, s };
     v->box[which] = (rubraview_pal_rect_t){ x, y, s + 8.0 * dpi + (tw < avail_tw ? tw : avail_tw), row_h };
-    rubraview_pal_render_fill_rect(r, box, 0xFF15181Cu, 2.0 * dpi);
-    rubraview_pal_render_stroke_rect(r, box, enabled ? 0xFF6A737Du : PW_LINE, 1.0, 2.0 * dpi);
+    rubraview_pal_render_fill_rect(r, box, THEMED(SURFACE_SUNKEN, 0xFF15181Cu), 2.0 * dpi);
+    rubraview_pal_render_stroke_rect(r, box, enabled ? THEMED(TEXT_DIM, 0xFF6A737Du) : PW_LINE, 1.0, 2.0 * dpi);
     if (state == RUBRAVIEW_TRI_ON) rubraview_pal_render_draw_text(r, PROVEN_LIT("\xe2\x9c\x93"), box, 14.0 * dpi, enabled ? PW_TEXT : PW_DIM, RUBRAVIEW_TEXT_CENTER);
     if (state == RUBRAVIEW_TRI_MIXED)
         rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ x + 4.0 * dpi, y + 6.0 * dpi, s - 8.0 * dpi, s - 8.0 * dpi }, enabled ? PW_TEXT : PW_DIM, 1.0);
@@ -520,11 +520,11 @@ static double draw_details(app_state_t *app, double y, double cw) {
             } else {
                 bool editable = (row->flags & RUBRAVIEW_PROPS_ROW_EDITABLE) != 0;
                 if (editable && pal_rect_has(line, app->props_px, app->props_py) && (int32_t)at != v->editing)
-                    rubraview_pal_render_fill_rect(r, line, 0x18FFFFFFu, 3.0 * dpi);
+                    rubraview_pal_render_fill_rect(r, line, THEMED(HOVER, 0x18FFFFFFu), 3.0 * dpi);
                 pw_fit_text_at(r, row->label, (rubraview_pal_rect_t){ lx, y + 2.0 * dpi, vx - lx - 8.0 * dpi, rh }, 13.0 * dpi, PW_DIM);
                 rubraview_pal_rect_t val = { vx, y + 2.0 * dpi, cw - vx - lx, rh - 4.0 * dpi };
                 if ((int32_t)at == v->editing) {
-                    rubraview_pal_render_fill_rect(r, val, 0xFF101215u, 2.0 * dpi);
+                    rubraview_pal_render_fill_rect(r, val, THEMED(SURFACE_SUNKEN, 0xFF101215u), 2.0 * dpi);
                     rubraview_pal_render_stroke_rect(r, val, PW_ACCENT, 1.0, 2.0 * dpi);
                     v->view.box = val;   /* RV-293: the shared field */
                     v->view.size = 13.0 * dpi;
@@ -535,10 +535,10 @@ static double draw_details(app_state_t *app, double y, double cw) {
                         rubraview_pal_rect_t sr = { vx + (double)s * 22.0 * dpi, y + 1.0 * dpi, 20.0 * dpi, rh - 2.0 * dpi };
                         v->star_rect[at][s] = sr;
                         rubraview_pal_render_draw_text(r, s < stars ? PROVEN_LIT("\xe2\x98\x85") : PROVEN_LIT("\xe2\x98\x86"), sr, 15.0 * dpi,
-                                                       s < stars ? 0xFFE8C46Fu : PW_DIM, RUBRAVIEW_TEXT_CENTER);
+                                                       s < stars ? THEMED(WARNING, 0xFFE8C46Fu) : PW_DIM, RUBRAVIEW_TEXT_CENTER);
                     }
                 } else {
-                    pw_fit_text_at(r, row->value, val, 13.0 * dpi, (row->flags & PROPS_ROW_CHANGED) ? 0xFFE8C46Fu : PW_TEXT);
+                    pw_fit_text_at(r, row->value, val, 13.0 * dpi, (row->flags & PROPS_ROW_CHANGED) ? THEMED(WARNING, 0xFFE8C46Fu) : PW_TEXT);
                 }
             }
         }
@@ -585,7 +585,7 @@ void draw_props_window(app_state_t *app) {
         rubraview_pal_rect_t tr = { 10.0 * dpi + tab_x[k], y0 + (double)tab_row[k] * (tab_h + 4.0 * dpi), tab_w[k], tab_h };
         v->tab_rect[t] = tr;
         bool on = v->tab == t;
-        rubraview_pal_render_fill_rect(r, tr, on ? PW_PANEL : pal_rect_has(tr, app->props_px, app->props_py) ? 0xFF2A2F36u : PW_BACK, 4.0 * dpi);
+        rubraview_pal_render_fill_rect(r, tr, on ? PW_PANEL : pal_rect_has(tr, app->props_px, app->props_py) ? THEMED(SURFACE_RAISED, 0xFF2A2F36u) : PW_BACK, 4.0 * dpi);
         if (on) rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ tr.x, tr.y + tr.height - 2.0 * dpi, tr.width, 2.0 * dpi }, PW_ACCENT, 0.0);
         char fit[64];
         proven_u8str_view_t label = tr.width > 8.0 * dpi ? fit_text_measured(r, fit, sizeof(fit), proven_u8str_view_from_cstr(rubraview_tr(NAMES[t])), tr.width - 8.0 * dpi, 13.0 * dpi) : PROVEN_LIT("");
@@ -624,7 +624,7 @@ void draw_props_window(app_state_t *app) {
     if (foot_y < min_foot_y) foot_y = min_foot_y;
     double cur = foot_y;
     if (v->message[0]) {
-        pw_text_at(r, v->message, (rubraview_pal_rect_t){ 18.0 * dpi, cur, msg_w, mh + 2.0 * dpi }, 12.0 * dpi, 0xFFE8C46Fu);
+        pw_text_at(r, v->message, (rubraview_pal_rect_t){ 18.0 * dpi, cur, msg_w, mh + 2.0 * dpi }, 12.0 * dpi, THEMED(WARNING, 0xFFE8C46Fu));
         cur += mh + 8.0 * dpi;
     }
     rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ 0.0, cur, cw, 1.0 * dpi }, PW_LINE, 0.0);

@@ -630,7 +630,95 @@ rubraview_subtitle_format_t rubraview_subtitle_format_for_name(proven_u8str_view
     if (proven_u8str_view_starts_with_ascii_ci(ext, PROVEN_LIT("ssa")) && ext.size == 3) return RUBRAVIEW_SUBTITLE_ASS;
     if (proven_u8str_view_starts_with_ascii_ci(ext, PROVEN_LIT("idx")) && ext.size == 3) return RUBRAVIEW_SUBTITLE_VOBSUB;
     if (proven_u8str_view_starts_with_ascii_ci(ext, PROVEN_LIT("sup")) && ext.size == 3) return RUBRAVIEW_SUBTITLE_PGS;
+    if (proven_u8str_view_starts_with_ascii_ci(ext, PROVEN_LIT("lrc")) && ext.size == 3) return RUBRAVIEW_SUBTITLE_LRC;   /* RV-369 */
     return RUBRAVIEW_SUBTITLE_UNKNOWN;
+}
+
+/* ---- RV-369 (R404.1): LRC ---- */
+
+/* `[m:ss.xx]`, `[mm:ss:xx]`, `[mm:ss]`: the inside of a time tag, in seconds. */
+static bool lrc_time(proven_u8str_view_t in, double *out) {
+    size_t i = 0, digits = 0;
+    double minutes = 0.0, seconds = 0.0, fraction = 0.0, scale = 1.0;
+    while (i < in.size && in.ptr[i] >= '0' && in.ptr[i] <= '9' && digits < 4) { minutes = minutes * 10.0 + (in.ptr[i] - '0'); ++i; ++digits; }
+    if (digits == 0 || i >= in.size || in.ptr[i] != ':') return false;
+    ++i;
+    digits = 0;
+    while (i < in.size && in.ptr[i] >= '0' && in.ptr[i] <= '9' && digits < 2) { seconds = seconds * 10.0 + (in.ptr[i] - '0'); ++i; ++digits; }
+    if (digits != 2 || seconds >= 60.0) return false;
+    if (i < in.size && (in.ptr[i] == '.' || in.ptr[i] == ':')) {
+        ++i;
+        digits = 0;
+        while (i < in.size && in.ptr[i] >= '0' && in.ptr[i] <= '9' && digits < 3) { fraction = fraction * 10.0 + (in.ptr[i] - '0'); scale *= 10.0; ++i; ++digits; }
+        if (digits == 0) return false;
+    }
+    if (i != in.size) return false;
+    *out = minutes * 60.0 + seconds + fraction / scale;
+    return true;
+}
+
+static void parse_lrc(proven_arena_t *arena, proven_u8str_view_t text, cue_buf_t *cues) {
+    scanner_t s = { .ptr = (const char *)text.ptr, .len = text.size, .pos = 0 };
+    double offset = 0.0;
+    uint32_t line_no = 0;
+    size_t first = cues->count;
+    while (!at_end(&s)) {
+        size_t line_at = s.pos;
+        proven_u8str_view_t line = next_line(&s);
+        size_t block_len = s.pos - line_at;
+        ++line_no;
+        size_t i = 0;
+        if (line.size >= 3 && line.ptr[0] == 0xEF && line.ptr[1] == 0xBB && line.ptr[2] == 0xBF) i = 3;   /* a UTF-8 mark */
+        while (i < line.size && (line.ptr[i] == ' ' || line.ptr[i] == '\t')) ++i;
+        double times[64];
+        size_t tag_at[64], tag_len[64], nt = 0;
+        while (i < line.size && line.ptr[i] == '[') {
+            size_t close = i + 1;
+            while (close < line.size && line.ptr[close] != ']') ++close;
+            if (close >= line.size) break;
+            proven_u8str_view_t inside = { line.ptr + i + 1, close - i - 1 };
+            double t = 0.0;
+            if (lrc_time(inside, &t)) {
+                if (nt < 64) { times[nt] = t; tag_at[nt] = (size_t)(line.ptr - text.ptr) + i; tag_len[nt] = close + 1 - i; ++nt; }
+            } else {
+                if (nt == 0 && proven_u8str_view_starts_with_ascii_ci(inside, PROVEN_LIT("offset:"))) {
+                    double ms = 0.0;
+                    proven_u8str_view_t v = proven_u8str_view_trim((proven_u8str_view_t){ inside.ptr + 7, inside.size - 7 });
+                    if (v.size > 0 && v.ptr[0] == '+') { v.ptr++; v.size--; }
+                    if (rubraview_parse_double_prefix(v, &ms, NULL)) offset = -ms / 1000.0;   /* as lyrics.c reads it */
+                }
+                break;   /* a tag line ([ti:], [ar:] ...), or words beginning with a bracket */
+            }
+            i = close + 1;
+        }
+        if (nt == 0) continue;
+        proven_u8str_view_t words = { line.ptr + i, line.size - i };
+        size_t words_at = (size_t)(line.ptr - text.ptr) + i;
+        proven_u8str_view_t shown = strip_markup(arena, words, false);   /* an enhanced line's <mm:ss.xx> marks out of what is shown */
+        for (size_t k = 0; k < nt; ++k) {
+            rubraview_subtitle_cue_t cue = {
+                .start_seconds = times[k], .end_seconds = times[k] + 1.0, .text = shown, .group = line_no,
+                .place = { .start_at = tag_at[k], .start_len = tag_len[k], .text_at = words_at, .text_len = words.size,
+                           .block_at = line_at, .block_len = block_len },
+            };
+            (void)cue_push(arena, cues, cue);
+        }
+    }
+    /* the file's [offset:] in the times themselves: what is shown is what is saved (R404.1) */
+    for (size_t k = first; k < cues->count; ++k) {
+        cues->data[k].start_seconds += offset;
+        if (cues->data[k].start_seconds < 0.0) cues->data[k].start_seconds = 0.0;
+        if (offset != 0.0) cues->data[k].time_changed = true;
+    }
+}
+
+/* Each cue ends where a later one starts; the last ten seconds on. */
+static void lrc_ends(rubraview_subtitle_cue_t *cues, size_t count) {
+    for (size_t k = 0; k < count; ++k) {
+        double end = cues[k].start_seconds + 10.0;
+        for (size_t j = k + 1; j < count; ++j) if (cues[j].start_seconds > cues[k].start_seconds) { end = cues[j].start_seconds; break; }
+        cues[k].end_seconds = end;
+    }
 }
 
 /* When the name does not say, the content does: each format has an
@@ -678,10 +766,12 @@ rubraview_subtitle_track_t rubraview_subtitle_parse(proven_arena_t *arena, prove
         case RUBRAVIEW_SUBTITLE_ASS: parse_ass(arena, text, &cues); break;
         case RUBRAVIEW_SUBTITLE_SRT:
         case RUBRAVIEW_SUBTITLE_VTT: parse_srt_like(arena, text, &cues); break;
+        case RUBRAVIEW_SUBTITLE_LRC: parse_lrc(arena, text, &cues); break;
         default: return track;
     }
 
     sort_cues(cues.data, cues.count);
+    if (format == RUBRAVIEW_SUBTITLE_LRC) lrc_ends(cues.data, cues.count);
     track.cues = cues.data;
     track.count = cues.count;
     track.source = text;
@@ -844,6 +934,7 @@ proven_u8str_view_t rubraview_subtitle_cue_typed(proven_arena_t *arena, const ru
     proven_u8str_view_t raw;
     if (cue->text_changed || cue->added) raw = cue->written;
     else if (place_in(track, cue->place.text_at, cue->place.text_len)) raw = (proven_u8str_view_t){ track->source.ptr + cue->place.text_at, cue->place.text_len };
+    else if (track->format == RUBRAVIEW_SUBTITLE_LRC) raw = cue->text;   /* an instrumental line, or words made up */
     else return empty;
 
     /* Twice the room: a line end becomes the two characters of `\N`. */
@@ -871,8 +962,18 @@ static bool retype_cue(proven_arena_t *arena, const rubraview_subtitle_track_t *
 bool rubraview_subtitle_cue_retype(proven_arena_t *arena, rubraview_subtitle_track_t *track, size_t index, proven_u8str_view_t typed) {
     if (!arena || !track || index >= track->count) return false;
     rubraview_subtitle_cue_t *cue = &track->cues[index];
-    if (!cue->added && !place_in(track, cue->place.text_at, cue->place.text_len)) return false;
-    return retype_cue(arena, track, cue, typed);
+    if (!cue->added && !place_in(track, cue->place.text_at, cue->place.text_len) && track->format != RUBRAVIEW_SUBTITLE_LRC) return false;
+    if (!retype_cue(arena, track, cue, typed)) return false;
+    if (track->format == RUBRAVIEW_SUBTITLE_LRC && cue->group != 0) {   /* R404.1: the line's words, at all its times */
+        for (size_t i = 0; i < track->count; ++i) {
+            rubraview_subtitle_cue_t *o = &track->cues[i];
+            if (i == index || o->group != cue->group) continue;
+            o->written = cue->written;
+            o->text = cue->text;
+            o->text_changed = true;
+        }
+    }
+    return true;
 }
 
 /* The typed line written as the file writes a cue's words, and shown as they read. */
@@ -887,7 +988,8 @@ static bool retype_cue(proven_arena_t *arena, const rubraview_subtitle_track_t *
         if (track->source.ptr[i] == '\r' && track->source.ptr[i + 1] == '\n') { eol = "\r\n"; break; }
     }
     const char *brk = track->format == RUBRAVIEW_SUBTITLE_SMI ? "<br>"
-                    : track->format == RUBRAVIEW_SUBTITLE_ASS ? "\\N" : eol;
+                    : track->format == RUBRAVIEW_SUBTITLE_ASS ? "\\N"
+                    : track->format == RUBRAVIEW_SUBTITLE_LRC ? " " : eol;   /* an LRC line has no second line */
     size_t brk_len = proven_cstr_len(brk);
 
     proven_result_mem_mut_t res = proven_arena_alloc(arena, typed.size * 2 + 1);   /* a break is four bytes at most for two typed */
@@ -993,7 +1095,7 @@ int32_t rubraview_subtitle_cue_set_time(rubraview_subtitle_track_t *track, size_
 bool rubraview_subtitle_cue_remove(rubraview_subtitle_track_t *track, size_t index) {
     if (!track || index >= track->count || track->cues[index].removed) return false;
     rubraview_subtitle_cue_t *cue = &track->cues[index];
-    if (!cue->added && !place_in(track, cue->place.block_at, cue->place.block_len)) return false;   /* no block to take out */
+    if (!cue->added && track->format != RUBRAVIEW_SUBTITLE_LRC && !place_in(track, cue->place.block_at, cue->place.block_len)) return false;   /* no block to take out */
     cue->removed = true;
     return true;
 }
@@ -1004,8 +1106,13 @@ int32_t rubraview_subtitle_cue_add(proven_arena_t *arena, rubraview_subtitle_tra
     for (size_t i = 0; i < track->count && !some; ++i) {
         some = !track->cues[i].added && place_in(track, track->cues[i].place.block_at, track->cues[i].place.block_len);
     }
-    if (!some) return -1;
-    rubraview_subtitle_cue_t made = { .start_seconds = start, .end_seconds = end, .added = true,
+    if (!some && track->format != RUBRAVIEW_SUBTITLE_LRC) return -1;   /* R404.1: an LRC line is written from nothing */
+    uint32_t group = 0;
+    if (track->format == RUBRAVIEW_SUBTITLE_LRC) {
+        for (size_t i = 0; i < track->count; ++i) if (track->cues[i].group > group) group = track->cues[i].group;
+        group = group + 1;
+    }
+    rubraview_subtitle_cue_t made = { .start_seconds = start, .end_seconds = end, .added = true, .group = group,
                                       .language = track->shown_language.size ? track->shown_language
                                                 : track->count ? track->cues[0].language : PROVEN_LIT("") };
     if (!retype_cue(arena, track, &made, typed)) return -1;
@@ -1186,6 +1293,11 @@ static int patch_order(const void *a, const void *b) {
 }
 
 proven_u8str_view_t rubraview_subtitle_patched(proven_arena_t *arena, const rubraview_subtitle_track_t *track, const char **out_why) {
+    if (track && track->format == RUBRAVIEW_SUBTITLE_LRC) {   /* R404.1: the LRC writer, not the patches */
+        proven_u8str_view_t whole = rubraview_subtitle_lrc_written(arena, track);
+        if (whole.size == 0 && out_why) *out_why = "the lyrics could not be written";
+        return whole;
+    }
     proven_u8str_view_t empty = PROVEN_LIT("");
     const char *why_sink = NULL;
     if (!out_why) out_why = &why_sink;
@@ -1364,4 +1476,104 @@ proven_u8str_view_t rubraview_subtitle_backup_path(proven_arena_t *arena, proven
     proven_sys_mem_copy(out + stem + (size_t)m, path.ptr + stem, ext.size);
     out[path.size + (size_t)m] = '\0';
     return (proven_u8str_view_t){ .ptr = (const proven_byte_t *)out, .size = path.size + (size_t)m };
+}
+
+/* ---- RV-369 (R404.1, R404.2): the LRC writer, and words made a track ---- */
+
+typedef struct lrc_out { char *p; size_t n, cap; bool ok; } lrc_out_t;
+
+static void lrc_put(lrc_out_t *o, const void *bytes, size_t len) {
+    if (!o->ok || len > o->cap - o->n) { o->ok = false; return; }
+    proven_sys_mem_copy(o->p + o->n, bytes, len);
+    o->n += len;
+}
+
+static void lrc_tag(lrc_out_t *o, double seconds) {
+    if (!(seconds >= 0.0)) seconds = 0.0;
+    long long cs = llround(seconds * 100.0);
+    char t[24];
+    int n = rubraview_fmt(t, sizeof t, "[{:02}:{:02}.{:02}]", PROVEN_ARG((long long)(cs / 6000)), PROVEN_ARG((long long)((cs / 100) % 60)), PROVEN_ARG((long long)(cs % 100)));
+    if (n > 0) lrc_put(o, t, (size_t)n);
+}
+
+static bool lrc_is_header(proven_u8str_view_t line) {
+    if (line.size >= 3 && line.ptr[0] == 0xEF && line.ptr[1] == 0xBB && line.ptr[2] == 0xBF) { line.ptr += 3; line.size -= 3; }
+    line = proven_u8str_view_trim(line);
+    if (line.size < 4 || line.ptr[0] != '[' || line.ptr[line.size - 1] != ']') return false;
+    size_t i = 1;
+    while (i < line.size && ((line.ptr[i] >= 'a' && line.ptr[i] <= 'z') || (line.ptr[i] >= 'A' && line.ptr[i] <= 'Z') || line.ptr[i] == '#')) ++i;
+    if (i == 1 || i >= line.size || line.ptr[i] != ':') return false;
+    proven_u8str_view_t inside = { line.ptr + 1, line.size - 2 };
+    return !proven_u8str_view_starts_with_ascii_ci(inside, PROVEN_LIT("offset:"));   /* the times hold it now */
+}
+
+proven_u8str_view_t rubraview_subtitle_lrc_written(proven_arena_t *arena, const rubraview_subtitle_track_t *track) {
+    if (!arena || !track || track->format != RUBRAVIEW_SUBTITLE_LRC) return PROVEN_LIT("");
+    const char *eol = source_eol(track);
+    size_t eol_len = proven_cstr_len(eol);
+    size_t cap = track->source.size + 64;
+    for (size_t i = 0; i < track->count; ++i) cap += 16 + track->cues[i].written.size + track->cues[i].text.size + eol_len;
+    proven_result_mem_mut_t res = proven_arena_alloc(arena, cap + 1);
+    if (!proven_is_ok(res.err)) return PROVEN_LIT("");
+    lrc_out_t o = { .p = (char *)res.value.ptr, .cap = cap, .ok = true };
+    bool marked = track->source.size >= 3 && track->source.ptr[0] == 0xEF && track->source.ptr[1] == 0xBB && track->source.ptr[2] == 0xBF;
+    if (marked) lrc_put(&o, "\xEF\xBB\xBF", 3);   /* the file's UTF-8 mark kept */
+    /* the file's tag lines, as they are (without the mark: it is put once, above) */
+    scanner_t s = { .ptr = (const char *)track->source.ptr, .len = track->source.size, .pos = 0 };
+    while (!at_end(&s)) {
+        proven_u8str_view_t line = next_line(&s);
+        if (lrc_is_header(line)) {
+            if (line.size >= 3 && line.ptr[0] == 0xEF && line.ptr[1] == 0xBB && line.ptr[2] == 0xBF) { line.ptr += 3; line.size -= 3; }
+            lrc_put(&o, line.ptr, line.size);
+            lrc_put(&o, eol, eol_len);
+        }
+    }
+    /* each line once: the cues of one group together, the groups in the order of their first time */
+    proven_result_mem_mut_t done_res = proven_arena_alloc(arena, track->count + 1);
+    if (!proven_is_ok(done_res.err)) return PROVEN_LIT("");
+    bool *done = (bool *)done_res.value.ptr;
+    for (size_t i = 0; i < track->count; ++i) done[i] = track->cues[i].removed;
+    for (size_t i = 0; i < track->count; ++i) {   /* the cues are in time order: the first not done begins the next line */
+        if (done[i]) continue;
+        const rubraview_subtitle_cue_t *head = &track->cues[i];
+        for (size_t j = i; j < track->count; ++j) {
+            const rubraview_subtitle_cue_t *c = &track->cues[j];
+            if (done[j] || (j != i && (head->group == 0 || c->group != head->group))) continue;
+            lrc_tag(&o, c->start_seconds);
+            done[j] = true;
+        }
+        proven_u8str_view_t words = head->text_changed || head->added ? head->written
+                                  : place_in(track, head->place.text_at, head->place.text_len)
+                                    ? (proven_u8str_view_t){ track->source.ptr + head->place.text_at, head->place.text_len } : head->text;
+        lrc_put(&o, words.ptr, words.size);
+        lrc_put(&o, eol, eol_len);
+    }
+    if (!o.ok) return PROVEN_LIT("");
+    o.p[o.n] = '\0';
+    return (proven_u8str_view_t){ .ptr = (const proven_byte_t *)o.p, .size = o.n };
+}
+
+rubraview_subtitle_track_t rubraview_subtitle_lrc_from_words(proven_arena_t *arena, proven_u8str_view_t words, double length_seconds) {
+    rubraview_subtitle_track_t track = { .format = RUBRAVIEW_SUBTITLE_LRC };
+    if (!arena) return track;
+    size_t lines = 0;
+    scanner_t s = { .ptr = (const char *)words.ptr, .len = words.size, .pos = 0 };
+    while (!at_end(&s)) if (proven_u8str_view_trim(next_line(&s)).size > 0) ++lines;
+    if (lines == 0) return track;
+    if (!(length_seconds > 0.0)) length_seconds = (double)lines * 4.0;
+    double step = length_seconds / (double)lines;
+    cue_buf_t cues = {0};
+    s.pos = 0;
+    uint32_t group = 0;
+    while (!at_end(&s)) {
+        proven_u8str_view_t line = proven_u8str_view_trim(next_line(&s));
+        if (line.size == 0) continue;
+        double start = step * (double)group;
+        rubraview_subtitle_cue_t cue = { .start_seconds = start, .end_seconds = start + step, .text = line, .written = line,
+                                         .added = true, .group = ++group };
+        (void)cue_push(arena, &cues, cue);
+    }
+    track.cues = cues.data;
+    track.count = cues.count;
+    return track;
 }

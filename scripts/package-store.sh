@@ -53,3 +53,6 @@ rm -f "$out"
     -D "STORE_NAME=$name" -D "STORE_PUBLISHER=$publisher" -D "STORE_PUBLISHER_NAME=$publisher_name"
 "$rubrapack" lint "$out"
 printf '%s\n' "package-store: $out (version $store_version.0 in the Store; not signed - the Store signs it)"
+# The Store listing's words (Partner Center's fields) beside the package.
+cp resources/distribution/store-listing.txt "dist/rubraview-v$version-store.txt"
+printf '%s\n' "package-store: dist/rubraview-v$version-store.txt (the listing's words for Partner Center)"

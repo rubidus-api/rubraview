@@ -80,6 +80,13 @@ bool rubraview_picker_is_desktop(proven_u8str_view_t dir);
 proven_u8str_view_t rubraview_picker_parent(proven_u8str_view_t dir);
 
 /**
+ * RV-373 (R407): the row of `listing` that the folder `was` (left by Up, Back, a breadcrumb, an archive left) is or
+ * lies in: the folder or archive just left, to be lit and brought into sight. Its index, `..` never; SIZE_MAX when
+ * none is (a sibling, a folder further in). The longest such path wins.
+ */
+size_t rubraview_picker_came_from(const rubraview_fs_listing_t *listing, proven_u8str_view_t was);
+
+/**
  * Inside the archive being read (owner, 2026-09-28: moving around a comic
  * quickly). The picker names a place in it as the archive's own path and
  * the folder inside, "D:/Comics/Big.cbz/Vol 1"; the archive's path alone

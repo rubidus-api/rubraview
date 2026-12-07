@@ -318,11 +318,11 @@ void keys_layout_draw(app_state_t *app) {
         rubraview_pal_rect_t cap = { b.x + b.unit * k->x + gap / 2, b.y + b.unit * k->y + gap / 2, b.unit * k->w - gap, b.unit * k->h - gap };
         if (cap.y < top || cap.y + cap.height > bottom) continue;   /* scrolled off: the buttons stay clear */
         uint32_t marks = k->name ? rubraview_keyboard_marks(&app->keymap, proven_u8str_view_from_cstr(k->name)) : 0;
-        rubraview_pal_render_fill_rect(r, cap, k->name ? 0xFF2E3640u : 0xFF22282Eu, b.unit * 0.12);
-        rubraview_pal_render_stroke_rect(r, cap, marks ? 0xFF6A7685u : 0xFF3A434Du, 1.0, b.unit * 0.12);
+        rubraview_pal_render_fill_rect(r, cap, k->name ? THEMED(SURFACE_RAISED, 0xFF2E3640u) : THEMED(SURFACE_RAISED, 0xFF22282Eu), b.unit * 0.12);
+        rubraview_pal_render_stroke_rect(r, cap, marks ? THEMED(TEXT_DIM, 0xFF6A7685u) : THEMED(BORDER, 0xFF3A434Du), 1.0, b.unit * 0.12);
         rubraview_pal_rect_t words = { cap.x, cap.y + cap.height * 0.04, cap.width, cap.height * 0.5 };
         rubraview_pal_render_draw_text(r, proven_u8str_view_from_cstr(k->label), words, b.unit * 0.30,
-                                       k->name ? (marks ? SETTINGS_TEXT : SETTINGS_DIM) : 0xFF59626Du, RUBRAVIEW_TEXT_CENTER);
+                                       k->name ? (marks ? SETTINGS_TEXT : SETTINGS_DIM) : THEMED(BORDER, 0xFF59626Du), RUBRAVIEW_TEXT_CENTER);
         /* RV-252 (owner, 2026-11-07: "반투명 좀 더 큰 원으로 3, 2 모양으로 w 모양으로 원을 배치하자. 그래서 마우스로 호버링하기 편하게"):
            larger see-through circles as a W, each kind in its own place; the one under the pointer full and ringed */
         for (int m = 0; m < RUBRAVIEW_KEYMARK_KINDS; ++m) {
@@ -332,7 +332,7 @@ void keys_layout_draw(app_state_t *app) {
             bool lit = g_keys_dot_hover == (int32_t)i * 8 + m;
             rubraview_pal_rect_t c = { cx - d / 2, cy - d / 2, d, d };
             rubraview_pal_render_fill_rect(r, c, lit ? KEYMARK_COLOR[m] : (KEYMARK_COLOR[m] & 0x00FFFFFFu) | 0xA0000000u, d / 2);
-            if (lit) rubraview_pal_render_stroke_rect(r, c, 0xFFFFFFFFu, 1.5, d / 2);
+            if (lit) rubraview_pal_render_stroke_rect(r, c, THEMED(TEXT, 0xFFFFFFFFu), 1.5, d / 2);
         }
     }
     /* the dots' key, wrapped in rows under the keyboard so narrow windows keep it legible */

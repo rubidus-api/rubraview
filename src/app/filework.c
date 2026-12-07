@@ -63,6 +63,7 @@ void osd_say(app_state_t *app, proven_u8str_view_t text) {
     app->notice_length = n;
     app->notice_seconds = 2.5;
     app->notice_serial++;   /* the late-frame watch: which notice a frame drew */
+    noticebox_add(app, rubraview_bytes_view(app->notice, (int)n));   /* RV-371 */
     rubraview_pal_media_log("say: notice {} said: {}", PROVEN_ARG((uint64_t)app->notice_serial), PROVEN_ARG(rubraview_bytes_view(app->notice, (int)n)));
 }
 
@@ -81,7 +82,7 @@ void triage_delete(app_state_t *app, bool permanent) {
 
     /* RV-329: where there is no Recycle Bin (a network folder), Windows asked and it is gone for good */
     bool gone = permanent || rubraview_pal_fs_recycle_was_delete();
-    rubraview_undo_push(&app->undo, (rubraview_file_action_t){
+    app_undo_push(app, (rubraview_file_action_t){
         .op = gone ? RUBRAVIEW_FILE_OP_PURGE : RUBRAVIEW_FILE_OP_RECYCLE,
         .source_path = path,
         .playlist_index = (size_t)page,
@@ -115,7 +116,7 @@ void triage_curate(app_state_t *app, int32_t digit) {
         return;
     }
 
-    rubraview_undo_push(&app->undo, (rubraview_file_action_t){
+    app_undo_push(app, (rubraview_file_action_t){
         .op = moving ? RUBRAVIEW_FILE_OP_MOVE : RUBRAVIEW_FILE_OP_COPY,
         .source_path = path,
         .target_path = target,
@@ -194,81 +195,6 @@ void filing_put_to(app_state_t *app, proven_u8str_view_t dir, bool moving) {
         return;
     }
     if (!filejob_start_viewer(app, dir, path, moving, page, PROVEN_LIT(""))) osd_say(app, TU8("could not put the file there"));
-}
-
-void triage_undo(app_state_t *app) {
-    rubraview_file_action_t action = {0};
-    switch (rubraview_undo_peek(&app->undo, &action)) {
-        case RUBRAVIEW_UNDO_NOTHING:
-            osd_say(app, TU8("nothing to undo"));
-            return;
-        case RUBRAVIEW_UNDO_IRREVERSIBLE:
-            /* Said plainly rather than silently undoing the action
-               before it, which would restore the wrong file. */
-            osd_say(app, TU8("that file was deleted permanently and cannot be brought back"));
-            return;
-        case RUBRAVIEW_UNDO_AVAILABLE:
-            break;
-    }
-
-    /* 1.23.0: the files of one move or copy of many go back together, newest first. */
-    size_t undone = 0;
-    for (;;) {
-        bool ok = false;
-        switch (action.op) {
-            case RUBRAVIEW_FILE_OP_MOVE:
-            case RUBRAVIEW_FILE_OP_RENAME:
-                ok = rubraview_pal_fs_move(action.target_path, action.source_path);
-                if (!ok && action.op == RUBRAVIEW_FILE_OP_MOVE) {   /* RV-329: a folder moved file by file left none behind to go back into */
-                    proven_u8str_view_t back = rubraview_path_dirname(action.source_path);
-                    if (back.size > 0 && !rubraview_pal_fs_exists(back) && rubraview_pal_fs_make_dirs(back))
-                        ok = rubraview_pal_fs_move(action.target_path, action.source_path);
-                }
-                if (!ok && action.op == RUBRAVIEW_FILE_OP_MOVE) {   /* a folder moved to another drive (a paste): copied back whole, the one there to the recycle bin */
-                    rubraview_fs_entry_t there;
-                    if (rubraview_pal_fs_stat(app->arena, action.target_path, &there) && there.is_directory &&
-                        rubraview_pal_fs_copy_tree(action.target_path, action.source_path))
-                        ok = rubraview_pal_fs_recycle(action.target_path);
-                }
-                break;
-            case RUBRAVIEW_FILE_OP_COPY:
-                /* Undoing a copy means removing the copy, not the original; a folder's copy whole (1.23.0). */
-                ok = rubraview_pal_fs_delete(action.target_path) || rubraview_pal_fs_delete_tree(action.target_path);
-                break;
-            case RUBRAVIEW_FILE_OP_RECYCLE:
-                ok = rubraview_pal_fs_restore_last_recycled(action.source_path);
-                if (!ok && !action.sidecar) osd_say(app, TU8("Windows keeps the recycle bin's undo to itself — restore it from there"));
-                break;
-            default:
-                break;
-        }
-        if (!ok && action.sidecar) app_log(app, "file", TU8("a picture's .xmp file could not be put back: it is where it was"));
-        else if (!ok) {
-            if (undone > 0) break;
-            if (action.op == RUBRAVIEW_FILE_OP_COPY) osd_say(app, TU8("could not take the copy back"));
-            else if (action.op == RUBRAVIEW_FILE_OP_MOVE || action.op == RUBRAVIEW_FILE_OP_RENAME) osd_say(app, TU8("could not move it back"));   /* RV-329: never silent */
-            return;
-        }
-        rubraview_undo_commit(&app->undo);
-        if (!action.sidecar) undone++;
-        rubraview_file_action_t next = {0};
-        if (!rubraview_undo_same_batch(&app->undo, action.batch) ||
-            rubraview_undo_peek(&app->undo, &next) != RUBRAVIEW_UNDO_AVAILABLE) break;
-        action = next;
-    }
-
-    if (undone > 1) {
-        char line[96];
-        int n = rubraview_fmt(line, sizeof(line), T("{} undone"), PROVEN_ARG((size_t)undone));
-        osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = n > 0 ? (size_t)n : 0 });
-    } else {
-        osd_say(app, TU8("undone"));
-    }
-    if (app->picker_open) picker_navigate(app, app->picker_dir);   /* what it lists has changed */
-    else if ((action.op == RUBRAVIEW_FILE_OP_MOVE || action.op == RUBRAVIEW_FILE_OP_RENAME) &&
-             rubraview_path_same(rubraview_path_dirname(action.source_path), app->source_dir))
-        reopen_on_path(app, action.source_path, action.playlist_index);   /* RFC-0010: the file moved back is shown again */
-    else reopen_after_removal(app, action.playlist_index);
 }
 
 /* §3.18.2's inline rename. The box is drawn here, not a child EDIT
@@ -423,7 +349,7 @@ static void picker_path_commit(app_state_t *app) {
     rename_end(app);
     if (found.is_directory) {
         picker_navigate(app, path);
-        app->picker.focus = 0;
+        if (!app->picker_focus_set) app->picker.focus = 0;   /* RV-373: the folder just left keeps it */
     } else {
         if (open_archive_tree(app, path)) return;
         picker_open_file(app, path);   /* D-258 */
@@ -651,7 +577,7 @@ void rename_extension_apply(app_state_t *app) {
         proven_u8str_view_t target = rubraview_path_with_ext(app->arena, entry->path, want);
         if (target.size == 0 || rubraview_rename_validate(rubraview_path_basename(target)) != RUBRAVIEW_RENAME_OK ||
             rubraview_pal_fs_exists(target) || !rubraview_pal_fs_move(entry->path, target)) { failed++; continue; }
-        rubraview_undo_push(&app->undo, (rubraview_file_action_t){
+        app_undo_push(app, (rubraview_file_action_t){
             .op = RUBRAVIEW_FILE_OP_RENAME, .source_path = app_keep(app, entry->path), .target_path = target, .batch = batch,
         });
         sidecar_moved(app, entry->path, target, batch);   /* RV-333 */
@@ -711,7 +637,7 @@ void rename_picker_commit(app_state_t *app) {
         osd_say(app, TU8("could not rename that file"));
         return;
     }
-    rubraview_undo_push(&app->undo, (rubraview_file_action_t){
+    app_undo_push(app, (rubraview_file_action_t){
         .op = RUBRAVIEW_FILE_OP_RENAME, .source_path = source, .target_path = target, .batch = ++app->undo_batch,
     });
     sidecar_moved(app, source, target, app->undo_batch);   /* RV-333 */
@@ -790,7 +716,7 @@ void rename_commit(app_state_t *app) {
         for (size_t i = 0; i < page_count(app); ++i)
             if (proven_u8str_view_eq(app->source.pages[i].path, path)) { page = (int32_t)i; break; }
     }
-    rubraview_undo_push(&app->undo, (rubraview_file_action_t){
+    app_undo_push(app, (rubraview_file_action_t){
         .op = RUBRAVIEW_FILE_OP_RENAME,
         .source_path = app_keep(app, path),
         .target_path = target,
@@ -1445,7 +1371,7 @@ static void classify_run(app_state_t *app, bool moving) {
             else {
                 proven_u8str_view_t target = rubraview_filing_target(app->arena, dir, rubraview_path_basename(path), filing_exists, NULL);
                 ok = target.size > 0 && (moving ? rubraview_pal_fs_move(path, target) : rubraview_pal_fs_copy(path, target));
-                if (ok) rubraview_undo_push(&app->undo, (rubraview_file_action_t){
+                if (ok) app_undo_push(app, (rubraview_file_action_t){
                     .op = moving ? RUBRAVIEW_FILE_OP_MOVE : RUBRAVIEW_FILE_OP_COPY,
                     .source_path = path, .target_path = target, .playlist_index = 0, .batch = ++app->undo_batch });
                 if (ok && moving) sidecar_moved(app, path, target, app->undo_batch);   /* RV-333 */
@@ -1790,26 +1716,26 @@ void draw_print_preview(app_state_t *app) {
     rubraview_pal_window_get_size(app->window, &win_w, &win_h);
     double dpi = rubraview_pal_window_dpi_scale(app->window), pad = 24.0 * dpi;
     double right = app->panel.bounds.x > (double)win_w * 0.3 ? app->panel.bounds.x : (double)win_w;
-    rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ 0, 0, (double)win_w, (double)win_h }, 0xE0202020u, 0.0);
+    rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ 0, 0, (double)win_w, (double)win_h }, THEMED(SURFACE, 0xE0202020u), 0.0);
     if (!app->print_sheet_ok) {
         draw_outlined_text_aligned(app->renderer, app->print_printer < 0 ? TU8("no printer: Windows' own dialog prints")
                                                                         : TU8("the printer does not say its sheet"),
-                                   (rubraview_pal_rect_t){ pad, pad, right - 2.0 * pad, 40.0 * dpi }, 16.0 * dpi, 2.0, 0xFFFFFFFFu, RUBRAVIEW_TEXT_LEFT);
+                                   (rubraview_pal_rect_t){ pad, pad, right - 2.0 * pad, 40.0 * dpi }, 16.0 * dpi, 2.0, THEMED(TEXT, 0xFFFFFFFFu), RUBRAVIEW_TEXT_LEFT);
         return;
     }
     const rubraview_print_sheet_t *sh = &app->print_sheet;
     double scale = 0, px = 0, py = 0;
     if (!rubraview_print_preview_fit(sh, pad, pad + 28.0 * dpi, right - 2.0 * pad, (double)win_h - 2.0 * pad - 28.0 * dpi, &scale, &px, &py)) return;
-    rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ px + 4.0 * dpi, py + 4.0 * dpi, sh->paper_w * scale, sh->paper_h * scale }, 0x80000000u, 0.0);
-    rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ px, py, sh->paper_w * scale, sh->paper_h * scale }, 0xFFFFFFFFu, 0.0);
+    rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ px + 4.0 * dpi, py + 4.0 * dpi, sh->paper_w * scale, sh->paper_h * scale }, THEMED(SHADE, 0x80000000u), 0.0);
+    rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ px, py, sh->paper_w * scale, sh->paper_h * scale }, THEMED(ON_PICTURE, 0xFFFFFFFFu), 0.0);   /* the paper: white in every theme */
     double ox = px + sh->print_x * scale, oy = py + sh->print_y * scale;
-    rubraview_pal_render_stroke_rect(app->renderer, (rubraview_pal_rect_t){ ox, oy, sh->print_w * scale, sh->print_h * scale }, 0xFFB0B0B0u, 1.0, 0.0);
+    rubraview_pal_render_stroke_rect(app->renderer, (rubraview_pal_rect_t){ ox, oy, sh->print_w * scale, sh->print_h * scale }, THEMED(TEXT_DIM, 0xFFB0B0B0u), 1.0, 0.0);
     rubraview_print_options_t o = print_options(app);
     for (int32_t k = 0; k < o.per_sheet && k < 9; ++k) {
         int32_t cx = 0, cy = 0, cw = 0, ch = 0;
         rubraview_print_cell(sh->print_w, sh->print_h, sh->dpi_x, sh->dpi_y, &o, k, &cx, &cy, &cw, &ch);
         if (o.per_sheet > 1)
-            rubraview_pal_render_stroke_rect(app->renderer, (rubraview_pal_rect_t){ ox + cx * scale, oy + cy * scale, cw * scale, ch * scale }, 0xFFD8D8D8u, 1.0, 0.0);
+            rubraview_pal_render_stroke_rect(app->renderer, (rubraview_pal_rect_t){ ox + cx * scale, oy + cy * scale, cw * scale, ch * scale }, THEMED(TEXT, 0xFFD8D8D8u), 1.0, 0.0);
         if ((size_t)k >= app->print_thumb_count || !app->print_thumbs[k]) continue;
         /* the picture's full size, so the sums are the printing's; the small texture stands for it */
         size_t index = (size_t)app->print_preview_sheet * (size_t)o.per_sheet + (size_t)k;
@@ -1833,7 +1759,7 @@ void draw_print_preview(app_state_t *app) {
     double mm_w = sh->paper_w * 25.4 / sh->dpi_x, mm_h = sh->paper_h * 25.4 / sh->dpi_y;
     int n = rubraview_fmt(line, sizeof(line), T("sheet {} of {}  -  {:.0} x {:.0} mm"), PROVEN_ARG((int)app->print_preview_sheet + 1), PROVEN_ARG((size_t)sheets), PROVEN_ARG((double)mm_w), PROVEN_ARG((double)mm_h));
     if (n > 0) draw_outlined_text_aligned(app->renderer, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n },
-                                          (rubraview_pal_rect_t){ pad, pad - 4.0 * dpi, right - 2.0 * pad, 28.0 * dpi }, 15.0 * dpi, 2.0, 0xFFFFFFFFu, RUBRAVIEW_TEXT_LEFT);
+                                          (rubraview_pal_rect_t){ pad, pad - 4.0 * dpi, right - 2.0 * pad, 28.0 * dpi }, 15.0 * dpi, 2.0, THEMED(TEXT, 0xFFFFFFFFu), RUBRAVIEW_TEXT_LEFT);
 }
 
 void panel_open_print(app_state_t *app) {

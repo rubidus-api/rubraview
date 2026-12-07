@@ -248,9 +248,9 @@ void draw_book_ask(app_state_t *app, double win_w, double win_h, double dpi) {
     size_t lines = rubraview_flow_inline(bw, 4, gap, cw - 2.0 * pad, line_of, x_of);
     double ch = pad + 30.0 * dpi + 26.0 * dpi + 14.0 * dpi + (double)lines * (bh + gap) - gap + pad + 24.0 * dpi;
     rubraview_pal_rect_t card = { (win_w - cw) * 0.5, (win_h - ch) * 0.45, cw, ch };
-    rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ 0.0, 0.0, win_w, win_h }, 0x90000000u, 0.0);
-    rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ card.x + 3.0 * dpi, card.y + 5.0 * dpi, cw, ch }, 0x60000000u, 8.0 * dpi);
-    rubraview_pal_render_fill_rect(app->renderer, card, 0xFA242424u, 8.0 * dpi);
+    rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ 0.0, 0.0, win_w, win_h }, THEMED(SHADE, 0x90000000u), 0.0);
+    rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ card.x + 3.0 * dpi, card.y + 5.0 * dpi, cw, ch }, THEMED(SHADE, 0x60000000u), 8.0 * dpi);
+    rubraview_pal_render_fill_rect(app->renderer, card, THEMED(SURFACE_RAISED, 0xFA242424u), 8.0 * dpi);
     rubraview_pal_render_stroke_rect(app->renderer, card, COLOR_BOX_BORDER, 1.0 * dpi, 8.0 * dpi);
     rubraview_pal_rect_t tr = { card.x + pad, card.y + pad - 4.0 * dpi, cw - 2.0 * pad, 30.0 * dpi };
     proven_u8str_view_t title = TU8("An archive in the list: read its pictures as a book?");
@@ -261,20 +261,20 @@ void draw_book_ask(app_state_t *app, double win_w, double win_h, double dpi) {
     char fit[1200];
     proven_u8str_view_t name = files_fit_text(fit, sizeof fit, shown, tr.width, 13.0 * dpi);
     rubraview_pal_render_draw_text(app->renderer, name, (rubraview_pal_rect_t){ tr.x, tr.y + 30.0 * dpi, tr.width, 22.0 * dpi },
-                                   13.0 * dpi, 0xB0F0F0F0u, RUBRAVIEW_TEXT_LEFT);
+                                   13.0 * dpi, THEMED(TEXT, 0xB0F0F0F0u), RUBRAVIEW_TEXT_LEFT);
     double y0 = tr.y + 30.0 * dpi + 26.0 * dpi + 14.0 * dpi;
     for (int i = 0; i < 4; ++i) {
         rubraview_pal_rect_t b = { card.x + pad + x_of[i], y0 + (double)line_of[i] * (bh + gap), bw[i], bh };
         app->book_ask_btn[i] = b;
         bool over = pal_rect_has(b, app->pointer_x, app->pointer_y), main = i == 0;   /* Enter's: read it */
-        rubraview_pal_render_fill_rect(app->renderer, b, main ? COLOR_TILE_CURRENT : over ? 0x50FFFFFFu : COLOR_TILE_FILL, 5.0 * dpi);
-        if (main && over) rubraview_pal_render_fill_rect(app->renderer, b, 0x30FFFFFFu, 5.0 * dpi);
+        rubraview_pal_render_fill_rect(app->renderer, b, main ? COLOR_TILE_CURRENT : over ? THEMED(HOVER, 0x50FFFFFFu) : COLOR_TILE_FILL, 5.0 * dpi);
+        if (main && over) rubraview_pal_render_fill_rect(app->renderer, b, THEMED(HOVER, 0x30FFFFFFu), 5.0 * dpi);
         if (!main) rubraview_pal_render_stroke_rect(app->renderer, b, COLOR_BOX_BORDER, 1.0, 5.0 * dpi);
         rubraview_pal_render_draw_text(app->renderer, cstr(rubraview_tr(BOOK_ASK_WORDS[i])), b, 14.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
     }
     rubraview_pal_render_draw_text(app->renderer, TU8("Enter reads it, Esc skips it; the choice for always is in Settings > Files."),
                                    (rubraview_pal_rect_t){ card.x + pad, card.y + ch - pad - 20.0 * dpi, cw - 2.0 * pad, 20.0 * dpi },
-                                   12.0 * dpi, 0xB0F0F0F0u, RUBRAVIEW_TEXT_LEFT);
+                                   12.0 * dpi, THEMED(TEXT, 0xB0F0F0F0u), RUBRAVIEW_TEXT_LEFT);
 }
 
 /* ---- folders pasted or dropped into the list ---- */

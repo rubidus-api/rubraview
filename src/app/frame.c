@@ -180,6 +180,7 @@ void frame_tick(app_state_t *app, frame_clock_t *fc, size_t handled) {
     }
     arc_job_poll(app, false);
     archwork_poll(app, false);   /* RV-207 */
+    undo_job_poll(app);          /* RV-378 */
     dragout_poll(app, false);    /* RV-223 */
     basketarc_poll(app, false);  /* RV-320 */
     page_job_poll(app);

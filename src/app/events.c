@@ -110,6 +110,10 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
         case RUBRAVIEW_WINDOW_EVENT_MOUSE_MOVE: {
             if (cpick_motion(app, event->mouse.x, event->mouse.y)) break;   /* RV-331 */
             if (foldercard_motion(app, event->mouse.x)) { app->pointer_x = event->mouse.x; app->pointer_y = event->mouse.y; break; }   /* RV-296 */
+            if (sizecard_motion(app, event->mouse.x, event->mouse.y)) { app->pointer_x = event->mouse.x; app->pointer_y = event->mouse.y; break; }   /* RV-367 */
+            if (noticebox_motion(app, event->mouse.x, event->mouse.y)) break;   /* RV-371 */
+            if (undo_list_motion(app, event->mouse.x, event->mouse.y)) break;   /* RV-376 */
+            if (lyricbox_motion(app, event->mouse.x, event->mouse.y)) break;   /* RV-369 */
             if (rename_field_drag(app, event->mouse.x, event->mouse.y)) { app->pointer_x = event->mouse.x; app->pointer_y = event->mouse.y; break; }   /* RV-293 */
             if (volpop_motion(app, event->mouse.x, event->mouse.y)) break;   /* RV-237: the volume's bar dragged */
             if (navbox_motion(app, event->mouse.x)) { app->pointer_x = event->mouse.x; app->pointer_y = event->mouse.y; break; }   /* R358 */
@@ -297,6 +301,11 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
             app->titlebar_armed = RUBRAVIEW_TITLEBAR_NONE;   /* RV-257: a new press; titlebar_click arms it again if it is X, _, [] */
             if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT) app->edge_press.on = false;   /* RV-285: a press whose release was lost */
             if (cpick_press(app, event->mouse.x, event->mouse.y, event->mouse.button == RUBRAVIEW_MOUSE_LEFT)) break;   /* RV-331 */
+            if (event->mouse.button == RUBRAVIEW_MOUSE_RIGHT && sizecard_titlebar_press(app, event->mouse.x, event->mouse.y)) break;   /* RV-367, R403.1 */
+            if (sizecard_open(app)) { if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT) (void)sizecard_press(app, event->mouse.x, event->mouse.y); break; }   /* RV-367: nothing under the card is pressed */
+            if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT && noticebox_press(app, event->mouse.x, event->mouse.y)) break;   /* RV-371 */
+            if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT && undo_list_press(app, event->mouse.x, event->mouse.y)) break;   /* RV-376 */
+            if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT && !app->picker_open && lyricbox_press(app, event->mouse.x, event->mouse.y)) break;   /* RV-369 */
             if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT && foldercard_press(app, event->mouse.x, event->mouse.y, (event->mouse.modifiers & RUBRAVIEW_MOD_SHIFT) != 0)) break;   /* RV-296 */
             if (foldercard_open(app)) break;   /* RV-296: nothing under the card is pressed */
             if (chooser_press(app, CHOOSE_IN_MAIN, event->mouse.x, event->mouse.y)) break;   /* 1.24.0 */
@@ -582,6 +591,7 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
                 subbox_press(app, event->mouse.x, event->mouse.y, true)) break;   /* D-33: S M R X on top */
             /* The anchors answer before the rest of the chrome: a
                press there is a click *or* the start of a drag. */
+            if (event->mouse.button == RUBRAVIEW_MOUSE_RIGHT && navbox_right_press(app, event->mouse.x, event->mouse.y)) break;   /* RV-378: Undo's list */
             if (box_press(app, event->mouse.x, event->mouse.y)) break;
             if (handle_chrome_click(app, event->mouse.x, event->mouse.y)) break;
             if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT && subbox_press(app, event->mouse.x, event->mouse.y, false)) break;
@@ -623,6 +633,10 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
             app->rename_dragging = false;   /* RV-293 */
             if (cpick_release(app, event->mouse.x, event->mouse.y)) break;   /* RV-331 */
             foldercard_release(app);   /* RV-296 */
+            if (sizecard_release(app)) break;   /* RV-367 */
+            if (noticebox_release(app)) break;   /* RV-371 */
+            if (undo_list_release(app)) break;   /* RV-376 */
+            if (lyricbox_release(app)) break;   /* RV-369 */
             if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT && titlebar_release(app, event->mouse.x, event->mouse.y)) break;   /* RV-257 */
             if (volpop_release(app)) break;   /* RV-237 */
             if (navbox_release(app)) break;   /* R358 */
@@ -700,7 +714,7 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
                             favpop_close(app);
                             if (app->rename_active) rename_end(app);
                             picker_navigate(app, crumbs.items[ci].prefix);
-                            app->picker.focus = 0;
+                            if (!app->picker_focus_set) app->picker.focus = 0;   /* RV-373: the folder just left keeps it */
                         }
                     }
                 }
@@ -761,6 +775,12 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
             break;
 
         case RUBRAVIEW_WINDOW_EVENT_MOUSE_WHEEL: {
+            if (sizecard_wheel(app, event->mouse.x, event->mouse.y, event->mouse.wheel_delta)) break;   /* RV-367 */
+            if (sizecard_open(app)) break;
+            if (noticebox_wheel(app, event->mouse.x, event->mouse.y, event->mouse.wheel_delta)) break;   /* RV-371 */
+            if (undo_list_wheel(app, event->mouse.x, event->mouse.y, event->mouse.wheel_delta)) break;   /* RV-376 */
+            if ((event->mouse.modifiers & RUBRAVIEW_MOD_CTRL) && !app->picker_open &&
+                lyricbox_wheel(app, event->mouse.x, event->mouse.y, event->mouse.wheel_delta)) break;   /* RV-369, R404.3 */
             if (chooser_wheel(app, CHOOSE_IN_MAIN, event->mouse.wheel_delta)) break;   /* 1.24.0 */
             if (tmenu_wheel(app, event->mouse.x, event->mouse.y, event->mouse.wheel_delta)) break;   /* RV-287: the ☰'s lines */
             if (app->picker_open) {
@@ -875,6 +895,7 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
         }
 
         case RUBRAVIEW_WINDOW_EVENT_GESTURE_ZOOM:
+            if (lyricbox_pinch(app, event->gesture.center_x, event->gesture.center_y, event->gesture.scale_ratio)) break;   /* RV-369 */
             /* §3.6.5: pinch-to-zoom about the gesture centroid. */
             app->zoom *= event->gesture.scale_ratio;
             if (app->zoom < 0.01) app->zoom = 0.01;

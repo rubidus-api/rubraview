@@ -983,15 +983,15 @@ void draw_chooser(app_state_t *app, rubraview_renderer_t *r, int where, double p
         return;
     }
     double dpi = rubraview_pal_window_dpi_scale(chooser_window(app, where));
-    rubraview_pal_render_fill_rect(r, f, 0xF6202020u, 6.0 * dpi);
+    rubraview_pal_render_fill_rect(r, f, THEMED(SURFACE, 0xF6202020u), 6.0 * dpi);
     rubraview_pal_render_stroke_rect(r, f, COLOR_TILE_CURRENT, 1.5 * dpi, 6.0 * dpi);
     rubraview_pal_render_draw_text(r, cstr(c->title), (rubraview_pal_rect_t){ f.x + 14.0 * dpi, f.y, f.width - 28.0 * dpi, l->row_h },
-                                   15.0 * dpi, 0xB0F0F0F0u, RUBRAVIEW_TEXT_LEFT);
+                                   15.0 * dpi, THEMED(TEXT, 0xB0F0F0F0u), RUBRAVIEW_TEXT_LEFT);
     for (size_t i = l->first; i < l->first + l->shown && i < c->count; ++i) {
         rubraview_rect_t row = rubraview_chooser_row_rect(l, i);
         rubraview_pal_rect_t cell = { row.x + 5.0 * dpi, row.y + 3.0 * dpi, row.width - 10.0 * dpi, row.height - 6.0 * dpi };
         if ((int32_t)i == c->current) rubraview_pal_render_fill_rect(r, cell, COLOR_TILE_CURRENT, 4.0 * dpi);
-        else if ((int32_t)i == hover) rubraview_pal_render_fill_rect(r, cell, 0x40FFFFFFu, 4.0 * dpi);
+        else if ((int32_t)i == hover) rubraview_pal_render_fill_rect(r, cell, THEMED(HOVER, 0x40FFFFFFu), 4.0 * dpi);
         rubraview_pal_rect_t words = { cell.x + 12.0 * dpi, cell.y, cell.width - 20.0 * dpi, cell.height };
         rubraview_pal_render_draw_text(r, cstr(c->words[i]), words, 16.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
     }

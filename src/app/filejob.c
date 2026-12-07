@@ -44,6 +44,15 @@ typedef struct fj_job {
     int32_t  id;
     uint8_t *done_fields;
     size_t   done_len;
+    uint64_t announced;       /* RV-372: the notice said while its window is made (its serial), 0 none */
+    uint64_t since;           /* RV-376: when it began, in the bin's time: what it recycled is found by it */
+    rubraview_extract_row_t *rows;   /* RV-378: an archive job's rows (MADE), for the undo history at its end */
+    size_t   nrows, rows_cap;
+    /* RV-378 (R411.13): an undo's job: the entry as it comes back, its answer; undohist.c reads it and lets it go */
+    bool     undo;
+    uint32_t undo_count;
+    rubraview_fhist_entry_t undo_entry;
+    rubraview_jobwire_undo_done_t undo_done;
 } fj_job_t;
 
 static fj_job_t *g_jobs[FJ_JOBS];
@@ -58,7 +67,7 @@ static uint32_t  m_aa_version, m_xx_version;
 bool filejob_same_recycles_copy(void) { return g_same_recycles_copy; }
 
 bool filejob_busy(void) {
-    for (size_t j = 0; j < g_njobs; ++j) if (!g_jobs[j]->ended) return true;
+    for (size_t j = 0; j < g_njobs; ++j) if (!g_jobs[j]->ended && !g_jobs[j]->undo) return true;   /* RV-378: an undo says its own */
     return false;
 }
 
@@ -74,6 +83,8 @@ static void job_free(fj_job_t *job) {
     rubraview_jobwire_out_free(&job->out);
     rubraview_free(job->in);
     items_free(job);
+    rubraview_extract_rows_free(job->rows, job->nrows);
+    rubraview_fhist_entry_free(&job->undo_entry);
     rubraview_free(job->viewer_path);
     rubraview_free(job->temp_dir);
     rubraview_free(job->done_fields);
@@ -128,6 +139,7 @@ static const char *kind_words(const char *kind) {
 /* The notes whose process is no longer running: said in the log, then removed; the OSD says how many. */
 void jobnotes_check(app_state_t *app) {
     g_notes_at = rubraview_pal_time_now_seconds();
+    app_undo_sweep(app);   /* RV-378 (R411.14): an archive's earlier files a crashed viewer left */
     proven_u8str_view_t dir = jobnotes_dir(app);
     if (dir.size == 0 || !rubraview_pal_fs_exists(dir)) return;
     rubraview_scratch_t sc;
@@ -187,6 +199,21 @@ static void put_start(fj_job_t *job, proven_u8str_view_t dir, const proven_u8str
     rubraview_jobwire_put_start(&job->out, &st, sources, n);
 }
 
+/* RV-372 (R408, owner, 2026-12-03: "서브창 만들기 전에 내부 안내 메시지로 먼저 알리고 창이 만들어지면 그 이후 해당 안내
+   메시지를 끄게"): said here while a job's window is being made; taken away at the job's first word (its window is up
+   by then) or its end, unless another notice took its place meanwhile. */
+static void announce(app_state_t *app, fj_job_t *job, const char *words) {
+    osd_say(app, cstr(words));
+    app->notice_seconds = 30.0;   /* until the window is there */
+    job->announced = app->notice_serial;
+}
+
+static void announce_done(app_state_t *app, fj_job_t *job) {
+    if (!job->announced) return;
+    if (app->notice_serial == job->announced && app->notice_seconds > 0.0) app->notice_seconds = 0.0;   /* the frame's signature sees it */
+    job->announced = 0;
+}
+
 /* The job's pipe made, its first message written by `put` (START, or ARCHIVE), and the process started. False (the
    job freed, the OSD told) when it could not be. */
 static bool spawn_with(app_state_t *app, fj_job_t *job, void (*put)(fj_job_t *, app_state_t *, const void *), const void *what) {
@@ -232,6 +259,7 @@ static bool start_job(app_state_t *app, proven_u8str_view_t dir, const proven_u8
     job->viewer_page = page;
     job->viewer_path = viewer_path.size ? rubraview_strndup_view(viewer_path) : NULL;
     job->temp_dir = temp_dir.size ? rubraview_strndup_view(temp_dir) : NULL;
+    job->since = rubraview_pal_fs_bin_now();
     if (!spawn_job(app, job, dir, sources, n)) return false;
     job->started = rubraview_pal_time_now_seconds();
     job->id = ++g_next_id;
@@ -239,7 +267,8 @@ static bool start_job(app_state_t *app, proven_u8str_view_t dir, const proven_u8
     char said[200];
     int w = rubraview_fmt(said, sizeof said, moving ? T("moving {} into {}") : T("copying {} into {}"), PROVEN_ARG(n), PROVEN_ARG(rubraview_path_basename(dir)));
     if (w > 0 && page >= 0) osd_say(app, cstr(said));   /* RV-305: a job with its own window says it there */
-    else if (w > 0) app_log(app, "file", cstr(said));
+    else announce(app, job, moving ? T("the move's window is being opened...") : T("the copy's window is being opened..."));   /* RV-372 */
+    app_log_paths(app, "file", moving ? T("move: {} -> {}") : T("copy: {} -> {}"), sources, n, dir);   /* RV-374 */
     return true;
 }
 
@@ -259,6 +288,7 @@ bool filejob_start_viewer(app_state_t *app, proven_u8str_view_t dir, proven_u8st
 
 static void job_ended(app_state_t *app, fj_job_t *job) {
     uint32_t batch = ++app->undo_batch;
+    rubraview_pal_fs_bin_batch(true);   /* RV-379: the bin read once for all of this job's results */
     size_t done = 0, replaced = 0, replaced_for_good = 0, same = 0, skipped = job->end.skipped, failed = job->end.failed;
     bool *moved = NULL;
     size_t top = 0;
@@ -273,15 +303,22 @@ static void job_ended(app_state_t *app, fj_job_t *job) {
         bool side = over && over->parent < 0 && rubraview_xmpside_carrier(cstr(over->source)) && rubraview_xmpside_of(rubraview_path_basename(cstr(it->source)), rubraview_path_basename(cstr(over->source)));
         if (side && it->state == RUBRAVIEW_FILEOP_FAILED && failed) failed--;
         if (side && it->state == RUBRAVIEW_FILEOP_SKIPPED && skipped) skipped--;
+        /* RV-376: each step into the history; a file it replaced, found in the bin, first (so it comes back after the copy goes) */
+        if (it->overwrote && (it->did == RUBRAVIEW_FILEOP_DID_COPY || it->did == RUBRAVIEW_FILEOP_DID_MOVE))
+        {
+            if (it->gone_for_good) app_undo_job_step(app, batch, RUBRAVIEW_FHIST_PURGE, cstr(it->target), PROVEN_LIT(""), 0, side);
+            else app_undo_job_replaced(app, batch, cstr(it->target), job->since, side);
+        }
         if (it->did == RUBRAVIEW_FILEOP_DID_COPY || it->did == RUBRAVIEW_FILEOP_DID_MOVE || it->did == RUBRAVIEW_FILEOP_DID_MAKE_DIR) {
-            rubraview_undo_push(&app->undo, (rubraview_file_action_t){
-                .op = it->did == RUBRAVIEW_FILEOP_DID_MOVE ? RUBRAVIEW_FILE_OP_MOVE : RUBRAVIEW_FILE_OP_COPY,
-                .source_path = app_keep(app, cstr(it->source)), .target_path = app_keep(app, cstr(it->target)), .batch = batch });
+            rubraview_fhist_op_t op = it->did == RUBRAVIEW_FILEOP_DID_MOVE ? RUBRAVIEW_FHIST_MOVE : it->did == RUBRAVIEW_FILEOP_DID_COPY ? RUBRAVIEW_FHIST_COPY
+                                    : RUBRAVIEW_FHIST_NEW_FOLDER;
+            app_undo_job_step(app, batch, op, cstr(it->source), cstr(it->target), job->since, side);
             if (it->did != RUBRAVIEW_FILEOP_DID_MAKE_DIR && !side) done++;
         } else if (it->did == RUBRAVIEW_FILEOP_DID_DELETE_SOURCE) {   /* RV-313: gone for good: no undo */
+            app_undo_job_step(app, batch, RUBRAVIEW_FHIST_PURGE, cstr(it->source), PROVEN_LIT(""), 0, side);
             same++;
         } else if (it->did == RUBRAVIEW_FILEOP_DID_RECYCLE_SOURCE) {
-            rubraview_undo_push(&app->undo, (rubraview_file_action_t){ .op = RUBRAVIEW_FILE_OP_RECYCLE, .source_path = app_keep(app, cstr(it->source)), .batch = batch });
+            app_undo_job_step(app, batch, RUBRAVIEW_FHIST_RECYCLE, cstr(it->source), PROVEN_LIT(""), job->since, side);
             same++;
         }
         if (it->overwrote && !side) { replaced++; if (it->gone_for_good) replaced_for_good++; }
@@ -297,6 +334,7 @@ static void job_ended(app_state_t *app, fj_job_t *job) {
             t++;
         }
     }
+    rubraview_pal_fs_bin_batch(false);
     bool moving = job->moving;
     if (moved && moving) {   /* RV-320: by their paths: the job had only the basket's files on disk, an archive's entries not */
         size_t count = rubraview_basket_count(&app->baskets, job->basket);
@@ -325,8 +363,20 @@ static void job_ended(app_state_t *app, fj_job_t *job) {
         if (job->viewer_page >= 0) osd_say(app, said_line);
         else app_log(app, "file", said_line);
     }
+    {   /* RV-374: where what was done went, said short */
+        proven_u8str_view_t *put = top ? (proven_u8str_view_t *)rubraview_alloc_zero(top, sizeof *put) : NULL;
+        size_t np = 0;
+        for (size_t i = 0; put && i < job->nitems; ++i) {
+            const fj_item_t *it = &job->items[i];
+            if (it->parent < 0 && it->target && it->target[0] && np < top &&
+                (it->state == RUBRAVIEW_FILEOP_DONE || it->state == RUBRAVIEW_FILEOP_MERGED || it->did == RUBRAVIEW_FILEOP_DID_COPY || it->did == RUBRAVIEW_FILEOP_DID_MOVE))
+                put[np++] = cstr(it->target);
+        }
+        if (np) app_log_paths(app, "file", moving ? T("moved: {}{}") : T("copied: {}{}"), put, np, PROVEN_LIT(""));
+        rubraview_free(put);
+    }
     if (job->end.stopped) app_log(app, "file", PROVEN_LIT("the copy or move was stopped; what was not reached is where it was"));
-    if (replaced > replaced_for_good) app_log(app, "file", PROVEN_LIT("replaced files are in the Recycle Bin; Ctrl+Z takes the new ones away, not the old ones back"));
+    if (replaced > replaced_for_good) app_log(app, "file", TU8("replaced files are in the Recycle Bin; Ctrl+Z takes the new ones away and puts them back"));
     if (replaced_for_good > 0) app_log(app, "file", PROVEN_LIT("replaced files were deleted for good, as chosen; Ctrl+Z cannot bring them back"));
     if (app->picker_open) picker_navigate(app, app->picker_dir);   /* what arrived, listed */
     if (job->viewer_page >= 0 && job->nitems > 0) {   /* RV-259: the viewer's own; its name there said, a move leaves the list */
@@ -348,7 +398,7 @@ static void job_ended(app_state_t *app, fj_job_t *job) {
 /* ---- the pipe, without waiting ---- */
 
 static void job_take(app_state_t *app, fj_job_t *job, rubraview_jobwire_msg_t *m) {
-    (void)app;
+    announce_done(app, job);   /* RV-372: it speaks: its window is up */
     if (m->type == RUBRAVIEW_JOBWIRE_PROGRESS) {
         rubraview_jobwire_progress_t p;
         rubraview_jobwire_get_progress(m, &p);
@@ -370,6 +420,30 @@ static void job_take(app_state_t *app, fj_job_t *job, rubraview_jobwire_msg_t *m
                                                      .why = w.why.size ? rubraview_strndup_view(w.why) : NULL, .did = w.did, .state = w.state,
                                                      .overwrote = w.overwrote, .gone_for_good = w.gone_for_good, .parent = w.parent };
         }
+    } else if (m->type == RUBRAVIEW_JOBWIRE_MADE && job->archive) {   /* RV-378: kept for the undo history at its end */
+        uint32_t n = rubraview_jobwire_get_made_count(m);
+        for (uint32_t i = 0; i < n && !m->bad; ++i) {
+            uint8_t kind;
+            proven_u8str_view_t path;
+            rubraview_jobwire_get_made_row(m, &kind, &path);
+            if (m->bad || path.size == 0 || rubraview_extract_row_op(kind) < 0) continue;
+            if (job->nrows == job->rows_cap) {
+                size_t cap = job->rows_cap ? job->rows_cap * 2 : 64;
+                rubraview_extract_row_t *more = (rubraview_extract_row_t *)rubraview_realloc((proven_mem_mut_t){ .ptr = (proven_byte_t *)job->rows, .size = cap * sizeof *more });
+                if (!more) break;
+                job->rows = more;
+                job->rows_cap = cap;
+            }
+            char *copy = rubraview_strndup_view(path);
+            if (copy) job->rows[job->nrows++] = (rubraview_extract_row_t){ .kind = kind, .path = copy };
+        }
+    } else if (m->type == RUBRAVIEW_JOBWIRE_STEPS && job->undo) {   /* RV-378: the entry as the job left it */
+        if (!rubraview_jobwire_get_steps(m, &job->undo_entry, job->undo_count)) job->broken = true;
+    } else if (m->type == RUBRAVIEW_JOBWIRE_UNDO_DONE && job->undo) {
+        rubraview_jobwire_undo_done_t d;
+        rubraview_jobwire_get_undo_done(m, &d);
+        if (rubraview_jobwire_done(m) && job->undo_entry.count == job->undo_count) { job->undo_done = d; job->undo_entry.state = (rubraview_fhist_state_t)d.state; job->ended = true; }
+        else job->broken = true;
     } else if (m->type == RUBRAVIEW_JOBWIRE_ARCHIVE_DONE && job->archive) {   /* RV-292: kept whole for archwork */
         rubraview_free(job->done_fields);
         job->done_fields = (uint8_t *)rubraview_alloc(m->left ? m->left : 1);
@@ -535,7 +609,8 @@ size_t filejob_pump(app_state_t *app) {
     for (size_t j = 0; j < g_njobs;) {
         fj_job_t *job = g_jobs[j];
         job_io(app, job);
-        if (job->archive) { ++j; continue; }   /* RV-292: archwork reads it and lets it go */
+        if (job->ended || job->broken) announce_done(app, job);   /* RV-372 */
+        if (job->archive || job->undo) { ++j; continue; }   /* RV-292: archwork reads it and lets it go (RV-378: undohist an undo) */
         if (job->ended) {
             job_ended(app, job);
             handled++;
@@ -600,8 +675,10 @@ int32_t filejob_archive_start(app_state_t *app, const rubraview_jobwire_archive_
     fj_job_t *job = (fj_job_t *)rubraview_alloc_zero(1, sizeof *job);
     if (!job) return -1;
     job->archive = true;
+    job->since = rubraview_pal_fs_bin_now();   /* RV-378: what it recycles is found in the bin by this */
     archive_what_t w = { a, names, only, rules };
     if (!spawn_with(app, job, put_archive_of, &w)) return -1;
+    if (!a->quiet) announce(app, job, T("the job's window is being opened..."));   /* RV-372 */
     job->started = rubraview_pal_time_now_seconds();
     job->id = ++g_next_id;
     g_jobs[g_njobs++] = job;
@@ -619,6 +696,60 @@ int filejob_archive_state(int32_t id, rubraview_jobwire_progress_t *p, const uin
     if (!job) return -1;
     if (p) *p = job->progress;
     if (job->ended && job->done_fields) { if (fields) *fields = job->done_fields; if (len) *len = job->done_len; return 1; }
+    return job->broken ? -1 : 0;
+}
+
+/* RV-378 (R411.12): an archive job's rows as one entry of the undo history, recorded as a copy's are: a folder made a
+   new folder, a file made one (to the bin and back), one recycled found in the bin by the job's start, one written over
+   gone for good. Called once, when its answer is taken. */
+void filejob_archive_record(app_state_t *app, int32_t id) {
+    fj_job_t *job = by_id(id);
+    if (!job || job->nrows == 0) return;
+    uint32_t batch = ++app->undo_batch;
+    rubraview_pal_fs_bin_batch(true);   /* RV-379: the bin read once for all of them */
+    for (size_t i = 0; i < job->nrows; ++i) {
+        proven_u8str_view_t path = cstr(job->rows[i].path);
+        int op = rubraview_extract_row_op(job->rows[i].kind);
+        if (op == RUBRAVIEW_FHIST_NEW_FOLDER || op == RUBRAVIEW_FHIST_MADE) app_undo_job_step(app, batch, (rubraview_fhist_op_t)op, PROVEN_LIT(""), path, 0, false);
+        else if (op == RUBRAVIEW_FHIST_RECYCLE) app_undo_job_step(app, batch, RUBRAVIEW_FHIST_RECYCLE, path, PROVEN_LIT(""), job->since, false);
+        else if (op == RUBRAVIEW_FHIST_PURGE) app_undo_job_step(app, batch, RUBRAVIEW_FHIST_PURGE, path, PROVEN_LIT(""), 0, false);
+    }
+    rubraview_pal_fs_bin_batch(false);
+    rubraview_extract_rows_free(job->rows, job->nrows);
+    job->rows = NULL;
+    job->nrows = job->rows_cap = 0;
+}
+
+/* ---- RV-378 (R411.13): a large entry of the undo history undone (redone) in a job's process ---- */
+
+typedef struct { const rubraview_fhist_entry_t *e; bool redo; } undo_what_t;
+static void put_undo_of(fj_job_t *job, app_state_t *app, const void *what) {
+    (void)app;
+    const undo_what_t *w = (const undo_what_t *)what;
+    rubraview_jobwire_put_undo(&job->out, &(rubraview_jobwire_undo_t){ .redo = w->redo, .serial = w->e->serial, .count = (uint32_t)w->e->count });
+    if (!rubraview_jobwire_put_steps(&job->out, w->e->steps, w->e->count)) job->out.failed = true;
+}
+
+int32_t filejob_undo_start(app_state_t *app, const rubraview_fhist_entry_t *e, bool redo) {
+    if (!e || e->count == 0 || e->count > UINT32_MAX || g_njobs >= FJ_JOBS) return -1;
+    fj_job_t *job = (fj_job_t *)rubraview_alloc_zero(1, sizeof *job);
+    if (!job) return -1;
+    job->undo = true;
+    job->undo_count = (uint32_t)e->count;
+    undo_what_t w = { e, redo };
+    if (!spawn_with(app, job, put_undo_of, &w)) return -1;
+    job->started = rubraview_pal_time_now_seconds();
+    job->id = ++g_next_id;
+    g_jobs[g_njobs++] = job;
+    return job->id;
+}
+
+/* 0 working (`*p` how far), 1 done (`*entry` the entry as the job left it, `*d` its answer), -1 its process went. */
+int filejob_undo_state(int32_t id, rubraview_jobwire_progress_t *p, rubraview_fhist_entry_t **entry, rubraview_jobwire_undo_done_t *d) {
+    fj_job_t *job = by_id(id);
+    if (!job || !job->undo) return -1;
+    if (p) *p = job->progress;
+    if (job->ended) { if (entry) *entry = &job->undo_entry; if (d) *d = job->undo_done; return 1; }
     return job->broken ? -1 : 0;
 }
 

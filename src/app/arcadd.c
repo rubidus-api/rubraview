@@ -30,6 +30,7 @@ typedef struct arcadd {
     char     archive[RUBRAVIEW_ARCHIVE_PATH];
     char     out[RUBRAVIEW_ARCHIVE_PATH];
     char     picker_dir[RUBRAVIEW_ARCHIVE_PATH];
+    char     inner[RUBRAVIEW_ARCHIVE_PATH];   /* RV-377: the archive's folder shown, where the pasted go */
     rubraview_codepage_t codepage;
     rubraview_arcedit_target_t target;
     bool     convert, moving;
@@ -48,6 +49,8 @@ typedef struct arcadd {
     char     opened[RUBRAVIEW_ARCHIVE_PATH];
     bool     same_recycles_copy;
     size_t   added, replaced, same, failed, rounds;
+    uint64_t since;          /* RV-376: when it began (the bin's time), to find what the job recycled */
+    uint32_t batch;          /* RV-376: the whole paste one entry of the history (R412.4) */
 } arcadd_t;
 
 static arcadd_t *g_aa;
@@ -97,14 +100,13 @@ static bool push_item(arcadd_t *a, const char *path, const char *name, uint64_t 
 }
 
 /* A file, or a folder's files with their places under it, as items. */
-static bool gather(app_state_t *app, arcadd_t *a, proven_u8str_view_t path, const char *prefix, size_t top, int depth) {
+/* RV-377 (R412.3): an entry's name is the folder shown, the picked item's own name, and what is under it: nothing above
+   the folder it was picked in (core rubraview_paste_entry_name, T641). */
+static bool gather(app_state_t *app, arcadd_t *a, proven_u8str_view_t path, size_t top, int depth) {
     rubraview_fs_entry_t st;
     if (depth > 32 || !rubraview_pal_fs_stat(app->arena, path, &st)) return false;
     char name[2048];
-    proven_u8str_view_t base = rubraview_path_basename(path);
-    int w = prefix[0] ? rubraview_fmt(name, sizeof name, "{}/{}", PROVEN_ARG(prefix), PROVEN_ARG(base))
-                      : rubraview_fmt(name, sizeof name, "{}", PROVEN_ARG(base));
-    if (w <= 0 || (size_t)w >= sizeof name) return false;
+    if (!rubraview_paste_entry_name(cstr(a->inner), cstr(a->tops[top]), path, name, sizeof name)) return false;
     if (!st.is_directory) {
         char p[RUBRAVIEW_ARCHIVE_PATH];
         if (path.size >= sizeof p) return false;
@@ -114,7 +116,7 @@ static bool gather(app_state_t *app, arcadd_t *a, proven_u8str_view_t path, cons
     }
     rubraview_fs_listing_t list = rubraview_pal_fs_list_dir(app->arena, path);
     bool ok = true;
-    for (size_t i = 0; i < list.count && ok; ++i) ok = gather(app, a, list.entries[i].path, name, top, depth + 1);
+    for (size_t i = 0; i < list.count && ok; ++i) ok = gather(app, a, list.entries[i].path, top, depth + 1);
     return ok;
 }
 
@@ -200,14 +202,15 @@ static void aa_take(app_state_t *app, const uint8_t *fields, size_t len) {
     rubraview_jobwire_get_archive_done(&m, &d);
     a->result = m.bad ? RUBRAVIEW_ARCEDIT_UNWRITABLE : (int)d.result;
     if (a->result == RUBRAVIEW_ARCEDIT_OK && d.made.size) {
-        if (a->convert) {   /* the new ZIP or 7z under its own name: the old one's undo means nothing now */
+        if (a->convert) {   /* the new ZIP or 7z under its own name; RV-376: the old one to the bin (by the job), both one entry */
+            uint32_t batch = a->batch;
+            app_undo_job_step(app, batch, RUBRAVIEW_FHIST_RECYCLE, cstr(a->archive), PROVEN_LIT(""), a->since, false);
+            app_undo_job_step(app, batch, RUBRAVIEW_FHIST_MADE, PROVEN_LIT(""), d.made, 0, false);
             rubraview_fmt(a->archive, sizeof a->archive, "{}", PROVEN_ARG(d.made));
             a->convert = false;
             a->target = RUBRAVIEW_ARCEDIT_SAME;
-            arc_undo_drop(app);
         } else if (d.set_name.size) {
-            rubraview_fmt(app->arc_undo_backup, sizeof app->arc_undo_backup, "{}", PROVEN_ARG(d.set_name));
-            rubraview_fmt(app->arc_undo_path, sizeof app->arc_undo_path, "{}", PROVEN_ARG(cstr(a->archive)));
+            app_undo_archive(app, cstr(a->archive), d.set_name, a->batch);   /* RV-376 */
         }
     }
 }
@@ -237,6 +240,14 @@ static void aa_round_ended(app_state_t *app) {
     g_aa_version++;
 }
 
+/* RV-376: a source to the Recycle Bin, kept in the paste's entry. */
+static bool bin_source(app_state_t *app, const arcadd_t *a, proven_u8str_view_t path) {
+    if (!rubraview_pal_fs_recycle(path)) return false;
+    bool gone = rubraview_pal_fs_recycle_was_delete();
+    app_undo_push(app, (rubraview_file_action_t){ .op = gone ? RUBRAVIEW_FILE_OP_PURGE : RUBRAVIEW_FILE_OP_RECYCLE, .source_path = path, .batch = a->batch });
+    return true;
+}
+
 /* All answered and written: a cut's sources that went in whole go to the Recycle Bin; the words; the end. */
 static void aa_finish(app_state_t *app) {
     arcadd_t *a = g_aa;
@@ -250,20 +261,20 @@ static void aa_finish(app_state_t *app) {
             if (!(a->items[i].state == AA_DONE || same)) whole = false;
         }
         if (a->moving) {   /* a cut: what went in leaves the disk — the whole folder when all of it went in */
-            if (any && whole) { if (rubraview_pal_fs_recycle(cstr(a->tops[t]))) recycled++; continue; }
+            if (any && whole) { if (bin_source(app, a, cstr(a->tops[t]))) recycled++; continue; }
             for (size_t i = 0; i < a->count; ++i) {
                 bool same = a->items[i].state == AA_SKIPPED && a->items[i].answer == RUBRAVIEW_FILEOP_ANSWER_SAME_ONLY;
-                if (a->items[i].top == t && (a->items[i].state == AA_DONE || same) && rubraview_pal_fs_recycle(cstr(a->items[i].path))) recycled++;
+                if (a->items[i].top == t && (a->items[i].state == AA_DONE || same) && bin_source(app, a, cstr(a->items[i].path))) recycled++;
             }
         } else if (a->same_recycles_copy) {   /* a copy: only the same ones, as the clashes window says */
             for (size_t i = 0; i < a->count; ++i)
                 if (a->items[i].top == t && a->items[i].state == AA_SKIPPED && a->items[i].answer == RUBRAVIEW_FILEOP_ANSWER_SAME_ONLY &&
-                    rubraview_pal_fs_recycle(cstr(a->items[i].path))) recycled++;
+                    bin_source(app, a, cstr(a->items[i].path))) recycled++;
         }
     }
     if (a->moving && recycled > 0) rubraview_pal_clipboard_clear(app->window);
     char line[260];
-    int w = rubraview_fmt(line, sizeof line, T("into the archive: {} put in, {} replaced, {} the same, {} could not be  (Ctrl+Z takes the last writing back)"),
+    int w = rubraview_fmt(line, sizeof line, T("into the archive: {} put in, {} replaced, {} the same, {} could not be  (Ctrl+Z takes it back)"),
                           PROVEN_ARG(a->added), PROVEN_ARG(a->replaced), PROVEN_ARG(a->same), PROVEN_ARG(a->failed));
     if (w > 0) { osd_say(app, cstr(line)); app_log(app, "archive", cstr(line)); }
     aa_free(a);
@@ -274,7 +285,6 @@ static void aa_finish(app_state_t *app) {
 static void aa_begin(app_state_t *app, rubraview_arcedit_target_t target) {
     g_aa->target = target;
     g_aa->convert = target != RUBRAVIEW_ARCEDIT_SAME;
-    arc_undo_drop(app);
     aa_start_round(app);
     g_aa_version++;
 }
@@ -293,9 +303,12 @@ void arcadd_paths(app_state_t *app, const proven_u8str_view_t *paths, size_t n, 
     rubraview_fmt(a->picker_dir, sizeof a->picker_dir, "{}", PROVEN_ARG(app->picker_dir));
     a->codepage = app->archive_codepage;
     a->moving = moving;
+    a->since = rubraview_pal_fs_bin_now();
+    a->batch = ++app->undo_batch;
     a->same_recycles_copy = filejob_same_recycles_copy();
     char inner[RUBRAVIEW_ARCHIVE_PATH] = "";
     (void)picker_archive_rel(app, app->picker_dir, inner, sizeof inner);
+    rubraview_fmt(a->inner, sizeof a->inner, "{}", PROVEN_ARG(cstr(inner)));
     a->tops = (char **)rubraview_alloc_zero(n, sizeof *a->tops);
     bool ok = a->tops != NULL;
     for (size_t i = 0; i < n && ok; ++i) {
@@ -304,7 +317,7 @@ void arcadd_paths(app_state_t *app, const proven_u8str_view_t *paths, size_t n, 
         a->ntops++;
         /* the archive itself, or a folder holding it, never goes into it */
         if (rubraview_path_same(paths[i], cstr(a->archive)) || rubraview_paste_check(cstr(a->archive), paths[i], false) == RUBRAVIEW_PASTE_INTO_ITSELF) continue;
-        ok = gather(app, a, paths[i], inner, i, 0);
+        ok = gather(app, a, paths[i], i, 0);
     }
     rubraview_archive_index_t ix = { 0 };
     if (ok && picker_index_read(app, a->archive, a->codepage, &ix) != RUBRAVIEW_ARCHIVE_DONE) ok = false;
@@ -326,9 +339,9 @@ void arcadd_paths(app_state_t *app, const proven_u8str_view_t *paths, size_t n, 
     rubraview_archive_index_free(&ix);
     if (!ok || a->count == 0) { aa_free(a); osd_say(app, ok ? TU8("nothing to put into the archive") : TU8("the files or the archive could not be read")); return; }
     g_aa = a;
-    char line[200];
-    int w = rubraview_fmt(line, sizeof line, T("{} file(s) to put into {}"), PROVEN_ARG(a->count), PROVEN_ARG(rubraview_path_basename(cstr(a->archive))));
-    if (w > 0) app_log(app, "archive", cstr(line));
+    char where[RUBRAVIEW_ARCHIVE_PATH * 2 + 8];   /* RV-374: what, and the archive's whole path and folder */
+    int w = rubraview_fmt(where, sizeof where, "{}/{}", PROVEN_ARG(cstr(a->archive)), PROVEN_ARG(cstr(inner)));
+    app_log_paths(app, "archive", T("into an archive: {} -> {}"), paths, n, w > 0 && (size_t)w < sizeof where ? cstr(where) : cstr(a->archive));
     if (!writable_as_is(a->archive)) { g_aa_asking_format = true; return; }   /* RAR, ALZ, EGG ...: asked */
     aa_begin(app, RUBRAVIEW_ARCEDIT_SAME);
 }
@@ -413,20 +426,20 @@ void draw_arcadd_card(app_state_t *app, double win_w, double win_h, double dpi) 
     if (!g_aa_asking_format || !g_aa) return;
     double cw = fmin(640.0 * dpi, win_w - 16.0 * dpi), ch = 190.0 * dpi, pad = 20.0 * dpi;
     rubraview_pal_rect_t card = { (win_w - cw) * 0.5, (win_h - ch) * 0.45, cw, ch };
-    rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ 0.0, 0.0, win_w, win_h }, 0x90000000u, 0.0);
-    rubraview_pal_render_fill_rect(app->renderer, card, 0xFA242424u, 8.0 * dpi);
+    rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ 0.0, 0.0, win_w, win_h }, THEMED(SHADE, 0x90000000u), 0.0);
+    rubraview_pal_render_fill_rect(app->renderer, card, THEMED(SURFACE_RAISED, 0xFA242424u), 8.0 * dpi);
     rubraview_pal_render_stroke_rect(app->renderer, card, COLOR_BOX_BORDER, 1.0 * dpi, 8.0 * dpi);
     rubraview_pal_render_draw_text(app->renderer, TU8("This archive cannot be written as it is"),
                                    (rubraview_pal_rect_t){ card.x + pad, card.y + pad - 4.0 * dpi, cw - 2 * pad, 28.0 * dpi }, 18.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
     rubraview_pal_render_draw_text(app->renderer, TU8("The files go into a new ZIP or 7z of its name, with everything it holds; the old one goes to the Recycle Bin."),
-                                   (rubraview_pal_rect_t){ card.x + pad, card.y + pad + 30.0 * dpi, cw - 2 * pad, 40.0 * dpi }, 13.0 * dpi, 0xC0F0F0F0u, RUBRAVIEW_TEXT_LEFT);
+                                   (rubraview_pal_rect_t){ card.x + pad, card.y + pad + 30.0 * dpi, cw - 2 * pad, 40.0 * dpi }, 13.0 * dpi, THEMED(TEXT, 0xC0F0F0F0u), RUBRAVIEW_TEXT_LEFT);
     const char *words[3] = { T("Make it a ZIP"), T("Make it a 7z"), T("Leave it  (Esc)") };
     double bw = (cw - 2 * pad - 2 * 10.0 * dpi) / 3.0, bh = 40.0 * dpi, by = card.y + ch - pad - bh;
     for (int i = 0; i < 3; ++i) {
         rubraview_pal_rect_t b = { card.x + pad + (double)i * (bw + 10.0 * dpi), by, bw, bh };
         g_aa_btn[i] = b;
         bool over = pal_rect_has(b, app->pointer_x, app->pointer_y);
-        rubraview_pal_render_fill_rect(app->renderer, b, i == 0 ? COLOR_TILE_CURRENT : over ? 0x50FFFFFFu : COLOR_TILE_FILL, 5.0 * dpi);
+        rubraview_pal_render_fill_rect(app->renderer, b, i == 0 ? COLOR_TILE_CURRENT : over ? THEMED(HOVER, 0x50FFFFFFu) : COLOR_TILE_FILL, 5.0 * dpi);
         rubraview_pal_render_stroke_rect(app->renderer, b, COLOR_BOX_BORDER, 1.0, 5.0 * dpi);
         rubraview_pal_render_draw_text(app->renderer, cstr(words[i]), b, 14.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
     }

@@ -12,9 +12,14 @@
 
 /* RV-329: in Windows' literal "\\?\" form when the path needs it (rubraview_pal_path_wide), so a folder copied, moved
    or put back reaches past MAX_PATH and names ending in a dot or a space */
+/* RV-370 (R409.1): Windows' error of the last operation that failed on this thread, for its likely cause */
+static _Thread_local DWORD g_err;
+static bool noted(bool ok) { if (!ok) { DWORD e = GetLastError(); g_err = e ? e : ERROR_GEN_FAILURE; } else g_err = 0; return ok; }
+static uint32_t w_error(void *ctx) { (void)ctx; return (uint32_t)g_err; }
+
 static bool wide(const char *utf8, WCHAR *out) {
     if (!utf8 || !*utf8) return false;
-    if (!rubraview_pal_path_wide(proven_u8str_view_from_cstr(utf8), out, WPATH)) return false;
+    if (!rubraview_pal_path_wide(proven_u8str_view_from_cstr(utf8), out, WPATH)) { g_err = ERROR_FILENAME_EXCED_RANGE; return false; }
     for (int i = 0; out[i]; ++i) if (out[i] == L'/') out[i] = L'\\';
     return true;
 }
@@ -100,7 +105,7 @@ static bool w_copy(void *ctx, const char *from, const char *to) {
     _Atomic uint64_t *copied = (_Atomic uint64_t *)ctx;
     BOOL ok = CopyFileExW(a, b, copied ? w_copy_progress : NULL, copied, NULL, COPY_FILE_FAIL_IF_EXISTS);
     if (copied) atomic_store(copied, 0);
-    if (!ok) return false;
+    if (!noted(ok != 0)) return false;
     /* CopyFileExW carries the read-only flag over; a read-only staging file could not be swapped in or removed if
        the copy were given up (rubraman learnt it), so the copy is left writable */
     DWORD at = GetFileAttributesW(b);
@@ -112,12 +117,12 @@ static bool w_rename(void *ctx, const char *from, const char *to) {
     (void)ctx;
     WCHAR a[WPATH], b[WPATH];
     if (!wide(from, a) || !wide(to, b)) return false;
-    return MoveFileExW(a, b, 0) != 0;   /* never over a name, never across volumes */
+    return noted(MoveFileExW(a, b, 0) != 0);   /* never over a name, never across volumes */
 }
 
 static bool w_recycle(void *ctx, const char *path) {
     (void)ctx;
-    return rubraview_pal_fs_recycle(proven_u8str_view_from_cstr(path));
+    return noted(rubraview_pal_fs_recycle(proven_u8str_view_from_cstr(path)));
 }
 
 static bool w_replace(void *ctx, const char *target, const char *staged) {
@@ -130,7 +135,7 @@ static bool w_replace(void *ctx, const char *target, const char *staged) {
     if (n + 6 >= WPATH) return false;
     proven_sys_mem_copy(kept, s, (n + 1) * sizeof(WCHAR));
     kept[n] = L'.'; kept[n + 1] = L'o'; kept[n + 2] = L'l'; kept[n + 3] = L'd'; kept[n + 4] = 0;
-    if (!ReplaceFileW(t, s, kept, REPLACEFILE_IGNORE_MERGE_ERRORS, NULL, NULL)) return false;
+    if (!noted(ReplaceFileW(t, s, kept, REPLACEFILE_IGNORE_MERGE_ERRORS, NULL, NULL) != 0)) return false;
     char utf8[WPATH * 3];
     if (WideCharToMultiByte(CP_UTF8, 0, kept, -1, utf8, (int)sizeof utf8, NULL, NULL) > 0 &&
         !rubraview_pal_fs_recycle(proven_u8str_view_from_cstr(utf8)))
@@ -141,7 +146,7 @@ static bool w_replace(void *ctx, const char *target, const char *staged) {
 static bool w_make_dir(void *ctx, const char *path) {
     (void)ctx;
     WCHAR p[WPATH];
-    return wide(path, p) && CreateDirectoryW(p, NULL) != 0;
+    return wide(path, p) && noted(CreateDirectoryW(p, NULL) != 0);
 }
 
 static bool w_remove_empty_dir(void *ctx, const char *path) {
@@ -153,7 +158,7 @@ static bool w_remove_empty_dir(void *ctx, const char *path) {
 static bool w_replace_deleting(void *ctx, const char *target, const char *staged) {   /* RV-313: no backup: the old one gone for good */
     (void)ctx;
     WCHAR t[WPATH], s[WPATH];
-    return wide(target, t) && wide(staged, s) && ReplaceFileW(t, s, NULL, REPLACEFILE_IGNORE_MERGE_ERRORS, NULL, NULL) != 0;
+    return wide(target, t) && wide(staged, s) && noted(ReplaceFileW(t, s, NULL, REPLACEFILE_IGNORE_MERGE_ERRORS, NULL, NULL) != 0);
 }
 
 static bool w_remove(void *ctx, const char *path) {
@@ -219,7 +224,7 @@ static bool w_same_volume(void *ctx, const char *a, const char *b) {
 static const rubraview_fileop_fs_t W_FS = {
     .ctx = NULL, .stat = w_stat, .list = w_list, .copy = w_copy, .rename = w_rename, .replace = w_replace, .replace_deleting = w_replace_deleting,
     .recycle = w_recycle, .make_dir = w_make_dir, .remove_empty_dir = w_remove_empty_dir, .remove = w_remove,
-    .same_bytes = w_same_bytes, .flush = w_flush, .same_volume = w_same_volume,
+    .same_bytes = w_same_bytes, .flush = w_flush, .same_volume = w_same_volume, .error = w_error,
 };
 
 const struct rubraview_fileop_fs *rubraview_pal_fileop_fs(void) { return &W_FS; }

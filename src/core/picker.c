@@ -1425,3 +1425,29 @@ bool rubraview_picker_name_holds_words(proven_u8str_view_t name, proven_u8str_vi
     }
     return true;
 }
+
+/* RV-373: `path` is `was` or one of the folders it lies in: '/' and '\\' one, ASCII letters in either case. */
+static bool path_holds(proven_u8str_view_t path, proven_u8str_view_t was) {
+    size_t n = path.size;
+    while (n > 0 && rubraview_path_is_sep(path.ptr[n - 1])) --n;
+    if (n == 0 || n > was.size) return false;
+    for (size_t i = 0; i < n; ++i) {
+        char a = (char)path.ptr[i], b = (char)was.ptr[i];
+        if (rubraview_path_is_sep(a) && rubraview_path_is_sep(b)) continue;
+        if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
+        if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
+        if (a != b) return false;
+    }
+    return n == was.size || rubraview_path_is_sep(was.ptr[n]);
+}
+
+size_t rubraview_picker_came_from(const rubraview_fs_listing_t *listing, proven_u8str_view_t was) {
+    size_t best = SIZE_MAX, best_len = 0;
+    if (!listing || was.size == 0) return best;
+    for (size_t i = 0; i < listing->count; ++i) {
+        const rubraview_fs_entry_t *e = &listing->entries[i];
+        if (proven_u8str_view_eq(e->name, PROVEN_LIT("..")) || e->path.size <= best_len) continue;
+        if (path_holds(e->path, was)) { best = i; best_len = e->path.size; }
+    }
+    return best;
+}

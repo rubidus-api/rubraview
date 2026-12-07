@@ -2339,3 +2339,21 @@ bool rubraview_pal_window_monitor_size(const rubraview_window_t *window, int32_t
     *out_height = (int32_t)(mi.rcMonitor.bottom - mi.rcMonitor.top);
     return *out_width > 0 && *out_height > 0;
 }
+
+bool rubraview_pal_window_work_area(const rubraview_window_t *window, int32_t *out_x, int32_t *out_y, int32_t *out_width, int32_t *out_height) {
+    if (!window || !window->hwnd || !out_x || !out_y || !out_width || !out_height) return false;
+    MONITORINFO mi = { .cbSize = sizeof(mi) };
+    if (!GetMonitorInfoW(MonitorFromWindow(window->hwnd, MONITOR_DEFAULTTONEAREST), &mi)) return false;
+    *out_x = (int32_t)mi.rcWork.left;
+    *out_y = (int32_t)mi.rcWork.top;
+    *out_width = (int32_t)(mi.rcWork.right - mi.rcWork.left);
+    *out_height = (int32_t)(mi.rcWork.bottom - mi.rcWork.top);
+    return *out_width > 0 && *out_height > 0;
+}
+
+bool rubraview_pal_system_light(void) {   /* RV-368 */
+    DWORD v = 0, size = sizeof v;
+    LSTATUS r = RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"AppsUseLightTheme",
+                             RRF_RT_REG_DWORD, NULL, &v, &size);
+    return r == ERROR_SUCCESS && v != 0;
+}

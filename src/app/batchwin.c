@@ -619,7 +619,7 @@ bool batch_steps_write(app_state_t *app) {
    with its flag set, so every panel function serves it as it serves the viewer's, and the viewer's (Edit's, Export's)
    is put back after. ---- */
 
-#define BATCH_BACKGROUND 0xFF1A1A1Au
+#define BATCH_BACKGROUND THEMED(SURFACE, 0xFF1A1A1Au)
 enum { BATCH_AFTER_NONE = 0, BATCH_AFTER_LIST, BATCH_AFTER_EDIT, BATCH_AFTER_NAMES, BATCH_AFTER_CLOSE, BATCH_AFTER_NAMES_CLOSE };
 
 static struct { rubraview_panel_t panel; bool is_export, is_batch, is_print, is_convert, is_names; } g_kept;
@@ -1031,7 +1031,7 @@ void draw_names_preview(app_state_t *app, double win_w, double win_h, double dpi
     char fit[720];
     if (y >= pv_top && y + row <= pv_bot)
         rubraview_pal_render_draw_text(app->renderer, fit_text_measured(app->renderer, fit, sizeof(fit), TU8("Preview: the first files, now -> new"), inner_w, 14.0 * dpi),
-                                       (rubraview_pal_rect_t){ x0, y, inner_w, row }, 14.0 * dpi, 0xFFFFC14Du, RUBRAVIEW_TEXT_LEFT);
+                                       (rubraview_pal_rect_t){ x0, y, inner_w, row }, 14.0 * dpi, THEMED(WARNING, 0xFFFFC14Du), RUBRAVIEW_TEXT_LEFT);
     y += row * 1.3;
     if (app->names_file_count == 0) {
         if (y >= pv_top && y + row <= pv_bot)
@@ -1060,13 +1060,13 @@ void draw_names_preview(app_state_t *app, double win_w, double win_h, double dpi
         int n = rubraview_fmt(line, sizeof(line), "{}", PROVEN_ARG(rubraview_bytes_view((const char *)old.ptr, (int)old.size)));
         if (y >= pv_top && y + row <= pv_bot && n > 0)
             rubraview_pal_render_draw_text(app->renderer, fit_text_measured(app->renderer, fit, sizeof(fit), (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n < sizeof(line) ? (size_t)n : sizeof(line) - 1 }, inner_w, font),
-                                           (rubraview_pal_rect_t){ x0, y, inner_w, row }, font, 0xFFB0B0B0u, RUBRAVIEW_TEXT_LEFT);
+                                           (rubraview_pal_rect_t){ x0, y, inner_w, row }, font, THEMED(TEXT_DIM, 0xFFB0B0B0u), RUBRAVIEW_TEXT_LEFT);
         y += row * 0.85;
         n = rubraview_fmt(line, sizeof(line), "  -> {}{}", PROVEN_ARG(rubraview_bytes_view((const char *)made[i].ptr, (int)made[i].size)),
                      PROVEN_ARG(twice ? T("   ! the same as another") : there ? T("   ! there already") : ""));
         if (y >= pv_top && y + row <= pv_bot && n > 0)
             rubraview_pal_render_draw_text(app->renderer, fit_text_measured(app->renderer, fit, sizeof(fit), (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n < sizeof(line) ? (size_t)n : sizeof(line) - 1 }, inner_w, font),
-                                           (rubraview_pal_rect_t){ x0, y, inner_w, row }, font, twice || there ? 0xFFFF7070u : COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
+                                           (rubraview_pal_rect_t){ x0, y, inner_w, row }, font, twice || there ? THEMED(DANGER, 0xFFFF7070u) : COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
         y += row * 1.1;
     }
     char foot[300];
@@ -1078,7 +1078,7 @@ void draw_names_preview(app_state_t *app, double win_w, double win_h, double dpi
         (void)rubraview_pal_render_measure_text_wrapped(app->renderer, fv, font, inner_w, &mw, &mh);
         y += row * 0.3;
         if (y >= pv_top && y + mh <= pv_bot)
-            rubraview_pal_render_draw_text(app->renderer, fv, (rubraview_pal_rect_t){ x0, y, inner_w, mh + 4.0 * dpi }, font, 0xFFB0B0B0u, RUBRAVIEW_TEXT_LEFT);
+            rubraview_pal_render_draw_text(app->renderer, fv, (rubraview_pal_rect_t){ x0, y, inner_w, mh + 4.0 * dpi }, font, THEMED(TEXT_DIM, 0xFFB0B0B0u), RUBRAVIEW_TEXT_LEFT);
         y += mh + 4.0 * dpi;
     }
     rubraview_free(mem);

@@ -417,6 +417,8 @@ bool rubraview_pal_window_own_drop_point(rubraview_window_t *window, double *x, 
 bool rubraview_pal_clipboard_set_files_told(rubraview_window_t *window, const proven_u8str_view_t *paths, size_t count, bool moving);
 uint32_t rubraview_pal_clipboard_said(void);
 bool rubraview_pal_clipboard_is_ours(void);
+/** RV-379: at the end, ours left on the clipboard for good (flushed); false when it was not ours any more. */
+bool rubraview_pal_clipboard_keep(void);
 void rubraview_pal_clipboard_let_go(void);
 /** Waits until `done` says so, Windows' messages going on; after half a second a small window by the pointer shows
     `text` and the share done (0..1). Esc gives up: false. */
@@ -440,6 +442,9 @@ void rubraview_pal_window_get_size(const rubraview_window_t *window, int32_t *ou
  */
 bool rubraview_pal_window_get_frame(const rubraview_window_t *window,
                                     int32_t *out_x, int32_t *out_y, int32_t *out_width, int32_t *out_height);
+/** RV-368 (R405.3): Windows' apps light (Settings › Personalisation › Colours), false when dark or not known. */
+bool rubraview_pal_system_light(void);
+
 /** Move and size the frame; a place off every screen is pulled back onto the nearest one. */
 void rubraview_pal_window_set_frame(rubraview_window_t *window, int32_t x, int32_t y, int32_t width, int32_t height);
 
@@ -457,6 +462,9 @@ double rubraview_pal_window_dpi_scale(const rubraview_window_t *window);
 
 /** RV-128: the whole monitor the window is on, in pixels; false when not known. */
 bool rubraview_pal_window_monitor_size(const rubraview_window_t *window, int32_t *out_width, int32_t *out_height);
+
+/** R403: the work area of the monitor the window is on (the taskbar left out), in screen pixels; false when not known. */
+bool rubraview_pal_window_work_area(const rubraview_window_t *window, int32_t *out_x, int32_t *out_y, int32_t *out_width, int32_t *out_height);
 
 /**
  * The platform's native handle (HWND on Win32), passed opaquely to the

@@ -229,7 +229,7 @@ static void draw_tmenu_in(app_state_t *app) {
     g_tmenu_drawn = L;
     g_tmenu_drawn_ok = true;
     rubraview_pal_rect_t f = { L.frame.x, L.frame.y, L.frame.width, L.frame.height };
-    rubraview_pal_render_fill_rect(app->renderer, f, 0xF6202020u, 4.0 * dpi);
+    rubraview_pal_render_fill_rect(app->renderer, f, THEMED(SURFACE, 0xF6202020u), 4.0 * dpi);
     rubraview_pal_render_stroke_rect(app->renderer, f, COLOR_BOX_BORDER, 1.0, 4.0 * dpi);
     bool pinned = rubraview_settings_get(&app->settings, PROVEN_LIT("general"), PROVEN_LIT("titlebar_pinned")) > 0.5;
     rubraview_action_facts_t facts = action_facts(app);
@@ -242,13 +242,13 @@ static void draw_tmenu_in(app_state_t *app) {
         rubraview_pal_rect_t r = { c.x, c.y, c.width, c.height };
         if (L.rows[i].heading) {   /* RV-303 (RFC-0010 §6): a category's heading, words in a quiet blue, no button round them */
             rubraview_pal_render_draw_text(app->renderer, L.rows[i].words, (rubraview_pal_rect_t){ r.x + 4.0 * dpi, r.y, r.width - 4.0 * dpi, r.height },
-                                           size * 0.82, 0xFF9DB0CCu, RUBRAVIEW_TEXT_LEFT);
+                                           size * 0.82, THEMED(ACCENT, 0xFF9DB0CCu), RUBRAVIEW_TEXT_LEFT);
             continue;
         }
         bool on = pinned && proven_u8str_view_eq(L.rows[i].action, PROVEN_LIT("toggle_titlebar_pin"));
-        rubraview_pal_render_fill_rect(app->renderer, r, on ? TITLEBAR_ON : 0x18FFFFFFu, 3.0 * dpi);   /* a button */
+        rubraview_pal_render_fill_rect(app->renderer, r, on ? TITLEBAR_ON : THEMED(HOVER, 0x18FFFFFFu), 3.0 * dpi);   /* a button */
         if (L.enabled[i] && ((int32_t)i == hover || (int32_t)i == app->tmenu_focus))
-            rubraview_pal_render_fill_rect(app->renderer, r, 0x40FFFFFFu, 3.0 * dpi);
+            rubraview_pal_render_fill_rect(app->renderer, r, THEMED(HOVER, 0x40FFFFFFu), 3.0 * dpi);
         char scratch[160], line[200];
         proven_u8str_view_t text = tmenu_words(&L.rows[i], &facts, rubraview_confirm_armed(&app->ctx_confirm, (int64_t)i, now),
                                                scratch, sizeof scratch);
@@ -261,10 +261,10 @@ static void draw_tmenu_in(app_state_t *app) {
             double ks = size * 0.72, kw = 0.0;
             (void)rubraview_pal_render_measure_text(app->renderer, key, ks, &kw);
             rubraview_pal_rect_t kr = { r.x + r.width - kw - 12.0 * dpi, r.y, kw + 4.0 * dpi, r.height };
-            rubraview_pal_render_draw_text(app->renderer, key, kr, ks, L.enabled[i] ? 0xA0F0F0F0u : 0x50F0F0F0u, RUBRAVIEW_TEXT_LEFT);
+            rubraview_pal_render_draw_text(app->renderer, key, kr, ks, L.enabled[i] ? THEMED(TEXT, 0xA0F0F0F0u) : THEMED(TEXT, 0x50F0F0F0u), RUBRAVIEW_TEXT_LEFT);
             words.width -= kw + 16.0 * dpi;
         }
-        rubraview_pal_render_draw_text(app->renderer, shown, words, size, L.enabled[i] ? COLOR_TEXT : 0x60F0F0F0u, RUBRAVIEW_TEXT_LEFT);
+        rubraview_pal_render_draw_text(app->renderer, shown, words, size, L.enabled[i] ? COLOR_TEXT : THEMED(TEXT, 0x60F0F0F0u), RUBRAVIEW_TEXT_LEFT);
         if (on) rubraview_pal_render_draw_text(app->renderer, shown, (rubraview_pal_rect_t){ words.x + 0.9, words.y, words.width, words.height },
                                                size, COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
     }
@@ -273,7 +273,7 @@ static void draw_tmenu_in(app_state_t *app) {
         double at = L.frame.y + L.m.pad + (track - thumb) * (app->tmenu_scroll / fmax(1.0, L.content - L.frame.height + L.m.gap));
         if (at + thumb > L.frame.y + L.m.pad + track) at = L.frame.y + L.m.pad + track - thumb;
         rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ L.frame.x + L.frame.width - 4.5 * dpi, at, 3.0 * dpi, thumb },
-                                       0x80F0F0F0u, 1.5 * dpi);
+                                       THEMED(TEXT, 0x80F0F0F0u), 1.5 * dpi);
     }
 }
 
@@ -391,8 +391,8 @@ void draw_titlebar(app_state_t *app, double win_w) {
         bool hovered = rubraview_rect_contains(r, app->pointer_x, app->pointer_y);
         if (on[i]) rubraview_pal_render_fill_rect(app->renderer, br, TITLEBAR_ON, 0.0);
         if (hovered) rubraview_pal_render_fill_rect(app->renderer, br, BUTTONS[i] == RUBRAVIEW_TITLEBAR_CLOSE ? COLOR_CLOSE_HOVER : COLOR_TILE_FILL, 0.0);
-        if (!rubraview_pal_render_draw_icon(app->renderer, ICONS[i], br, bh * 0.34 * bk, on[i] ? COLOR_TEXT : 0xC8F0F0F0u))
-            draw_text_weight(app, cstr(GLYPHS[i]), br, bh * 0.36 * bk, on[i] ? COLOR_TEXT : 0xC8F0F0F0u, on[i]);
+        if (!rubraview_pal_render_draw_icon(app->renderer, ICONS[i], br, bh * 0.34 * bk, on[i] ? COLOR_TEXT : THEMED(TEXT, 0xC8F0F0F0u)))
+            draw_text_weight(app, cstr(GLYPHS[i]), br, bh * 0.36 * bk, on[i] ? COLOR_TEXT : THEMED(TEXT, 0xC8F0F0F0u), on[i]);
     }
     place_font_end(app, before_buttons);
     if (!app->picker_open) draw_tmenu(app, win_w);   /* RV-321: the open-file screen draws it last, over its popups */
@@ -647,7 +647,7 @@ void draw_music_extras(app_state_t *app, int32_t win_w, int32_t win_h) {
                 rubraview_pal_rect_t bar = { x0 + b * bw + 1.0, y0 + h * (1.0 - level), bw - 2.0, h * level };
                 if (bar.height > 0.5) rubraview_pal_render_fill_rect(app->renderer, bar, ink, 0.0);
                 rubraview_pal_rect_t cap = { x0 + b * bw + 1.0, y0 + h * (1.0 - peak) - 2.0 * dpi, bw - 2.0, 2.0 * dpi };
-                rubraview_pal_render_fill_rect(app->renderer, cap, COLOR_TEXT, 0.0);
+                rubraview_pal_render_fill_rect(app->renderer, cap, THEMED(ON_PICTURE, 0xFFF0F0F0u), 0.0);
             }
         } else if (n > 0) {
             /* The wave: the newest samples across the strip, a dot a column. */
@@ -663,31 +663,7 @@ void draw_music_extras(app_state_t *app, int32_t win_w, int32_t win_h) {
         }
     }
 
-    const rubraview_lyrics_t *lyrics = &app->music_lyrics;
-    if (lyrics->count > 0) {
-        /* Untimed words (USLT and the like) follow the song through its
-           length, none of them marked as the one being sung. */
-        int32_t now = lyrics->untimed
-            ? rubraview_lyrics_untimed_index(lyrics, app->media_position, app->media_info.duration_seconds)
-            : rubraview_lyrics_index_at(lyrics, app->media_position);
-        double size = 18.0 * dpi, row_h = size * 1.6;
-        double top = (double)win_h * 0.08;
-        rubraview_pal_rect_t band = { (double)win_w * 0.1, top - size * 0.3, (double)win_w * 0.8, row_h * 7.0 + size * 0.6 };
-        rubraview_pal_render_fill_rect(app->renderer, band, 0x80101010u, 6.0);
-        for (int32_t k = -3; k <= 3; ++k) {
-            int32_t index = (now < 0 ? 0 : now) + k;
-            if (now < 0 && k < 0) continue;
-            if (index < 0 || (size_t)index >= lyrics->count) continue;
-            proven_u8str_view_t text = lyrics->lines[index].text;
-            rubraview_pal_rect_t row = { band.x, top + (double)(k + 3) * row_h, band.width, row_h };
-            bool current = index == now && !lyrics->untimed;
-            rubraview_pal_render_draw_text(app->renderer, text.size > 0 ? text : PROVEN_LIT("\xE2\x99\xAA"), row,
-                                           current ? size * 1.1 : size * 0.85,
-                                           current ? COLOR_TEXT : 0x90F0F0F0u, RUBRAVIEW_TEXT_CENTER);
-            app->lyric_row_index[k + 3] = index;
-            app->lyric_row_rect[k + 3] = (rubraview_rect_t){ row.x, row.y, row.width, row.height };
-        }
-    }
+    draw_lyricbox(app, win_w, win_h);   /* RV-369 (R404.3): the words in a box of their own */
 }
 
 void draw_music_words(app_state_t *app, int32_t win_w, int32_t win_h) {
@@ -737,7 +713,7 @@ void draw_music_words(app_state_t *app, int32_t win_w, int32_t win_h) {
         if (n > 0) {
             rubraview_pal_rect_t rect = { 0.0, bottom, (double)win_w, size * 1.6 };
             rubraview_pal_render_draw_text(app->renderer, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n },
-                                           rect, size, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
+                                           rect, size, THEMED(ON_PICTURE, 0xFFF0F0F0u), RUBRAVIEW_TEXT_CENTER);
             bottom += size * 1.6;
         }
     }
@@ -753,7 +729,7 @@ void draw_music_words(app_state_t *app, int32_t win_w, int32_t win_h) {
         if (n > 0) {
             rubraview_pal_rect_t rect = { 0.0, bottom, (double)win_w, size * 1.4 };
             rubraview_pal_render_draw_text(app->renderer, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n },
-                                           rect, size * 0.8, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
+                                           rect, size * 0.8, THEMED(ON_PICTURE, 0xFFF0F0F0u), RUBRAVIEW_TEXT_CENTER);
             bottom += size * 1.4;
         }
     }
@@ -775,7 +751,7 @@ void draw_music_words(app_state_t *app, int32_t win_w, int32_t win_h) {
         if (w > 0) {
             rubraview_pal_rect_t rect = { 0.0, bottom, (double)win_w, size * 1.4 };
             rubraview_pal_render_draw_text(app->renderer, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)what, .size = (size_t)w },
-                                           rect, size * 0.75, 0xB0F0F0F0u, RUBRAVIEW_TEXT_CENTER);
+                                           rect, size * 0.75, THEMED(ON_PICTURE, 0xB0F0F0F0u), RUBRAVIEW_TEXT_CENTER);
         }
     }
 }
@@ -936,7 +912,7 @@ void draw_spread(app_state_t *app, size_t spread_index, double opacity,
 
                 if (app->pixel_grid && cmd->scale >= PIXEL_GRID_MIN_SCALE) {
                     rubraview_pal_render_draw_pixel_grid(app->renderer, oriented,
-                                                         page->width, page->height, 0x40FFFFFFu);
+                                                         page->width, page->height, THEMED(HOVER, 0x40FFFFFFu));
                 }
             } else {
                 /* A split half of a wide spread (§3.3.7). The command names

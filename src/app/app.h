@@ -115,7 +115,7 @@ enum { CARD_RENAME, CARD_ARCHIVE_PAGE, CARD_PICKER_NAME, CARD_EXTENSIONS, CARD_T
        CARD_FIND, CARD_LIST_FILTER, CARD_ADDRESS, CARD_LYRICS, CARD_EXIF, CARD_COPIES, CARD_VALUE, CARD_FAVORITE, CARD_SIZE, CARD_PROGRESS, CARD_VOLUME, CARD_DELAY, CARD_REPEAT, CARD_KINDS };
 enum { NUMBER_VOLUME = 1, NUMBER_DELAY };   /* RV-267 */
 /* RV-268: who fills the progress card */
-enum { PROGRESS_NONE = 0, PROGRESS_ARCHWORK, PROGRESS_ARCEDIT };   /* RV-289: a copy's progress is in its own process's window */
+enum { PROGRESS_NONE = 0, PROGRESS_ARCHWORK, PROGRESS_ARCEDIT, PROGRESS_UNDO };   /* RV-378: an undo in a job's process */   /* RV-289: a copy's progress is in its own process's window */
 typedef struct progress_view {
     int32_t source;              /* PROGRESS_* */
     char title[600];
@@ -129,6 +129,9 @@ typedef struct progress_view {
 enum { CARD_HOST_NONE = 0, CARD_HOST_MAIN, CARD_HOST_EDIT, CARD_HOST_BATCH, CARD_HOST_NAMES };
 #include "rubraview/repeat.h"
 #include "rubraview/lyrics.h"
+#include "rubraview/lyricbox.h"
+#include "rubraview/noticelist.h"
+#include "rubraview/theme.h"
 #include "rubraview/filmstrip.h"
 #include "rubraview/picker.h"
 #include "rubraview/choose.h"
@@ -148,6 +151,7 @@ enum { CARD_HOST_NONE = 0, CARD_HOST_MAIN, CARD_HOST_EDIT, CARD_HOST_BATCH, CARD
 #include "rubraview/edit.h"
 #include "rubraview/ui_panel.h"
 #include "rubraview/filemanage.h"
+#include "rubraview/fhistory.h"
 #include "rubraview/heldq.h"
 #include "rubraview/log.h"
 #include "rubraview/fileop.h"
@@ -262,14 +266,18 @@ extern double g_gutter;
 
 /* Metro palette (§3.6.4): flat, high-contrast, no gradients. */
 #define COLOR_CANVAS      g_canvas
-#define COLOR_BOX_FILL    0xE01A1A1Au
-#define COLOR_BOX_BORDER  0x30FFFFFFu
-#define COLOR_TILE_FILL   0xE0242424u
-#define COLOR_GROUP_FILL   0xE0303A4Au   /* a toolbox group's ground (owner, 2026-10-15) */
-#define COLOR_GROUP_BORDER 0xA08A9BB8u
-#define COLOR_TEXT        0xFFF0F0F0u
-#define COLOR_BAR_FILL    0xE1141414u
-#define COLOR_CLOSE_HOVER 0xFFE81123u
+/* RV-368 (R405.1, D-434): each colour the drawing uses names its role; the built-in Dark draws the number itself,
+   another theme its role's colour with the number's alpha (theme.h). */
+extern rubraview_theme_t g_theme;
+#define THEMED(role, number) rubraview_theme_colour(&g_theme, RUBRAVIEW_ROLE_##role, (number))
+#define COLOR_BOX_FILL    THEMED(SURFACE, 0xE01A1A1Au)
+#define COLOR_BOX_BORDER  THEMED(HOVER, 0x30FFFFFFu)
+#define COLOR_TILE_FILL   THEMED(SURFACE_RAISED, 0xE0242424u)
+#define COLOR_GROUP_FILL   THEMED(GROUP, 0xE0303A4Au)   /* a toolbox group's ground (owner, 2026-10-15) */
+#define COLOR_GROUP_BORDER THEMED(GROUP_BORDER, 0xA08A9BB8u)
+#define COLOR_TEXT        THEMED(TEXT, 0xFFF0F0F0u)
+#define COLOR_BAR_FILL    THEMED(SURFACE_SUNKEN, 0xE1141414u)
+#define COLOR_CLOSE_HOVER THEMED(DANGER, 0xFFE81123u)
 /* The choice in use among several (a layout, a fit): Settings › Display ›
    Accent colour (owner, 2026-09-30), crimson as the icon unless chosen. */
 extern uint32_t g_accent;
@@ -768,6 +776,21 @@ typedef struct app_state {
     float                      viz_bands[RUBRAVIEW_SPECTRUM_BANDS], viz_peaks[RUBRAVIEW_SPECTRUM_BANDS];
     double                     viz_last;
     int32_t                    lyric_row_index[7];
+    /* RV-369 (R404.3-R404.5): the lyrics box (lyricbox.c) */
+    rubraview_lyricbox_share_t lyricbox_share;
+    bool                       lyricbox_selected;
+    int32_t                    lyricbox_drag;          /* 0 none, 1 moved, 2 sized */
+    double                     lyricbox_grab_x, lyricbox_grab_y;
+    rubraview_rect_t           lyricbox_grab_rect, lyricbox_bar, lyricbox_icons[RUBRAVIEW_LYRICBOX_ICONS];
+    /* RV-371 (R410): the notices in a box of their own (noticebox.c) */
+    rubraview_noticelist_t     notices;
+    rubraview_lyricbox_share_t notice_share;
+    double                     notice_icon_x, notice_icon_y;   /* the minimised icon's centre, shares of the window */
+    bool                       notice_icon_known, notice_moved;
+    int32_t                    notice_drag;                    /* 0 none, 1 moved, 2 sized, 3 the icon */
+    double                     notice_grab_x, notice_grab_y;
+    rubraview_rect_t           notice_grab_rect;
+    double                     lyrics_shift;           /* earlier / later while the song is open (R404.5) */
     rubraview_rect_t           lyric_row_rect[7];
     rubraview_texture_t       *music_backdrop;
     /* RV-075: the next track, opened while this one still plays, so one
@@ -1215,8 +1238,6 @@ typedef struct app_state {
     char                      arc_ask_why[160];        /* why the page cannot go alone, when it cannot */
     rubraview_pal_rect_t      arc_ask_btn[3];
     int32_t                   arc_ask_btn_kind[3], arc_ask_btn_n;
-    char                      arc_undo_path[1024];     /* D-89: the book last edited in place ... */
-    char                      arc_undo_backup[1024];   /* ... and the file it was before, kept beside it */
     char                      print_temp[1024];        /* D-89: an archive page laid out as a file to print */
     bool                      print_going;
     bool                      print_with_dialog;   /* 1.19.0: Windows' dialog asked for */
@@ -1308,9 +1329,15 @@ typedef struct app_state {
     rubraview_batch_job_t      batch_job;
     rubraview_batch_action_t   batch_actions[8];
 
-    /* §3.18: triage. The undo stack is what makes Delete safe to press
-       quickly, which is the point of the whole section. */
-    rubraview_undo_stack_t undo;
+    /* §3.18: triage. The undo history is what makes Delete safe to press
+       quickly, which is the point of the whole section. RV-376 (R411): one history of the window's file
+       operations, undone and redone, listed in a panel (undohist.c). */
+    rubraview_fhist_t      fhist;
+    bool                   undo_list_open;
+    rubraview_lyricbox_share_t undo_share;   /* the panel's place, shares of the window */
+    int                    undo_drag;        /* 1 moving, 2 sizing */
+    double                 undo_grab_x, undo_grab_y, undo_scroll;
+    rubraview_rect_t       undo_grab_rect;
     char                 (*picker_hist)[PICKER_HIST_PATH]; /* 1.24.0: the way back, then the way forward (PICKER_HIST each) */
     int32_t                picker_back_n, picker_fwd_n;
     size_t                 picker_anchor;        /* 1.24.0: where a Shift+click's range starts */
@@ -1779,7 +1806,7 @@ extern uint32_t g_subs_generation;
 #define SUB_LIST_ROW 40.0
 #define AB_LABEL_W 28.0
 #define AB_UNIT_W 14.0
-#define FILES_BACKGROUND 0xFF181818u
+#define FILES_BACKGROUND THEMED(SURFACE_SUNKEN, 0xFF181818u)
 
 
 /* Moved from main.c: more than one file uses them (RV-163). */
@@ -1868,7 +1895,7 @@ typedef struct batch_tokens {
     char        store[8192];
     size_t      used;
 } batch_tokens_t;
-#define SETTINGS_ACCENT      0xFFE0B46Au   /* headings: warm, so that blue means "press it" (owner, 2026-10-17) */
+#define SETTINGS_ACCENT      THEMED(WARNING, 0xFFE0B46Au)   /* headings: warm, so that blue means "press it" (owner, 2026-10-17) */
 
 /* Shared variables, defined in the file that owns them. */
 extern rubraview_ffilter_catalog_t g_ffm;
@@ -1891,7 +1918,7 @@ enum { PF_NONE = 0, PF_TITLE, PF_MENU, PF_NAME, PF_LIST, PF_BUTTONS };
 #define PICKER_NAV_W 44.0           /* RV-317: refresh, back, up and forward at the path bar's left, touch width */
 #define PICKER_STRIP_ARROW_W 38.0   /* RV-317: left/right scroll arrows on overflowing strips */
 #define PICKER_PATH_EDIT_W 44.0     /* R364: the Edit path button, a pen, right after Back/Up/Forward */
-#define PICKER_TICKED_TINT 0x502E7BD6u   /* R364: a ticked row not under the focus (the check box's blue, faint) */
+#define PICKER_TICKED_TINT THEMED(ACCENT, 0x502E7BD6u)   /* R364: a ticked row not under the focus (the check box's blue, faint) */
 #define PICKER_DETAIL_ROW 30.0
 #define PICKER_HBAR 16.0   /* R393: the sideways scroll bar's room, over the bottom's buttons */
 #define PICKER_DETAIL_HEAD 26.0   /* the line naming the columns */
@@ -2024,7 +2051,7 @@ extern bool           g_launch_whole;
 
 
 /* Moved from main.c: more than one file uses them (RV-163). */
-#define TITLEBAR_ON 0xFF2D4A6Eu   /* 1.25.0: the ground of a title bar or widget button that is on */
+#define TITLEBAR_ON THEMED(SELECTION, 0xFF2D4A6Eu)   /* 1.25.0: the ground of a title bar or widget button that is on */
 typedef rubraview_picker_cols_t picker_columns_t;
 #define SUBBOX_BUTTON 30.0
 #define SUBBOX_GAP 4.0
@@ -2102,8 +2129,6 @@ void arc_edit_request(app_state_t *app, rubraview_arcedit_op_t op, size_t entry,
 void arc_edit_start(app_state_t *app, rubraview_arcedit_target_t target);
 void arc_job_poll(app_state_t *app, bool quitting);
 bool arc_temp_path(char *dst, size_t cap, const char *tag, proven_u8str_view_t leaf);
-bool arc_undo(app_state_t *app);
-void arc_undo_drop(app_state_t *app);
 void archive_names_reread(app_state_t *app, rubraview_codepage_t codepage);
 void arena_refill(app_state_t *app);
 void aspect_refresh(app_state_t *app);
@@ -2509,6 +2534,18 @@ bool foldercard_press(app_state_t *app, double x, double y, bool shift);
 bool foldercard_motion(app_state_t *app, double x);
 void foldercard_release(app_state_t *app);
 void draw_foldercard(app_state_t *app, double win_w, double win_h, double dpi);
+/* RV-367 (R403): the window-size card (sizecard.c) */
+bool sizecard_open(const app_state_t *app);
+void sizecard_show(app_state_t *app);
+void sizecard_close(app_state_t *app);
+bool sizecard_titlebar_press(app_state_t *app, double x, double y);
+uint64_t sizecard_signature(const app_state_t *app);
+bool sizecard_press(app_state_t *app, double x, double y);
+bool sizecard_motion(app_state_t *app, double x, double y);
+bool sizecard_release(app_state_t *app);
+bool sizecard_wheel(app_state_t *app, double x, double y, double delta);
+bool sizecard_key(app_state_t *app, rubraview_key_combo_t combo);
+void draw_sizecard(app_state_t *app, double win_w, double win_h, double dpi);
 bool archwork_extract_then(app_state_t *app, const char *archive, const char *inner, const size_t *only, size_t only_count, const char *dest,
                            void (*then)(app_state_t *app, bool ok, void *ctx), void *ctx);   /* RV-295 */
 void archwork_pack_choices_taken(app_state_t *app, bool sevenz, int32_t level, int32_t method, bool solid_off, uint64_t split, bool names_hidden);
@@ -2581,6 +2618,7 @@ void list_paste(app_state_t *app);
 /* RV-277 (navbox.c) */
 void navbox_tick(app_state_t *app);
 bool navbox_press(app_state_t *app, double x, double y);
+bool navbox_right_press(app_state_t *app, double x, double y);
 bool navbox_motion(app_state_t *app, double x);
 bool navbox_release(app_state_t *app);
 bool navbox_click(app_state_t *app, double x, double y);
@@ -2707,6 +2745,48 @@ void picker_act_alone(app_state_t *app, size_t index);
 void picker_alone_forget(app_state_t *app);
 /* RV-323 (R369, R370, D-411): a song's words looked for, edited and uploaded at LRCLIB (src/app/lyricsnet.c) */
 void music_lyrics_take(app_state_t *app, proven_u8str_view_t text);
+bool lyrics_track_load(app_state_t *app, proven_u8str_view_t lrc_path);   /* RV-369: media.c */
+/* RV-369: the lyrics box (lyricbox.c) */
+void lyrics_sync(app_state_t *app, double seconds, bool reset);
+bool lyricbox_press(app_state_t *app, double x, double y);
+bool lyricbox_motion(app_state_t *app, double x, double y);
+bool lyricbox_release(app_state_t *app);
+bool lyricbox_wheel(app_state_t *app, double x, double y, double delta);
+bool lyricbox_pinch(app_state_t *app, double x, double y, double ratio);
+void draw_lyricbox(app_state_t *app, int32_t win_w, int32_t win_h);
+void draw_lyricbox_bar(app_state_t *app, int32_t win_w, int32_t win_h);
+uint64_t lyricbox_signature(const app_state_t *app);
+/* RV-368: the theme in use (themes.c) */
+void theme_apply(app_state_t *app, bool chosen_now);
+void theme_load_for_job(proven_arena_t *arena, proven_u8str_view_t settings_dir);
+void theme_export(app_state_t *app);
+void theme_import(app_state_t *app);
+/* RV-371: the notices' box (noticebox.c) */
+/* RV-376 (R411): the undo history (undohist.c) */
+void app_undo_push(app_state_t *app, rubraview_file_action_t a);
+void app_undo_job_step(app_state_t *app, uint32_t batch, rubraview_fhist_op_t op, proven_u8str_view_t from, proven_u8str_view_t to,
+                       uint64_t since, bool sidecar);
+void app_undo_archive(app_state_t *app, proven_u8str_view_t archive, proven_u8str_view_t kept, uint32_t batch);
+void app_undo_job_replaced(app_state_t *app, uint32_t batch, proven_u8str_view_t target, uint64_t since, bool sidecar);
+void app_undo_quit(app_state_t *app);
+void app_undo_sweep(app_state_t *app);   /* RV-378: kept files a crashed viewer left */
+size_t undo_entry_label(const rubraview_fhist_entry_t *e, char *out, size_t cap);
+void undo_step(app_state_t *app, bool redo);
+void undo_list_toggle(app_state_t *app);
+bool undo_list_press(app_state_t *app, double x, double y);
+bool undo_list_motion(app_state_t *app, double x, double y);
+bool undo_list_release(app_state_t *app);
+bool undo_list_wheel(app_state_t *app, double x, double y, double delta);
+void draw_undo_list(app_state_t *app, double win_w, double win_h, double dpi);
+uint64_t undo_list_signature(const app_state_t *app);
+void noticebox_add(app_state_t *app, proven_u8str_view_t text);
+bool noticebox_press(app_state_t *app, double x, double y);
+bool noticebox_motion(app_state_t *app, double x, double y);
+bool noticebox_release(app_state_t *app);
+bool noticebox_wheel(app_state_t *app, double x, double y, double delta);
+void draw_noticebox(app_state_t *app, double win_w, double win_h, double dpi);
+uint64_t noticebox_signature(const app_state_t *app);
+void subs_show_lyrics(app_state_t *app, proven_u8str_view_t lrc_path);     /* RV-369: subtitles.c */
 void edit_mark_typed(app_state_t *app);   /* RV-324 */
 void edit_mark_text_begin(app_state_t *app);
 void edit_mark_apply(app_state_t *app);
@@ -2942,11 +3022,11 @@ void secure_wipe(proven_mem_mut_t p_view);
 /* RV-223 (D-278): dragged, copied and cut out of the open-file screen (dragout.c) */
 void picker_drag_out(app_state_t *app, size_t pressed, bool right);
 void picker_clip_put_archive(app_state_t *app, bool moving);
+bool dragout_clip_paste_into(app_state_t *app, proven_u8str_view_t dir);   /* RV-380 */
 void dragout_clip_pasted(app_state_t *app);
 bool dragout_stop(app_state_t *app);
 bool dragout_busy(void);
 void dragout_poll(app_state_t *app, bool quitting);
-bool dragout_undo(app_state_t *app);
 void dragout_quit(app_state_t *app);
 void dragout_sweep(app_state_t *app);
 bool seek_tile_action(proven_u8str_view_t action, bool *out_forward);
@@ -3008,6 +3088,9 @@ void shell_requests_flush(app_state_t *app);
 size_t shell_requests_pump(app_state_t *app);
 bool window_taking_input(const app_state_t *app);   /* RV-256: a card or a box up: requests wait */
 void app_log(app_state_t *app, const char *kind, proven_u8str_view_t text);   /* RV-256: a line in this window's log */
+/* RV-374 (R406): a job's files said in the log: `words` a format of two arguments, the files said short (one path
+   whole, else "N items in <folder>") and `where` (the folder or archive they go to). */
+void app_log_paths(app_state_t *app, const char *kind, const char *words, const proven_u8str_view_t *paths, size_t n, proven_u8str_view_t where);
 void app_log_start(app_state_t *app);
 void app_log_limit(app_state_t *app);   /* general.log_limit_mb applied */
 void log_show(app_state_t *app);
@@ -3038,6 +3121,11 @@ void jobnotes_check(app_state_t *app);
 int32_t filejob_archive_start(app_state_t *app, const rubraview_jobwire_archive_t *a, const proven_u8str_view_t *names, const size_t *only, const uint8_t *rules);
 int filejob_archive_state(int32_t id, rubraview_jobwire_progress_t *p, const uint8_t **fields, size_t *len);
 void filejob_archive_stop(int32_t id);
+void filejob_archive_record(app_state_t *app, int32_t id);   /* RV-378: its rows into the undo history */
+rubraview_fhist_fs_t fhist_fs_platform(proven_arena_t *arena);   /* RV-378: fhistfs.c */
+int32_t filejob_undo_start(app_state_t *app, const rubraview_fhist_entry_t *e, bool redo);   /* RV-378: -1 not started */
+int filejob_undo_state(int32_t id, rubraview_jobwire_progress_t *p, rubraview_fhist_entry_t **entry, rubraview_jobwire_undo_done_t *d);
+void undo_job_poll(app_state_t *app);   /* RV-378: each pass */
 void filejob_archive_forget(int32_t id);   /* RV-292: notes of jobs that did not end as they should, said in the log */
 int jobproc_main(const wchar_t *pipe_name);   /* RV-289: `--file-job <pipe>` */
 size_t time_left_text(char *out, size_t cap, double seconds);   /* "About 3 min 5 s left" (progresscard.c) */
@@ -3316,7 +3404,6 @@ void toolbox_window_pump(app_state_t *app);
 void tracks_prepare(app_state_t *app, proven_u8str_view_t video_path);
 void triage_curate(app_state_t *app, int32_t digit);
 void triage_delete(app_state_t *app, bool permanent);
-void triage_undo(app_state_t *app);
 void ui_font_apply_all(app_state_t *app);
 void unload_all_pages(app_state_t *app);
 void update_precache(app_state_t *app);

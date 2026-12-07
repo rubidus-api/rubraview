@@ -60,8 +60,8 @@ double propsver_draw(app_state_t *app, double y) {
     for (size_t i = 0; i < v->version_count; ++i) {
         rubraview_pal_rect_t line = { lx, y, avail, rh };
         v->version_rect[i] = line;
-        if ((int32_t)i == v->version_sel) rubraview_pal_render_fill_rect(r, line, 0xFF2D4A6Bu, 3.0 * dpi);
-        else if (pal_rect_has(line, app->props_px, app->props_py)) rubraview_pal_render_fill_rect(r, line, 0x18FFFFFFu, 3.0 * dpi);
+        if ((int32_t)i == v->version_sel) rubraview_pal_render_fill_rect(r, line, THEMED(ACCENT, 0xFF2D4A6Bu), 3.0 * dpi);
+        else if (pal_rect_has(line, app->props_px, app->props_py)) rubraview_pal_render_fill_rect(r, line, THEMED(HOVER, 0x18FFFFFFu), 3.0 * dpi);
         info_local_time(when, sizeof when, v->versions[i].modified);
         rubraview_info_bytes(size, sizeof size, v->versions[i].size);
         rubraview_pal_render_draw_text(r, fit_text_measured(r, fit, sizeof(fit), proven_u8str_view_from_cstr(nm), name_w - 10.0 * dpi, 13.0 * dpi),

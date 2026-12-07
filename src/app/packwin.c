@@ -103,9 +103,9 @@ void packwin_close(packwin_t *p) {
 
 /* ---- the layout, drawn or only measured ---- */
 
-#define PW_TEXT 0xFFE6E6E6u
-#define PW_DIM  0xFF9AA2ACu
-#define PW_ON   0xFF3E8BF0u
+#define PW_TEXT THEMED(TEXT, 0xFFE6E6E6u)
+#define PW_DIM  THEMED(TEXT_DIM, 0xFF9AA2ACu)
+#define PW_ON   THEMED(ACCENT, 0xFF3E8BF0u)
 
 enum { ROW_FORMAT, ROW_LEVEL, ROW_CODEC, ROW_SOLID, ROW_SPLIT, ROW_PW, ROW_AGAIN, ROW_NAMES, ROWS };
 
@@ -196,8 +196,8 @@ static double pass(packwin_t *p, double top, double width, double dpi, bool draw
             int k = field >= 0 ? i - 1 : i;
             if (!draw) continue;
             bool over = pal_rect_has(b, p->px, p->py);
-            rubraview_pal_render_fill_rect(r, b, on[k] ? PW_ON : over && !off[k] ? 0x40FFFFFFu : 0xFF2A2F36u, 3.0 * dpi);
-            rubraview_pal_render_draw_text(r, cstr(words[k]), b, fs, off[k] ? 0x60F0F0F0u : PW_TEXT, RUBRAVIEW_TEXT_CENTER);
+            rubraview_pal_render_fill_rect(r, b, on[k] ? PW_ON : over && !off[k] ? THEMED(HOVER, 0x40FFFFFFu) : THEMED(SURFACE_RAISED, 0xFF2A2F36u), 3.0 * dpi);
+            rubraview_pal_render_draw_text(r, cstr(words[k]), b, fs, off[k] ? THEMED(TEXT, 0x60F0F0F0u) : PW_TEXT, RUBRAVIEW_TEXT_CENTER);
             if (p->chips < PACKWIN_CHIPS) { p->chip[p->chips] = b; p->chip_kind[p->chips] = row * 16 + k; p->chip_off[p->chips++] = off[k]; }
         }
         y += (double)(lines ? lines : 1) * line_h;
@@ -239,7 +239,7 @@ void packwin_draw(packwin_t *p) {
     double block = dlgpage_buttons(r, bw, 2, pad, (double)w - pad, 0.0, 14.0 * dpi, 18.0 * dpi, 72.0 * dpi, bh, 8.0 * dpi, p->button);
     double foot = block + 2.0 * pad + (p->note[0] ? 20.0 * dpi : 0.0);
     double head = 30.0 * dpi, view_h = (double)h - head - foot;
-    rubraview_pal_render_begin(r, 0xFF1B1E23u);
+    rubraview_pal_render_begin(r, THEMED(SURFACE, 0xFF1B1E23u));
     /* measured, the scroll kept within it, then drawn from where it is */
     p->content = pass(p, 0.0, (double)w, dpi, false);
     double most = fmax(0.0, p->content - view_h);
@@ -254,39 +254,39 @@ void packwin_draw(packwin_t *p) {
     for (int f = 0; f < PACKWIN_FIELDS; ++f) {
         editbox_view_t *v = &p->view[f];
         if (v->box.y + v->box.height <= head || v->box.y >= head + view_h) continue;   /* scrolled away: no clip, not drawn */
-        rubraview_pal_render_fill_rect(r, v->box, 0xFF101215u, 3.0 * dpi);
-        rubraview_pal_render_stroke_rect(r, v->box, f == p->focus ? PW_ON : 0xFF4A525Cu, 1.0, 3.0 * dpi);
+        rubraview_pal_render_fill_rect(r, v->box, THEMED(SURFACE_SUNKEN, 0xFF101215u), 3.0 * dpi);
+        rubraview_pal_render_stroke_rect(r, v->box, f == p->focus ? PW_ON : THEMED(BORDER, 0xFF4A525Cu), 1.0, 3.0 * dpi);
         if (f != p->focus && p->field[f].te.len == 0) {
             const char *hint = f == PACKWIN_PW ? T("none") : f == PACKWIN_SPLIT ? T("None") : "";
-            rubraview_pal_render_draw_text(r, cstr(hint), (rubraview_pal_rect_t){ v->box.x + 8.0 * dpi, v->box.y, v->box.width, v->box.height }, 12.0 * dpi, 0x80F0F0F0u, RUBRAVIEW_TEXT_LEFT);
+            rubraview_pal_render_draw_text(r, cstr(hint), (rubraview_pal_rect_t){ v->box.x + 8.0 * dpi, v->box.y, v->box.width, v->box.height }, 12.0 * dpi, THEMED(TEXT, 0x80F0F0F0u), RUBRAVIEW_TEXT_LEFT);
             continue;
         }
         editbox_draw(r, &p->field[f], v, f == p->focus ? cstr(p->composing) : PROVEN_LIT(""), f == p->focus, PW_TEXT, dpi);
     }
     /* what is over and under the rows: the title, the bar, the notes and the buttons */
-    rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ 0.0, 0.0, (double)w, head }, 0xFF1B1E23u, 0.0);
+    rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ 0.0, 0.0, (double)w, head }, THEMED(SURFACE, 0xFF1B1E23u), 0.0);
     char title[200];
     int tn = rubraview_fmt(title, sizeof title, T("Compress {} into a new archive"), PROVEN_ARG(p->what));
     if (tn > 0) rubraview_pal_render_draw_text(r, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)title, .size = (size_t)tn },
                                                (rubraview_pal_rect_t){ pad, 4.0 * dpi, (double)w - 2.0 * pad, head - 6.0 * dpi }, 15.0 * dpi, PW_TEXT, RUBRAVIEW_TEXT_LEFT);
-    rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ 0.0, (double)h - foot, (double)w, foot }, 0xFF1B1E23u, 0.0);
+    rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ 0.0, (double)h - foot, (double)w, foot }, THEMED(SURFACE, 0xFF1B1E23u), 0.0);
     if (most > 0.5) {   /* a bar: where the rows shown are among all */
         double track = view_h, thumb = fmax(20.0 * dpi, track * view_h / p->content), at = head + (track - thumb) * (p->scroll / most);
-        rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ (double)w - 10.0 * dpi, head, 6.0 * dpi, track }, 0x20FFFFFFu, 3.0 * dpi);
-        rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ (double)w - 10.0 * dpi, at, 6.0 * dpi, thumb }, 0x90F0F0F0u, 3.0 * dpi);
+        rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ (double)w - 10.0 * dpi, head, 6.0 * dpi, track }, THEMED(HOVER, 0x20FFFFFFu), 3.0 * dpi);
+        rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ (double)w - 10.0 * dpi, at, 6.0 * dpi, thumb }, THEMED(TEXT, 0x90F0F0F0u), 3.0 * dpi);
         p->bar = (rubraview_pal_rect_t){ (double)w - 14.0 * dpi, head, 14.0 * dpi, track };
         p->bar_most = most;
     } else {
         p->bar = (rubraview_pal_rect_t){0};
     }
     if (p->note[0]) rubraview_pal_render_draw_text(r, cstr(p->note), (rubraview_pal_rect_t){ pad, (double)h - foot + 4.0 * dpi, (double)w - 2.0 * pad, 18.0 * dpi },
-                                                   12.0 * dpi, 0xFFE8C46Fu, RUBRAVIEW_TEXT_LEFT);
+                                                   12.0 * dpi, THEMED(WARNING, 0xFFE8C46Fu), RUBRAVIEW_TEXT_LEFT);
     double by = (double)h - pad - block, bx = p->button[0].y == p->button[1].y ? p->button[0].x - 8.0 * dpi : pad;   /* the guide beside one row */
     for (int i = 0; i < 2; ++i) {
         p->button[i].y += by;
         rubraview_pal_rect_t b = p->button[i];
         bool over = pal_rect_has(b, p->px, p->py);
-        rubraview_pal_render_fill_rect(r, b, i == 0 ? (over ? 0xFF4F9CF7u : PW_ON) : over ? 0x50FFFFFFu : 0xFF2A2F36u, 4.0 * dpi);
+        rubraview_pal_render_fill_rect(r, b, i == 0 ? (over ? THEMED(ACCENT_HOVER, 0xFF4F9CF7u) : PW_ON) : over ? THEMED(HOVER, 0x50FFFFFFu) : THEMED(SURFACE_RAISED, 0xFF2A2F36u), 4.0 * dpi);
         rubraview_pal_render_draw_text(r, cstr(bw[i]), b, 14.0 * dpi, PW_TEXT, RUBRAVIEW_TEXT_CENTER);
     }
     if (bx - pad > 80.0 * dpi) {   /* the guide in the room the buttons leave, smaller rather than cut off */

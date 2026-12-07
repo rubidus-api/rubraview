@@ -697,7 +697,7 @@ static void favpop_activate_fav(app_state_t *app, size_t idx) {
         osd_say(app, TU8("that file is not listed here (the filter, or the files shown?)"));
     } else {
         picker_navigate(app, path);
-        app->picker.focus = 0;
+        if (!app->picker_focus_set) app->picker.focus = 0;   /* RV-373: the folder just left keeps it */
     }
 }
 
@@ -706,7 +706,7 @@ static void favpop_activate_place(app_state_t *app, size_t idx) {
     if (!favpop_place_item(app, idx, &item)) return;
     favpop_close(app);
     picker_navigate(app, item.path);
-    app->picker.focus = 0;
+    if (!app->picker_focus_set) app->picker.focus = 0;   /* RV-373: the folder just left keeps it */
 }
 
 bool favpop_press(app_state_t *app, double x, double y, bool right) {
@@ -928,9 +928,9 @@ void draw_picker_check(app_state_t *app, size_t index, double win_w, double dpi)
     if (app->picker_in_book || picker_is_up(app, index)) return;
     rubraview_pal_rect_t box = picker_check_rect(app, index, win_w, dpi);
     bool on = app->picker_selected && app->picker_selected[index];
-    rubraview_pal_render_fill_rect(app->renderer, box, on ? 0xFF2E7BD6u : 0xB0101010u, 3.0 * dpi);
-    rubraview_pal_render_stroke_rect(app->renderer, box, on ? 0xFFFFFFFFu : 0xC0FFFFFFu, 1.5 * dpi, 3.0 * dpi);
-    if (on) rubraview_pal_render_draw_text(app->renderer, PROVEN_LIT("\xE2\x9C\x93"), box, box.height * 0.8, 0xFFFFFFFFu, RUBRAVIEW_TEXT_CENTER);
+    rubraview_pal_render_fill_rect(app->renderer, box, on ? THEMED(ACCENT, 0xFF2E7BD6u) : THEMED(SURFACE_SUNKEN, 0xB0101010u), 3.0 * dpi);
+    rubraview_pal_render_stroke_rect(app->renderer, box, on ? THEMED(TEXT, 0xFFFFFFFFu) : THEMED(TEXT, 0xC0FFFFFFu), 1.5 * dpi, 3.0 * dpi);
+    if (on) rubraview_pal_render_draw_text(app->renderer, PROVEN_LIT("\xE2\x9C\x93"), box, box.height * 0.8, THEMED(TEXT_ON_ACCENT, 0xFFFFFFFFu), RUBRAVIEW_TEXT_CENTER);
 }
 
 /* Every row (folders too, not `..`) picked, or, when all are, none. */
@@ -1358,7 +1358,7 @@ bool picker_enter_archive(app_state_t *app, proven_u8str_view_t path) {
     app->picker_arc_path = p;
     app->picker_arc_index = ix;
     picker_navigate(app, proven_u8str_view_from_cstr(p));
-    app->picker.focus = 0;
+    if (!app->picker_focus_set) app->picker.focus = 0;   /* RV-373: the folder just left keeps it */
     app->picker_open = true;
     return true;
 }
@@ -1481,7 +1481,7 @@ void picker_activate(app_state_t *app, size_t index) {
 
     if (entry->is_directory) {
         picker_navigate(app, entry->path);
-        app->picker.focus = 0;
+        if (!app->picker_focus_set) app->picker.focus = 0;   /* RV-373: the folder just left keeps it */
         return;
     }
 
@@ -1494,7 +1494,7 @@ void picker_activate(app_state_t *app, size_t index) {
             favorite_learn_kind(app, entry->path, st.is_directory);
             if (st.is_directory) {
                 picker_navigate(app, entry->path);
-                app->picker.focus = 0;
+                if (!app->picker_focus_set) app->picker.focus = 0;   /* RV-373: the folder just left keeps it */
                 return;
             }
         }

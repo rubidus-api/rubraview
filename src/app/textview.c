@@ -125,13 +125,13 @@ void draw_text_page(app_state_t *app, int32_t win_w, int32_t win_h) {
             if (sel_hi > sel_lo && sel_hi > bs && sel_lo < be) {
                 size_t a = sel_lo > bs ? sel_lo - bs : 0;
                 size_t e = sel_hi < be ? sel_hi - bs : be - bs;
-                marks[n++] = (rubraview_text_mark_t){ a, e - a, 0x903A6EA5u };
+                marks[n++] = (rubraview_text_mark_t){ a, e - a, THEMED(ACCENT, 0x903A6EA5u) };
             }
             if (t->match && t->match_at >= bs && t->match_at < be) {
-                marks[n++] = (rubraview_text_mark_t){ t->match_at - bs, t->match_len, (text_colour(app, "color_mark", 0xFFE0A030u) & 0x00FFFFFFu) | 0xC0000000u };
+                marks[n++] = (rubraview_text_mark_t){ t->match_at - bs, t->match_len, (text_colour(app, "color_mark", THEMED(WARNING, 0xFFE0A030u)) & 0x00FFFFFFu) | 0xC0000000u };
             }
             /* 1.25.0: web addresses tinted in the links' colour */
-            uint32_t link = (text_colour(app, "color_link", 0xFF4A90D9u) & 0x00FFFFFFu) | 0x60000000u;
+            uint32_t link = (text_colour(app, "color_link", THEMED(ACCENT, 0xFF4A90D9u)) & 0x00FFFFFFu) | 0x60000000u;
             for (size_t k = bs; k + 8 < be && n < 10; ++k) {
                 const char *c = t->view.text + k;
                 if (c[0] != 'h' || (proven_sys_mem_cmp(c, "http://", 7) != 0 && proven_sys_mem_cmp(c, "https://", 8) != 0)) continue;
@@ -164,7 +164,7 @@ void draw_text_page(app_state_t *app, int32_t win_w, int32_t win_h) {
     rubraview_scrollbar_t sb;
     if (scrollbar_of(app, RVSB_TEXT, &sb)) {
         rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ sb.area.x, sb.area.y, sb.area.width, sb.area.height },
-                                       0x90303030u, sb.area.width * 0.5);
+                                       THEMED(SURFACE_RAISED, 0x90303030u), sb.area.width * 0.5);
         draw_scrollbar(app, app->renderer, RVSB_TEXT, app->pointer_x, app->pointer_y);
     }
     if (t->autoscroll) {

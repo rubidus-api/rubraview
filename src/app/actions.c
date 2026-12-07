@@ -522,6 +522,7 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
             return;
         }
         if (app->settings_open) { settings_close(app); return; }
+        if (app->undo_list_open) { undo_list_toggle(app); return; }   /* RV-376: the undo history's panel */
         if (app->panel.open) { panel_close(app); return; }
         if (app->recentwin.open) { app->recentwin.open = false; return; }   /* the owner's recent window (2026-10-17) */
         if (app->favwin.open) { app->favwin.open = false; return; }         /* 1.24.0 */
@@ -620,7 +621,7 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
         proven_u8str_view_t parent = rubraview_picker_parent(here);
         if (parent.size > 0) {
             picker_navigate(app, parent);
-            app->picker.focus = 0;
+            if (!app->picker_focus_set) app->picker.focus = 0;   /* RV-373: the folder just left keeps it */
             app->picker_open = app->picker_listing.count > 0;
         }
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("open_folder"))) {
@@ -848,9 +849,11 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
         /* §3.18.1: a permanent delete asks first, every time. */
         app->confirm_purge = true;
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("undo"))) {
-        if (app->key_repeat) return;   /* RFC-0010: a held Z undoes one, a press each */
-        if (filejob_busy()) { osd_say(app, TU8("a copy or move is still running")); return; }
-        if (!arc_undo(app) && !dragout_undo(app)) triage_undo(app);
+        undo_step(app, false);   /* RV-376: one history; a held Z undoes one, a press each */
+    } else if (proven_u8str_view_eq(action, PROVEN_LIT("redo"))) {
+        undo_step(app, true);
+    } else if (proven_u8str_view_eq(action, PROVEN_LIT("undo_list"))) {
+        undo_list_toggle(app);
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("copy_to_default")) || proven_u8str_view_eq(action, PROVEN_LIT("move_to_default"))) {
         /* RFC-0010 (D-367): C / X, as G C C / G M M and the navigator's buttons; held down, once */
         if (!app->key_repeat) foldercard_put_default(app, proven_u8str_view_eq(action, PROVEN_LIT("move_to_default")));
@@ -871,6 +874,8 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
         if (current_page_index(app) >= 0) chooser_open_tile(app, action, chooser_main_x(app), chooser_main_y(app), chooser_main_y(app));
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("toggle_maximize"))) {
         rubraview_pal_window_toggle_maximize(app->window);   /* RV-234: the title bar's □ on a key */
+    } else if (proven_u8str_view_eq(action, PROVEN_LIT("window_sizes"))) {
+        if (sizecard_open(app)) sizecard_close(app); else sizecard_show(app);   /* RV-367, R403.6 */
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("folder_card"))) {
         foldercard_show(app);   /* RV-296 */
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("copy_to_folder"))) {
@@ -991,7 +996,7 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
                 favpop_close(app);
                 if (app->rename_active) rename_end(app);
                 picker_navigate(app, cstr(dst));
-                app->picker.focus = 0;
+                if (!app->picker_focus_set) app->picker.focus = 0;   /* RV-373: the folder just left keeps it */
             }
         } else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_crumb_new_window"))) {
             if (app->picker_ctx_disk[0]) new_window_browse(app, cstr(app->picker_ctx_disk));
@@ -1196,7 +1201,17 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
            track now sits so the reader can aim. */
         /* A DVD's or a Blu-ray's pictures are subtitles too, and they are
            moved by the same offset (found while measuring T081). */
-        if (app->subtitle.count == 0 && app->vobsub.count == 0 && app->pgs.count == 0) {
+        if (!app->media_info.has_video) {   /* RV-369 (R404.5): a song's words, the same steps */
+            bool reset = proven_u8str_view_eq(action, PROVEN_LIT("subtitle_sync_reset"));
+            double by = proven_u8str_view_eq(action, PROVEN_LIT("subtitle_earlier_fine")) ? -0.1
+                      : proven_u8str_view_eq(action, PROVEN_LIT("subtitle_later_fine")) ? 0.1
+                      : proven_u8str_view_eq(action, PROVEN_LIT("subtitle_later")) ? 0.5 : -0.5;
+            if (app->music_lyrics.count == 0) osd_say(app, TU8("this song has no lyrics"));
+            else {
+                lyrics_sync(app, by, reset);
+                if (app->subtitle.format == RUBRAVIEW_SUBTITLE_LRC) { app->subtitle.offset_seconds = app->lyrics_shift; app->subs_dirty = true; }   /* the editor open on them */
+            }
+        } else if (app->subtitle.count == 0 && app->vobsub.count == 0 && app->pgs.count == 0) {
             osd_say(app, TU8("no subtitles are showing"));
         } else {
             /* Half a second (Z / X), a tenth (Shift), or back to the file's own times (Alt+Z) (owner, 2026-10-16). */
@@ -1393,9 +1408,12 @@ static bool picker_handle_key_in(app_state_t *app, rubraview_key_combo_t combo) 
     }
     if ((combo.modifiers & RUBRAVIEW_MOD_CTRL) && key_is(combo, "A")) { picker_select_everything(app); return true; }   /* 1.22.0 */
     if ((combo.modifiers & RUBRAVIEW_MOD_CTRL) && key_is(combo, "F")) { picker_filter_begin(app); return true; }        /* 1.22.0 */
-    if ((combo.modifiers & RUBRAVIEW_MOD_CTRL) && key_is(combo, "Z")) {   /* 1.23.0: what was done here, back */
-        if (!dragout_undo(app)) triage_undo(app);   /* RV-223: a move out of the archive shown, first */
-        return true;
+    if (app->undo_list_open && combo.modifiers == 0 && key_is(combo, "Escape")) { undo_list_toggle(app); return true; }   /* RV-376: the panel first */
+    if ((combo.modifiers & RUBRAVIEW_MOD_CTRL) && !(combo.modifiers & RUBRAVIEW_MOD_ALT)) {   /* 1.23.0, RV-376: back and forward */
+        bool shift = (combo.modifiers & RUBRAVIEW_MOD_SHIFT) != 0;
+        if (key_is(combo, "Z")) { undo_step(app, shift); return true; }
+        if (key_is(combo, "Y") && !shift) { undo_step(app, true); return true; }
+        if (key_is(combo, "H") && !shift) { undo_list_toggle(app); return true; }
     }
     {   /* RV-333: the rating keys, as they are bound for a picture */
         rubraview_key_combo_t c = combo;
@@ -1485,7 +1503,7 @@ static bool picker_handle_key_in(app_state_t *app, rubraview_key_combo_t combo) 
         proven_u8str_view_t parent = rubraview_picker_parent(app->picker_dir);
         if (parent.size > 0) {
             picker_navigate(app, parent);
-            app->picker.focus = 0;
+            if (!app->picker_focus_set) app->picker.focus = 0;   /* RV-373: the folder just left keeps it */
         }
         return true;
     }
@@ -1782,6 +1800,7 @@ void dispatch_key(app_state_t *app, rubraview_key_combo_t combo) {
     size_t reading_done = 0, reading_count = 0;
     bool reading_sizes = true;
     if (foldercard_key(app, combo)) return;   /* RV-296: the folders card has the keys while it is open */
+    if (sizecard_key(app, combo)) return;   /* RV-367: so has the window-size card */
     if (app->extract_done) {   /* RV-240: Enter opens the folder here, Esc closes the card; nothing else meanwhile */
         if (key_is(combo, "Enter")) extract_done_answer(app, 0);
         else if (key_is(combo, "Escape")) extract_done_answer(app, 2);

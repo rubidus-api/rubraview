@@ -337,6 +337,8 @@ void rubraview_pal_config_unlock(void) {}
  */
 
 bool rubraview_pal_fs_recycle(proven_u8str_view_t path) { (void)path; return false; }
+bool rubraview_pal_fs_has_bin(proven_u8str_view_t path) { (void)path; return true; }
+size_t rubraview_pal_fs_recycle_many(const char *const *paths, size_t n, bool *done) { (void)paths; for (size_t i = 0; i < n; ++i) done[i] = false; return 0; }
 void rubraview_pal_fs_set_owner(void *native_window) { (void)native_window; }
 bool rubraview_pal_fs_recycle_was_delete(void) { return false; }
 /* RV-207: the few the archive jobs use, as Windows does them: delete a file, move to a name not taken,
@@ -352,7 +354,23 @@ bool rubraview_pal_fs_delete(proven_u8str_view_t path) {
     char z[4096];
     return z_of(path, z, sizeof z) && unlink(z) == 0;
 }
-bool rubraview_pal_fs_restore_last_recycled(proven_u8str_view_t original_path) { (void)original_path; return false; }
+bool rubraview_pal_fs_recycled_where(char *bin, size_t cap) { (void)bin; (void)cap; return false; }
+bool rubraview_pal_fs_bin_find(proven_u8str_view_t original, uint64_t since, char *bin, size_t cap) { (void)original; (void)since; (void)bin; (void)cap; return false; }
+bool rubraview_pal_fs_bin_restore(proven_u8str_view_t bin, proven_u8str_view_t to) { (void)bin; (void)to; return false; }
+bool rubraview_pal_fs_bin_find_replaced(proven_u8str_view_t target, uint64_t since, char *bin, size_t cap) { (void)target; (void)since; (void)bin; (void)cap; return false; }
+void rubraview_pal_fs_bin_batch(bool on) { (void)on; }
+uint64_t rubraview_pal_fs_bin_now(void) { return 0; }
+bool rubraview_pal_fs_identity(proven_u8str_view_t path, rubraview_fhist_id_t *out) {
+    char c[4096];
+    struct stat st;
+    if (!out || path.size >= sizeof c) return false;
+    proven_sys_mem_copy(c, path.ptr, path.size);
+    c[path.size] = '\0';
+    if (stat(c, &st) != 0) return false;
+    *out = (rubraview_fhist_id_t){ .volume = (uint64_t)st.st_dev, .file = (uint64_t)st.st_ino, .size = (uint64_t)st.st_size,
+                                   .mtime = (uint64_t)st.st_mtime, .folder = S_ISDIR(st.st_mode), .known = true };
+    return true;
+}
 bool rubraview_pal_fs_move(proven_u8str_view_t from, proven_u8str_view_t to) {
     char a[4096], b[4096];
     struct stat st;

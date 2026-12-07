@@ -100,13 +100,13 @@ typedef struct props_view {
 } props_view_t;
 
 
-#define PW_BACK    0xFF1B1E23u
-#define PW_PANEL   0xFF23272Du
-#define PW_TEXT    0xFFE6E6E6u
-#define PW_DIM     0xFF9AA0A8u
-#define PW_LINE    0xFF3A4048u
-#define PW_ACCENT  0xFF4A90D9u
-#define PW_HEADING 0xFF7FB2E5u
+#define PW_BACK    THEMED(SURFACE, 0xFF1B1E23u)
+#define PW_PANEL   THEMED(SURFACE_RAISED, 0xFF23272Du)
+#define PW_TEXT    THEMED(TEXT, 0xFFE6E6E6u)
+#define PW_DIM     THEMED(TEXT_DIM, 0xFF9AA0A8u)
+#define PW_LINE    THEMED(BORDER, 0xFF3A4048u)
+#define PW_ACCENT  THEMED(ACCENT, 0xFF4A90D9u)
+#define PW_HEADING THEMED(ACCENT, 0xFF7FB2E5u)
 
 
 props_view_t *V(app_state_t *app);

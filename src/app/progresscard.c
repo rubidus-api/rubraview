@@ -95,7 +95,7 @@ void progress_rows(app_state_t *app, rubraview_pal_rect_t c, double y, double dp
     uint64_t done = v->bytes ? v->done : v->files_at, total = v->bytes ? v->total : v->files_total;
     int pct = rubraview_progress_percent(done, total);
     rubraview_pal_rect_t bar = { c.x + pad, y, c.width - 2.0 * pad, bar_h };
-    rubraview_pal_render_fill_rect(app->renderer, bar, 0xFF141414u, bar_h * 0.5);
+    rubraview_pal_render_fill_rect(app->renderer, bar, THEMED(SURFACE_SUNKEN, 0xFF141414u), bar_h * 0.5);
     if (total > 0 && done > 0) {
         double f = (double)done / (double)total;
         if (f > 1.0) f = 1.0;
@@ -123,7 +123,7 @@ void progress_rows(app_state_t *app, rubraview_pal_rect_t c, double y, double dp
     }
     double left = rubraview_progress_left(&app->prog_rate, done, total, rubraview_pal_time_now_seconds());
     if (time_left_text(line, sizeof line, left) > 0)
-        rubraview_pal_render_draw_text(app->renderer, cstr(line), row, 15.0 * dpi, 0xB0F0F0F0u, RUBRAVIEW_TEXT_LEFT);
+        rubraview_pal_render_draw_text(app->renderer, cstr(line), row, 15.0 * dpi, THEMED(TEXT, 0xB0F0F0F0u), RUBRAVIEW_TEXT_LEFT);
     if (app->prog_rate.have_rate && !v->stopping) {   /* (owner, 2026-11-10: "초당 처리속도") at the row's right */
         char speed[64];
         int n;
@@ -134,6 +134,6 @@ void progress_rows(app_state_t *app, rubraview_pal_rect_t c, double y, double dp
         } else {
             n = rubraview_fmt(speed, sizeof speed, T("{:.1} files/s"), PROVEN_ARG(app->prog_rate.rate > 0.0 ? app->prog_rate.rate : 0.0));
         }
-        if (n > 0) rubraview_pal_render_draw_text(app->renderer, cstr(speed), row, 15.0 * dpi, 0xB0F0F0F0u, RUBRAVIEW_TEXT_RIGHT);
+        if (n > 0) rubraview_pal_render_draw_text(app->renderer, cstr(speed), row, 15.0 * dpi, THEMED(TEXT, 0xB0F0F0F0u), RUBRAVIEW_TEXT_RIGHT);
     }
 }

@@ -5,11 +5,11 @@
 
 /* ---- the help window (owner, 2026-09-23) ---- */
 
-#define HELP_BACKGROUND 0xFF141414u
-#define HELP_HEADING    0xFF6FA8DCu
-#define HELP_KEYS       0xFFE8C46Fu
-#define HELP_TEXT       0xFFE8E8E8u
-#define HELP_LINK       0xFF5AAEFFu   /* the project page, pressed like a link */
+#define HELP_BACKGROUND THEMED(SURFACE_SUNKEN, 0xFF141414u)
+#define HELP_HEADING    THEMED(ACCENT, 0xFF6FA8DCu)
+#define HELP_KEYS       THEMED(WARNING, 0xFFE8C46Fu)
+#define HELP_TEXT       THEMED(TEXT, 0xFFE8E8E8u)
+#define HELP_LINK       THEMED(ACCENT, 0xFF5AAEFFu)   /* the project page, pressed like a link */
 
 
 /* ---- the file's information (owner, 2026-09-29) ---- */
@@ -592,10 +592,10 @@ void info_show(app_state_t *app) {
     info_gather(app);
 }
 
-#define INFO_BACKGROUND 0xFF16181Cu
-#define INFO_HEADING    0xFF7FB2E5u
-#define INFO_TEXT       0xFFE8E8E8u
-#define INFO_DIM        0xFF8A9099u
+#define INFO_BACKGROUND THEMED(SURFACE_SUNKEN, 0xFF16181Cu)
+#define INFO_HEADING    THEMED(ACCENT, 0xFF7FB2E5u)
+#define INFO_TEXT       THEMED(TEXT, 0xFFE8E8E8u)
+#define INFO_DIM        THEMED(TEXT_DIM, 0xFF8A9099u)
 
 static double info_foot_height(const app_state_t *app, char *out_foot, size_t cap, int *out_n, int32_t w, double dpi) {
     int n = rubraview_fmt(out_foot, cap, T(" {}{}drag to mark   |   Ctrl+C copies (all when nothing is marked)   |   Ctrl+A   |   Esc"),
@@ -686,7 +686,7 @@ void draw_info_window(app_state_t *app) {
         if (rubraview_grid_selection_row(&app->info_sel, (int32_t)index, &c0, &c1)) {
             int32_t last = (int32_t)((double)w / cw);
             if (c1 > last) c1 = last;
-            if (c1 >= c0) rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ x0 + cw * c0, y, cw * (c1 - c0 + 1), ch }, 0x704A90D9u, 0.0);
+            if (c1 >= c0) rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ x0 + cw * c0, y, cw * (c1 - c0 + 1), ch }, THEMED(ACCENT, 0x704A90D9u), 0.0);
         }
         info_text(app, app->info_rows[index], x0, y, app->info_heading[index] ? INFO_HEADING : INFO_TEXT);
     }
@@ -698,8 +698,8 @@ void draw_info_window(app_state_t *app) {
         }
     }
     double foot_y = (double)h - app->info_foot_h;
-    rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ 0.0, foot_y, (double)w, app->info_foot_h }, 0xFF1E1E1Eu, 0.0);
-    rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ 0.0, foot_y, (double)w, 1.0 }, 0xFF343A42u, 0.0);
+    rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ 0.0, foot_y, (double)w, app->info_foot_h }, THEMED(SURFACE, 0xFF1E1E1Eu), 0.0);
+    rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ 0.0, foot_y, (double)w, 1.0 }, THEMED(SURFACE_RAISED, 0xFF343A42u), 0.0);
     if (n > 0 && (double)w > 16.0 * dpi)
         rubraview_pal_render_draw_text(r, (proven_u8str_view_t){ (const proven_byte_t *)foot, (size_t)n < sizeof(foot) ? (size_t)n : sizeof(foot) - 1 },
                                        (rubraview_pal_rect_t){ 8.0 * dpi, foot_y + 4.0 * dpi, (double)w - 16.0 * dpi, app->info_foot_h - 8.0 * dpi },
@@ -1014,7 +1014,7 @@ void draw_help_window(app_state_t *app) {
         if (rubraview_grid_selection_row(&app->help_sel, (int32_t)index, &c0, &c1)) {
             int32_t last = (int32_t)((double)w / cw);
             if (c1 > last) c1 = last;
-            if (c1 >= c0) rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ cw * c0, y, cw * (c1 - c0 + 1), ch }, 0x704A90D9u, 0.0);
+            if (c1 >= c0) rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ cw * c0, y, cw * (c1 - c0 + 1), ch }, THEMED(ACCENT, 0x704A90D9u), 0.0);
         }
         switch (line->kind) {
             case RUBRAVIEW_HELP_HEADING: {
@@ -1048,8 +1048,8 @@ void draw_help_window(app_state_t *app) {
 
     /* The bottom line says how to move and how to leave. */
     double foot_y = (double)h - app->help_foot_h;
-    rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ 0.0, foot_y, (double)w, app->help_foot_h }, 0xFF1E1E1Eu, 0.0);
-    rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ 0.0, foot_y, (double)w, 1.0 }, 0xFF343A42u, 0.0);
+    rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ 0.0, foot_y, (double)w, app->help_foot_h }, THEMED(SURFACE, 0xFF1E1E1Eu), 0.0);
+    rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ 0.0, foot_y, (double)w, 1.0 }, THEMED(SURFACE_RAISED, 0xFF343A42u), 0.0);
     if (written > 0 && (double)w > 16.0 * dpi) {
         size_t len = (size_t)written < sizeof(foot) ? (size_t)written : sizeof(foot) - 1;
         rubraview_pal_render_draw_text(r, (proven_u8str_view_t){ (const proven_byte_t *)foot, len },

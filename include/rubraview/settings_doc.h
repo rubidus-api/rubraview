@@ -69,7 +69,7 @@ typedef struct rubraview_settings_node {
     int32_t  rows;      /* PREVIEW: how many rows tall */
 } rubraview_settings_node_t;
 
-#define RUBRAVIEW_SETTINGS_DOC_MAX_NODES 512   /* RV-167: room again after .wmv .asf .mpg .mpeg; RV-271 the film's filter; RV-341 FFmpeg fetched */
+#define RUBRAVIEW_SETTINGS_DOC_MAX_NODES 576   /* RV-368 the Theme rows; RV-167: room again after .wmv .asf .mpg .mpeg; RV-271 the film's filter; RV-341 FFmpeg fetched */
 #define RUBRAVIEW_SETTINGS_DOC_MAX_PAGES 16
 
 typedef struct rubraview_settings_doc {

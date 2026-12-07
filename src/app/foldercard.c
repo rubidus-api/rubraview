@@ -229,7 +229,7 @@ void draw_foldercard(app_state_t *app, double win_w, double win_h, double dpi) {
     row_h *= scale;
     h = pad + title_h + hint_h + 6.0 * dpi + row_h * FC_ROWS + pad;
     F.card = (rubraview_pal_rect_t){ (win_w - w) * 0.5, fmax(8.0 * dpi, (win_h - h) * 0.5), w, h };
-    rubraview_pal_render_fill_rect(r, F.card, 0xF6202326u, 6.0 * dpi);
+    rubraview_pal_render_fill_rect(r, F.card, THEMED(SURFACE_RAISED, 0xF6202326u), 6.0 * dpi);
     rubraview_pal_render_stroke_rect(r, F.card, COLOR_BOX_BORDER, 1.0, 6.0 * dpi);
     double x = F.card.x + pad, y = F.card.y + pad, inner = w - 2.0 * pad;
     proven_u8str_view_t name = rubraview_path_basename(current_file_path(app));
@@ -239,7 +239,7 @@ void draw_foldercard(app_state_t *app, double win_w, double win_h, double dpi) {
                                                (rubraview_pal_rect_t){ x, y, inner - 30.0 * dpi, title_h }, 15.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
     F.close = (rubraview_pal_rect_t){ F.card.x + w - pad - 26.0 * dpi, y, 26.0 * dpi, 26.0 * dpi };
     bool on_close = pal_rect_has(F.close, app->pointer_x, app->pointer_y);
-    if (on_close) rubraview_pal_render_fill_rect(r, F.close, 0x40FFFFFFu, 4.0 * dpi);
+    if (on_close) rubraview_pal_render_fill_rect(r, F.close, THEMED(HOVER, 0x40FFFFFFu), 4.0 * dpi);
     rubraview_pal_render_draw_text(r, PROVEN_LIT("\xC3\x97"), F.close, 16.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
     y += title_h;
     const char *hint = F.prefix == 'C' ? T("Copy: C again for the default folder, or its number")
@@ -249,7 +249,7 @@ void draw_foldercard(app_state_t *app, double win_w, double win_h, double dpi) {
     proven_u8str_view_t hv = cstr(hint);
     double hs = 12.0 * dpi, hw = 0.0;
     if (rubraview_pal_render_measure_text(r, hv, hs, &hw) && hw > inner) hs = fmax(9.0 * dpi, hs * inner / hw);
-    rubraview_pal_render_draw_text(r, hv, (rubraview_pal_rect_t){ x, y, inner, hint_h }, hs, F.prefix ? 0xFFE8C46Fu : 0xC0F0F0F0u, RUBRAVIEW_TEXT_LEFT);
+    rubraview_pal_render_draw_text(r, hv, (rubraview_pal_rect_t){ x, y, inner, hint_h }, hs, F.prefix ? THEMED(WARNING, 0xFFE8C46Fu) : THEMED(TEXT, 0xC0F0F0F0u), RUBRAVIEW_TEXT_LEFT);
     y += hint_h + 6.0 * dpi;
     double label_w = 64.0 * dpi, bw = 0.0;
     proven_u8str_view_t bword = TU8("Browse...");
@@ -258,30 +258,30 @@ void draw_foldercard(app_state_t *app, double win_w, double win_h, double dpi) {
     for (int row = 0; row < FC_ROWS; ++row) {
         rubraview_pal_rect_t line = { x, y, inner, row_h - 3.0 * dpi };
         bool lit = row == F.sel;
-        if (lit) rubraview_pal_render_fill_rect(r, line, 0x302F7FE0u, 4.0 * dpi);
+        if (lit) rubraview_pal_render_fill_rect(r, line, THEMED(ACCENT, 0x302F7FE0u), 4.0 * dpi);
         char label[48];
         int ln = row == 0 ? rubraview_fmt(label, sizeof label, "{}", PROVEN_ARG(T("Default"))) : rubraview_fmt(label, sizeof label, "{}", PROVEN_ARG(row));
         if (ln > 0) rubraview_pal_render_draw_text(r, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)label, .size = (size_t)ln },
                                                    (rubraview_pal_rect_t){ x + 8.0 * dpi, y, label_w - 8.0 * dpi, line.height }, 13.0 * dpi,
-                                                   lit ? COLOR_TEXT : 0xC0F0F0F0u, RUBRAVIEW_TEXT_LEFT);
+                                                   lit ? COLOR_TEXT : THEMED(TEXT, 0xC0F0F0F0u), RUBRAVIEW_TEXT_LEFT);
         F.browse[row] = (rubraview_pal_rect_t){ x + inner - bw, y + 2.0 * dpi, bw, line.height - 4.0 * dpi };
         bool on_b = pal_rect_has(F.browse[row], app->pointer_x, app->pointer_y);
-        rubraview_pal_render_fill_rect(r, F.browse[row], on_b ? 0x50FFFFFFu : 0xFF2A2F36u, 3.0 * dpi);
+        rubraview_pal_render_fill_rect(r, F.browse[row], on_b ? THEMED(HOVER, 0x50FFFFFFu) : THEMED(SURFACE_RAISED, 0xFF2A2F36u), 3.0 * dpi);
         rubraview_pal_render_draw_text(r, bword, F.browse[row], 13.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
         F.row[row] = (rubraview_pal_rect_t){ x + label_w, y + 2.0 * dpi, inner - label_w - bw - 8.0 * dpi, line.height - 4.0 * dpi };
         if (F.editing && lit) {
             F.view.box = F.row[row];
             F.view.size = 13.0 * dpi;
-            rubraview_pal_render_fill_rect(r, F.row[row], 0xFF101215u, 3.0 * dpi);
-            rubraview_pal_render_stroke_rect(r, F.row[row], 0xFF3E8BF0u, 1.0, 3.0 * dpi);
+            rubraview_pal_render_fill_rect(r, F.row[row], THEMED(SURFACE_SUNKEN, 0xFF101215u), 3.0 * dpi);
+            rubraview_pal_render_stroke_rect(r, F.row[row], THEMED(ACCENT, 0xFF3E8BF0u), 1.0, 3.0 * dpi);
             editbox_draw(r, &F.ec, &F.view, cstr(F.composing), true, COLOR_TEXT, dpi);
         } else {
             proven_u8str_view_t dir = row_dir(app, row);
             bool over = pal_rect_has(F.row[row], app->pointer_x, app->pointer_y);
-            if (over) rubraview_pal_render_stroke_rect(r, F.row[row], 0x60FFFFFFu, 1.0, 3.0 * dpi);
+            if (over) rubraview_pal_render_stroke_rect(r, F.row[row], THEMED(HOVER, 0x60FFFFFFu), 1.0, 3.0 * dpi);
             rubraview_pal_render_draw_text(r, dir.size ? dir : TU8("not set"),
                                            (rubraview_pal_rect_t){ F.row[row].x + 6.0 * dpi, F.row[row].y, F.row[row].width - 12.0 * dpi, F.row[row].height },
-                                           13.0 * dpi, dir.size ? COLOR_TEXT : 0x80F0F0F0u, RUBRAVIEW_TEXT_LEFT);
+                                           13.0 * dpi, dir.size ? COLOR_TEXT : THEMED(TEXT, 0x80F0F0F0u), RUBRAVIEW_TEXT_LEFT);
         }
         y += row_h;
     }

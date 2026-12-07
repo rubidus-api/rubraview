@@ -24,6 +24,8 @@ typedef enum rubraview_exists_rule {
     RUBRAVIEW_EXISTS_REPLACE,      /* write over it (to the Recycle Bin never: the new one is whole first) */
     RUBRAVIEW_EXISTS_PARK,         /* RV-258: not written; its index kept in `parked`, to be asked */
     RUBRAVIEW_EXISTS_SAME,         /* RV-258: written aside and compared: the same bytes left as they are, others numbered */
+    RUBRAVIEW_EXISTS_RECYCLE,      /* RV-379: the one there to the Recycle Bin first (by the job, many at a call, before any
+                                      is written), then written in its place; one the bin would not take is a failure */
 } rubraview_exists_rule_t;
 
 typedef enum rubraview_extract_mode {
@@ -70,8 +72,28 @@ typedef struct rubraview_extract_parked {
     uint64_t size;     /* its bytes */
     int64_t  mtime;    /* its time, seconds since 1970; 0 unknown */
     char    *path;     /* where it would go (malloc'd) */
+    const char *reason;   /* RV-370: a failure's reason (a static text), NULL for a name taken */
 } rubraview_extract_parked_t;
 void rubraview_extract_parked_free(rubraview_extract_parked_t *parked, size_t count);
+
+/* RV-378 (R411.12): what a run did on disk, in the order it did it, for the undo history (recorded as a copy's is). */
+typedef enum rubraview_extract_row_kind {
+    RUBRAVIEW_EXTRACT_ROW_FOLDER = 1,        /* a folder it made (each level, the upper first) */
+    RUBRAVIEW_EXTRACT_ROW_FILE = 2,          /* a file it placed where nothing was ("name (2)" too) */
+    RUBRAVIEW_EXTRACT_ROW_RECYCLED = 3,      /* one there it sent to the Recycle Bin before writing (RV-379) */
+    RUBRAVIEW_EXTRACT_ROW_WRITTEN_OVER = 4,  /* one there it wrote over, the drive having no bin (RV-380) */
+} rubraview_extract_row_kind_t;
+
+typedef struct rubraview_extract_row {
+    uint8_t kind;                            /* rubraview_extract_row_kind_t */
+    char   *path;                            /* malloc'd */
+} rubraview_extract_row_t;
+
+void rubraview_extract_rows_free(rubraview_extract_row_t *rows, size_t count);
+
+/** The undo history's op (rubraview_fhist_op_t) for a row: FOLDER a new folder, FILE made, RECYCLED a recycle,
+    WRITTEN_OVER gone for good; -1 for a kind not known. */
+int rubraview_extract_row_op(uint8_t kind);
 
 typedef struct rubraview_extract_job {
     /* given */
@@ -85,6 +107,11 @@ typedef struct rubraview_extract_job {
     const uint8_t *rules;              /* RV-258: with `only`, a rubraview_exists_rule_t for each of them; NULL: `exists` */
     const char *password;              /* UTF-8, or NULL */
     rubraview_codepage_t codepage;
+    /* RV-379: how RUBRAVIEW_EXISTS_RECYCLE recycles: `n` paths, `done[i]` set for each that went; NULL: the platform's
+       rubraview_pal_fs_recycle_many */
+    size_t (*recycle_many)(void *ctx, const char *const *paths, size_t n, bool *done);
+    void *recycle_ctx;
+    bool record;                       /* RV-378: keep `rows` */
     /* while it runs */
     _Atomic bool cancel;
     _Atomic uint64_t done, total;      /* bytes */
@@ -97,11 +124,19 @@ typedef struct rubraview_extract_job {
     uint32_t same;                     /* RV-258: left because the one there held the same bytes (counted in skipped too) */
     rubraview_extract_parked_t *parked;   /* RV-258: the entries PARK left, whose name was taken (the caller frees) */
     size_t parked_count;
+    rubraview_extract_parked_t *failures; /* RV-370 (R409.4): the entries that could not be written, where they were to go (the caller frees) */
+    size_t failure_count;
+    rubraview_extract_row_t *rows;     /* RV-378: with `record`, what it made, recycled and wrote over (the caller frees) */
+    size_t row_count;
     char root[RUBRAVIEW_ARCHIVE_PATH]; /* the folder the files went into */
     char why[256];                     /* the first thing that went wrong, in words */
 } rubraview_extract_job_t;
 
 void rubraview_extract_run(rubraview_extract_job_t *job);
+
+/** RV-380: the rule a parked name's answer gives its second round (rubraview_fileop_answer_t `answer`, -1 none):
+    Overwrite RECYCLE, Keep both NUMBER, Only the same SAME; anything else SKIP (left out of the round). */
+rubraview_exists_rule_t rubraview_extract_rule_for_answer(int answer);
 
 /* Whether the archive asks a password before its files can be read: 1 yes, 0 no, -1 it cannot be read. */
 int rubraview_archive_wants_password(const char *archive, rubraview_codepage_t codepage);
@@ -214,7 +249,7 @@ typedef struct rubraview_compress_job {
     rubraview_archive_result_t result;
     uint32_t files, folders;
     char written[RUBRAVIEW_ARCHIVE_PATH];   /* the archive made */
-    char set_name[RUBRAVIEW_ARCHIVE_PATH];  /* D-267: a split set's name ("x.7z"), kept when it failed too */
+    char set_name[RUBRAVIEW_ARCHIVE_PATH];  /* D-267: a split set's name ("x.7z"), when made and when it failed */
     bool older_parts;                       /* D-267: refused for an older set's later volume where this one ends */
     char why[256];
 } rubraview_compress_job_t;

@@ -206,6 +206,15 @@ typedef enum {
 } rubraview_paste_check_t;
 rubraview_paste_check_t rubraview_paste_check(proven_u8str_view_t source, proven_u8str_view_t dir, bool moving);
 
+/**
+ * RV-377 (R412.3; owner, 2026-12-03: "선택된 폴더들과 하위폴더들에 대해서도 압축파일의 경로 구조가 그대로 복사되지 않고, 그
+ * 선택된 폴더와 파일들이 있던 폴더 기준으로 새 폴더(혹은 압축파일 내 경로)에 들어가게요"): the name a file on disk takes in an
+ * archive it is pasted into. `inner` is the archive's folder shown ("" the top, "q/r"), `top` an item picked (a file or a
+ * folder), `path` the file (`top` itself, or under it): `inner` / the top's own name / what is under it, with `/`.
+ * Nothing above the folder the item was picked in comes along. 0 when `path` is not `top` or under it, or `cap` is short.
+ */
+size_t rubraview_paste_entry_name(proven_u8str_view_t inner, proven_u8str_view_t top, proven_u8str_view_t path, char *out, size_t cap);
+
 /* ---- §3.19.2 drops ---- */
 
 typedef enum rubraview_drop_kind {

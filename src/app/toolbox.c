@@ -150,7 +150,7 @@ void draw_seekfan(app_state_t *app, rubraview_renderer_t *r, bool detached) {
         rubraview_rect_t b = rubraview_seekfan_button(&app->seekfan, i, gap, bw, bh);
         rubraview_pal_rect_t rect = { b.x, b.y, b.width, b.height };
         bool on = i == app->seekfan.hover;
-        rubraview_pal_render_fill_rect(r, rect, on ? COLOR_TILE_CURRENT : 0xF0202020u, 3.0);
+        rubraview_pal_render_fill_rect(r, rect, on ? COLOR_TILE_CURRENT : THEMED(SURFACE, 0xF0202020u), 3.0);
         rubraview_pal_render_stroke_rect(r, rect, on ? COLOR_TEXT : COLOR_BOX_BORDER, 1.0, 3.0);
         char caption[8];
         int n = rubraview_fmt(caption, sizeof(caption), "{}{}", PROVEN_ARG(app->seekfan.forward ? "+" : "-"), PROVEN_ARG(rubraview_seekfan_label(i)));
@@ -182,7 +182,7 @@ void draw_toolbox_window(app_state_t *app) {
         app->toolbox_window_opacity = opacity;
     }
     rubraview_renderer_t *r = app->toolbox_renderer;
-    rubraview_pal_render_begin(r, 0xFF1A1A1Au);
+    rubraview_pal_render_begin(r, THEMED(SURFACE, 0xFF1A1A1Au));
     rubraview_pal_rect_t left = { 0.0, 0.0, m.anchor_size, m.anchor_size };
     rubraview_pal_rect_t right = { m.anchor_size, 0.0, m.anchor_size, m.anchor_size };
     rubraview_pal_render_stroke_rect(r, left, COLOR_BOX_BORDER, 1.0, 2.0);

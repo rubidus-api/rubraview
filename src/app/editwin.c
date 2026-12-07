@@ -3125,11 +3125,11 @@ void draw_edit_preview(app_state_t *app) {
 static void draw_edit_histogram(app_state_t *app, rubraview_pal_rect_t box) {
     if (!app->edit_hist_ok) return;
     int ch = 3;
-    uint32_t color = 0x90A0A0A0u;
+    uint32_t color = THEMED(TEXT_DIM, 0x90A0A0A0u);
     switch (app->edit.active_channel) {
-        case RUBRAVIEW_EDIT_CHANNEL_RED:   ch = 0; color = 0x70FF5050u; break;
-        case RUBRAVIEW_EDIT_CHANNEL_GREEN: ch = 1; color = 0x7050FF50u; break;
-        case RUBRAVIEW_EDIT_CHANNEL_BLUE:  ch = 2; color = 0x805080FFu; break;
+        case RUBRAVIEW_EDIT_CHANNEL_RED:   ch = 0; color = THEMED(DANGER, 0x70FF5050u); break;
+        case RUBRAVIEW_EDIT_CHANNEL_GREEN: ch = 1; color = THEMED(SUCCESS, 0x7050FF50u); break;
+        case RUBRAVIEW_EDIT_CHANNEL_BLUE:  ch = 2; color = THEMED(ACCENT, 0x805080FFu); break;
         default: break;
     }
     const uint32_t *hist = app->edit_hist[ch];
@@ -3173,7 +3173,7 @@ void draw_crop_overlay(app_state_t *app) {
     double x, y, w, h;
     if (!sel_screen_rect(app, &x, &y, &w, &h)) return;
     const rubraview_crop_rect_t c = app->edit.crop;
-    const uint32_t shade = 0x50000000u;
+    const uint32_t shade = THEMED(SHADE, 0x50000000u);
     rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ rect.x, rect.y, rect.width, y - rect.y }, shade, 0.0);
     rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ rect.x, y + h, rect.width, rect.y + rect.height - (y + h) }, shade, 0.0);
     rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ rect.x, y, x - rect.x, h }, shade, 0.0);
@@ -3181,32 +3181,32 @@ void draw_crop_overlay(app_state_t *app) {
     double dpi = rubraview_pal_window_dpi_scale(app->window);
     if (app->sel_shape == RUBRAVIEW_AREA_ELLIPSE) {
         /* An ellipse as dots round it, its box faint. */
-        rubraview_pal_render_stroke_rect(app->renderer, (rubraview_pal_rect_t){ x, y, w, h }, 0x60FFFFFFu, 1.0, 0.0);
+        rubraview_pal_render_stroke_rect(app->renderer, (rubraview_pal_rect_t){ x, y, w, h }, THEMED(HOVER, 0x60FFFFFFu), 1.0, 0.0);
         int steps = 180;
         for (int k = 0; k < steps; ++k) {
             double a = 6.283185307179586 * k / steps;
             double ex = x + w * 0.5 + cos(a) * w * 0.5, ey = y + h * 0.5 + sin(a) * h * 0.5;
             rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ ex - 1.0 * dpi, ey - 1.0 * dpi, 2.0 * dpi, 2.0 * dpi },
-                                           (k / 3) % 2 ? 0xFF000000u : 0xFFFFFFFFu, 0.0);
+                                           (k / 3) % 2 ? THEMED(PICTURE_GROUND, 0xFF000000u) : THEMED(ON_PICTURE, 0xFFFFFFFFu), 0.0);
         }
     } else {
-        rubraview_pal_render_stroke_rect(app->renderer, (rubraview_pal_rect_t){ x, y, w, h }, 0xFFFFFFFFu, 1.0, 0.0);
-        rubraview_pal_render_stroke_rect(app->renderer, (rubraview_pal_rect_t){ x - 1.0, y - 1.0, w + 2.0, h + 2.0 }, 0x80000000u, 1.0, 0.0);
+        rubraview_pal_render_stroke_rect(app->renderer, (rubraview_pal_rect_t){ x, y, w, h }, THEMED(ON_PICTURE, 0xFFFFFFFFu), 1.0, 0.0);
+        rubraview_pal_render_stroke_rect(app->renderer, (rubraview_pal_rect_t){ x - 1.0, y - 1.0, w + 2.0, h + 2.0 }, THEMED(SHADE, 0x80000000u), 1.0, 0.0);
     }
     double hs[8][2];
     sel_handles(x, y, w, h, hs);
     double grip = 9.0 * dpi;
     for (int i = 0; i < 8; ++i) {
         rubraview_pal_rect_t g = { hs[i][0] - grip * 0.5, hs[i][1] - grip * 0.5, grip, grip };
-        rubraview_pal_render_fill_rect(app->renderer, g, 0xFFFFFFFFu, 0.0);
-        rubraview_pal_render_stroke_rect(app->renderer, g, 0xFF000000u, 1.0, 0.0);
+        rubraview_pal_render_fill_rect(app->renderer, g, THEMED(ON_PICTURE, 0xFFFFFFFFu), 0.0);
+        rubraview_pal_render_stroke_rect(app->renderer, g, THEMED(PICTURE_GROUND, 0xFF000000u), 1.0, 0.0);
     }
     char line[96];
     int n = rubraview_fmt(line, sizeof(line), "{}, {}   {} x {}", PROVEN_ARG((int)c.x), PROVEN_ARG((int)c.y), PROVEN_ARG((int)c.width), PROVEN_ARG((int)c.height));
     rubraview_pal_rect_t label = { x, y - 22.0 * dpi, 200.0 * dpi, 20.0 * dpi };
     if (label.y < rect.y) label.y = y + 2.0 * dpi;
-    rubraview_pal_render_fill_rect(app->renderer, label, 0xC0000000u, 0.0);
-    if (n > 0) rubraview_pal_render_draw_text(app->renderer, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n }, label, 13.0 * dpi, 0xFFFFFFFFu, RUBRAVIEW_TEXT_LEFT);
+    rubraview_pal_render_fill_rect(app->renderer, label, THEMED(SHADE, 0xC0000000u), 0.0);
+    if (n > 0) rubraview_pal_render_draw_text(app->renderer, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n }, label, 13.0 * dpi, THEMED(ON_PICTURE, 0xFFFFFFFFu), RUBRAVIEW_TEXT_LEFT);
 }
 
 /* What a press on the selection takes: a handle (3..10), the inside to move it (2), or nothing (0). */
@@ -3322,9 +3322,9 @@ void draw_curve_widget(app_state_t *app) {
     for (int i = 1; i < 4; ++i) {
         double t = (double)i / 4.0;
         rubraview_pal_render_fill_rect(app->renderer,
-            (rubraview_pal_rect_t){ box.x + box.width * t, box.y, 1.0, box.height }, 0x30FFFFFFu, 0.0);
+            (rubraview_pal_rect_t){ box.x + box.width * t, box.y, 1.0, box.height }, THEMED(ON_PICTURE, 0x30FFFFFFu), 0.0);
         rubraview_pal_render_fill_rect(app->renderer,
-            (rubraview_pal_rect_t){ box.x, box.y + box.height * t, box.width, 1.0 }, 0x30FFFFFFu, 0.0);
+            (rubraview_pal_rect_t){ box.x, box.y + box.height * t, box.width, 1.0 }, THEMED(ON_PICTURE, 0x30FFFFFFu), 0.0);
     }
 
     const rubraview_edit_curve_t *curve = &app->edit.curves[app->edit.active_channel];
@@ -3336,7 +3336,7 @@ void draw_curve_widget(app_state_t *app) {
         double px = box.x + box.width * ((double)i / 255.0);
         double py = box.y + box.height * (1.0 - (double)lut[i] / 255.0);
         rubraview_pal_render_fill_rect(app->renderer,
-            (rubraview_pal_rect_t){ px - dot * 0.5, py - dot * 0.5, dot, dot }, 0xFFFFFFFFu, 0.0);
+            (rubraview_pal_rect_t){ px - dot * 0.5, py - dot * 0.5, dot, dot }, THEMED(ON_PICTURE, 0xFFFFFFFFu), 0.0);
     }
 
     double grip = 7.0 * dpi;
@@ -3344,15 +3344,15 @@ void draw_curve_widget(app_state_t *app) {
         double px = box.x + box.width * ((double)curve->points[i].x / 255.0);
         double py = box.y + box.height * (1.0 - (double)curve->points[i].y / 255.0);
         rubraview_pal_render_fill_rect(app->renderer,
-            (rubraview_pal_rect_t){ px - grip * 0.5, py - grip * 0.5, grip, grip }, 0xFFFFD000u, 0.0);
+            (rubraview_pal_rect_t){ px - grip * 0.5, py - grip * 0.5, grip, grip }, THEMED(WARNING, 0xFFFFD000u), 0.0);
     }
 
     /* The label is the channel button: a click steps forward, a right
        click back (T093). */
     const char *const CHANNEL_NAMES[5] = { T("RGB >"), T("Red >"), T("Green >"), T("Blue >"), T("Luma >") };
     rubraview_pal_rect_t tab = curve_channel_rect(box, dpi);
-    rubraview_pal_render_fill_rect(app->renderer, tab, 0xC0202020u, 3.0 * dpi);
-    rubraview_pal_render_stroke_rect(app->renderer, tab, 0x80FFFFFFu, 1.0, 3.0 * dpi);
+    rubraview_pal_render_fill_rect(app->renderer, tab, THEMED(SURFACE, 0xC0202020u), 3.0 * dpi);
+    rubraview_pal_render_stroke_rect(app->renderer, tab, THEMED(HOVER, 0x80FFFFFFu), 1.0, 3.0 * dpi);
     rubraview_pal_rect_t label = { tab.x + 5.0 * dpi, tab.y + 2.0 * dpi, tab.width - 8.0 * dpi, tab.height - 4.0 * dpi };
     rubraview_pal_render_draw_text(app->renderer, cstr(CHANNEL_NAMES[app->edit.active_channel]),
                                    label, 12.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
@@ -3413,7 +3413,7 @@ void curve_widget_drag(app_state_t *app, double px, double py) {
    While it is open the viewer's own paths do not ask these boxes: their
    rectangles are in this window's pixels. */
 
-#define EDIT_BACKGROUND 0xFF1A1A1Au
+#define EDIT_BACKGROUND THEMED(SURFACE, 0xFF1A1A1Au)
 
 static bool edit_windowed(const app_state_t *app) {
     return app->edit_window != NULL && edit_panel_open(app);
@@ -3529,20 +3529,20 @@ static void draw_edit_bar(app_state_t *app) {
         bool tab = k < EDIT_TABS, on = tab && k == app->edit_tab;
         if (tab) {   /* the tab in hand joins the area under it; the others are words to press */
             if (on) {
-                rubraview_pal_render_fill_rect(app->renderer, b, 0xFF2A2A2Au, 3.0);
+                rubraview_pal_render_fill_rect(app->renderer, b, THEMED(SURFACE_RAISED, 0xFF2A2A2Au), 3.0);
                 rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ r.x + 6.0 * dpi, r.y + r.height - 3.0 * dpi, r.width - 12.0 * dpi, 3.0 * dpi },
                                                COLOR_TILE_CURRENT, 1.0);
             } else if (k == hover) {
-                rubraview_pal_render_fill_rect(app->renderer, b, 0xFF222222u, 3.0);
+                rubraview_pal_render_fill_rect(app->renderer, b, THEMED(SURFACE, 0xFF222222u), 3.0);
             }
         } else {
-            rubraview_pal_render_fill_rect(app->renderer, b, k == hover ? 0xFF3A3A3Au : COLOR_TILE_FILL, 3.0);
+            rubraview_pal_render_fill_rect(app->renderer, b, k == hover ? THEMED(SURFACE_RAISED, 0xFF3A3A3Au) : COLOR_TILE_FILL, 3.0);
             rubraview_pal_render_stroke_rect(app->renderer, b, COLOR_BOX_BORDER, 1.0, 3.0);
         }
         if (!tab && edit_bar_icons(app)) { draw_sign(app->renderer, EDIT_BAR_ICONS[k - EDIT_TABS], k == EDIT_BAR_UNDO ? "<" : k == EDIT_BAR_REDO ? ">" : "S", b, size, COLOR_TEXT); continue; }
         double tsize = tab ? size : size * 0.95;
         proven_u8str_view_t label = fit_text_measured(app->renderer, cut, sizeof(cut), edit_bar_word(app, k, buf, sizeof(buf)), b.width - 4.0 * dpi, tsize);
-        if (label.size > 0) rubraview_pal_render_draw_text(app->renderer, label, b, tsize, on ? COLOR_TEXT : tab ? 0xFFB0B0B0u : COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
+        if (label.size > 0) rubraview_pal_render_draw_text(app->renderer, label, b, tsize, on ? COLOR_TEXT : tab ? THEMED(TEXT_DIM, 0xFFB0B0B0u) : COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
     }
 }
 
@@ -3759,7 +3759,7 @@ static void draw_changes(app_state_t *app) {
     for (size_t i = lw->first; i < count && i < lw->first + rows; ++i) {
         rubraview_rect_t r0 = rubraview_listwin_row_rect(lw, i, count);
         bool in_force = i < app->edit_steps.cursor;
-        if (i + 1 == app->edit_steps.cursor) rubraview_pal_render_fill_rect(rr, (rubraview_pal_rect_t){ r0.x, r0.y, r0.width, r0.height }, 0xFF2B4A6Fu, 2.0);
+        if (i + 1 == app->edit_steps.cursor) rubraview_pal_render_fill_rect(rr, (rubraview_pal_rect_t){ r0.x, r0.y, r0.width, r0.height }, THEMED(ACCENT, 0xFF2B4A6Fu), 2.0);
         else if (rubraview_rect_contains(r0, app->pointer_x, app->pointer_y)) rubraview_pal_render_fill_rect(rr, (rubraview_pal_rect_t){ r0.x, r0.y, r0.width, r0.height }, COLOR_TILE_FILL, 2.0);
         list_check_mark(rr, rubraview_listwin_row_part_rect(lw, i, count, RUBRAVIEW_LISTWIN_ROW_CHECK), app->change_checked[i], false);
         list_button(rr, app->pointer_x, app->pointer_y, rubraview_listwin_row_part_rect(lw, i, count, RUBRAVIEW_LISTWIN_ROW_REMOVE), "x", small, false, COLOR_TEXT);
@@ -3778,7 +3778,7 @@ static void draw_changes(app_state_t *app) {
         double y = at < count ? rubraview_listwin_row_rect(lw, at, count).y
                               : rubraview_listwin_row_rect(lw, count - 1, count).y + lw->row_height;
         if (y >= lw->y - 1.0 && y <= lw->y + lw->height + 1.0)
-            rubraview_pal_render_fill_rect(rr, (rubraview_pal_rect_t){ lw->x, y - 1.0, lw->width, 2.0 }, 0xFF5B9BD5u, 0.0);
+            rubraview_pal_render_fill_rect(rr, (rubraview_pal_rect_t){ lw->x, y - 1.0, lw->width, 2.0 }, THEMED(SELECTION, 0xFF5B9BD5u), 0.0);
     }
     if (count == 0) {
         char fit[128];

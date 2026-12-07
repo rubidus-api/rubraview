@@ -364,7 +364,7 @@ void ab_edit_text_typed(app_state_t *app, proven_u8str_view_t text) {
 
 /* ---- §3.14.6: the mini player ---- */
 
-#define MINI_BACKGROUND 0xFF181818u
+#define MINI_BACKGROUND THEMED(SURFACE_SUNKEN, 0xFF181818u)
 #define MINI_WIDTH  320
 #define MINI_HEIGHT 80
 
@@ -614,7 +614,7 @@ void draw_mini_window(app_state_t *app) {
     if (!mini_target(app)) {
         rubraview_pal_rect_t all = { 0.0, 0.0, (double)w, (double)h };
         rubraview_pal_render_draw_text(r, TU8("nothing is playing"), all, 13.0 * dpi,
-                                       0xB0F0F0F0u, RUBRAVIEW_TEXT_CENTER);
+                                       THEMED(TEXT, 0xB0F0F0F0u), RUBRAVIEW_TEXT_CENTER);
         if (!rubraview_pal_render_end(r)) mini_close(app);
         return;
     }
@@ -647,7 +647,7 @@ void draw_mini_window(app_state_t *app) {
     rubraview_pal_render_draw_text(r, title, line1, 13.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
     if (tags->artist.size > 0) {
         rubraview_pal_rect_t line2 = { left, 25.0 * dpi, text_w, 16.0 * dpi };
-        rubraview_pal_render_draw_text(r, tags->artist, line2, 11.0 * dpi, 0xB0F0F0F0u, RUBRAVIEW_TEXT_LEFT);
+        rubraview_pal_render_draw_text(r, tags->artist, line2, 11.0 * dpi, THEMED(TEXT, 0xB0F0F0F0u), RUBRAVIEW_TEXT_LEFT);
     }
 
     /* The three buttons: back a track, play or pause, on a track. */
@@ -661,7 +661,7 @@ void draw_mini_window(app_state_t *app) {
 
     /* Where the track has got to, and how far it goes. */
     rubraview_pal_rect_t strip = mini_strip_rect(dpi, w, h);
-    rubraview_pal_render_fill_rect(r, strip, 0x40FFFFFFu, 2.0);
+    rubraview_pal_render_fill_rect(r, strip, THEMED(HOVER, 0x40FFFFFFu), 2.0);
     double duration = mini_duration(app);
     if (duration > 0.0) {
         double fraction = mini_position(app) / duration;
@@ -674,7 +674,7 @@ void draw_mini_window(app_state_t *app) {
     proven_u8str_view_t at = rubraview_format_timecode(rubraview_mem_mut(clock, sizeof(clock)), mini_position(app), false);
     rubraview_pal_rect_t time_rect = { strip.x + strip.width + 4.0 * dpi, h - 20.0 * dpi,
                                        (double)w - (strip.x + strip.width) - 8.0 * dpi, 16.0 * dpi };
-    rubraview_pal_render_draw_text(r, at, time_rect, 11.0 * dpi, 0xB0F0F0F0u, RUBRAVIEW_TEXT_CENTER);
+    rubraview_pal_render_draw_text(r, at, time_rect, 11.0 * dpi, THEMED(TEXT, 0xB0F0F0F0u), RUBRAVIEW_TEXT_CENTER);
 
     if (!rubraview_pal_render_end(r)) mini_close(app);
 }

@@ -26,6 +26,14 @@ void app_log(app_state_t *app, const char *kind, proven_u8str_view_t text) {
     if (app->log_open) app->log_dirty = true;
 }
 
+void app_log_paths(app_state_t *app, const char *kind, const char *words, const proven_u8str_view_t *paths, size_t n, proven_u8str_view_t where) {
+    if (!app->log.ring || n == 0) return;
+    char said[1600], line[RUBRAVIEW_LOG_LINE_MAX];
+    size_t k = rubraview_log_paths(said, sizeof said, paths, n, 3, T("{} items in {} ({}, ...)"), T("and {} more"));
+    int w = rubraview_fmt(line, sizeof line, words, PROVEN_ARG(rubraview_bytes_view(said, (int)k)), PROVEN_ARG(where));
+    if (w > 0) app_log(app, kind, rubraview_bytes_view(line, (size_t)w < sizeof line ? w : (int)sizeof line - 1));
+}
+
 /* The rows made again from the log when it changed: one view a line into a copy of its text. */
 static void log_build(app_state_t *app) {
     size_t mark = app->log.lines + app->log.dropped * 0x10000u + app->log.len;
@@ -97,10 +105,10 @@ void log_show(app_state_t *app) {
     app->log_dirty = true;
 }
 
-#define LOG_BACKGROUND 0xFF16181Cu
-#define LOG_TEXT       0xFFE0E0E0u
-#define LOG_TIME       0xFF7FB2E5u
-#define LOG_DIM        0xFF8A9099u
+#define LOG_BACKGROUND THEMED(SURFACE_SUNKEN, 0xFF16181Cu)
+#define LOG_TEXT       THEMED(TEXT, 0xFFE0E0E0u)
+#define LOG_TIME       THEMED(ACCENT, 0xFF7FB2E5u)
+#define LOG_DIM        THEMED(TEXT_DIM, 0xFF8A9099u)
 
 static void log_layout_foot(app_state_t *app, int32_t w, int32_t h, double dpi, rubraview_pal_rect_t btns[3],
                             rubraview_pal_rect_t *out_status, double *out_foot_h) {
@@ -193,7 +201,7 @@ void draw_log_window(app_state_t *app) {
         if (rubraview_grid_selection_row(&app->log_sel, (int32_t)index, &c0, &c1)) {
             int32_t last = (int32_t)((double)w / cw);
             if (c1 > last) c1 = last;
-            if (c1 >= c0) rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ cw * (0.5 + c0), y, cw * (c1 - c0 + 1), ch }, 0x704A90D9u, 0.0);
+            if (c1 >= c0) rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ cw * (0.5 + c0), y, cw * (c1 - c0 + 1), ch }, THEMED(ACCENT, 0x704A90D9u), 0.0);
         }
         size_t head = line.size < 11 ? line.size : 11;   /* the seconds, in their own colour */
         rubraview_pal_render_draw_text_mono(r, (proven_u8str_view_t){ .ptr = line.ptr, .size = head }, cw * 0.5, y, app->log_font, LOG_TIME);
@@ -211,15 +219,15 @@ void draw_log_window(app_state_t *app) {
     }
     /* Opaque footer with wrapping buttons and status text so scrolled rows stay clear. */
     double foot_y = (double)h - app->log_foot_h;
-    rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ 0.0, foot_y, (double)w, app->log_foot_h }, 0xFF1A1A1Au, 0.0);
-    rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ 0.0, foot_y, (double)w, 1.0 }, 0xFF343A42u, 0.0);
+    rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ 0.0, foot_y, (double)w, app->log_foot_h }, THEMED(SURFACE, 0xFF1A1A1Au), 0.0);
+    rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ 0.0, foot_y, (double)w, 1.0 }, THEMED(SURFACE_RAISED, 0xFF343A42u), 0.0);
     const char *words[3] = { T("Save as text... (Ctrl+S)"), T("Copy all (Ctrl+C)"), T("Clear") };
     for (int i = 0; i < 3; ++i) {
         rubraview_pal_rect_t b = app->log_btn[i];
         if (b.width <= 0.0) continue;
         bool over = pal_rect_has(b, app->log_px, app->log_py);
-        rubraview_pal_render_fill_rect(r, b, over ? 0x50FFFFFFu : 0xFF2A2F36u, 4.0 * dpi);
-        rubraview_pal_render_stroke_rect(r, b, 0xFF4A525Cu, 1.0, 4.0 * dpi);
+        rubraview_pal_render_fill_rect(r, b, over ? THEMED(HOVER, 0x50FFFFFFu) : THEMED(SURFACE_RAISED, 0xFF2A2F36u), 4.0 * dpi);
+        rubraview_pal_render_stroke_rect(r, b, THEMED(BORDER, 0xFF4A525Cu), 1.0, 4.0 * dpi);
         char bfit[80];
         proven_u8str_view_t label = b.width > 8.0 ? fit_text_measured(r, bfit, sizeof(bfit), cstr(words[i]), b.width - 8.0, 13.0 * dpi) : PROVEN_LIT("");
         if (label.size > 0) rubraview_pal_render_draw_text(r, label, b, 13.0 * dpi, LOG_TEXT, RUBRAVIEW_TEXT_CENTER);

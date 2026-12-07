@@ -4,6 +4,8 @@
  */
 #include "rubraview/core.h"
 #include "rubraview/archive_job.h"
+#include "rubraview/fileop.h"
+#include "rubraview/fhistory.h"
 #include "rubraview/lang.h"
 #include "rubraview/pal/pal_fs.h"
 #include "fulta/arc.h"
@@ -454,13 +456,135 @@ size_t rubraview_archive_index_under(const rubraview_archive_index_t *index, pro
     return n;
 }
 
+/* RV-370 (R409.4): an entry that could not be written, kept to be asked about; counted as failed either way. */
+static void failed_at(rubraview_extract_job_t *job, size_t *cap, size_t index, const fulta_arc_entry_t *e, const char *path, const char *reason) {
+    job->failed++;
+    if (job->failure_count == *cap) {
+        size_t more = *cap ? *cap * 2 : 16;
+        rubraview_extract_parked_t *grown = (rubraview_extract_parked_t *)rubraview_alloc(more * sizeof *grown);
+        if (!grown) return;
+        if (job->failures) proven_sys_mem_copy(grown, job->failures, job->failure_count * sizeof *grown);
+        rubraview_free(job->failures);
+        job->failures = grown;
+        *cap = more;
+    }
+    job->failures[job->failure_count++] = (rubraview_extract_parked_t){ .index = index, .size = e ? e->size : 0, .mtime = e ? entry_seconds(e) : 0,
+                                                                       .path = rubraview_strdup(path ? path : ""), .reason = reason };
+}
+
+/* RV-379: before anything is written, every picked file whose place is taken and whose rule is RECYCLE: the one there
+   to the Recycle Bin, as many at one call as the platform takes (one call a file took 56 ms on the VM). What would not
+   go stays there, and the loop below makes it a failure rather than writing over it. */
+/* ---- RV-378 (R411.12): the rows a run leaves for the undo history ---- */
+
+void rubraview_extract_rows_free(rubraview_extract_row_t *rows, size_t count) {
+    for (size_t i = 0; rows && i < count; ++i) rubraview_free(rows[i].path);
+    rubraview_free(rows);
+}
+
+int rubraview_extract_row_op(uint8_t kind) {
+    switch (kind) {
+        case RUBRAVIEW_EXTRACT_ROW_FOLDER:       return RUBRAVIEW_FHIST_NEW_FOLDER;
+        case RUBRAVIEW_EXTRACT_ROW_FILE:         return RUBRAVIEW_FHIST_MADE;
+        case RUBRAVIEW_EXTRACT_ROW_RECYCLED:     return RUBRAVIEW_FHIST_RECYCLE;
+        case RUBRAVIEW_EXTRACT_ROW_WRITTEN_OVER: return RUBRAVIEW_FHIST_PURGE;
+        default: return -1;
+    }
+}
+
+static void row_add(rubraview_extract_job_t *job, size_t *cap, uint8_t kind, const char *path) {
+    if (!job->record || !path || !path[0]) return;
+    if (job->row_count == *cap) {
+        size_t more = *cap ? *cap * 2 : 64;
+        rubraview_extract_row_t *grown = (rubraview_extract_row_t *)rubraview_realloc(
+            (proven_mem_mut_t){ .ptr = (proven_byte_t *)job->rows, .size = more * sizeof *grown });
+        if (!grown) return;   /* out of memory: that row is not kept (its undo will not know it) */
+        job->rows = grown;
+        *cap = more;
+    }
+    char *p = rubraview_strdup(path);
+    if (!p) return;
+    job->rows[job->row_count++] = (rubraview_extract_row_t){ .kind = kind, .path = p };
+}
+
+/* `dir` made (all its missing levels), each level this made a FOLDER row, the upper first. `last` caches the folder
+   seen last, so a run of files into one folder looks at the disk once. */
+static bool made_dirs(rubraview_extract_job_t *job, size_t *cap, const char *dir, char *last, size_t last_cap) {
+    if (job->record && last && rubraview_cstr_cmp(last, dir) == 0) return true;
+    enum { LEVELS = 64 };
+    size_t ends[LEVELS], nl = 0;
+    char buf[RUBRAVIEW_ARCHIVE_PATH];
+    if (job->record) {   /* the missing levels, the deepest first */
+        int w = rubraview_fmt(buf, sizeof buf, "{}", PROVEN_ARG(dir));
+        size_t n = w > 0 && (size_t)w < sizeof buf ? (size_t)w : 0;
+        while (n > 0 && nl < LEVELS && !rubraview_pal_fs_exists(rubraview_bytes_view(buf, (int)n))) {
+            ends[nl++] = n;
+            while (n > 0 && buf[n - 1] != '/' && buf[n - 1] != '\\') n--;
+            while (n > 1 && (buf[n - 1] == '/' || buf[n - 1] == '\\')) n--;
+            if (n > 0 && buf[n - 1] == ':') break;   /* a drive's root */
+        }
+    }
+    bool ok = rubraview_pal_fs_make_dirs(view(dir));
+    for (size_t k = nl; ok && k-- > 0;) {
+        buf[ends[k]] = '\0';
+        if (rubraview_pal_fs_exists(view(buf))) row_add(job, cap, RUBRAVIEW_EXTRACT_ROW_FOLDER, buf);
+        if (k > 0) buf[ends[k]] = dir[ends[k]];
+    }
+    if (ok && job->record && last) rubraview_fmt(last, last_cap, "{}", PROVEN_ARG(dir));
+    return ok;
+}
+
+static size_t platform_recycle_many(void *ctx, const char *const *paths, size_t n, bool *done) {
+    (void)ctx;
+    return rubraview_pal_fs_recycle_many(paths, n, done);
+}
+
+static void recycle_first(rubraview_extract_job_t *job, fulta_arc_t *arc, char sep, size_t *row_cap) {
+    bool any = job->exists == RUBRAVIEW_EXISTS_RECYCLE;
+    for (size_t i = 0; !any && job->only && job->rules && i < job->only_count; ++i) any = job->rules[i] == RUBRAVIEW_EXISTS_RECYCLE;
+    if (!any) return;
+    size_t cap = 0, n = 0;
+    char **paths = NULL;
+    char rel[RUBRAVIEW_ARCHIVE_PATH], path[RUBRAVIEW_ARCHIVE_PATH];
+    for (size_t i = 0; i < fulta_arc_count(arc); ++i) {
+        if (!picked(job, i) || rule_of(job, i) != RUBRAVIEW_EXISTS_RECYCLE) continue;
+        const fulta_arc_entry_t *e = fulta_arc_entry(arc, i);
+        if (e->flags & (FULTA_ARC_ENTRY_DIR | FULTA_ARC_ENTRY_SYMLINK)) continue;
+        if (!place_of(job, e->name, sep, rel, sizeof rel)) continue;
+        int w = rubraview_fmt(path, sizeof path, "{}{}{}", PROVEN_ARG(job->root), PROVEN_ARG((char)sep), PROVEN_ARG(rel));
+        if (w <= 0 || (size_t)w >= sizeof path || !rubraview_pal_fs_exists(view(path))) continue;
+        if (n == cap) {
+            size_t more = cap ? cap * 2 : 64;
+            char **grown = (char **)rubraview_realloc((proven_mem_mut_t){ .ptr = (proven_byte_t *)paths, .size = more * sizeof *grown });
+            if (!grown) break;
+            paths = grown;
+            cap = more;
+        }
+        if (!(paths[n] = rubraview_strdup(path))) break;
+        n++;
+    }
+    bool *done = n ? (bool *)rubraview_alloc_zero(n, sizeof *done) : NULL;
+    if (done) (job->recycle_many ? job->recycle_many : platform_recycle_many)(job->recycle_ctx, (const char *const *)paths, n, done);
+    for (size_t i = 0; done && i < n; ++i) if (done[i]) row_add(job, row_cap, RUBRAVIEW_EXTRACT_ROW_RECYCLED, paths[i]);   /* RV-378 */
+    rubraview_free(done);
+    for (size_t i = 0; i < n; ++i) rubraview_free(paths[i]);
+    rubraview_free(paths);
+}
+
 void rubraview_extract_run(rubraview_extract_job_t *job) {
     if (!job) return;
+    job->failures = NULL;
+    job->failure_count = 0;
+    size_t failure_cap = 0;
     job->result = RUBRAVIEW_ARCHIVE_DONE;
     job->written = job->skipped = job->failed = job->same = 0;
     job->parked = NULL;
     job->parked_count = 0;
     size_t parked_cap = 0;
+    job->rows = NULL;
+    job->row_count = 0;
+    size_t row_cap = 0;
+    char last_dir[RUBRAVIEW_ARCHIVE_PATH] = "";
     job->why[0] = job->root[0] = '\0';
     fulta_arc_t *arc = NULL;
     fulta_arc_err_t err = open_archive(job->archive, job->codepage, job, &arc);
@@ -493,7 +617,7 @@ void rubraview_extract_run(rubraview_extract_job_t *job) {
     atomic_store(&job->files_total, files_total);   /* RV-268 */
     atomic_store(&job->files_at, 0);
     bool made_root = !rubraview_pal_fs_exists(view(job->root));   /* taken back if nothing comes of it */
-    if (!rubraview_pal_fs_make_dirs(view(job->root))) {
+    if (!made_dirs(job, &row_cap, job->root, NULL, 0)) {
         job->result = RUBRAVIEW_ARCHIVE_CANNOT_WRITE;
         say(job->why, sizeof job->why, T("the folder could not be made"), job->root);
         fulta_arc_close(arc);
@@ -501,19 +625,20 @@ void rubraview_extract_run(rubraview_extract_job_t *job) {
     }
 
     char rel[RUBRAVIEW_ARCHIVE_PATH], path[RUBRAVIEW_ARCHIVE_PATH], final[RUBRAVIEW_ARCHIVE_PATH], part[RUBRAVIEW_ARCHIVE_PATH + 16];
+    recycle_first(job, arc, sep, &row_cap);   /* RV-379: the ones there that RECYCLE replaces, to the bin many at a call */
     for (size_t i = 0; i < fulta_arc_count(arc); ++i) {
         if (atomic_load(&job->cancel)) { job->result = RUBRAVIEW_ARCHIVE_CANCELLED; break; }
         if (!picked(job, i)) continue;
         const fulta_arc_entry_t *e = fulta_arc_entry(arc, i);
         if (!place_of(job, e->name, sep, rel, sizeof rel)) continue;   /* the picked folder itself */
         int w = rubraview_fmt(path, sizeof path, "{}{}{}", PROVEN_ARG(job->root), PROVEN_ARG((char)sep), PROVEN_ARG(rel));
-        if (w <= 0 || (size_t)w >= sizeof path) { job->failed++; say(job->why, sizeof job->why, T("the name is too long"), e->name); continue; }
-        if (e->flags & FULTA_ARC_ENTRY_DIR) { (void)rubraview_pal_fs_make_dirs(view(path)); continue; }
+        if (w <= 0 || (size_t)w >= sizeof path) { failed_at(job, &failure_cap, i, e, e->name, T("the name is too long")); say(job->why, sizeof job->why, T("the name is too long"), e->name); continue; }
+        if (e->flags & FULTA_ARC_ENTRY_DIR) { (void)made_dirs(job, &row_cap, path, last_dir, sizeof last_dir); continue; }
         if (e->flags & FULTA_ARC_ENTRY_SYMLINK) { job->skipped++; continue; }   /* a link is not followed out of the folder */
         atomic_fetch_add(&job->files_at, 1);   /* RV-268: the file it is on */
         /* its folder */
         char *last = rubraview_cstr_rchr(path, sep);
-        if (last) { *last = '\0'; (void)rubraview_pal_fs_make_dirs(view(path)); *last = sep; }
+        if (last) { *last = '\0'; (void)made_dirs(job, &row_cap, path, last_dir, sizeof last_dir); *last = sep; }
         proven_u8str_view_t pv = view(path);
         bool there = rubraview_pal_fs_exists(pv);
         rubraview_exists_rule_t rule = rule_of(job, i);
@@ -534,8 +659,16 @@ void rubraview_extract_run(rubraview_extract_job_t *job) {
             continue;
         }
         if (there && rule == RUBRAVIEW_EXISTS_SKIP) { job->skipped++; atomic_fetch_add(&job->done, e->size); continue; }
+        if (there && rule == RUBRAVIEW_EXISTS_RECYCLE && !rubraview_pal_fs_has_bin(pv)) rule = RUBRAVIEW_EXISTS_REPLACE;   /* RV-380: no bin on that drive
+                                                                     (a share, a removable one): written over, as a copy's is there */
+        if (there && rule == RUBRAVIEW_EXISTS_RECYCLE) {   /* RV-379: the bin would not take the one there: never written over */
+            failed_at(job, &failure_cap, i, e, path, T("the one there would not go to the Recycle Bin (in use?)"));
+            say(job->why, sizeof job->why, T("the one there would not go to the Recycle Bin"), path);
+            atomic_fetch_add(&job->done, e->size);
+            continue;
+        }
         if (there && (rule == RUBRAVIEW_EXISTS_NUMBER || rule == RUBRAVIEW_EXISTS_SAME)) {
-            if (!rubraview_archive_free_name(pv, exists_fn, final, sizeof final)) { job->failed++; continue; }
+            if (!rubraview_archive_free_name(pv, exists_fn, final, sizeof final)) { failed_at(job, &failure_cap, i, e, path, T("no free name beside it")); continue; }
         } else {
             rubraview_fmt(final, sizeof final, "{}", PROVEN_ARG(path));
         }
@@ -543,7 +676,7 @@ void rubraview_extract_run(rubraview_extract_job_t *job) {
         (void)rubraview_pal_fs_delete(view(part));   /* one left by a run that was stopped hard */
         ex_ctx_t x = { .job = job };
         if (!rubraview_pal_fs_writer_open(&x.writer, view(part))) {
-            job->failed++; say(job->why, sizeof job->why, T("it could not be written"), final); continue;
+            failed_at(job, &failure_cap, i, e, path, T("it could not be written")); say(job->why, sizeof job->why, T("it could not be written"), final); continue;
         }
         fulta_arc_sink_t sink = { .ctx = &x, .write = ex_write };
         err = fulta_arc_extract(arc, i, &sink);
@@ -551,7 +684,7 @@ void rubraview_extract_run(rubraview_extract_job_t *job) {
             rubraview_pal_fs_writer_abort(&x.writer, view(part));
             if (err == FULTA_ARC_ERR_CANCELLED || atomic_load(&job->cancel)) { job->result = RUBRAVIEW_ARCHIVE_CANCELLED; break; }
             if (err == FULTA_ARC_ERR_PASSWORD_NEEDED || err == FULTA_ARC_ERR_PASSWORD_WRONG) { job->result = result_of(err); break; }
-            job->failed++;
+            failed_at(job, &failure_cap, i, e, path, fulta_arc_strerror(err));
             say(job->why, sizeof job->why, fulta_arc_strerror(err), e->name);
             continue;
         }
@@ -566,10 +699,12 @@ void rubraview_extract_run(rubraview_extract_job_t *job) {
                                                                            : rubraview_pal_fs_move(view(part), view(final)));
         if (!placed) {
             (void)rubraview_pal_fs_delete(view(part));
-            job->failed++;
+            failed_at(job, &failure_cap, i, e, path, T("it could not be written"));
             say(job->why, sizeof job->why, T("it could not be written"), final);
             continue;
         }
+        if (there && rule == RUBRAVIEW_EXISTS_REPLACE) row_add(job, &row_cap, RUBRAVIEW_EXTRACT_ROW_WRITTEN_OVER, final);   /* RV-378 */
+        row_add(job, &row_cap, RUBRAVIEW_EXTRACT_ROW_FILE, final);
         if (e->flags & FULTA_ARC_ENTRY_HAS_MTIME) (void)rubraview_pal_fs_set_mtime(view(final), entry_seconds(e));
         job->written++;
         atomic_fetch_add(&job->files, 1);
@@ -577,6 +712,16 @@ void rubraview_extract_run(rubraview_extract_job_t *job) {
     fulta_arc_close(arc);
     if (made_root && job->written == 0 && job->result != RUBRAVIEW_ARCHIVE_DONE) {
         (void)rubraview_pal_fs_delete_tree(view(job->root));   /* a wrong password or a stop leaves no empty folder */
+        size_t kept = 0;   /* RV-378: what was under it went with it */
+        size_t rn = proven_cstr_len(job->root);
+        for (size_t k = 0; k < job->row_count; ++k) {
+            const char *p = job->rows[k].path;
+            bool under = proven_cstr_len(p) >= rn && rubraview_cstr_cmp_n(job->root, rubraview_bytes_view(p, (int)rn)) == 0 &&
+                         (p[rn] == '\0' || p[rn] == '/' || p[rn] == '\\');
+            if (under) rubraview_free(job->rows[k].path);
+            else job->rows[kept++] = job->rows[k];
+        }
+        job->row_count = kept;
         job->root[0] = '\0';
     }
     if (job->result == RUBRAVIEW_ARCHIVE_DONE) {
@@ -1069,6 +1214,7 @@ void rubraview_compress_run(rubraview_compress_job_t *job) {
     rubraview_fmt(set, sizeof set, "{}", PROVEN_ARG(job->written));
     if (split && job->format == RUBRAVIEW_PACK_7Z && !volume_name(job->format, set, 0, job->written, sizeof job->written))
         rubraview_fmt(job->written, sizeof job->written, "{}", PROVEN_ARG(set));
+    if (split) rubraview_fmt(job->set_name, sizeof job->set_name, "{}", PROVEN_ARG(set));   /* RV-378: its parts, for the undo history */
     atomic_store(&job->phase, 2);
     atomic_store(&job->done, 0);
     if (!check_written(job->written, &list, job)) {
@@ -1078,6 +1224,15 @@ void rubraview_compress_run(rubraview_compress_job_t *job) {
         job->written[0] = '\0';
     }
     list_free(&list);
+}
+
+rubraview_exists_rule_t rubraview_extract_rule_for_answer(int answer) {
+    switch (answer) {
+        case RUBRAVIEW_FILEOP_ANSWER_OVERWRITE: return RUBRAVIEW_EXISTS_RECYCLE;
+        case RUBRAVIEW_FILEOP_ANSWER_KEEP_BOTH: return RUBRAVIEW_EXISTS_NUMBER;
+        case RUBRAVIEW_FILEOP_ANSWER_SAME_ONLY: return RUBRAVIEW_EXISTS_SAME;
+        default: return RUBRAVIEW_EXISTS_SKIP;
+    }
 }
 
 /* RV-272 */

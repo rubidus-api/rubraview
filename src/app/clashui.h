@@ -44,6 +44,7 @@ struct clashui {
     void             (*for_good_set)(void *ctx, bool on);  /* RV-313: what is removed deleted for good (NULL: not offered) */
     bool               for_good;
     proven_u8str_view_t ui_font;     /* Settings › General's face ("" the default) */
+    bool             extraction;     /* RV-380: an extraction's names, asked before its second round (the head says so) */
     /* its own */
     clashui_row_t     *rows;
     size_t             nrows;

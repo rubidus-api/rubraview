@@ -95,7 +95,7 @@ void draw_files_window(app_state_t *app) {
         bool carried = app->list_row_dragging && app->list_held_in_files && (i == app->list_press_row ||
                        (checked && app->list_press_row < app->list_checked_count && app->list_checked[app->list_press_row]));
         if ((int32_t)i == current) rubraview_pal_render_fill_rect(r, row, (COLOR_TILE_CURRENT & 0x00FFFFFFu) | 0x90000000u, 2.0);
-        else if (carried) rubraview_pal_render_fill_rect(r, row, 0x405B9BD5u, 2.0);
+        else if (carried) rubraview_pal_render_fill_rect(r, row, THEMED(SELECTION, 0x405B9BD5u), 2.0);
         else if ((int32_t)i == app->files_hover) rubraview_pal_render_fill_rect(r, row, COLOR_TILE_FILL, 2.0);
         if ((int32_t)i == app->files_selected) rubraview_pal_render_stroke_rect(r, row, COLOR_TEXT, 1.0, 2.0);
         if (lw->editable) draw_list_row_parts(app, r, lw, at, shown, app->files_px, app->files_py, i);
@@ -111,7 +111,7 @@ void draw_files_window(app_state_t *app) {
             if (row.x + row.width - want_sw - lw->row_height * 0.6 > text_left + font * 4.0) {
                 size_w = want_sw;
                 rubraview_pal_rect_t size_box = { row.x + row.width - size_w - lw->row_height * 0.3, row.y, size_w, row.height };
-                if (sn > 0) rubraview_pal_render_draw_text(r, (proven_u8str_view_t){ (const proven_byte_t *)size_text, (size_t)sn }, size_box, font * 0.9, 0xB0F0F0F0u, RUBRAVIEW_TEXT_RIGHT);
+                if (sn > 0) rubraview_pal_render_draw_text(r, (proven_u8str_view_t){ (const proven_byte_t *)size_text, (size_t)sn }, size_box, font * 0.9, THEMED(TEXT, 0xB0F0F0F0u), RUBRAVIEW_TEXT_RIGHT);
             }
         }
         char line[640];
@@ -163,7 +163,7 @@ void draw_files_window(app_state_t *app) {
         }
         if (say && room.height >= font * 1.4 && room.width > 16.0 * dpi) {
             rubraview_pal_rect_t mid = { room.x + 8.0 * dpi, room.y, room.width - 16.0 * dpi, room.height };
-            rubraview_pal_render_draw_text(r, (proven_u8str_view_t){ (const proven_byte_t *)say, proven_cstr_len(say) }, mid, font, 0xB0F0F0F0u, RUBRAVIEW_TEXT_CENTER);
+            rubraview_pal_render_draw_text(r, (proven_u8str_view_t){ (const proven_byte_t *)say, proven_cstr_len(say) }, mid, font, THEMED(TEXT, 0xB0F0F0F0u), RUBRAVIEW_TEXT_CENTER);
         }
         if (page >= 0 && (size_t)page < count && caption_h >= font * 1.1) {
             double h1 = caption_h >= font * 2.0 ? caption_h * 0.5 : caption_h;
@@ -186,7 +186,7 @@ void draw_files_window(app_state_t *app) {
                 }
                 if (fn > 0 && line2.width > 0.0)
                     rubraview_pal_render_draw_text(r, fit_text_measured(r, cut, sizeof(cut), (proven_u8str_view_t){ (const proven_byte_t *)facts, (size_t)fn }, line2.width, font * 0.9),
-                                                   line2, font * 0.9, 0xB0F0F0F0u, RUBRAVIEW_TEXT_CENTER);
+                                                   line2, font * 0.9, THEMED(TEXT, 0xB0F0F0F0u), RUBRAVIEW_TEXT_CENTER);
             }
         }
     }

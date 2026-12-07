@@ -107,6 +107,7 @@ static void music_clear(app_state_t *app) {
     app->music_tags = (rubraview_tags_t){0};
     app->music_tags_read = false;
     app->music_lyrics = (rubraview_lyrics_t){0};
+    app->lyrics_shift = 0.0;   /* RV-369: the sync is the song's */
     app->music_cue = (rubraview_cue_sheet_t){0};
     proven_sys_mem_set(app->viz_peaks, 0, sizeof(app->viz_peaks));
     /* RFC-0006: what a track carried, given back for the next one. A track that went on
@@ -294,6 +295,7 @@ void music_lyrics_take(app_state_t *app, proven_u8str_view_t text) {
     rubraview_lyrics_t l = rubraview_lyrics_parse(ma, text);
     if (l.count == 0) l = rubraview_lyrics_from_text(ma, text);
     app->music_lyrics = l;
+    app->lyrics_shift = 0.0;   /* RV-369: new words (saved with the sync in them, or another text) */
 }
 
 /* Read the file's own words once per track. */
@@ -546,6 +548,21 @@ static rubraview_subtitle_track_t subtitle_read(proven_arena_t *arena,
     return track;
 }
 
+/* RV-369 (R404.2): a song's .lrc, read as the subtitle editor's track (the subtitle region emptied first). */
+bool lyrics_track_load(app_state_t *app, proven_u8str_view_t lrc_path) {
+    subs_drop(app);
+    proven_arena_t *a = subs_arena(app, SUBTITLE_PARSE_BYTES + lrc_path.size + 1);
+    proven_result_mem_mut_t kept = proven_arena_alloc(a, lrc_path.size + 1);   /* the path outlives the caller's buffer */
+    if (!proven_is_ok(kept.err)) return false;
+    proven_sys_mem_copy(kept.value.ptr, lrc_path.ptr, lrc_path.size);
+    kept.value.ptr[lrc_path.size] = 0;
+    rubraview_subtitle_candidate_t one = { .path = { .ptr = kept.value.ptr, .size = lrc_path.size }, .format = RUBRAVIEW_SUBTITLE_LRC };
+    rubraview_subtitle_track_t track = subtitle_read(a, one, NULL);
+    if (track.count == 0) return false;
+    app->subtitle = track;
+    return true;
+}
+
 /* What `--probe-media` reports: the first subtitle file, read. */
 rubraview_subtitle_track_t subtitle_find(proven_arena_t *arena, proven_u8str_view_t video_path,
                                                 proven_u8str_view_t *out_name, const char **out_why) {
@@ -574,6 +591,11 @@ void tracks_prepare(app_state_t *app, proven_u8str_view_t video_path) {
     proven_arena_t *sa = scratch_begin(app, &sc, 4u << 20);
     rubraview_subtitle_candidate_t found[SUBTITLE_MAX_CANDIDATES];
     size_t found_count = subtitle_candidates(sa, video_path, found, SUBTITLE_MAX_CANDIDATES, NULL);
+    if (app->media && !app->media_info.has_video) {   /* RV-369: a song's .lrc is its lyrics, not a subtitle track */
+        size_t kept = 0;
+        for (size_t i = 0; i < found_count; ++i) if (found[i].format != RUBRAVIEW_SUBTITLE_LRC) found[kept++] = found[i];
+        found_count = kept;
+    }
     /* kept before the block goes back: a block given back holds the pool's own links */
     for (size_t i = 0; i < found_count; ++i) found[i].path = app_keep(app, found[i].path);
     scratch_end(app, &sc);

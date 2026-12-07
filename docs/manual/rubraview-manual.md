@@ -7,9 +7,9 @@ A viewer for images, comic archives and (later) video, for Windows.
 A build puts everything under `dist/`:
 
 ```
-dist/rubraview-v1.71.0.exe              the viewer, as built
-dist/rubraview-v1.71.0/                 the release bundle
-dist/rubraview-v1.71.0.zip              that bundle, zipped — the download
+dist/rubraview-v1.72.0.exe              the viewer, as built
+dist/rubraview-v1.72.0/                 the release bundle
+dist/rubraview-v1.72.0.zip              that bundle, zipped — the download
 dist/rubraview.exe                      the viewer on its own — the other download
 ```
 
@@ -959,17 +959,46 @@ the book is as it was. Nothing else can be opened or changed while it is
 being written. An **encrypted archive is not changed**, with its password
 or without: its pages can be read and copied out (`Ctrl+Shift+C`), no more.
 
-`Ctrl+Z` takes back the last change to a book that kept its format: the
-file it was before is kept beside it as `name.cbz.rvold` until the next
-change to an archive or until the program closes, and `Ctrl+Z` in that
-book puts it back. (If the program is ended by force the `.rvold` file
-stays; it is the book before the change and can be deleted.) A book that
-was written again in another format is not taken back this way: its old
-file is in the Recycle Bin.
+`Ctrl+Z` takes back a change to a book, and `Ctrl+Y` makes it again (see
+Undo and redo, below): the file it was before is kept beside it as
+`name.cbz.rvold.<n>` while the program runs, within Settings › Files ›
+**Kept for undo** (2048 MB at first; never more than a tenth of the drive's
+free space; the oldest goes first, and 0 keeps none). (If the program is ended by
+force those files stay until the next Rubraview starts, which removes them
+and says so in the log.) A book written again in another format comes back too: its old
+file from the Recycle Bin, the new one to it.
 
-**`Ctrl+Z` cannot bring a file back from the recycle bin.** Windows keeps
-that undo for File Explorer. Restore it from the recycle bin instead.
-Moves, copies and renames do undo properly.
+### Undo and redo
+
+Rubraview keeps one list of what it did to files in this window: deletes,
+moves, copies, renames, folders made, archives changed, pastes, extractions
+and compressions. Taking back an extraction sends the files it wrote to the
+Recycle Bin, removes the folders it made while they are empty, and brings
+back from the bin what it wrote over. A change of more than 200 files is
+taken back (or done again) apart, with its progress on a card, while you go on
+using the window; Ctrl+Z and Ctrl+Y wait until it ends. `Ctrl+Z`
+(or `Z`) takes back the last one, `Ctrl+Y` (or `Ctrl+Shift+Z`) does it
+again; one press is one thing done, however many files it took. A file
+deleted to the Recycle Bin comes back from it. A copy taken back goes to
+the Recycle Bin, so doing it again brings it back from there.
+
+**What cannot be taken back is said, and passed.** A file deleted for good,
+one moved or replaced since by something else, one the Recycle Bin no
+longer has: `Ctrl+Z` says so and why, and that press is used; the next
+`Ctrl+Z` goes on to the thing before. When only some files of one thing
+cannot be, the rest are taken back, the notice says how many, and the log
+lists the others. A file whose old place is taken now comes back as
+`name (2).jpg`.
+
+**The list.** `Ctrl+H` opens it inside the window: every thing done, the
+newest at the top, with its time. The line at the left marks where you are;
+what was taken back is dim, what was passed over is marked ✕, what was taken
+back only in part is marked !. Click a row to go back, or forward, to just
+after it. A right click on the navigator's Undo button opens it too.
+Drag its top or edge to move it and its corner to size it; `Esc`, `Ctrl+H`
+or its × closes it. The list is this window's, for as long as it is open.
+
+Inside Edit, `Ctrl+Z` and `Ctrl+Y` are Edit's own steps, as before.
 
 ### Ratings
 
@@ -1024,9 +1053,9 @@ Without the card: `C` copies the file on screen to the default folder and
 `X` moves it there at once, as `G` `C` `C` and `G` `M` `M` do (the
 navigator's Copy to and Move to too); with no default folder set, the
 card opens to ask for one. A page inside an archive can only be copied.
-`Z` (or `Ctrl+Z`) undoes the last copy, move or rename, one a press —
+`Z` (or `Ctrl+Z`) undoes the last thing done to files, one a press —
 holding it down does not undo more — and waits while a copy or a move is
-still running.
+still running (Undo and redo, above).
 
 ### Classifying
 
@@ -1036,7 +1065,7 @@ for it. Click a folder, or press its digit, and the picture on screen is
 set aside for it — nothing moves yet — and the next one comes. Look
 through them all, then press **Copy all set aside** or **Move all set
 aside**: every one goes to its folder at once, a name already there never
-replaced (`name (2).jpg`). `Ctrl+Z` undoes them one by one, the last 64.
+replaced (`name (2).jpg`). `Ctrl+Z` undoes them, one press for all.
 **This one goes to ...** takes the picture on screen off the list;
 **Forget what is set aside** empties it.
 
@@ -1203,10 +1232,25 @@ While it does:
   out by the ReplayGain they carry (by track or by album).
 - A song's page shows an analyser above its words — 64 bars with falling
   peaks, or the wave itself (`Viz` switches, or turns it off).
-- A `.lrc` beside a song, with the same name, shows its words in time:
-  the line being sung, three before and three after; click a line to go
-  there. Without one, the words stored in the song itself are shown —
-  in time when they are timed, otherwise moving along with the song. A
+- A `.lrc` beside a song, with the same name, shows its words in time, in
+  a box of their own: the line being sung in the middle, as many around it
+  as the box holds; click a line to go there. Without one, the words stored
+  in the song itself are shown — in time when they are timed, otherwise
+  moving along with the song. Drag the box's edge to move it and its
+  bottom-right corner to size it; `Ctrl` + the wheel over it (or a pinch)
+  makes the words larger or smaller. A click on its edge brings up its
+  icon bar: smaller and larger words, lines closer and further apart, the
+  font, bold, italic, an outline and a shadow, the times beside the lines
+  (left, right or none), Edit lyrics, and earlier / later. `U` / `Shift+U`
+  move the words half a second earlier or later on a song too, `Ctrl+U` /
+  `Ctrl+Shift+U` a tenth, `Alt+U` back; the move holds while the song is
+  open, and the editor's Save writes it into the file. The look is
+  Settings › Audio › Lyrics. **Edit lyrics** opens the song's `.lrc` in the
+  subtitle editor (made from the words shown when there is none): edit a
+  line's words or times, add and remove lines, and `Ctrl+N` gives the line
+  picked the time playing now and goes to the next, to time words as the
+  song plays. A line with several times stays one line; Save keeps the file
+  before as `song.old1.lrc`. A
   `.cue` beside it (of any name, as long as it names the song; or opened
   itself) cuts one long file into its record's tracks:
   the page names the track playing, and previous / next go track by track
@@ -1373,6 +1417,18 @@ the next file; the Toolbar has the list (**List**) too.
 blank line before and after it (`제2장`, `Chapter 2`) as a paragraph of
 its own in paragraphs mode. The information bar (`Shift+I`) says the
 encoding and how far through the file you are.
+### Notices
+
+What the viewer says (a page it cannot turn to, a file copied, a setting
+changed ...) shows in a box of its own near the top, the recent ones listed
+under one another, the newest at the foot and brightest; one said again
+counts `×2`, `×3`. The wheel over it scrolls back through the last 50. Drag
+its head or edge to move it and its bottom-right corner to size it; it stays
+inside the window and keeps its place. The `–` at its right makes it a small
+round icon that counts what comes while it is put away; click the icon to see
+them again, or drag it anywhere. Both go once the newest notice's time is
+over and come back with the next one. Every notice is in the log too.
+
 ## The title bar and the Floating Icon Group
 
 The title bar starts with **☰**, a list of what the window does: Align
@@ -1400,6 +1456,18 @@ the film is shown below it instead of under it), **R**
 screen, a frame with a small filled square in its corner), **_**, **[]**
 (maximise, or back to a window: `Shift+Enter`) and **X**. What is on is lit and bold;
 resting the pointer on a button says what it does.
+
+**Window sizes.** A right click on **[]** (or a long press with a finger, or
+`Ctrl+Shift+Enter`) opens a card of window sizes inside the window. At its top,
+what a size changes: **Size and place**, **Size only** (the window's top-left
+corner stays) or **Place only** (its size stays). Each size is a tile showing
+your screen with the window where it would go; tap one to apply it, and the
+card stays so you can try another. A size larger than the screen is dimmed.
+**+ Add this window** keeps the window's size and place as a new one;
+**Delete** puts an x on each tile to tap; **Defaults** brings back 640x480,
+800x600, 1024x768, 1280x720, 1280x800, 1920x1080, 1920x1200, 360x640 and
+720x1280. The arrows, `Enter`, `Delete` and `Esc` work too. The sizes are kept
+in `windowsizes.ini` beside `favorites.ini`.
 
 A button that chooses one of several — zoom, fit, layout, speed, what the
 end does, the equaliser, the analyser, the slide show's delay, line
@@ -1635,7 +1703,9 @@ bin, from where it can be put back.
 ZIP or a 7z, files and folders pasted there (`Ctrl+V`) or dropped on it
 go into that folder of the archive; a name already in it is asked about
 as below. A cut (`Ctrl+X`) moves them in, a copy and a drop copy them.
-`Ctrl+Z` brings the archive back as it was before the last writing. A
+Each picked item goes into the folder shown under its own name, with only
+its own folders below it. `Ctrl+Z` brings the archive back as it was before
+the paste, and a cut's files back from the Recycle Bin. A
 RAR, ALZ or EGG cannot be written as it is: it asks to become a ZIP or a
 7z of its name (the old one goes to the Recycle Bin).
 
@@ -1680,7 +1750,20 @@ well (Settings › Files › Copies, moves and extractions sets whether the box
 starts ticked, and after how many seconds it closes). Extracting and
 compressing have the same window.
 Closing or losing the viewer does not stop a copy, and a copy that fails
-does not take the viewer with it.
+does not take the viewer with it. The window comes up in front with the keys;
+while it is being opened the viewer says so in its notices.
+
+**Files that could not be written.** When a copy, a move or an extraction
+ends with files it could not write, its window grows and lists them: each
+one's name and likely cause (another program has it open, not allowed there,
+the drive full or write-protected, the path too long, the network place lost
+...), and from where to where. **Try again** (`Enter`) writes them to the
+same places (close the other program first); **Write elsewhere...** asks for
+a folder and writes them there with their folders below the job's own kept
+(`dest\a\b\x.jpg` goes to `chosen\a\b\x.jpg`); **Give up** (or `Esc`, or
+closing the window) ends the job as it is. A round that fails again asks
+again, with only what failed in it. The viewer hears of the job once, when it
+ends, and `Ctrl+Z` takes back everything it did.
 A move to another drive is copied, compared and only then its source goes
 to the Recycle Bin. Extracting an archive checks its names the same way: what
 is not there yet is written at once, and each name already there waits in
@@ -1695,6 +1778,10 @@ the Copy and Move buttons do. They never act on the picture behind.
 `Ctrl+Shift+L` (or ☰ › Log) opens this window's log: each thing it did —
 files opened, actions, its messages, what Explorer sent, what was dropped,
 and what waited — one line each with the seconds since the window opened.
+A copy, a move, an extraction, a compression or files put into an archive
+log what they work on and where to, by whole paths: one file by its path,
+many by their folder (`copy: 12 items in C:\Photos (a.jpg, ...) -> D:\Backup`,
+at most three folders, then `and 5 more`), and, when they end, where they went.
 **Save as text...** (`Ctrl+S`) writes it to a file, **Copy all** (`Ctrl+C`)
 puts it on the clipboard, **Clear** empties it. A drag over the lines marks
 part of them, and `Ctrl+C` then copies only that part (`Ctrl+A` marks all);
@@ -1779,6 +1866,18 @@ for the harder ones. **Reset: all** puts every setting back to its
 default, **Reset: this page** only the page you are on, **Reset: this
 setting** only the one with the focus; **Revert** undoes any of them. An
 information line too long for the window is wrapped under itself.
+
+**Themes.** **General › Theme** picks the colours: **Dark** (as it comes),
+**Light**, **System** (light or dark as Windows' apps are) or **File**, a
+theme of your own named in **Theme file**. What is drawn over the picture
+(subtitles, lyrics) stays light on dark in every theme. A theme is a small
+text file, `name.rvtheme`: its `[colours]` give each role (surface, text,
+accent, hover, danger ...) as `#RRGGBB`, and its `[fonts]` the faces and
+sizes of the rows below, which it brings when you choose it. **Export this
+theme...** writes the theme in use with your fonts, to take to another
+computer; **Import a theme...** copies one (or a `.rvskin` package holding
+one) into the `themes` folder beside the settings and uses it. A file that
+does not read leaves Dark and says why.
 
 **Fonts.** **General › UI font** is the face of every word the program
 writes — menus, tiles, lists, panels, messages (empty is Segoe UI); the
@@ -2002,7 +2101,9 @@ first picture in it (or its first film). The tiles fill in as they come
 into view; an archive keeps a plain tile.
 
 The arrows move from tile to tile, `Home` to the first and `End` to the
-last; `Enter` opens it and `Backspace` goes up a folder.
+last; `Enter` opens it and `Backspace` goes up a folder. Going up, back
+or to a folder above by its name lights the folder (or archive) you came out
+of and scrolls it into sight; nothing is ticked.
 
 Every file in the folder is listed. One Rubraview does not show (a
 document, a PDF, a settings file) opens in the program Windows opens it
@@ -2076,8 +2177,14 @@ here** (the folder in the open-file screen), **Show in Explorer** and
 **Close**; **close** closes it (and Rubraview, when nothing else is open);
 **explorer** and **rubraview** open the folder there and close it. The
 window's **Close when done** box sets close, and unticked gives back what was
-chosen before. A failure or a stop always stays, to say why; names already
-there are asked in the clashes window (Ctrl+Shift+K). More archives sent
+chosen before. A failure or a stop always stays, to say why. Names already
+there are asked by the extraction itself: its window gives way to a list of
+them (the same choices as a copy's: Overwrite, Keep both, Skip, Only the same
+ones), and once they are answered it writes them and comes back. All of it is
+the extraction's own process: closing Rubraview meanwhile loses nothing, and the
+main window is never held. Overwrite sends what is there to the Recycle Bin
+first; a file that will not go (another program has it open) is listed with
+the others that could not be written, to try again. More archives sent
 while one is extracted follow it in turn.
 
 **Archives.** Explorer's right click on an archive offers Extract here
@@ -2154,9 +2261,18 @@ it back.
 **Out of an archive.** Inside an archive the same works. A drag takes what
 is picked out of the archive when you let go over a place that takes it (a
 small window counts the share; `Esc` stops it), so a drag let go nowhere
-costs nothing. `Ctrl+C` and `Ctrl+X` take them out at once (the line under
-the picture counts; `Esc` stops it), and Explorer or another program then
-pastes them. A move — Move here, or `Ctrl+X` pasted — takes them out of a ZIP
+costs nothing. Let go on a folder in Explorer, it is extracted straight into
+that folder by one extraction with one window (names already there asked
+there), so a large file is written once; a Move here takes out of the archive
+what arrived whole. Files copied out with `Ctrl+C` stay pasteable after
+Rubraview is closed. `Ctrl+C` takes them out at once (the line under
+the picture counts; `Esc` stops it), and Explorer, another program, another
+folder or another ZIP or 7z in Rubraview then pastes them. In an archive
+`Ctrl+X` copies too: a paste never changes the archive they came from. Each
+picked item lands under its own name with only its own folders below it —
+`a/b/c/` and `a/b/x.jpg` picked in `a/b` and pasted into `D:\new` become
+`D:\new\c\...` and `D:\new\x.jpg`. A move — Move here, from a right drag —
+takes them out of a ZIP
 or a 7z once they have arrived; one that did not arrive stays in it, and
 `Ctrl+Z` brings the archive back as it was. A RAR, an ALZ, an EGG, a split
 set or one whose files are locked only copies. The copies are kept in the
@@ -2196,8 +2312,9 @@ together as one set, and the files the viewer does not show (documents,
 settings files) each in its Windows program, up to twenty, a program never — or, with nothing picked, the one in focus;
 **Cancel** beside it closes the screen. Opened while an archive is being
 read, the screen shows what the archive holds.
-`Ctrl+Z` here takes back a rename, a move or a copy made here; a move or a
-copy of many is taken back at once, and a copied folder goes whole.
+`Ctrl+Z` here takes back what was done (a rename, a move, a copy, a delete, a
+paste, an archive changed), `Ctrl+Y` does it again and `Ctrl+H` lists it all
+(Undo and redo); a move or a copy of many is taken back at once.
 
 **Remove duplicate files...**, in the ☰ menu under Edit and output, looks for the
 same files in the folder on screen: of one size, then by their first and last
@@ -2392,6 +2509,7 @@ listed under a later heading only means that while that is on screen.
 | `Ctrl+T` | Give the Toolbar a window of its own, or dock it |
 | `Ctrl+Shift+T` | Always on top of other windows |
 | `Shift+Enter` | Maximise the window, or back to a window |
+| `Ctrl+Shift+Enter` | Window size presets: size and place, size only or place only |
 | `Shift+I` | Information bar |
 | `Ctrl+N` | A new window: the viewer once more, nothing open |
 | `Ctrl+,` | Settings |
@@ -2429,7 +2547,9 @@ listed under a later heading only means that while that is on screen.
 | `Ctrl+B` | Convert many files |
 | `Delete` | To the recycle bin; inside an archive it asks: this page, or the whole archive |
 | `Shift+Delete` | Delete for good (asks first) |
-| `Z`, `Ctrl+Z` | Undo a move, copy or rename |
+| `Z`, `Ctrl+Z` | Undo the last file operation (a delete, move, copy, rename, archive change); one that cannot be is said and passed |
+| `Ctrl+Y`, `Ctrl+Shift+Z` | Redo what was undone |
+| `Ctrl+H` | The undo history: every file operation, a click goes back or forward to it |
 | `Ctrl+M`, `F2` | Rename, keeping the extension; a page inside an archive too |
 | `Ctrl+Enter` | An Explorer window with this file picked out (the archive, for a page inside one) |
 | `Ctrl+P` | Print the picture on screen: a panel for the turn, size, scale, place, margin and pictures a sheet, then the system's dialog |
@@ -2540,16 +2660,16 @@ listed under a later heading only means that while that is on screen.
 | `\` | Repeat off |
 | `Shift+\` | Repeat by number: the A-B box (Toolbar `Set A-B`), A = now and B = now take the moment playing |
 | `Ctrl+R` | At the end of a film or a song: stop, the next file, this one again, all round, shuffle; a tap on its button lists them to choose from |
-
-**Films**
-
-| Keys | What it does |
-|---|---|
 | `U` | Subtitles half a second earlier |
 | `Shift+U` | Subtitles half a second later |
 | `Ctrl+U` | Subtitles a tenth of a second earlier |
 | `Ctrl+Shift+U` | Subtitles a tenth of a second later |
 | `Alt+U` | Subtitles back to the file's own times |
+
+**Films**
+
+| Keys | What it does |
+|---|---|
 | `R` | Next sound track; a tap on its button lists them to choose from |
 | `B` | Next subtitles |
 | `Shift+B` | The film's subtitles as a list in a window of their own: a click goes to one, the boxes choose, Earlier and Later move the chosen |

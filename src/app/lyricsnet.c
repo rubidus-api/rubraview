@@ -1,5 +1,5 @@
 /* RV-323 (R369, R370, D-411): a song's words from LRCLIB, kept beside it as a .lrc; a search typed and a record
-   picked from a list; the .lrc edited in Notepad and read again when it is saved; the words uploaded to LRCLIB
+   picked from a list; the .lrc edited in the subtitle editor (RV-369); the words uploaded to LRCLIB
    (no account: a proof of work for each upload). One request at a time, on a worker; the window polls it. */
 #include "app.h"
 #include "rubraview/lyricsearch.h"
@@ -42,11 +42,6 @@ static rubraview_lrclib_hit_t g_hits[HITS_MAX];
 static size_t g_hits_n;
 static uint8_t *g_hits_mem;
 static char g_hits_song[SONG_PATH];
-/* the .lrc open in Notepad, read again when it changes */
-static char g_watch[SONG_PATH];
-static int64_t g_watch_mtime;
-static uint64_t g_watch_size;
-static double g_watch_next;
 static double g_upload_armed;
 
 static proven_u8str_view_t view_of(const char *s) { return proven_u8str_view_from_cstr(s); }
@@ -207,7 +202,7 @@ static void keep_words(app_state_t *app, const char *song, const rubraview_lrcli
                           PROVEN_ARG(rubraview_bytes_view(h->track.ptr, (int)h->track.size)),
                           PROVEN_ARG(rubraview_bytes_view(h->album.ptr, (int)h->album.size)));
     size_t at = n > 0 ? (size_t)n : 0;
-    for (size_t i = 0; i < words.size && at + 2 < cap; ++i) {   /* Windows' line ends, for Notepad */
+    for (size_t i = 0; i < words.size && at + 2 < cap; ++i) {   /* Windows' line ends */
         if (words.ptr[i] == '\n' && (i == 0 || words.ptr[i - 1] != '\r')) text[at++] = '\r';
         text[at++] = (char)words.ptr[i];
     }
@@ -320,27 +315,6 @@ void lyricsnet_poll(app_state_t *app) {
         g_pending[0] = 0;
         if (proven_u8str_view_eq(view_of(song), view_of(g_song)) && !g_song_words && online(app) && !tried(song)) find_start(app, song);
     }
-    double now = rubraview_pal_time_now_seconds();
-    if (g_watch[0] && now >= g_watch_next) {   /* the .lrc in Notepad: read again when saved */
-        g_watch_next = now + 1.0;
-        rubraview_fs_entry_t st;
-        if (rubraview_pal_fs_stat(app->arena, view_of(g_watch), &st) && (st.mtime != g_watch_mtime || st.size_bytes != g_watch_size)) {
-            g_watch_mtime = st.mtime;
-            g_watch_size = st.size_bytes;
-            char lrc[SONG_PATH + 8];
-            if (lrc_path(g_song, lrc, sizeof lrc) && proven_u8str_view_eq(view_of(lrc), view_of(g_watch))) {
-                uint8_t *mem = (uint8_t *)rubraview_alloc(WORDS_MAX + 4096);
-                if (mem) {
-                    proven_arena_t a = proven_arena_create((proven_mem_mut_t){ .ptr = mem, .size = WORDS_MAX + 4096 });
-                    proven_u8str_view_t text = rubraview_pal_fs_read_file(&a, view_of(g_watch), WORDS_MAX);
-                    music_lyrics_take(app, text);
-                    g_song_words = text.size > 0;
-                    osd_say(app, TU8("the lyrics read again"));
-                    rubraview_free(mem);
-                }
-            }
-        }
-    }
 }
 
 /* The menu's "Find lyrics online...": the box to type in, the song's guess in it. */
@@ -376,7 +350,8 @@ void lyricsnet_pick(app_state_t *app, size_t index) {
     keep_words(app, g_hits_song, &g_hits[index], true);   /* chosen: it replaces what was beside the song */
 }
 
-/* The menu's "Edit lyrics": the .lrc beside the song in Notepad (made from the words shown when there is none). */
+/* The menu's "Edit lyrics" (RV-369, R404.2): the .lrc beside the song in the subtitle editor, made from the words shown
+   when there is none (words without times spread over the song, to be timed there with Ctrl+N). */
 void lyricsnet_edit(app_state_t *app) {
     char lrc[SONG_PATH + 8];
     if (!g_song[0] || !lrc_path(g_song, lrc, sizeof lrc)) { osd_say(app, TU8("no song is playing")); return; }
@@ -390,29 +365,20 @@ void lyricsnet_edit(app_state_t *app) {
                               PROVEN_ARG(rubraview_bytes_view(app->music_tags.artist.ptr, (int)app->music_tags.artist.size)),
                               PROVEN_ARG(rubraview_bytes_view(app->music_tags.title.ptr, (int)app->music_tags.title.size)));
         size_t at = n > 0 ? (size_t)n : 0;
+        double length = app->media_info.duration_seconds > 0.0 ? app->media_info.duration_seconds : (double)app->music_lyrics.count * 4.0;
         for (size_t i = 0; i < app->music_lyrics.count; ++i) {
             const rubraview_lyric_line_t *l = &app->music_lyrics.lines[i];
-            int k = l->time_seconds >= 0.0 && !app->music_lyrics.untimed
-                ? rubraview_fmt(text + at, cap - at, "[{:02}:{:05.2}]{}\r\n", PROVEN_ARG((int64_t)(l->time_seconds / 60.0)),
-                                PROVEN_ARG(l->time_seconds - 60.0 * (double)(int64_t)(l->time_seconds / 60.0)), PROVEN_ARG(l->text))
-                : rubraview_fmt(text + at, cap - at, "{}\r\n", PROVEN_ARG(l->text));
+            double t = l->time_seconds >= 0.0 && !app->music_lyrics.untimed ? l->time_seconds
+                     : length * (double)i / (double)app->music_lyrics.count;   /* R404.2: every line a time, to correct */
+            int k = rubraview_fmt(text + at, cap - at, "[{:02}:{:05.2}]{}\r\n", PROVEN_ARG((int64_t)(t / 60.0)),
+                                  PROVEN_ARG(t - 60.0 * (double)(int64_t)(t / 60.0)), PROVEN_ARG(l->text));
             if (k > 0) at += (size_t)k;
         }
         bool made = rubraview_pal_fs_write_file_atomic(view_of(lrc), (proven_u8str_view_t){ (const proven_byte_t *)text, at });
         rubraview_free(text);
         if (!made) { osd_say(app, TU8("this folder cannot be written: the lyrics cannot be kept beside the song")); return; }
     }
-    char command[SONG_PATH + 40];
-    int n = rubraview_fmt(command, sizeof command, "notepad.exe \"{}\"", PROVEN_ARG(lrc));
-    for (int i = 0; i < n; ++i) if (command[i] == '/') command[i] = '\\';
-    if (n <= 0 || !rubraview_pal_process_start((proven_u8str_view_t){ (const proven_byte_t *)command, (size_t)n })) {
-        osd_say(app, TU8("Notepad would not start"));
-        return;
-    }
-    copy_text(g_watch, sizeof g_watch, view_of(lrc));
-    if (rubraview_pal_fs_stat(app->arena, view_of(lrc), &st)) { g_watch_mtime = st.mtime; g_watch_size = st.size_bytes; }
-    g_watch_next = rubraview_pal_time_now_seconds() + 1.0;
-    osd_say(app, TU8("the lyrics are open in Notepad: what is saved there shows here"));
+    subs_show_lyrics(app, view_of(lrc));
 }
 
 /* The menu's "Upload lyrics to LRCLIB...": the .lrc beside the song, its names and length; asked twice, as it is

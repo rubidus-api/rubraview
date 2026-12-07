@@ -25,6 +25,8 @@ static const char *const KEYMAP_PARTS[] = {
     "toggle_always_on_top = \"Ctrl+Shift+T\"\n"
     /* RV-234 (owner, 2026-11-07: "타이틀바 우상단의 최대화 또는 창모드에 단축키 지정해 주세요"): beside Alt+Enter's full screen. */
     "toggle_maximize = \"Shift+Enter\"\n"
+    /* RV-367 (R403.6): the window-size card, as the right click on the title bar's Maximise does */
+    "window_sizes = \"Ctrl+Shift+Enter\"\n"
     /* Owner, 2026-09-29: I is the file's information; the status line moves to Shift+I. */
     "toggle_osd = \"Shift+I\"\n"
     /* Owner, 2026-10-16: the viewer once more, in a window of its own. */
@@ -82,6 +84,8 @@ static const char *const KEYMAP_PARTS[] = {
     "delete_file = \"Delete\"\n"
     "purge_file = \"Shift+Delete\"\n"
     "undo = \"Z, Ctrl+Z\"\n"   /* RFC-0010 (D-367) */
+    "redo = \"Ctrl+Y, Ctrl+Shift+Z\"\n"   /* RV-376 (R411.2) */
+    "undo_list = \"Ctrl+H\"\n"   /* RV-376 (R411.9): the history's panel */
     "rename_file = \"Ctrl+M, F2\"\n"   /* RV-211: was F2; RV-293 (owner, 2026-11-15): F2 again, renaming where the name is */
     /* Owner, 2026-10-09: an Explorer window with the file on screen picked
        out — the archive itself for a page inside one. */
@@ -234,15 +238,16 @@ static const char *const KEYMAP_PARTS[] = {
     "media_repeat_cycle = \"Ctrl+R\"\n"
     "\n"
 
-    "[video]\n"
     /* §3.16.1 / R135: an external subtitle that runs early or late is
-       nudged half a second at a time. */
+       nudged half a second at a time; RV-369 (R404.5): a song's words too, so these are the playing keys, not only
+       a film's. */
     "subtitle_earlier = \"U\"\n"   /* RFC-0010: Z / X / C are the file's */
     "subtitle_later = \"Shift+U\"\n"
     /* A tenth of a second at a time, and back to the file's own times (owner, 2026-10-16). */
     "subtitle_earlier_fine = \"Ctrl+U\"\n"
     "subtitle_later_fine = \"Ctrl+Shift+U\"\n"
     "subtitle_sync_reset = \"Alt+U\"\n"
+    "[video]\n"
     /* §3.16.2 / R135: the next sound track, and the next subtitle. */
     "next_audio_track = \"R\"\n"
     "next_subtitle_track = \"B\"\n"

@@ -27,12 +27,18 @@ typedef enum rubraview_jobwire_type {
     RUBRAVIEW_JOBWIRE_SHOW_CLASHES = 3,
     RUBRAVIEW_JOBWIRE_ROWS = 4,       /* an extraction's or an archive's clashes: a u32 count, then rows */
     RUBRAVIEW_JOBWIRE_ARCHIVE = 5,    /* RV-292: an extraction or a compression: rubraview_jobwire_archive_t */
+    RUBRAVIEW_JOBWIRE_UNDO = 6,       /* RV-378: an entry of the undo history undone (redone) here: rubraview_jobwire_undo_t,
+                                         then its steps in STEPS messages */
+    RUBRAVIEW_JOBWIRE_STEPS = 7,      /* RV-378, either way: a u32 count, then steps (rubraview_jobwire_put_steps) */
     /* the job to the viewer */
     RUBRAVIEW_JOBWIRE_PROGRESS = 16,
     RUBRAVIEW_JOBWIRE_ITEMS = 17,     /* a u32 count, then items */
     RUBRAVIEW_JOBWIRE_END = 18,
     RUBRAVIEW_JOBWIRE_ANSWER = 19,    /* the answer to a row of ROWS */
     RUBRAVIEW_JOBWIRE_ARCHIVE_DONE = 20,   /* RV-292: how an extraction or a compression went: rubraview_jobwire_archive_done_t */
+    RUBRAVIEW_JOBWIRE_MADE = 22,           /* RV-378: what an archive job did on disk, before its ARCHIVE_DONE: a u32 count, then a
+                                              u8 kind (rubraview_extract_row_kind_t) and a path each; many messages, in order */
+    RUBRAVIEW_JOBWIRE_UNDO_DONE = 23,      /* RV-378: after the entry's STEPS back: rubraview_jobwire_undo_done_t */
     RUBRAVIEW_JOBWIRE_PACK_CHOICES = 21,   /* RV-294: the Compress window's choices, for the viewer's settings: u8 7z, i32 level,
                                               i32 codec, u8 file by file, u64 split bytes, u8 hidden names */
 } rubraview_jobwire_type_t;
@@ -210,6 +216,49 @@ typedef struct rubraview_jobwire_archive_done {
 
 void rubraview_jobwire_begin_archive_done(rubraview_jobwire_out_t *out, const rubraview_jobwire_archive_done_t *d);
 void rubraview_jobwire_get_archive_done(rubraview_jobwire_msg_t *msg, rubraview_jobwire_archive_done_t *d);
+
+/* ---- RV-378 (R411.12): an archive job's rows for the undo history ---- */
+
+#define RUBRAVIEW_JOBWIRE_MADE_ROWS 2000u   /* rows a MADE message at most */
+
+/** MADE messages for `n` rows (`kinds[i]`, `paths[i]`), RUBRAVIEW_JOBWIRE_MADE_ROWS a message; false when one failed. */
+bool rubraview_jobwire_put_made(rubraview_jobwire_out_t *out, const uint8_t *kinds, const char *const *paths, size_t n);
+/** MADE's count; then `count` rubraview_jobwire_get_made_row. */
+uint32_t rubraview_jobwire_get_made_count(rubraview_jobwire_msg_t *msg);
+void rubraview_jobwire_get_made_row(rubraview_jobwire_msg_t *msg, uint8_t *kind, proven_u8str_view_t *path);
+
+/* ---- RV-378 (R411.13): an undo history's entry undone (redone) by a job ---- */
+
+#include "rubraview/fhistory.h"
+
+#define RUBRAVIEW_JOBWIRE_STEPS_MOST 2000u              /* steps a STEPS message at most */
+#define RUBRAVIEW_JOBWIRE_STEPS_BYTES (16u << 20)       /* and a message closed past this many bytes */
+
+typedef struct rubraview_jobwire_undo {
+    bool     redo;
+    uint32_t serial;   /* the entry's, to find it again */
+    uint32_t count;    /* its steps, in the STEPS that follow */
+} rubraview_jobwire_undo_t;
+
+void rubraview_jobwire_put_undo(rubraview_jobwire_out_t *out, const rubraview_jobwire_undo_t *u);
+void rubraview_jobwire_get_undo(rubraview_jobwire_msg_t *msg, rubraview_jobwire_undo_t *u);
+
+/** STEPS messages for `n` steps (each with its state, why, paths, bin and identity); false when one failed. */
+bool rubraview_jobwire_put_steps(rubraview_jobwire_out_t *out, const rubraview_fhist_step_t *steps, size_t n);
+/** A STEPS message's steps added to `e` (their strings copied), never past `most` steps in all; false when the
+    message is not one (a count past the most, an op, a state or a why out of range, fields past its end) or memory ran out. */
+bool rubraview_jobwire_get_steps(rubraview_jobwire_msg_t *msg, rubraview_fhist_entry_t *e, size_t most);
+
+typedef struct rubraview_jobwire_undo_done {
+    uint8_t  result;     /* rubraview_fhist_result_t */
+    uint8_t  state;      /* the entry's (rubraview_fhist_state_t) */
+    uint64_t done, failed, renamed;
+    uint8_t  why;        /* the first failure's */
+    uint64_t why_step;   /* its step, UINT64_MAX none */
+} rubraview_jobwire_undo_done_t;
+
+void rubraview_jobwire_put_undo_done(rubraview_jobwire_out_t *out, const rubraview_jobwire_undo_done_t *d);
+void rubraview_jobwire_get_undo_done(rubraview_jobwire_msg_t *msg, rubraview_jobwire_undo_done_t *d);
 
 #ifdef __cplusplus
 }

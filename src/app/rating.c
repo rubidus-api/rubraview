@@ -380,7 +380,7 @@ static void follow_one(app_state_t *app, const char *from, const char *to, rubra
     }
     if (!ok) { app_log(app, "file", TU8("a picture's .xmp file could not go with it: it is where it was")); return; }
     a.source_path = app_keep(app, cstr(from));
-    if (batch) rubraview_undo_push(&app->undo, a);
+    if (batch) app_undo_push(app, a);
 }
 
 static void follow(app_state_t *app, proven_u8str_view_t from, proven_u8str_view_t to, rubraview_xmpside_deed_t deed, bool for_good, uint32_t batch) {

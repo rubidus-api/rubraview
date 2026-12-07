@@ -5,6 +5,7 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shlwapi.h>
+#include <sddl.h>
 #include <wchar.h>
 #include <knownfolders.h>
 #include <stdio.h>
@@ -814,6 +815,9 @@ static HWND shell_owner(void) {
     return pop && IsWindowVisible(pop) ? pop : h;
 }
 
+/* RV-376 */
+static WCHAR g_last_as[RV_WPATH];   /* the path the shell was last given to recycle */
+static uint64_t g_last_since;       /* and when (FILETIME units) */
 static bool g_last_for_good;   /* the last recycle was a delete for good the user said yes to (no bin there) */
 
 bool rubraview_pal_fs_recycle_was_delete(void) { return g_last_for_good; }
@@ -841,6 +845,8 @@ static bool shell_recycle_asking(const WCHAR *plain, bool ask) {
     proven_sys_mem_copy(list, plain, n * sizeof(WCHAR));
     list[n] = L'\0';
     list[n + 1] = L'\0';   /* SHFileOperation's list ends in two NULs */
+    proven_sys_mem_copy(g_last_as, list, (n + 1) * sizeof(WCHAR));   /* RV-376: where the bin will say it came from */
+    g_last_since = rubraview_pal_fs_bin_now();
     SHFILEOPSTRUCTW op = {0};
     op.hwnd = shell_owner();   /* RV-329: Windows' question in front of the viewer, not behind it */
     op.wFunc = FO_DELETE;
@@ -932,17 +938,299 @@ bool rubraview_pal_fs_delete(proven_u8str_view_t path) {
     return DeleteFileW(wide) != 0;
 }
 
-bool rubraview_pal_fs_restore_last_recycled(proven_u8str_view_t original_path) {
-    /* Windows can undo a recycle only through the shell's own undo
-       stack, which belongs to Explorer rather than to this process.
-       IFileOperation::Undo does not exist; the documented route is
-       IFileOperation with an undo-aware sink, and it is not reachable
-       from a process that has already returned to its message loop.
-       Saying so is better than pretending: §3.18.1's Ctrl+Z is reported
-       as unavailable for recycled files and the reader is pointed at the
-       recycle bin. */
-    (void)original_path;
-    return false;
+/* ---- RV-376 (R411.7, T643): the Recycle Bin through its own files ---- */
+
+
+uint64_t rubraview_pal_fs_bin_now(void) {
+    FILETIME ft;
+    GetSystemTimeAsFileTime(&ft);
+    return ((uint64_t)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
+}
+
+static bool user_sid(WCHAR *out, size_t cap) {
+    static WCHAR kept[128];
+    if (!kept[0]) {
+        HANDLE tok;
+        if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok)) return false;
+        BYTE buf[256];
+        DWORD n = 0;
+        BOOL ok = GetTokenInformation(tok, TokenUser, buf, sizeof buf, &n);
+        CloseHandle(tok);
+        LPWSTR s = NULL;
+        if (!ok || !ConvertSidToStringSidW(((TOKEN_USER *)(void *)buf)->User.Sid, &s)) return false;
+        size_t k = rubraview_wlen(s);
+        if (k + 1 > sizeof kept / sizeof kept[0]) { LocalFree(s); return false; }
+        proven_sys_mem_copy(kept, s, (k + 1) * sizeof(WCHAR));
+        LocalFree(s);
+    }
+    size_t k = rubraview_wlen(kept);
+    if (k + 1 > cap) return false;
+    proven_sys_mem_copy(out, kept, (k + 1) * sizeof(WCHAR));
+    return true;
+}
+
+/* A path without Windows' literal "\\?\" in front. */
+static const WCHAR *wide_bare(const WCHAR *w) {
+    return (w[0] == L'\\' && w[1] == L'\\' && w[2] == L'?' && w[3] == L'\\') ? w + 4 : w;
+}
+
+/* The newest $I in the bin of `orig`'s drive naming `orig`, written at or after `since` (2 s of slack): its $R as UTF-8. */
+/* `p` (a record's original path) is `orig`; or, with `tail` (a job's replaced file), it is in `orig`'s folder and named
+   ".rubraview-tmp-<digits>-" `tail` (core fileop's staging name of that file, ".old" after it). */
+static bool bin_path_is(const WCHAR *p, const WCHAR *orig, const WCHAR *tail) {
+    if (!tail) return rubraview_wcmp_ci(p, orig) == 0;
+    size_t dn = rubraview_wlen(orig);
+    while (dn > 0 && orig[dn - 1] != L'\\') dn--;
+    if (dn == 0 || rubraview_wcmp_n(p, orig, dn, true) != 0) return false;
+    const WCHAR *leaf = p + dn, *pre = L".rubraview-tmp-";
+    size_t pn = rubraview_wlen(pre);
+    if (rubraview_wcmp_n(leaf, pre, pn, true) != 0) return false;
+    leaf += pn;
+    if (*leaf < L'0' || *leaf > L'9') return false;
+    while (*leaf >= L'0' && *leaf <= L'9') leaf++;
+    if (*leaf++ != L'-') return false;
+    return rubraview_wcmp_ci(leaf, tail) == 0;
+}
+
+static bool bin_find_wide_as(const WCHAR *orig_in, const WCHAR *tail, uint64_t since, char *bin, size_t cap);
+
+static bool bin_find_wide(const WCHAR *orig_in, uint64_t since, char *bin, size_t cap) { return bin_find_wide_as(orig_in, NULL, since, bin, cap); }
+
+/* A drive's bin records, read once: the original path, when, and the record's id ($I<id>). */
+typedef struct { WCHAR *path; uint64_t when; WCHAR id[64]; } bin_rec_t;
+typedef struct { WCHAR dir[MAX_PATH]; uint64_t slack; bin_rec_t *r; size_t n, cap; } bin_recs_t;
+
+static void bin_recs_free(bin_recs_t *b) {
+    for (size_t i = 0; i < b->n; ++i) rubraview_free(b->r[i].path);
+    rubraview_free(b->r);
+    b->r = NULL;
+    b->n = b->cap = 0;
+    b->dir[0] = 0;
+}
+
+/* Every record in `dir` made at or after `slack` (by its file's creation and last write), parsed. */
+static void bin_recs_load(bin_recs_t *b, const WCHAR *dir, uint64_t slack) {
+    bin_recs_free(b);
+    size_t dl = rubraview_wlen(dir);
+    if (dl + 1 > MAX_PATH) return;
+    proven_sys_mem_copy(b->dir, dir, (dl + 1) * sizeof(WCHAR));
+    b->slack = slack;
+    WCHAR pat[MAX_PATH];
+    if (rubraview_wfmt(pat, MAX_PATH, "{}\\$I*", PROVEN_ARG(rubraview_wide_view(dir))) < 0) return;
+    WIN32_FIND_DATAW fd;
+    HANDLE f = FindFirstFileW(pat, &fd);
+    if (f == INVALID_HANDLE_VALUE) return;
+    static BYTE buf[28 + 2 * (RV_WPATH + 1)];
+    do {
+        uint64_t made = ((uint64_t)fd.ftCreationTime.dwHighDateTime << 32) | fd.ftCreationTime.dwLowDateTime;
+        uint64_t wrote = ((uint64_t)fd.ftLastWriteTime.dwHighDateTime << 32) | fd.ftLastWriteTime.dwLowDateTime;
+        if (slack && (made > wrote ? made : wrote) < slack) continue;
+        if (rubraview_wlen(fd.cFileName) - 2 >= 64) continue;
+        WCHAR ip[MAX_PATH];
+        if (rubraview_wfmt(ip, MAX_PATH, "{}\\{}", PROVEN_ARG(rubraview_wide_view(dir)), PROVEN_ARG(rubraview_wide_view(fd.cFileName))) < 0) continue;
+        HANDLE h = CreateFileW(ip, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        DWORD r = 0;
+        BOOL ok = ReadFile(h, buf, sizeof buf - 2, &r, NULL);
+        CloseHandle(h);
+        if (!ok || r < 28) continue;
+        buf[r] = 0;
+        buf[r + 1] = 0;
+        uint64_t ver, when;
+        proven_sys_mem_copy(&ver, buf, 8);
+        proven_sys_mem_copy(&when, buf + 16, 8);
+        const WCHAR *p = ver == 2 ? (const WCHAR *)(void *)(buf + 28) : ver == 1 ? (const WCHAR *)(void *)(buf + 24) : NULL;
+        if (!p || when < slack) continue;
+        if (b->n == b->cap) {
+            size_t more = b->cap ? b->cap * 2 : 64;
+            bin_rec_t *grown = (bin_rec_t *)rubraview_realloc((proven_mem_mut_t){ .ptr = (proven_byte_t *)b->r, .size = more * sizeof *grown });
+            if (!grown) break;
+            b->r = grown;
+            b->cap = more;
+        }
+        size_t pl = rubraview_wlen(p);
+        WCHAR *copy = (WCHAR *)rubraview_alloc((pl + 1) * sizeof(WCHAR));
+        if (!copy) break;
+        proven_sys_mem_copy(copy, p, (pl + 1) * sizeof(WCHAR));
+        bin_rec_t *rec = &b->r[b->n++];
+        rec->path = copy;
+        rec->when = when;
+        proven_sys_mem_copy(rec->id, fd.cFileName + 2, (rubraview_wlen(fd.cFileName) - 1) * sizeof(WCHAR));
+    } while (FindNextFileW(f, &fd));
+    FindClose(f);
+}
+
+/* RV-379: while a batch is on (a job's results taken in), a drive's records are read once and looked up in memory:
+   a lookup a file read every record since the job began (thousands of overwrites: N x N reads on the viewer's thread). */
+static bool g_bin_batch;
+static bin_recs_t g_bin_cache;
+
+void rubraview_pal_fs_bin_batch(bool on) {
+    g_bin_batch = on;
+    if (!on) bin_recs_free(&g_bin_cache);
+}
+
+static bool bin_find_wide_as(const WCHAR *orig_in, const WCHAR *tail, uint64_t since, char *bin, size_t cap) {
+    /* the bin keeps the full path with backslashes: ours may have '/' or "." parts */
+    static WCHAR full[RV_WPATH];
+    DWORD fn = GetFullPathNameW(wide_bare(orig_in), RV_WPATH, full, NULL);
+    const WCHAR *orig = fn > 0 && fn < RV_WPATH ? full : wide_bare(orig_in);
+    if (!orig[0] || orig[1] != L':') return false;
+    WCHAR sid[128], dir[MAX_PATH];
+    if (!user_sid(sid, 128)) return false;
+    if (rubraview_wfmt(dir, MAX_PATH, "{}:\\$Recycle.Bin\\{}", PROVEN_ARG((char)orig[0]), PROVEN_ARG(rubraview_wide_view(sid))) < 0) return false;
+    uint64_t slack = since > 20000000ull ? since - 20000000ull : 0;
+    bin_recs_t own = { 0 };
+    bin_recs_t *recs = &own;
+    if (g_bin_batch) {
+        if (rubraview_wcmp_ci(g_bin_cache.dir, dir) != 0 || g_bin_cache.slack > slack) bin_recs_load(&g_bin_cache, dir, slack);
+        recs = &g_bin_cache;
+    } else {
+        bin_recs_load(&own, dir, slack);
+    }
+    uint64_t best = 0;
+    WCHAR found[MAX_PATH] = L"";
+    for (size_t i = 0; i < recs->n; ++i) {
+        const bin_rec_t *rec = &recs->r[i];
+        if (rec->when < slack || rec->when < best || !bin_path_is(rec->path, orig, tail)) continue;
+        WCHAR candidate[MAX_PATH];
+        if (rubraview_wfmt(candidate, MAX_PATH, "{}\\$R{}", PROVEN_ARG(rubraview_wide_view(dir)), PROVEN_ARG(rubraview_wide_view(rec->id))) < 0) continue;
+        if (GetFileAttributesW(candidate) == INVALID_FILE_ATTRIBUTES) continue;   /* restored or emptied since */
+        best = rec->when;
+        proven_sys_mem_copy(found, candidate, (rubraview_wlen(candidate) + 1) * sizeof(WCHAR));
+    }
+    bin_recs_free(&own);
+    if (!found[0]) return false;
+    int n = WideCharToMultiByte(CP_UTF8, 0, found, -1, bin, (int)cap, NULL, NULL);
+    return n > 1;
+}
+
+/* RV-379: one shell call for many: its list of NUL-ended paths ending in two NULs. Measured on the VM: one call a file
+   took 56 ms each (2003 files, 113 s); the shell's own batching is what Explorer uses for a delete of many. */
+bool rubraview_pal_fs_has_bin(proven_u8str_view_t path) { return path_has_bin(path); }
+
+size_t rubraview_pal_fs_recycle_many(const char *const *paths, size_t n, bool *done) {
+    enum { BATCH_UNITS = 1 << 18 };   /* 512 KB of UTF-16 a call */
+    WCHAR *list = (WCHAR *)rubraview_alloc(BATCH_UNITS * sizeof(WCHAR));
+    size_t went = 0;
+    for (size_t i = 0; i < n; ++i) done[i] = false;
+    size_t i = 0;
+    while (i < n) {
+        size_t at = 0, first = i;
+        while (list && i < n) {
+            proven_u8str_view_t v = proven_u8str_view_from_cstr(paths[i]);
+            WCHAR w[MAX_PATH + 2];
+            bool plain = path_has_bin(v) && !rubraview_path_win_wants_literal(v) && to_wide_double_null(v, w, MAX_PATH);
+            if (!plain) break;   /* sent alone, below */
+            size_t k = rubraview_wlen(w);
+            if (at + k + 2 > BATCH_UNITS) break;
+            proven_sys_mem_copy(list + at, w, (k + 1) * sizeof(WCHAR));
+            at += k + 1;
+            i++;
+        }
+        if (at > 0) {
+            list[at] = L'\0';
+            SHFILEOPSTRUCTW op = { 0 };
+            op.hwnd = shell_owner();
+            op.wFunc = FO_DELETE;
+            op.pFrom = list;
+            op.fFlags = FOF_ALLOWUNDO | FOF_NOERRORUI | FOF_SILENT | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING;   /* one too big for the bin: Windows asks, as the single call does */
+            (void)SHFileOperationW(&op);
+            /* what went is what is no longer there; the shell stops a batch at the first it cannot take (VM: one file
+               held open left 555 of 2003): that one is tried alone, the rest after it batched again */
+            size_t stuck = SIZE_MAX;
+            for (size_t k = first; k < i; ++k) {
+                if (!rubraview_pal_fs_exists(proven_u8str_view_from_cstr(paths[k]))) { done[k] = true; went++; }
+                else if (stuck == SIZE_MAX) stuck = k;
+            }
+            if (stuck != SIZE_MAX) {
+                proven_u8str_view_t v = proven_u8str_view_from_cstr(paths[stuck]);
+                if (rubraview_pal_fs_recycle(v) && !rubraview_pal_fs_recycle_was_delete()) { done[stuck] = true; went++; }
+                i = stuck + 1;   /* the ones after it, batched again */
+            }
+            continue;
+        }
+        /* one the batch cannot take: by itself, never deleted for good */
+        proven_u8str_view_t v = proven_u8str_view_from_cstr(paths[i]);
+        if (path_has_bin(v) && rubraview_pal_fs_recycle(v) && !rubraview_pal_fs_recycle_was_delete()) { done[i] = true; went++; }
+        i++;
+    }
+    rubraview_free(list);
+    return went;
+}
+
+bool rubraview_pal_fs_recycled_where(char *bin, size_t cap) {
+    if (!bin || cap == 0 || g_last_for_good || !g_last_as[0]) return false;
+    bin[0] = '\0';
+    return bin_find_wide(g_last_as, g_last_since, bin, cap);
+}
+
+bool rubraview_pal_fs_bin_find(proven_u8str_view_t original, uint64_t since, char *bin, size_t cap) {
+    WCHAR w[RV_WPATH];
+    if (!bin || cap == 0 || !path_to_wide(original, w, RV_WPATH)) return false;
+    bin[0] = '\0';
+    return bin_find_wide(w, since, bin, cap);
+}
+
+bool rubraview_pal_fs_bin_find_replaced(proven_u8str_view_t target, uint64_t since, char *bin, size_t cap) {
+    WCHAR w[RV_WPATH], tail[160];
+    if (!bin || cap == 0 || !path_to_wide(target, w, RV_WPATH)) return false;
+    bin[0] = '\0';
+    /* the name's first 40 bytes, as staging_name (core fileop.c) cuts it, then ".old" (w_replace) */
+    proven_u8str_view_t base = rubraview_path_basename(target);
+    char cut[48];
+    size_t n = base.size < 40 ? base.size : 40;
+    proven_sys_mem_copy(cut, base.ptr, n);
+    proven_sys_mem_copy(cut + n, ".old", 5);
+    if (MultiByteToWideChar(CP_UTF8, 0, cut, -1, tail, 160) <= 0) return false;
+    return bin_find_wide_as(w, tail, since, bin, cap);
+}
+
+bool rubraview_pal_fs_bin_restore(proven_u8str_view_t bin, proven_u8str_view_t to) {
+    WCHAR wr[RV_WPATH], wt[RV_WPATH];
+    if (!path_to_wide(bin, wr, RV_WPATH) || !path_to_wide(to, wt, RV_WPATH)) return false;
+    WCHAR *leaf = wr + rubraview_wlen(wr);
+    while (leaf > wr && leaf[-1] != L'\\') leaf--;
+    if (leaf[0] != L'$' || leaf[1] != L'R') return false;   /* only a bin's own file */
+    if (!MoveFileExW(wr, wt, MOVEFILE_COPY_ALLOWED)) {
+        /* the folder it was in may be gone (moved file by file, RV-329): made again */
+        WCHAR parent[RV_WPATH];
+        proven_sys_mem_copy(parent, wt, (rubraview_wlen(wt) + 1) * sizeof(WCHAR));
+        WCHAR *cut = parent + rubraview_wlen(parent);
+        while (cut > parent && cut[-1] != L'\\') cut--;
+        if (cut <= parent + 1) return false;
+        cut[-1] = 0;
+        if (GetFileAttributesW(parent) != INVALID_FILE_ATTRIBUTES) return false;
+        (void)SHCreateDirectoryExW(NULL, wide_bare(parent), NULL);
+        if (!MoveFileExW(wr, wt, MOVEFILE_COPY_ALLOWED)) return false;
+    }
+    leaf[1] = L'I';
+    (void)DeleteFileW(wr);   /* the record: without it the bin no longer lists the file */
+    return true;
+}
+
+bool rubraview_pal_fs_identity(proven_u8str_view_t path, rubraview_fhist_id_t *out) {
+    WCHAR w[RV_WPATH];
+    if (!out || !path_to_wide(path, w, RV_WPATH)) return false;
+    HANDLE h = CreateFileW(w, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                           FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    BY_HANDLE_FILE_INFORMATION fi;
+    BOOL ok = GetFileInformationByHandle(h, &fi);
+    WCHAR fs_name[32] = L"";
+    bool stable = ok && GetVolumeInformationByHandleW(h, NULL, 0, NULL, NULL, NULL, fs_name, 32) &&
+                  (rubraview_wcmp_ci(fs_name, L"NTFS") == 0 || rubraview_wcmp_ci(fs_name, L"ReFS") == 0);
+    CloseHandle(h);
+    if (!ok) return false;
+    *out = (rubraview_fhist_id_t){
+        .volume = fi.dwVolumeSerialNumber,
+        .file = stable ? (((uint64_t)fi.nFileIndexHigh << 32) | fi.nFileIndexLow) : 0,
+        .size = ((uint64_t)fi.nFileSizeHigh << 32) | fi.nFileSizeLow,
+        .mtime = ((uint64_t)fi.ftLastWriteTime.dwHighDateTime << 32) | fi.ftLastWriteTime.dwLowDateTime,
+        .folder = (fi.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0,
+        .known = true,
+    };
+    return true;
 }
 
 bool rubraview_pal_fs_move(proven_u8str_view_t from, proven_u8str_view_t to) {

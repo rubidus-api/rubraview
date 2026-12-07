@@ -163,7 +163,7 @@ void editbox_draw(rubraview_renderer_t *r, const rubraview_editctl_t *ec, editbo
         (void)rubraview_pal_render_measure_text(r, (proven_u8str_view_t){ .ptr = all.ptr, .size = map[a] }, v->size, &xa);
         (void)rubraview_pal_render_measure_text(r, (proven_u8str_view_t){ .ptr = all.ptr, .size = map[b] }, v->size, &xb);
         double left = fmax(v->box.x + 1.0, v->x0 + xa), right = fmin(v->box.x + v->box.width - 1.0, v->x0 + xb);
-        if (right > left) rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ left, v->box.y + v->box.height * 0.18, right - left, v->box.height * 0.64 }, 0xA05B9BD5u, 2.0);
+        if (right > left) rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ left, v->box.y + v->box.height * 0.18, right - left, v->box.height * 0.64 }, THEMED(SELECTION, 0xA05B9BD5u), 2.0);
     }
     /* the text from where the scroll puts it: what lies left of the box is not drawn */
     size_t from = 0;

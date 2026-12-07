@@ -14,7 +14,7 @@
    it. Under the list the weight, italic, a large preview, Default, OK and
    Cancel. What it keeps is "Family[, Weight][, Italic]" (fontspec.h). */
 
-#define FONTPICK_BACKGROUND 0xFF181818u
+#define FONTPICK_BACKGROUND THEMED(SURFACE_SUNKEN, 0xFF181818u)
 #define FONTPICK_NEW_FACES  6     /* rows drawn in their own face a frame */
 
 static proven_u8str_view_t fontpick_sample(void) {
@@ -274,7 +274,7 @@ static void fontpick_keep(app_state_t *app, bool program_face) {
 /* The bottom's places: the weight (its left half lighter, right half heavier), italic, Default, OK, Cancel. */
 static void fontpick_link(rubraview_renderer_t *r, rubraview_pal_rect_t box, proven_u8str_view_t text, double size, bool lit) {
     if (box.width <= 0.0 || box.height <= 0.0) return;
-    if (lit) rubraview_pal_render_fill_rect(r, box, 0xFF2A2F38u, 3.0);
+    if (lit) rubraview_pal_render_fill_rect(r, box, THEMED(SURFACE_RAISED, 0xFF2A2F38u), 3.0);
     rubraview_pal_render_stroke_rect(r, box, COLOR_BOX_BORDER, 1.0, 3.0);
     char cut[96];
     proven_u8str_view_t shown = box.width > 8.0 ? fit_text_measured(r, cut, sizeof(cut), text, box.width - 8.0, size) : PROVEN_LIT("");
@@ -301,8 +301,8 @@ void draw_fontpick_window(app_state_t *app) {
     /* The words that find a family, typed anywhere in the window. */
     rubraview_pal_rect_t find = { 12.0 * d, 8.0 * d - g.sy, g.cw - 24.0 * d, 30.0 * d };
     if (find.width > 8.0 * d) {
-        rubraview_pal_render_fill_rect(r, find, 0xFF101010u, 3.0);
-        rubraview_pal_render_stroke_rect(r, find, 0xFF5B9BD5u, 1.0, 3.0);
+        rubraview_pal_render_fill_rect(r, find, THEMED(SURFACE_SUNKEN, 0xFF101010u), 3.0);
+        rubraview_pal_render_stroke_rect(r, find, THEMED(SELECTION, 0xFF5B9BD5u), 1.0, 3.0);
         char line[256], fit[256];
         int n = app->fontpick_find_len
             ? rubraview_fmt(line, sizeof(line), "{}|   {} / {}", PROVEN_ARG(rubraview_bytes_view(app->fontpick_find, (int)app->fontpick_find_len)), PROVEN_ARG((size_t)app->fontpick_list_count), PROVEN_ARG((size_t)app->fontpick_all_count))
@@ -310,7 +310,7 @@ void draw_fontpick_window(app_state_t *app) {
         rubraview_pal_rect_t inner = { find.x + 8.0 * d, find.y, find.width - 16.0 * d, find.height };
         if (n > 0 && inner.width > 4.0)
             rubraview_pal_render_draw_text(r, fit_text_measured(r, fit, sizeof(fit), (proven_u8str_view_t){ (const proven_byte_t *)line, (size_t)n < sizeof(line) ? (size_t)n : sizeof(line) - 1 }, inner.width, font),
-                                           inner, font, app->fontpick_find_len ? COLOR_TEXT : 0xFF909090u, RUBRAVIEW_TEXT_LEFT);
+                                           inner, font, app->fontpick_find_len ? COLOR_TEXT : THEMED(TEXT_DIM, 0xFF909090u), RUBRAVIEW_TEXT_LEFT);
     }
 
     /* The families: the name, then the sample — in its own face once drawn so. */
@@ -328,7 +328,7 @@ void draw_fontpick_window(app_state_t *app) {
         const rubraview_font_family_t *f = &app->fontpick_all[fi];
         rubraview_pal_rect_t row = { 4.0 * d, g.list_y + rh * (double)k, list_w, rh };
         if (row.y + rh <= g.list_y || row.y >= bottom_top) continue;
-        if ((int32_t)at == app->fontpick_sel) rubraview_pal_render_fill_rect(r, row, 0xFF2B4A6Fu, 2.0);
+        if ((int32_t)at == app->fontpick_sel) rubraview_pal_render_fill_rect(r, row, THEMED(ACCENT, 0xFF2B4A6Fu), 2.0);
         else if ((int32_t)at == app->fontpick_hover) rubraview_pal_render_fill_rect(r, row, COLOR_TILE_FILL, 2.0);
         char fit[300];
         if (name_w > 20.0 * d)
@@ -345,19 +345,19 @@ void draw_fontpick_window(app_state_t *app) {
             rubraview_pal_render_set_text_family(r, PROVEN_LIT(""));
         } else {
             proven_u8str_view_t shown_sample = fit_text_measured(r, fit, sizeof(fit), sample, right.width, font * 1.15);
-            if (shown_sample.size > 0) rubraview_pal_render_draw_text(r, shown_sample, right, font * 1.15, 0xFF606060u, RUBRAVIEW_TEXT_LEFT);
+            if (shown_sample.size > 0) rubraview_pal_render_draw_text(r, shown_sample, right, font * 1.15, THEMED(BORDER, 0xFF606060u), RUBRAVIEW_TEXT_LEFT);
             waiting = true;
         }
     }
     if (app->fontpick_list_count == 0) {
         rubraview_pal_render_draw_text(r, TU8("no font has those letters"), (rubraview_pal_rect_t){ 0.0, g.list_y, g.cw, rh * 2.0 },
-                                       font, 0xFF909090u, RUBRAVIEW_TEXT_CENTER);
+                                       font, THEMED(TEXT_DIM, 0xFF909090u), RUBRAVIEW_TEXT_CENTER);
     }
     draw_scrollbar(app, r, RVSB_FONTPICK, app->fontpick_px, app->fontpick_py);   /* RV-170: where the rows are, and it moves them */
 
     /* The preview, the weight and italic, and the buttons (painted opaque below list). */
     double by = bottom_top;
-    rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ 0.0, by, g.cw, g.bottom_h + (double)h }, 0xFF202020u, 0.0);
+    rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ 0.0, by, g.cw, g.bottom_h + (double)h }, THEMED(SURFACE, 0xFF202020u), 0.0);
     rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ 0.0, by, g.cw, 1.0 }, COLOR_BOX_BORDER, 0.0);
     if (app->fontpick_sel >= 0 && (size_t)app->fontpick_sel < app->fontpick_list_count) {
         const rubraview_font_family_t *f = &app->fontpick_all[app->fontpick_list[app->fontpick_sel]];

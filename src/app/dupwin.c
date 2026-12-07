@@ -17,11 +17,11 @@
 #include <stdlib.h>
 
 #define DW_PATH 4096
-#define DW_BACK 0xFF1B1E23u
-#define DW_TEXT 0xFFE6E6E6u
-#define DW_DIM  0xFF9AA2ACu
-#define DW_LINE 0xFF30353Cu
-#define DW_ON   0xFF3E8BF0u
+#define DW_BACK THEMED(SURFACE, 0xFF1B1E23u)
+#define DW_TEXT THEMED(TEXT, 0xFFE6E6E6u)
+#define DW_DIM  THEMED(TEXT_DIM, 0xFF9AA2ACu)
+#define DW_LINE THEMED(SURFACE_RAISED, 0xFF30353Cu)
+#define DW_ON   THEMED(ACCENT, 0xFF3E8BF0u)
 #define DW_CONFIRM_SECONDS 4.0
 
 enum { DW_SUB = 0, DW_NEWEST, DW_OLDEST, DW_LIST, DW_REMOVE, DW_CLOSE, DW_BTNS };
@@ -410,7 +410,7 @@ static void verified(app_state_t *app, dup_job_t *j) {
             f->gone = true;
             g.went++;
             g.bytes += f->size;
-            rubraview_undo_push(&app->undo, (rubraview_file_action_t){ .op = for_good ? RUBRAVIEW_FILE_OP_PURGE : RUBRAVIEW_FILE_OP_RECYCLE,
+            app_undo_push(app, (rubraview_file_action_t){ .op = for_good ? RUBRAVIEW_FILE_OP_PURGE : RUBRAVIEW_FILE_OP_RECYCLE,
                                 .source_path = app_keep(app, cstr(f->path)), .target_path = app_keep(app, cstr(f->path)), .batch = g.batch });
             sidecar_removed(app, cstr(f->path), false, g.batch);   /* RV-333 */
             if (g.log) {
@@ -533,9 +533,9 @@ static void text(const char *s, double x, double y, double w, double h, double s
 }
 
 static void tick_box(rubraview_pal_rect_t b, bool on, double dpi) {
-    rubraview_pal_render_fill_rect(g.renderer, b, on ? DW_ON : pal_rect_has(b, g.px, g.py) ? 0xFF3A414Bu : 0xFF2A2F36u, 3.0 * dpi);
-    rubraview_pal_render_stroke_rect(g.renderer, b, 0xFF6A7685u, 1.0, 3.0 * dpi);
-    if (on) rubraview_pal_render_draw_text(g.renderer, TU8("\xE2\x9C\x93"), b, 14.0 * dpi, 0xFFFFFFFFu, RUBRAVIEW_TEXT_CENTER);
+    rubraview_pal_render_fill_rect(g.renderer, b, on ? DW_ON : pal_rect_has(b, g.px, g.py) ? THEMED(BORDER, 0xFF3A414Bu) : THEMED(SURFACE_RAISED, 0xFF2A2F36u), 3.0 * dpi);
+    rubraview_pal_render_stroke_rect(g.renderer, b, THEMED(TEXT_DIM, 0xFF6A7685u), 1.0, 3.0 * dpi);
+    if (on) rubraview_pal_render_draw_text(g.renderer, TU8("\xE2\x9C\x93"), b, 14.0 * dpi, THEMED(TEXT_ON_ACCENT, 0xFFFFFFFFu), RUBRAVIEW_TEXT_CENTER);
 }
 
 void draw_dupwin(app_state_t *app) {
@@ -584,23 +584,24 @@ void draw_dupwin(app_state_t *app) {
         g.btn[i] = b;
         bool can = i == DW_CLOSE || (i == DW_REMOVE ? g.state != ST_READY || go > 0 : g.state == ST_READY && (i == DW_SUB || i == DW_LIST || g.shown > 0));
         bool over = can && pal_rect_has(b, g.px, g.py);
-        uint32_t fill = i == DW_REMOVE && can && g.state == ST_READY ? (ask ? 0xFFB03A35u : over ? 0xFF4F9CF7u : DW_ON) : over ? 0x50FFFFFFu : 0xFF2A2F36u;
+        uint32_t fill = i == DW_REMOVE && can && g.state == ST_READY ? (ask ? THEMED(DANGER, 0xFFB03A35u) : over ? THEMED(ACCENT_HOVER, 0xFF4F9CF7u) : DW_ON) : over ? THEMED(HOVER, 0x50FFFFFFu) : THEMED(SURFACE_RAISED, 0xFF2A2F36u);
         rubraview_pal_render_fill_rect(r, b, fill, 4.0 * dpi);
-        rubraview_pal_render_stroke_rect(r, b, 0xFF4A525Cu, 1.0, 4.0 * dpi);
+        rubraview_pal_render_stroke_rect(r, b, THEMED(BORDER, 0xFF4A525Cu), 1.0, 4.0 * dpi);
         rubraview_pal_rect_t tr = b;
         if (i == DW_SUB || i == DW_LIST) {
             tick_box((rubraview_pal_rect_t){ b.x + 10.0 * dpi, b.y + (bh - box) * 0.5, box, box }, i == DW_SUB ? g.sub : g.list, dpi);
             tr.x += 30.0 * dpi;
             tr.width -= 30.0 * dpi;
         }
-        rubraview_pal_render_draw_text(r, cstr(words[i]), tr, 13.0 * dpi, can ? DW_TEXT : 0x60E6E6E6u, RUBRAVIEW_TEXT_CENTER);
+        bool filled = i == DW_REMOVE && can && g.state == ST_READY;   /* RV-368: words on the blue or the red */
+        rubraview_pal_render_draw_text(r, cstr(words[i]), tr, 13.0 * dpi, filled ? THEMED(TEXT_ON_ACCENT, 0xFFE6E6E6u) : can ? DW_TEXT : THEMED(TEXT, 0x60E6E6E6u), RUBRAVIEW_TEXT_CENTER);
     }
     double note_y = foot - 48.0 * dpi;
     text(g.said, pad, note_y, w - 2 * pad, 20.0 * dpi, 13.0 * dpi, DW_TEXT, RUBRAVIEW_TEXT_LEFT);
     line[0] = 0;
     if (g.no_bin) rubraview_fmt(line, sizeof line, "{}", PROVEN_ARG(T("There is no Recycle Bin here: what is removed is gone for good, and Windows asks about each file")));
     else if (g.state == ST_READY && g.skipped) rubraview_fmt(line, sizeof line, T("{} not looked at: links, hidden, only online or not readable"), PROVEN_ARG(g.skipped));
-    text(line, pad, note_y + 22.0 * dpi, w - 2 * pad, 20.0 * dpi, 12.0 * dpi, g.no_bin ? 0xFFE0A050u : DW_DIM, RUBRAVIEW_TEXT_LEFT);
+    text(line, pad, note_y + 22.0 * dpi, w - 2 * pad, 20.0 * dpi, 12.0 * dpi, g.no_bin ? THEMED(WARNING, 0xFFE0A050u) : DW_DIM, RUBRAVIEW_TEXT_LEFT);
 
     /* the files, set by set */
     double top = 64.0 * dpi;
@@ -621,14 +622,14 @@ void draw_dupwin(app_state_t *app) {
         const rubraview_dupe_file_t *f = &g.files[i];
         double y = top + (double)k * row_h;
         bool first = i == 0 || g.files[i - 1].group != f->group;
-        if (f->group % 2 == 0) rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ pad * 0.5, y, right - pad * 0.5, row_h }, 0x10FFFFFFu, 0.0);
-        rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ pad * 0.5, y, right - pad * 0.5, first ? 2.0 * dpi : 1.0 }, first ? 0xFF5A6675u : DW_LINE, 0.0);
+        if (f->group % 2 == 0) rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ pad * 0.5, y, right - pad * 0.5, row_h }, THEMED(HOVER, 0x10FFFFFFu), 0.0);
+        rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ pad * 0.5, y, right - pad * 0.5, first ? 2.0 * dpi : 1.0 }, first ? THEMED(BORDER, 0xFF5A6675u) : DW_LINE, 0.0);
         rubraview_pal_rect_t b = { pad + 4.0 * dpi, y + (row_h - box) * 0.5, box, box };
         if (!f->gone) tick_box(b, f->keep, dpi);
         g.box[g.nbox] = b;
         g.box_row[g.nbox++] = i;
         rubraview_pal_rect_t fr = { pad + 34.0 * dpi, y + (row_h - pic) * 0.5, pic, pic };
-        rubraview_pal_render_fill_rect(r, fr, 0xFF22262Cu, 3.0 * dpi);
+        rubraview_pal_render_fill_rect(r, fr, THEMED(SURFACE_RAISED, 0xFF22262Cu), 3.0 * dpi);
         const dup_thumb_t *p = g.pics ? &g.pics[i] : NULL;
         if (p && p->texture) {
             int32_t tw = 0, th = 0;
@@ -638,7 +639,7 @@ void draw_dupwin(app_state_t *app) {
                 rubraview_mat3x2_translate(fr.x + (pic - tw * sc) * 0.5, fr.y + (pic - th * sc) * 0.5)), RUBRAVIEW_INTERP_LINEAR);
         } else rubraview_pal_render_draw_text(r, p && p->state == 3 ? rubraview_path_ext(cstr(f->path)) : PROVEN_LIT("..."), fr, 11.0 * dpi, DW_DIM, RUBRAVIEW_TEXT_CENTER);
         proven_u8str_view_t rel = rubraview_dupes_relative(cstr(g.root), cstr(f->path));
-        uint32_t ink = f->gone ? 0x60E6E6E6u : f->keep ? DW_TEXT : 0xFFB0A8A8u;
+        uint32_t ink = f->gone ? THEMED(TEXT, 0x60E6E6E6u) : f->keep ? DW_TEXT : THEMED(TEXT_DIM, 0xFFB0A8A8u);
         if (right - tx > 0.0) rubraview_pal_render_draw_text(r, rel, (rubraview_pal_rect_t){ tx, y + 12.0 * dpi, right - tx - 110.0 * dpi, 22.0 * dpi }, 14.0 * dpi, ink, RUBRAVIEW_TEXT_LEFT);
         char when[64] = "", sz[32];
         if (f->mtime > 0) info_local_time(when, sizeof when, f->mtime);
@@ -646,7 +647,7 @@ void draw_dupwin(app_state_t *app) {
         rubraview_fmt(line, sizeof line, T("{}  ·  changed {}"), PROVEN_ARG(sz), PROVEN_ARG(when));
         text(line, tx, y + 38.0 * dpi, right - tx - 110.0 * dpi, 20.0 * dpi, 12.0 * dpi, DW_DIM, RUBRAVIEW_TEXT_LEFT);
         text(f->gone ? T("removed") : f->keep ? T("stays") : T("goes"), right - 104.0 * dpi, y + 26.0 * dpi, 96.0 * dpi, 24.0 * dpi, 13.0 * dpi,
-             f->gone ? 0x60E6E6E6u : f->keep ? 0xFF7FC88Fu : 0xFFE08A80u, RUBRAVIEW_TEXT_RIGHT);
+             f->gone ? THEMED(TEXT, 0x60E6E6E6u) : f->keep ? THEMED(SUCCESS, 0xFF7FC88Fu) : THEMED(DANGER, 0xFFE08A80u), RUBRAVIEW_TEXT_RIGHT);
         if (first) {
             rubraview_fmt(line, sizeof line, T("set {}"), PROVEN_ARG((size_t)f->group));
             text(line, right - 104.0 * dpi, y + 6.0 * dpi, 96.0 * dpi, 18.0 * dpi, 11.0 * dpi, DW_DIM, RUBRAVIEW_TEXT_RIGHT);
@@ -654,14 +655,14 @@ void draw_dupwin(app_state_t *app) {
     }
     if (bar) {
         rubraview_rect_t tr = rubraview_scrollbar_track(&g.sb), th = rubraview_scrollbar_thumb(&g.sb);
-        rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ tr.x, tr.y, tr.width, tr.height }, 0x28FFFFFFu, sbw * 0.5);
+        rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ tr.x, tr.y, tr.width, tr.height }, THEMED(HOVER, 0x28FFFFFFu), sbw * 0.5);
         rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ th.x + 2.0 * dpi, th.y + 1.0 * dpi, th.width - 4.0 * dpi, th.height - 2.0 * dpi },
-                                       rubraview_scrollbar_hit(&g.sb, g.px, g.py) != RUBRAVIEW_SCROLLBAR_NONE ? 0xE0909090u : 0xB0808080u, sbw * 0.5 - 2.0 * dpi);
+                                       rubraview_scrollbar_hit(&g.sb, g.px, g.py) != RUBRAVIEW_SCROLLBAR_NONE ? THEMED(TEXT_DIM, 0xE0909090u) : THEMED(TEXT_DIM, 0xB0808080u), sbw * 0.5 - 2.0 * dpi);
         for (int i = 0; i < 2; ++i) {
             rubraview_rect_t b = i == 0 ? rubraview_scrollbar_up(&g.sb) : rubraview_scrollbar_down(&g.sb);
             rubraview_pal_rect_t q = { b.x, b.y, b.width, b.height };
-            rubraview_pal_render_fill_rect(r, q, 0x20FFFFFFu, 2.0 * dpi);
-            rubraview_pal_render_draw_text(r, i == 0 ? PROVEN_LIT("\xE2\x96\xB2") : PROVEN_LIT("\xE2\x96\xBC"), q, b.width * 0.62, 0xE0F0F0F0u, RUBRAVIEW_TEXT_CENTER);
+            rubraview_pal_render_fill_rect(r, q, THEMED(HOVER, 0x20FFFFFFu), 2.0 * dpi);
+            rubraview_pal_render_draw_text(r, i == 0 ? PROVEN_LIT("\xE2\x96\xB2") : PROVEN_LIT("\xE2\x96\xBC"), q, b.width * 0.62, THEMED(TEXT, 0xE0F0F0F0u), RUBRAVIEW_TEXT_CENTER);
         }
     }
     if (!rubraview_pal_render_end(r)) {   /* the device is gone: its textures with it */

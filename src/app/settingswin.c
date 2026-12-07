@@ -834,6 +834,8 @@ static void ap_audio_device(app_state_t *app, bool first) {   /* RV-237: a chang
     rubraview_pal_audio_use_device(now);
 }
 
+static void ap_theme(app_state_t *app, bool first) { theme_apply(app, !first); }   /* RV-368: its fonts only when chosen now */
+
 static void ap_settings_look(app_state_t *app, bool first) {   /* 1.25.0: this window's face, size or line spacing */
     if (first || !app->settings_open || !app->settings_window) return;
     settings_measure(app);
@@ -898,6 +900,7 @@ static const apply_row_t APPLY[] = {
     { "files.picker_sort files.picker_sort_desc files.picker_folders_first", ap_picker_sort },
     { "audio.output_device", ap_audio_device },
     { "general.font_settings general.size_settings general.settings_spacing", ap_settings_look },
+    { "general.theme general.theme_file", ap_theme },
     { "text.viewer", ap_text_on },
     { "display.color_management", ap_color_management },
     { "cache.privacy_clean cache.keep_details", ap_export },
@@ -1664,6 +1667,10 @@ void settings_event(app_state_t *app, rubraview_settings_event_t event) {
                 settings_say(app, written ? T("every reading place is forgotten") : T("forgotten here; the history file could not be written"));
             } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("keys.export")) || proven_u8str_view_eq(node->name, PROVEN_LIT("keys.import"))) {
                 keys_export_or_import(app, proven_u8str_view_eq(node->name, PROVEN_LIT("keys.export")));
+            } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("theme.import"))) {   /* RV-368 */
+                theme_import(app);
+            } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("theme.export"))) {
+                theme_export(app);
             } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("lang.import"))) {
                 lang_import(app);
             }
@@ -2041,7 +2048,7 @@ static void skip_dirs_draw_frames(app_state_t *app) {
     int32_t typing = app->spath_active ? (app->spath_list_index >= 0 ? app->spath_list : -1) : -2;
     for (int32_t l = 0; l < FOLDER_LIST_COUNT; ++l) {   /* waiting: each field's frame round its hint */
         if (l == typing || !settings_path_box(app, l, &row, &col0, &cols)) continue;
-        rubraview_pal_render_stroke_rect(r, (rubraview_pal_rect_t){ cw * col0, settings_row_y(app, row), cw * cols, ch }, 0xFF707070u, 1.0, 0.0);
+        rubraview_pal_render_stroke_rect(r, (rubraview_pal_rect_t){ cw * col0, settings_row_y(app, row), cw * cols, ch }, THEMED(TEXT_DIM, 0xFF707070u), 1.0, 0.0);
     }
 }
 
@@ -2082,9 +2089,9 @@ static void settings_path_draw(app_state_t *app) {
     bool focused = app->spath_card.focused;
     rubraview_pal_rect_t card = { app->spath_card.rect.x, app->spath_card.rect.y, app->spath_card.rect.width, app->spath_card.rect.height };
     double round = 2.0 * dpi;
-    rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ card.x + 3.0 * dpi, card.y + 5.0 * dpi, card.width, card.height }, 0x60000000u, round);
-    rubraview_pal_render_fill_rect(r, card, 0xFA242424u, round);
-    rubraview_pal_render_stroke_rect(r, card, focused ? 0xFF5B9BD5u : COLOR_BOX_BORDER, (focused ? 1.5 : 1.0) * dpi, round);
+    rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ card.x + 3.0 * dpi, card.y + 5.0 * dpi, card.width, card.height }, THEMED(SHADE, 0x60000000u), round);
+    rubraview_pal_render_fill_rect(r, card, THEMED(SURFACE_RAISED, 0xFA242424u), round);
+    rubraview_pal_render_stroke_rect(r, card, focused ? THEMED(SELECTION, 0xFF5B9BD5u) : COLOR_BOX_BORDER, (focused ? 1.5 : 1.0) * dpi, round);
 
     rubraview_rect_t row_r = { card.x + pad, card.y + pad, fmax(1.0, card.width - 2.0 * pad), fmax(1.0, card.height - 2.0 * pad) };
     int32_t kinds[3] = {0};
@@ -2105,8 +2112,8 @@ static void settings_path_draw(app_state_t *app) {
     draw_editbar_grip(r, grip, pal_rect_has(grip, app->settings_px, app->settings_py), app->spath_card.drag == RUBRAVIEW_CARD_TITLE, dpi);
 
     rubraview_pal_rect_t field = { lo.field.x, lo.field.y, lo.field.width, lo.field.height };
-    rubraview_pal_render_fill_rect(r, field, 0xFF101010u, round);
-    rubraview_pal_render_stroke_rect(r, field, focused ? 0xFF5B9BD5u : COLOR_BOX_BORDER, 1.0, round);
+    rubraview_pal_render_fill_rect(r, field, THEMED(SURFACE_SUNKEN, 0xFF101010u), round);
+    rubraview_pal_render_stroke_rect(r, field, focused ? THEMED(SELECTION, 0xFF5B9BD5u) : COLOR_BOX_BORDER, 1.0, round);
 
     app->spath_view.box = field;
     app->spath_view.size = fs;
@@ -2483,7 +2490,7 @@ bool settings_copy_key(app_state_t *app, rubraview_key_combo_t combo) {
    draw it, at the size and outline on the page right now. */
 static void settings_preview(app_state_t *app, proven_u8str_view_t name, rubraview_pal_rect_t rect) {
     rubraview_renderer_t *r = app->settings_renderer;
-    rubraview_pal_render_fill_rect(r, rect, 0xFF303A44u, 0.0);
+    rubraview_pal_render_fill_rect(r, rect, THEMED(SURFACE_RAISED, 0xFF303A44u), 0.0);
     if (!proven_u8str_view_eq(name, PROVEN_LIT("subtitle"))) return;
     double dpi = rubraview_pal_window_dpi_scale(app->settings_window);
     double size = rubraview_settings_get(&app->settings, PROVEN_LIT("video"), PROVEN_LIT("subtitle_size")) * dpi;
@@ -2492,7 +2499,7 @@ static void settings_preview(app_state_t *app, proven_u8str_view_t name, rubravi
     /* A size too tall for the block is drawn as tall as the block
        allows — the video's own subtitle shows the real size. */
     if (size > rect.height * 0.6) size = rect.height * 0.6;
-    draw_outlined_text(r, sample, rect, size, off, 0xFFFFFFFFu);
+    draw_outlined_text(r, sample, rect, size, off, THEMED(TEXT, 0xFFFFFFFFu));
 }
 
 /* Text on the settings grid, each narrow run and each wide character at
@@ -2698,7 +2705,7 @@ void draw_settings_window(app_state_t *app) {
         double sy = settings_row_y(app, row);
         if (sy + ch > msg_y + 0.5) continue;
         rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ x0 + cw * c0, sy, cw * (c1 - c0 + 1), ch },
-                                       0x704A90D9u, 0.0);
+                                       THEMED(ACCENT, 0x704A90D9u), 0.0);
     }
     /* Wrapping top action buttons. */
     for (int32_t b = 0; b < RUBRAVIEW_BUTTON_COUNT; ++b) {
@@ -2706,7 +2713,7 @@ void draw_settings_window(app_state_t *app) {
         if (b == v->focus_button) {
             rubraview_pal_render_fill_rect(r, br, SETTINGS_FOCUS, 0.0);
         } else if (pal_rect_has(br, app->settings_px, app->settings_py)) {
-            rubraview_pal_render_fill_rect(r, br, 0xFF282D34u, 2.0);
+            rubraview_pal_render_fill_rect(r, br, THEMED(SURFACE_RAISED, 0xFF282D34u), 2.0);
         }
         proven_u8str_view_t btxt = rubraview_settings_button_text((rubraview_settings_button_t)b);
         double bx_y = br.y + (br.height - ch) * 0.5;
@@ -2751,7 +2758,7 @@ void draw_settings_window(app_state_t *app) {
             if (y + th > (double)wh) y = app->settings_tip_y - th - ch * 0.4;
             if (x < 0.0) x = 0.0;
             rubraview_pal_rect_t box = { x, y, tw, th };
-            rubraview_pal_render_fill_rect(r, box, 0xF0303030u, 3.0);
+            rubraview_pal_render_fill_rect(r, box, THEMED(SURFACE_RAISED, 0xF0303030u), 3.0);
             rubraview_pal_render_stroke_rect(r, box, COLOR_BOX_BORDER, 1.0, 3.0);
             rubraview_pal_render_draw_text(r, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)tip, .size = (size_t)n < sizeof(tip) ? (size_t)n : sizeof(tip) - 1 },
                                            box, fs, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
@@ -2774,7 +2781,7 @@ void draw_settings_window(app_state_t *app) {
         if (x < 0.0) x = 0.0;
         if (y < 0.0) y = 0.0;
         rubraview_pal_rect_t box = { x, y, tw, th };
-        rubraview_pal_render_fill_rect(r, box, 0xF0303030u, 3.0);
+        rubraview_pal_render_fill_rect(r, box, THEMED(SURFACE_RAISED, 0xF0303030u), 3.0);
         rubraview_pal_render_stroke_rect(r, box, COLOR_BOX_BORDER, 1.0, 3.0);
         rubraview_pal_render_draw_text(r, help, (rubraview_pal_rect_t){ x + cw, y, tw - cw * 2.0, th }, fs, COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
     }

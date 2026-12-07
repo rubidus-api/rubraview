@@ -99,6 +99,7 @@ typedef struct rubraview_fileop_fs {
     int  (*same_bytes)(void *ctx, const char *a, const char *b);        /* 1 the same, 0 not, -1 could not tell */
     bool (*flush)(void *ctx, const char *path);
     bool (*same_volume)(void *ctx, const char *a, const char *b);
+    uint32_t (*error)(void *ctx);   /* RV-370: the system's error of the last operation that failed (0 none); may be NULL */
 } rubraview_fileop_fs_t;
 
 typedef struct rubraview_fileop_item {
@@ -117,6 +118,8 @@ typedef struct rubraview_fileop_item {
     bool sidecar;               /* RV-333: a picture's sidecar, added when the picture was done */
     bool copies;                /* RV-333: copied in a move too: another picture of its stem stays */
     const char *why;            /* a failure's reason, a static English text */
+    uint32_t error;             /* RV-370: the system's error behind a failure (0 unknown) */
+    bool explicit_target;       /* RV-370: added with its own target (a round again), not into `dir` */
 } rubraview_fileop_item_t;
 
 typedef struct rubraview_fileop {
@@ -132,6 +135,40 @@ typedef struct rubraview_fileop {
 } rubraview_fileop_t;
 
 void rubraview_fileop_init(rubraview_fileop_t *op, rubraview_fileop_kind_t kind, const rubraview_fileop_fs_t *fs, const char *dir);
+
+/*
+ * RV-370 (R409.1): a failure's likely cause, from the system's error (Windows' numbers) and, when that says nothing,
+ * its reason. The words are the app's.
+ */
+typedef enum {
+    RUBRAVIEW_FILEOP_CAUSE_OTHER = 0,
+    RUBRAVIEW_FILEOP_CAUSE_IN_USE,      /* a sharing or lock violation: another program has it open */
+    RUBRAVIEW_FILEOP_CAUSE_DENIED,      /* access denied: permissions, or a read-only file */
+    RUBRAVIEW_FILEOP_CAUSE_READ_ONLY,   /* the medium is write-protected */
+    RUBRAVIEW_FILEOP_CAUSE_DISK_FULL,
+    RUBRAVIEW_FILEOP_CAUSE_TOO_LONG,
+    RUBRAVIEW_FILEOP_CAUSE_BAD_NAME,
+    RUBRAVIEW_FILEOP_CAUSE_GONE,        /* the source is not there */
+    RUBRAVIEW_FILEOP_CAUSE_NO_FOLDER,   /* a folder on the way is not there (one that could not be made?) */
+    RUBRAVIEW_FILEOP_CAUSE_NETWORK,
+    RUBRAVIEW_FILEOP_CAUSE_NOT_READY,   /* a removed or sleeping drive */
+    RUBRAVIEW_FILEOP_CAUSE_DATA,        /* a read or write error of the disk */
+    RUBRAVIEW_FILEOP_CAUSE_MISMATCH,    /* the copy did not match its source */
+} rubraview_fileop_cause_t;
+
+rubraview_fileop_cause_t rubraview_fileop_cause_of(uint32_t error, const char *why);
+
+/* RV-370 (R409.2): item `i` is a failure to be asked about and tried again on its own: it failed, and no folder it
+   came from failed too (that folder, tried again, brings it). */
+bool rubraview_fileop_failed_top(const rubraview_fileop_t *op, size_t i);
+
+/* RV-370 (R409.2): a file or folder with a target of its own (a failure tried again, or written elsewhere); the
+   folders above the target are made when it is carried out. False when the memory is not there. */
+bool rubraview_fileop_add_to(rubraview_fileop_t *op, const char *source, const char *target);
+
+/* RV-370 (R409.2): `target`, which lies in `old_dir`, moved below `new_dir` with the folders between kept
+   ("D:\d\a\x.jpg" from "D:\d" to "E:\e": "E:\e\a\x.jpg"). False when it does not lie in `old_dir` or `out` is short. */
+bool rubraview_fileop_reroot(const char *target, const char *old_dir, const char *new_dir, char *out, size_t cap);
 void rubraview_fileop_free(rubraview_fileop_t *op);
 
 /* A file or folder to copy or move into the folder. False when the memory is not there. */

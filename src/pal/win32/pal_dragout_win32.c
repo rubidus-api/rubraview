@@ -401,6 +401,17 @@ void rubraview_pal_clipboard_let_go(void) {
     g_clip = NULL;
 }
 
+/* RV-379: the program ends with ours on the clipboard: its formats copied into the clipboard itself (our object holds
+   them as memory: nothing is rendered), so Explorer still pastes the files after we are gone. */
+bool rubraview_pal_clipboard_keep(void) {
+    if (!g_clip) return false;
+    bool ours = OleIsCurrentClipboard(&g_clip->iface) == S_OK;
+    if (ours) (void)OleFlushClipboard();
+    IDataObject_Release(&g_clip->iface);
+    g_clip = NULL;
+    return ours;
+}
+
 bool rubraview_pal_clipboard_set_files_told(rubraview_window_t *window, const proven_u8str_view_t *paths, size_t count, bool moving) {
     (void)window;
     rubraview_pal_clipboard_let_go();

@@ -1,4 +1,4 @@
-**한국어** | [English](README.md) — **Rubraview v1.71.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.71.0/rubraview-v1.71.0.zip) · [설치 파일 MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.71.0/rubraview-v1.71.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.71.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE만](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
+**한국어** | [English](README.md) — **Rubraview v1.72.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.72.0/rubraview-v1.72.0.zip) · [설치 파일 MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.72.0/rubraview-v1.72.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.72.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE만](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
 
 # Rubraview
 
@@ -66,6 +66,7 @@
 | `Ctrl+T` | 툴바를 따로 창으로/되돌리기 |
 | `Ctrl+Shift+T` | 항상 맨 위 |
 | `Shift+Enter` | 창 최대화, 또는 다시 창으로 |
+| `Ctrl+Shift+Enter` | 창 크기 프리셋: 크기+위치, 크기만, 위치만 |
 | `Shift+I` | 정보 막대 |
 | `Ctrl+N` | 새 창: 뷰어를 하나 더, 빈 채로 |
 | `Ctrl+,` | 설정 |
@@ -103,7 +104,9 @@
 | `Ctrl+B` | 여러 파일 변환 |
 | `Delete` | 휴지통으로; 압축 파일 안의 페이지는 압축 파일에서 삭제(확인함) |
 | `Shift+Delete` | 완전 삭제(확인함) |
-| `Z`, `Ctrl+Z` | 이동·복사·이름 바꾸기 되돌리기 |
+| `Z`, `Ctrl+Z` | 마지막 파일 작업 되돌리기(삭제·이동·복사·이름 바꾸기·압축 파일 변경); 되돌릴 수 없으면 알리고 넘어감 |
+| `Ctrl+Y`, `Ctrl+Shift+Z` | 되돌린 작업 다시 하기 |
+| `Ctrl+H` | 되돌리기 기록: 모든 파일 작업, 누르면 그 시점으로 되돌리거나 다시 함 |
 | `Ctrl+M`, `F2` | 이름 바꾸기(압축 파일 안의 페이지도 가능) |
 | `Ctrl+Enter` | 이 파일을 선택한 탐색기 창 열기(압축 파일 안이면 압축 파일) |
 | `Ctrl+P` | 화면의 그림 인쇄: 회전·크기·배율·위치·여백·한 면의 장수를 고르는 패널, 이어서 시스템 인쇄 창 |
@@ -214,16 +217,16 @@
 | `\` | 반복 끄기 |
 | `Shift+\` | 반복 구간 숫자로: A-B 상자 (툴바 `Set A-B`), A = now·B = now로 지금 재생 위치를 넣음 |
 | `Ctrl+R` | 동영상·음악이 끝나면: 정지 / 다음 파일 / 이 파일 반복 / 전체 반복 / 셔플 (툴바 버튼을 누르면 목록에서 고름) |
-
-**영상**
-
-| 키 | 하는 일 |
-|---|---|
 | `U` | 자막 0.5초 빠르게 |
 | `Shift+U` | 자막 0.5초 늦게 |
 | `Ctrl+U` | 자막 0.1초 빠르게 |
 | `Ctrl+Shift+U` | 자막 0.1초 늦게 |
 | `Alt+U` | 자막 싱크를 원래대로 |
+
+**영상**
+
+| 키 | 하는 일 |
+|---|---|
 | `R` | 다음 소리 트랙 (툴바 버튼을 누르면 목록에서 고름) |
 | `B` | 다음 자막 |
 | `Shift+B` | 영상의 자막을 별도 창의 목록으로 — 클릭하면 그 자막으로 이동, 체크박스로 선택, 앞으로/뒤로 버튼으로 선택한 자막 이동 |

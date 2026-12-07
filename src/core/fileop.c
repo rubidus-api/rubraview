@@ -117,6 +117,74 @@ bool rubraview_fileop_add(rubraview_fileop_t *op, const char *source) {
     return push(op, dup_cstr(source), join(op->dir, name), -1, false) >= 0;
 }
 
+/* RV-370 (R409.2): a file or folder with its own target. */
+bool rubraview_fileop_add_to(rubraview_fileop_t *op, const char *source, const char *target) {
+    if (!op || !source || !*source || !target || !*target) return false;
+    ptrdiff_t at = push(op, dup_cstr(source), dup_cstr(target), -1, false);
+    if (at < 0) return false;
+    op->items[at].explicit_target = true;
+    return true;
+}
+
+bool rubraview_fileop_reroot(const char *target, const char *old_dir, const char *new_dir, char *out, size_t cap) {
+    if (!target || !old_dir || !new_dir || !out || cap == 0) return false;
+    size_t t = proven_cstr_len(target), o = proven_cstr_len(old_dir), n = proven_cstr_len(new_dir);
+    while (o > 0 && is_sep(old_dir[o - 1])) --o;
+    while (n > 0 && is_sep(new_dir[n - 1])) --n;
+    if (o == 0 || n == 0 || t <= o + 1 || !is_sep(target[o]) ||
+        !view_same((proven_u8str_view_t){ .ptr = (const proven_byte_t *)target, .size = o }, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)old_dir, .size = o }))
+        return false;
+    size_t rest = t - o;   /* from the separator on */
+    if (n + rest + 1 > cap) return false;
+    proven_sys_mem_copy(out, new_dir, n);
+    proven_sys_mem_copy(out + n, target + o, rest);
+    char sep = '/';
+    for (size_t i = 0; i < n; ++i) if (new_dir[i] == '\\') { sep = '\\'; break; }
+    for (size_t i = n; i < n + rest; ++i) if (is_sep(out[i])) out[i] = sep;
+    out[n + rest] = '\0';
+    return true;
+}
+
+/* RV-370: the folders above `path` that are not there, made, from the top down. */
+static bool make_parents(rubraview_fileop_t *op, const char *path) {
+    proven_u8str_view_t d = dir_of(path);
+    char buf[4096];
+    if (d.size == 0 || d.size >= sizeof buf) return d.size == 0;
+    proven_sys_mem_copy(buf, d.ptr, d.size);
+    buf[d.size] = '\0';
+    rubraview_fileop_stat_t s = { 0 };
+    if (op->fs.stat(op->fs.ctx, buf, &s) && s.exists) return s.is_dir;
+    if (!make_parents(op, buf)) return false;
+    return op->fs.make_dir && op->fs.make_dir(op->fs.ctx, buf);
+}
+
+rubraview_fileop_cause_t rubraview_fileop_cause_of(uint32_t error, const char *why) {
+    if (why && rubraview_cstr_cmp(why, "it is not there any more") == 0) return RUBRAVIEW_FILEOP_CAUSE_GONE;
+    if (why && rubraview_cstr_cmp(why, "the copy did not match its source: the source is kept") == 0) return RUBRAVIEW_FILEOP_CAUSE_MISMATCH;
+    switch (error) {   /* Windows' numbers (winerror.h) */
+        case 32: case 33: return RUBRAVIEW_FILEOP_CAUSE_IN_USE;              /* SHARING_VIOLATION, LOCK_VIOLATION */
+        case 5: case 1920: return RUBRAVIEW_FILEOP_CAUSE_DENIED;            /* ACCESS_DENIED, CANT_ACCESS_FILE */
+        case 19: return RUBRAVIEW_FILEOP_CAUSE_READ_ONLY;                    /* WRITE_PROTECT */
+        case 39: case 112: case 1295: return RUBRAVIEW_FILEOP_CAUSE_DISK_FULL;   /* HANDLE_DISK_FULL, DISK_FULL, DISK_QUOTA_EXCEEDED */
+        case 206: return RUBRAVIEW_FILEOP_CAUSE_TOO_LONG;                    /* FILENAME_EXCED_RANGE */
+        case 123: case 161: return RUBRAVIEW_FILEOP_CAUSE_BAD_NAME;          /* INVALID_NAME, BAD_PATHNAME */
+        case 2: return RUBRAVIEW_FILEOP_CAUSE_GONE;                          /* FILE_NOT_FOUND */
+        case 3: return RUBRAVIEW_FILEOP_CAUSE_NO_FOLDER;                     /* PATH_NOT_FOUND */
+        case 51: case 53: case 59: case 64: case 67: case 1231: return RUBRAVIEW_FILEOP_CAUSE_NETWORK;   /* REM_NOT_LIST, BAD_NETPATH, UNEXP_NET_ERR, NETNAME_DELETED, BAD_NET_NAME, NETWORK_UNREACHABLE */
+        case 21: case 55: case 1167: return RUBRAVIEW_FILEOP_CAUSE_NOT_READY;   /* NOT_READY, DEV_NOT_EXIST, DEVICE_NOT_CONNECTED */
+        case 23: case 25: case 27: case 29: case 30: case 1117: return RUBRAVIEW_FILEOP_CAUSE_DATA;   /* CRC, SEEK, SECTOR_NOT_FOUND, WRITE_FAULT, READ_FAULT, IO_DEVICE */
+        default: break;
+    }
+    return RUBRAVIEW_FILEOP_CAUSE_OTHER;
+}
+
+bool rubraview_fileop_failed_top(const rubraview_fileop_t *op, size_t i) {
+    if (!op || i >= op->count || op->items[i].state != RUBRAVIEW_FILEOP_FAILED || op->items[i].sidecar) return false;
+    for (int32_t p = op->items[i].parent, hops = 0; p >= 0 && (size_t)p < op->count && hops < 4096; p = op->items[p].parent, ++hops)
+        if (op->items[p].state == RUBRAVIEW_FILEOP_FAILED) return false;
+    return true;
+}
+
 typedef struct { rubraview_fileop_t *op; size_t parent; bool merged; bool ok; } expand_ctx_t;
 
 static void expand_one(void *user, const char *name) {
@@ -140,7 +208,12 @@ static bool same_identity(const rubraview_fileop_stat_t *a, const rubraview_file
     return a->file_id != 0 && a->volume == b->volume && a->file_id == b->file_id;
 }
 
-static void fail(rubraview_fileop_item_t *it, const char *why) { it->state = RUBRAVIEW_FILEOP_FAILED; it->why = why; }
+/* RV-370: the system's error kept with it, for its likely cause */
+static void fail(rubraview_fileop_t *op, rubraview_fileop_item_t *it, const char *why) {
+    it->state = RUBRAVIEW_FILEOP_FAILED;
+    it->why = why;
+    it->error = op->fs.error ? op->fs.error(op->fs.ctx) : 0;
+}
 static void skip(rubraview_fileop_item_t *it, const char *why) { it->state = RUBRAVIEW_FILEOP_SKIPPED; it->why = why; }
 
 static void recount(rubraview_fileop_t *op) {
@@ -161,25 +234,27 @@ static void prepare_one(rubraview_fileop_t *op, size_t i) {
     rubraview_fileop_item_t *it = &op->items[i];
     it->prepared = true;
     rubraview_fileop_stat_t s = { 0 }, t = { 0 };
-    if (!op->fs.stat || !op->fs.stat(op->fs.ctx, it->source, &s) || !s.exists) { fail(it, "it is not there any more"); return; }
+    if (!op->fs.stat || !op->fs.stat(op->fs.ctx, it->source, &s) || !s.exists) { fail(op, it, "it is not there any more"); return; }
     it->is_dir = s.is_dir;
     it->size = s.size;
     if (s.is_link) { skip(it, "a link or a junction is not followed"); return; }
     if (it->parent < 0) {
         proven_u8str_view_t src = { .ptr = (const proven_byte_t *)it->source, .size = proven_cstr_len(it->source) };
-        proven_u8str_view_t dir = { .ptr = (const proven_byte_t *)op->dir, .size = proven_cstr_len(op->dir) };
+        proven_u8str_view_t dir = it->explicit_target ? dir_of(it->target)   /* RV-370: its own place */
+                                                      : (proven_u8str_view_t){ .ptr = (const proven_byte_t *)op->dir, .size = proven_cstr_len(op->dir) };
         while (src.size > 1 && is_sep((char)src.ptr[src.size - 1])) src.size--;
         while (dir.size > 1 && is_sep((char)dir.ptr[dir.size - 1])) dir.size--;
         if (s.is_dir && dir.size >= src.size && view_same((proven_u8str_view_t){ .ptr = dir.ptr, .size = src.size }, src) &&
             (dir.size == src.size || is_sep((char)dir.ptr[src.size]))) { skip(it, "a folder into itself"); return; }
         if (op->kind == RUBRAVIEW_FILEOP_MOVE && view_same(dir_of(it->source), dir)) { skip(it, "it is in this folder already"); return; }
     }
+    if (it->explicit_target && !make_parents(op, it->target)) { fail(op, it, "the folder could not be made"); return; }   /* RV-370 */
     bool there = op->fs.stat(op->fs.ctx, it->target, &t) && t.exists;
     if (!there) {
         bool moved_whole = op->kind == RUBRAVIEW_FILEOP_MOVE && op->fs.same_volume && op->fs.same_volume(op->fs.ctx, it->source, op->dir);
         if (s.is_dir && !moved_whole) {   /* made at the destination, its entries copied one by one */
             it->expanded = true;
-            if (!expand(op, i, false)) fail(&op->items[i], "the folder could not be listed");
+            if (!expand(op, i, false)) fail(op, &op->items[i], "the folder could not be listed");
         }
         return;   /* pending */
     }
@@ -192,7 +267,7 @@ static void prepare_one(rubraview_fileop_t *op, size_t i) {
     }
     if (s.is_dir && t.is_dir) {   /* merged: its entries go into the one there, asked about one by one */
         it->state = RUBRAVIEW_FILEOP_MERGED;
-        if (!expand(op, i, true)) fail(&op->items[i], "the folder could not be listed");
+        if (!expand(op, i, true)) fail(op, &op->items[i], "the folder could not be listed");
         return;
     }
     it->kind_differs = s.is_dir != t.is_dir;
@@ -255,21 +330,21 @@ static void put_file(rubraview_fileop_t *op, size_t i, bool overwrite) {
     bool same_vol = moving && op->fs.same_volume && op->fs.same_volume(op->fs.ctx, it->source, it->target);
     if (same_vol && !overwrite) {   /* a rename: atomic, never over a name */
         if (op->fs.rename(op->fs.ctx, it->source, it->target)) { it->state = RUBRAVIEW_FILEOP_DONE; it->did = RUBRAVIEW_FILEOP_DID_MOVE; }
-        else fail(it, "it could not be moved");
+        else fail(op, it, "it could not be moved");
         return;
     }
     char *staged = staging_name(op, it->target);
-    if (!staged) { fail(it, "out of memory"); return; }
+    if (!staged) { fail(op, it, "out of memory"); return; }
     bool ok;
     if (same_vol) ok = op->fs.rename(op->fs.ctx, it->source, staged);   /* moved beside it, then swapped in */
     else {
         ok = op->fs.copy(op->fs.ctx, it->source, staged);
         if (ok && moving) {   /* the source goes only when the copy is checked and on the disk */
             ok = op->fs.same_bytes && op->fs.same_bytes(op->fs.ctx, it->source, staged) == 1 && (!op->fs.flush || op->fs.flush(op->fs.ctx, staged));
-            if (!ok) { gone(op, staged); fail(it, "the copy did not match its source: the source is kept"); rubraview_free(staged); return; }
+            if (!ok) { gone(op, staged); fail(op, it, "the copy did not match its source: the source is kept"); rubraview_free(staged); return; }
         }
     }
-    if (!ok) { gone(op, staged); fail(it, same_vol ? "it could not be moved" : "it could not be copied"); rubraview_free(staged); return; }
+    if (!ok) { gone(op, staged); fail(op, it, same_vol ? "it could not be moved" : "it could not be copied"); rubraview_free(staged); return; }
     bool for_good = overwrite && op->deletes_for_good && op->fs.replace_deleting;
     bool placed = !overwrite ? op->fs.rename(op->fs.ctx, staged, it->target)
                 : for_good ? op->fs.replace_deleting(op->fs.ctx, it->target, staged) : op->fs.replace(op->fs.ctx, it->target, staged);
@@ -278,7 +353,7 @@ static void put_file(rubraview_fileop_t *op, size_t i, bool overwrite) {
         else gone(op, staged);
         rubraview_fileop_stat_t t = { 0 };
         if (!overwrite && op->fs.stat(op->fs.ctx, it->target, &t) && t.exists) it->state = RUBRAVIEW_FILEOP_PARKED;   /* taken meanwhile: asked */
-        else fail(it, overwrite ? "the file there could not be replaced (is it open, or not for the Recycle Bin?)" : "it could not be put in place");
+        else fail(op, it, overwrite ? "the file there could not be replaced (is it open, or not for the Recycle Bin?)" : "it could not be put in place");
         rubraview_free(staged);
         return;
     }
@@ -339,7 +414,7 @@ static void add_sidecars(rubraview_fileop_t *op, size_t i) {
         rubraview_fileop_stat_t there = { 0 };
         if (op->fs.stat(op->fs.ctx, to, &there) && there.exists) {   /* nothing asked: it does as its picture did */
             if (over && !there.is_dir && !there.is_link) it->answer = RUBRAVIEW_FILEOP_ANSWER_OVERWRITE;
-            else fail(it, "a sidecar of that name is there: it was left");
+            else fail(op, it, "a sidecar of that name is there: it was left");
         }
     }
 }
@@ -363,18 +438,18 @@ static void execute(rubraview_fileop_t *op, size_t i) {
                     it->did = op->deletes_for_good && op->fs.remove ? RUBRAVIEW_FILEOP_DID_DELETE_SOURCE : RUBRAVIEW_FILEOP_DID_RECYCLE_SOURCE;
                     it->gone_for_good = it->did == RUBRAVIEW_FILEOP_DID_DELETE_SOURCE;
                 }
-                else fail(it, op->deletes_for_good ? "the same file is there; the source could not be deleted" : "the same file is there; the source could not go to the Recycle Bin");
+                else fail(op, it, op->deletes_for_good ? "the same file is there; the source could not be deleted" : "the same file is there; the source could not go to the Recycle Bin");
             } else skip(it, "the same file is there");
             return;
         }
         a = RUBRAVIEW_FILEOP_ANSWER_KEEP_BOTH;   /* different: both kept */
     }
-    if (a == RUBRAVIEW_FILEOP_ANSWER_KEEP_BOTH && !keep_beside(op, it)) { fail(it, "no free name beside it"); return; }
+    if (a == RUBRAVIEW_FILEOP_ANSWER_KEEP_BOTH && !keep_beside(op, it)) { fail(op, it, "no free name beside it"); return; }
     it = &op->items[i];
     if (a == RUBRAVIEW_FILEOP_ANSWER_NONE) {   /* a name taken since the check: asked, as any */
         rubraview_fileop_stat_t t = { 0 };
         if (!it->expanded && op->fs.stat(op->fs.ctx, it->target, &t) && t.exists) {
-            if (it->sidecar) { fail(it, "a sidecar of that name is there: it was left"); return; }
+            if (it->sidecar) { fail(op, it, "a sidecar of that name is there: it was left"); return; }
             if (!(it->is_dir && t.is_dir)) { it->kind_differs = it->is_dir != t.is_dir; it->state = RUBRAVIEW_FILEOP_PARKED; return; }
         }
     }
@@ -383,22 +458,22 @@ static void execute(rubraview_fileop_t *op, size_t i) {
         bool same_vol = moving && op->fs.same_volume && op->fs.same_volume(op->fs.ctx, it->source, it->target);
         if (moving && same_vol && !it->expanded) {
             if (op->fs.rename(op->fs.ctx, it->source, it->target)) { it->state = RUBRAVIEW_FILEOP_DONE; it->did = RUBRAVIEW_FILEOP_DID_MOVE; }
-            else fail(it, "the folder could not be moved");
+            else fail(op, it, "the folder could not be moved");
             return;
         }
         if (!it->expanded) {   /* kept beside the one there: made, its entries under the new name */
             it->expanded = true;
-            if (!expand(op, i, false)) { fail(&op->items[i], "the folder could not be listed"); return; }
+            if (!expand(op, i, false)) { fail(op, &op->items[i], "the folder could not be listed"); return; }
             for (size_t k = i + 1; k < op->count; ++k) if (!op->items[k].prepared && op->items[k].parent == (int32_t)i) prepare_one(op, k);
             it = &op->items[i];
         }
         if (op->fs.make_dir(op->fs.ctx, it->target)) { it->state = RUBRAVIEW_FILEOP_DONE; it->did = RUBRAVIEW_FILEOP_DID_MAKE_DIR; }
-        else fail(it, "the folder could not be made");
+        else fail(op, it, "the folder could not be made");
         return;
     }
     put_file(op, i, a == RUBRAVIEW_FILEOP_ANSWER_OVERWRITE);
     it = &op->items[i];
-    if (it->sidecar && it->state == RUBRAVIEW_FILEOP_PARKED) fail(it, "a sidecar of that name is there: it was left");
+    if (it->sidecar && it->state == RUBRAVIEW_FILEOP_PARKED) fail(op, it, "a sidecar of that name is there: it was left");
 }
 
 /* A move's source folders that are empty now, deepest first. */

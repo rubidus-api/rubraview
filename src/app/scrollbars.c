@@ -271,18 +271,18 @@ void draw_scrollbar(app_state_t *app, rubraview_renderer_t *r, int which, double
     rubraview_scrollbar_part_t over = rubraview_scrollbar_hit(&sb, px, py);
     double radius = sb.area.width * 0.5;
     rubraview_rect_t t = rubraview_scrollbar_track(&sb), th = rubraview_scrollbar_thumb(&sb);
-    rubraview_pal_render_fill_rect(r, turned(which, (rubraview_pal_rect_t){ t.x, t.y, t.width, t.height }), 0x28FFFFFFu, radius);
-    uint32_t thumb = held == RUBRAVIEW_SCROLLBAR_THUMB ? 0xF0B0B0B0u : over != RUBRAVIEW_SCROLLBAR_NONE ? 0xE0909090u : 0xB0808080u;
+    rubraview_pal_render_fill_rect(r, turned(which, (rubraview_pal_rect_t){ t.x, t.y, t.width, t.height }), THEMED(HOVER, 0x28FFFFFFu), radius);
+    uint32_t thumb = held == RUBRAVIEW_SCROLLBAR_THUMB ? THEMED(TEXT_DIM, 0xF0B0B0B0u) : over != RUBRAVIEW_SCROLLBAR_NONE ? THEMED(TEXT_DIM, 0xE0909090u) : THEMED(TEXT_DIM, 0xB0808080u);
     rubraview_pal_render_fill_rect(r, turned(which, (rubraview_pal_rect_t){ th.x + 2.0 * dpi, th.y + 1.0 * dpi, th.width - 4.0 * dpi, th.height - 2.0 * dpi }),
                                    thumb, radius - 2.0 * dpi);
     for (int i = 0; i < 2; ++i) {   /* the two buttons together at the foot, up over down */
         rubraview_scrollbar_part_t part = i == 0 ? RUBRAVIEW_SCROLLBAR_UP : RUBRAVIEW_SCROLLBAR_DOWN;
         rubraview_rect_t b = i == 0 ? rubraview_scrollbar_up(&sb) : rubraview_scrollbar_down(&sb);
         rubraview_pal_rect_t box = turned(which, (rubraview_pal_rect_t){ b.x, b.y + 1.0 * dpi, b.width, b.height - 1.0 * dpi });
-        uint32_t fill = held == part ? 0x70FFFFFFu : over == part ? 0x40FFFFFFu : 0x20FFFFFFu;
+        uint32_t fill = held == part ? THEMED(HOVER, 0x70FFFFFFu) : over == part ? THEMED(HOVER, 0x40FFFFFFu) : THEMED(HOVER, 0x20FFFFFFu);
         rubraview_pal_render_fill_rect(r, box, fill, 2.0 * dpi);
         rubraview_pal_render_draw_text(r, sideways(which) ? (i == 0 ? PROVEN_LIT("\xE2\x97\x80") : PROVEN_LIT("\xE2\x96\xB6")) : i == 0 ? PROVEN_LIT("\xE2\x96\xB2") : PROVEN_LIT("\xE2\x96\xBC"), box, b.width * 0.62,
-                                       0xE0F0F0F0u, RUBRAVIEW_TEXT_CENTER);
+                                       THEMED(TEXT, 0xE0F0F0F0u), RUBRAVIEW_TEXT_CENTER);
     }
 }
 

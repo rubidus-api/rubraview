@@ -215,14 +215,14 @@ void picker_history_go(app_state_t *app, bool forward) {
     rubraview_fmt(target, sizeof(target), "{}", PROVEN_ARG(app->picker_hist[(forward ? PICKER_HIST : 0) + --*from]));
     picker_hist_push(app, !forward, app->picker_dir);
     picker_navigate_to(app, cstr(target), true);
-    app->picker.focus = 0;
+    if (!app->picker_focus_set) app->picker.focus = 0;   /* RV-373: the folder just left keeps it */
 }
 
 void picker_go_up(app_state_t *app) {
     proven_u8str_view_t parent = rubraview_picker_parent(app->picker_dir);
     if (parent.size == 0) return;
     picker_navigate(app, parent);
-    app->picker.focus = 0;
+    if (!app->picker_focus_set) app->picker.focus = 0;   /* RV-373: the folder just left keeps it */
 }
 
 /* ---- RV-207: an archive's whole tree, a level at a time ---- */
@@ -587,6 +587,17 @@ static void picker_navigate_to(app_state_t *app, proven_u8str_view_t dir, bool f
     picker_alone_forget(app);
     picker_apply_sort(app);   /* the column chosen in the details view, kept (owner, 2026-10-16) */
     picker_filter_forget(app);   /* 1.22.0: the folder is what a filter is taken from */
+    /* RV-373 (R407, owner, 2026-12-03: "폴더 또는 압축파일에서 빠져나왔을 때 ... 그 폴더 또는 압축파일에 선택이 되어있게(체크박스를
+       키는게 아니라 단순 선택이고 화면에 곧바로 보인다는 뜻. 스크롤 위치가 그 근처여야 함)"): the folder or archive just left
+       lit (the focus, chosen; nothing ticked) and brought into sight */
+    if (was_len && !same_folder) {
+        size_t at = rubraview_picker_came_from(&app->picker_listing, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)was, .size = was_len });
+        if (at < app->picker_listing.count) {
+            app->picker.focus = at;
+            app->picker_focus_set = true;
+            rubraview_picker_reveal_focus(&app->picker);
+        }
+    }
     /* RV-202: kept by length: the lengths not known yet are read, and the folder sorted again when they are */
     int32_t kept = (int32_t)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("picker_sort"))) - 1;
     if ((kept == RUBRAVIEW_PICKER_SORT_LENGTH || kept == RUBRAVIEW_PICKER_SORT_RESOLUTION) && !app->picker_in_book &&
@@ -747,6 +758,7 @@ void picker_new_folder_typed(app_state_t *app) {
         osd_say(app, TU8("could not make the folder (no right to write there, or it is read-only)"));
         return;
     }
+    app_undo_job_step(app, ++app->undo_batch, RUBRAVIEW_FHIST_NEW_FOLDER, PROVEN_LIT(""), path, 0, false);   /* RV-376 (R411.6) */
     rename_end(app);
     char made[1300];
     rubraview_fmt(made, sizeof made, "{}", PROVEN_ARG(typed));
@@ -783,7 +795,7 @@ void picker_recycle(app_state_t *app) {
         if (!rubraview_pal_fs_recycle(entries[i].path)) continue;
         bool gone = rubraview_pal_fs_recycle_was_delete();   /* RV-329: no bin there; Windows asked */
         for_good += gone ? 1u : 0u;
-        rubraview_undo_push(&app->undo, (rubraview_file_action_t){
+        app_undo_push(app, (rubraview_file_action_t){
             .op = gone ? RUBRAVIEW_FILE_OP_PURGE : RUBRAVIEW_FILE_OP_RECYCLE,
             .source_path = app_keep(app, entries[i].path),
             .target_path = app_keep(app, entries[i].path),
@@ -832,6 +844,7 @@ void picker_clip_paste(app_state_t *app) {
         osd_say(app, TU8("nothing can be pasted here"));
         return;
     }
+    if (!into_archive && dragout_clip_paste_into(app, dir)) return;   /* RV-380: out of an archive, straight in */
     enum { CLIP_BYTES = 1u << 20 };
     char *buf = (char*)rubraview_alloc(CLIP_BYTES);
     if (!buf) return;

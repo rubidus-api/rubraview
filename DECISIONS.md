@@ -4731,3 +4731,72 @@ Do not store credentials, private infrastructure details, personal data, private
 - Status: Accepted (owner: "예 1번으로"; plan RV-355, R391.6)
 - Decision: the Store's package carries `rubraview_thumbs.dll` and `rubraview_thumbs.exe`, the class as a `com:SurrogateServer`, and a `desktop2:ThumbnailHandler` on its Comic file type (`.cbz`, `.cb7`, `.cbr`) and on a type of `.qoi` alone. Rubrapack puts a handler on a whole file type (RP1613), and AVIF is in the Picture type with JPEG and PNG, so AVIF is left out: Windows' own handler made it on the VM even when AVIF was given a type of its own. The DLL and the program are the installer's, unchanged: from the package's surrogate the program starts as it is, at low integrity, with one privilege, in a job (T620).
 - Consequences: unlike the installer's copy (R391.4), the package's handler sits on its own file type, which Windows asks before the extension and SystemFileAssociations: while the Store's copy is a type's program, its thumbnails come before another handler, and the `shell.thumb_<ext>` settings do not apply. One class ID serves both copies; with both installed the package's answers. Removing the package while the shared host holds the DLL waited about 101 s in one run (T620), then Windows ended the host. On a Windows without its own AVIF handler, the Store's copy shows no AVIF thumbnail where the installer's does.
+
+## D-430: Window Size Presets Keep A Place As Shares, Live In Their Own File, Open From Maximise's Right Click
+
+- Date: 2026-12-03
+- Status: Accepted (owner: the request of R403; answers 2026-12-03: a place kept with a preset, the defaults centred; a preset too large dimmed and not applied; "네, 진행"; plan RV-367)
+- Decision: a preset is a size in the window's pixels and a place as thousandths of the room the work area leaves (0 left or top, 500 centred, 1000 right or bottom), so it fits another monitor or another size; the presets are `windowsizes.ini`, a file of their own beside `favorites.ini`, not `settings.ini`'s; the card is inside the main window, an input card, opened by a right press on Maximise / Restore and by `Ctrl+Shift+Enter`. Tiles are the work area in miniature with the window drawn where the mode would put it.
+- Consequences: one monitor, the window's, is drawn and used; a preset does not move the window to another monitor. The numbers are the window's frame, which is all the window (its title bar is Rubraview's). The action is not in the ☰ menu (as Maximise is not); the plan's "in ☰ under View" is left out. Two presets of one size with different places show the same numbers under different miniatures.
+
+## D-431: Lyrics Are A Subtitle Format Saved Whole, Shown In A Box Of Their Own
+
+- Date: 2026-12-03
+- Status: Accepted (owner: the request of R404 and the answers of 2026-12-03; plan RV-369)
+- Decision: `.lrc` joins the subtitle formats so the subtitle editor edits a song's words; unlike SRT, SAMI, WebVTT and ASS, which are patched in place, an LRC track is written whole by its own writer (the "encoder swapped in"): the tag lines kept, `[offset:]` folded into the times, a line with several times kept as one line whose words its times share. Words without times become a track spread over the song, to be timed with "set to now". Notepad is no longer used. The words are drawn in a box of their own inside the window with an icon bar, as the subtitle box is a widget of the film.
+- Consequences: a saved `.lrc` loses its `[offset:]` (the times hold it), lines that held no time (comments, blank lines) and the order of lines that were out of time order; a `.lrc` beside a film is now found as one of its subtitles too. Lines that begin with words in brackets (`[Chorus]`) are not lines with times and are dropped on save.
+
+
+## D-432: A Job's Window Takes The Keys
+
+- Date: 2026-12-03
+- Status: Accepted (owner: the request of R408; supersedes the keyboard part of RV-296 and RV-298, 1.48.0)
+- Decision: the windows of a copy, a move, an extraction or a compression, and the names-already-there window, come up in front and take the keys, as other programs' progress windows do. The viewer calls `AllowSetForegroundWindow` for each process it starts apart, so Windows lets the job's window come to the front. While the window is being made, the viewer shows a notice. The job's first message to the viewer takes the notice away.
+- Consequences: typing in the viewer while a job starts now goes to the job's window. A job that shows no window (the page on screen copied or moved, RV-297) still leaves the keys with the viewer.
+
+## D-433: A Job's Rounds Are Told To The Viewer Once
+
+- Date: 2026-12-03
+- Status: Accepted (Claude, 2026-12-03, inside the owner's answered plan RV-370; the plan said the viewer hears each round, this tells it once: to be confirmed by the owner)
+- Decision: a copy, a move or an extraction that ends with failures keeps its process and window, and asks there: Try again, Write elsewhere... (the failures' folders below the job's own kept), Give up. Each round is a new run of only what failed. The viewer is told when the job ends for good, once: every round's items, as one job. This means the wire between them does not change, and one Ctrl+Z takes back the whole job. A failure's Windows error is kept by the platform layer (the file system interface's `error`) and turned into a likely cause in core (`rubraview_fileop_cause_of`).
+- Consequences: the viewer's log and undo wait for the last round. Folders made by Write elsewhere above the files are not undone. An extraction's failures carry their reason, not Windows' error.
+
+## D-434: A Theme Names Roles; Dark Keeps The Numbers
+
+- Date: 2026-12-03
+- Status: Accepted (owner: the request of R405 and the answers of 2026-12-03; plan RV-368)
+- Decision: the drawing code keeps its colour numbers and names a role beside each (`THEMED(ROLE, number)`). The built-in Dark returns the number, so it stays today's look to the pixel by construction (checked against 1.71.0 on the VM). Any other theme returns the role's colour with the number's alpha. 137 colours become 19 roles: what a colour is for decides its role, and what is drawn over the picture has roles of its own that stay light on dark in every theme. A theme is an INI file (`.rvtheme`); a skin is a ZIP holding one (`.rvskin`); both are read, never run. Fonts travel in the theme and are applied when it is chosen. A job's process reads the theme from the settings file itself, so the wire to it does not change.
+- Consequences: a user theme based on Dark draws its roles, not Dark's 137 numbers, so its greys are fewer than Dark's. A new drawing colour must name a role or `check-colours.py` fails the gate.
+
+## D-435: One Undo History Of File Operations; The Recycle Bin Read Through Its Own Files
+
+- Date: 2026-12-03
+- Status: Accepted (owner: the request of R411 and the answers of 2026-12-03 — one history per window for its session, a panel in the main window, Edit's undo stays in Edit, file operations only; plan RV-376)
+- Context: three undo paths shared Ctrl+Z (an archive's one `.rvold`, a cut out of an archive, a stack of 64 file actions); there was no redo and no list; a recycled file could not be brought back (D-89 had "Windows gives a program no way to"); a delete for good stopped every later Ctrl+Z.
+- Decision: core `fhistory`: entries of steps and a cursor; a step remembers the identity of what it left (volume and file number, or size and time where the file system's numbers may change) and is undone only while that is still there; a place taken since gets "name (2)". An entry that cannot be undone is said and passed, the press used up (the owner's rule); one partly undone says how many. A copy is undone to the Recycle Bin (no longer deleted for good), and redone from it. An archive written again keeps its earlier file as `name.rvold.<n>`, swapped back and forth, within 2 GB and a tenth of the drive's free space. A recycled file is found in its drive's `$Recycle.Bin\<SID>` by the newest `$I` record of its path since it was recycled, and restored by moving its `$R` back and deleting the `$I`. Measured first on the VM (`tests/win/bin_probe.c`, T643): a file, a folder with a file, the same name recycled twice (the newer, then the older) all came back whole this way; enumerating the shell's Recycle Bin folder found the folder but not the files by their shown names, so the shell's route was not taken.
+- Alternatives: the shell's Recycle Bin items with `IFileOperation` (did not find files by name, T643); a holding folder of our own instead of the bin (not needed: the bin's files worked); the history kept across restarts (the owner chose a session); the history in a window of its own (the owner chose a panel).
+- Consequences: D-89's single `.rvold` is gone; Ctrl+Z after an archive edit is one entry among the others, not tied to the archive being shown. The bin's file layout is not a documented API (RK-14): if Windows changes it, Ctrl+Z of a delete says the bin no longer has it and nothing is lost. Undoing a large move runs on the main thread, as before. The archives' kept files take disk space while the program runs and are left beside the archives by a crash. A recycled file whose record cannot be found (another program emptied or restored it) cannot be undone.
+
+## D-436: Ctrl+X In An Archive Copies; A Paste Is Named From Where It Was Picked
+
+- Date: 2026-12-03
+- Status: Accepted (owner, 2026-12-03: "Ctrl+X(압축파일 내에서는 그냥 복사로 작용)" and "그 선택된 폴더와 파일들이 있던 폴더 기준으로"; plan RV-376/RV-377)
+- Decision: Ctrl+X in an archive puts the files on the clipboard to copy and says so; a paste never takes them out of the archive. This ends D-278's cut by the clipboard; a right drag's Move out of an archive stays. A file pasted into a ZIP or a 7z is named from the folder shown, the picked item's name and what is under it (`rubraview_paste_entry_name`); a file written out of an archive leaves the folder it was picked in off (`inner`), as before. A paste into an archive is one entry of the history.
+- Consequences: to move files out of an archive by keys, copy and then delete them in the archive.
+
+## D-437: An Extraction Asks Its Own Names; A Drag Onto A Folder Extracts Straight In
+
+- Date: 2026-12-04
+- Status: Accepted (owner, 2026-12-04, plan RV-380: "한 프로세스·한 창", "대상에 바로 풀기")
+- Context: an extraction parked the names taken, the viewer asked them in its own clashes window and started a second job; a drag out of an archive onto a folder was written into a temporary folder by one job and copied by another (three windows, two processes, large files written twice). Measured on the VM: the viewer was what held the work (R413).
+- Decision: the extraction's process keeps its parked names, asks them in its own clashes window in place of its progress window, writes the answered ones in a second round and reports once; the viewer holds none of it. A drag let go on a folder is extracted straight into it by one extraction (names asked there), a Move then taking out of the archive what arrived whole. Explorer's paste and a drop on another program keep the temporary folder: Windows asks for files on disk.
+- Consequences: closing the viewer while names are asked loses nothing (VM: answered and written after the viewer was killed). An extraction from Explorer's own menu (the viewer's extract window) still asks in the viewer. The questions are a separate window shown in place of the progress window, one at a time, not a page inside it.
+
+## D-438: Extractions And Compressions In The Undo History; A Large Undo In A Job's Process; Kept Files Swept After A Crash
+
+- Date: 2026-12-07
+- Status: Accepted (owner, 2026-12-07: "계획서 승인합니다. 설계 후 구현 바랍니다." on the plan `2026-12-07-RV-378-undo-rest`; the choices below are to be confirmed in the report)
+- Context: R411 left three things: an extraction's and a compression's files could not be taken back (the job reported counts, not files); a large entry was undone on the window's thread, which then stopped answering; an archive's earlier files (`name.rvold.<n>`) were left on disk when a viewer was ended by force.
+- Decision: the job reports what it did as rows (each folder level made, each file placed, each one recycled or written over), recorded as a copy's steps (a folder a new folder, removed only while empty). An entry of more than 200 steps with no archive among them is undone by a job process with no window of its own: the press is used up at once, the main window's progress card shows how far, undo waits for it, the result is taken back by the entry's serial. Each viewer keeping such files writes `jobs\<pid>-<started>.kept`; the next viewer removes the `.rvold.<digits>` files a record of a gone process lists, none a live viewer lists.
+- Alternatives: the undo on a thread of the viewer (the viewer gone or hung would leave it halfway; a process matches the copy's jobs, D-356); a window for the undo job (the card is enough for a job that asks nothing); an extraction's folder removed whole (would take away files put into it since).
+- Consequences: an undo job is never stopped halfway (no Stop); its process lost, every step of the entry is marked as not done and the folders are the truth. A compression's split set is named on success too, so each part is a step. The `.kept` record is a new per-process state file beside the jobs' notes (§D13.6).

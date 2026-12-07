@@ -164,6 +164,9 @@ static DWORD WINAPI out_main(void *arg) {
         j->ex.inner = j->pick->inner;
         j->ex.password = j->passwords[k][0] ? j->passwords[k] : NULL;
         rubraview_extract_run(&j->ex);
+        rubraview_extract_parked_free(j->ex.failures, j->ex.failure_count);   /* RV-370: asked about only in a job's window */
+        j->ex.failures = NULL;
+        j->ex.failure_count = 0;
         if (j->ex.result != RUBRAVIEW_ARCHIVE_PASSWORD_NEEDED && j->ex.result != RUBRAVIEW_ARCHIVE_PASSWORD_WRONG) break;
     }
     InterlockedExchange(&j->done, 1);
@@ -261,7 +264,6 @@ static bool cut_go(app_state_t *app, cut_job_t *c, const char *archive, proven_u
                                         .entry_count = count, .target = RUBRAVIEW_ARCEDIT_SAME, .out_path = c->out, .level = 6 };
     c->thread = CreateThread(NULL, 0, cut_main, c, 0, NULL);
     if (!c->thread) { rubraview_free(c->entries); rubraview_free(c); osd_say(app, TU8("moved out; the archive could not be written again")); return false; }
-    arc_undo_drop(app);   /* one step back, and it is this one's from here */
     g_cut = c;
     osd_say(app, TU8("taking them out of the archive..."));
     return true;
@@ -309,16 +311,13 @@ static bool cut_finish(app_state_t *app, cut_job_t *c) {
     size_t page = book && current_page_index(app) >= 0 ? (size_t)current_page_index(app) : 0;
     proven_u8str_view_t opened = book ? app_keep(app, app->source.archive_path) : PROVEN_LIT("");
     if (book) { history_remember(app); unload_all_pages(app); source_close(app); }
-    char backup[sizeof app->arc_undo_backup];
+    char backup[RUBRAVIEW_ARCHIVE_PATH + 8];
     bool kept = rubraview_fmt(backup, sizeof backup, "{}.rvold", PROVEN_ARG(c->archive)) < (int)sizeof backup &&
                 rubraview_pal_fs_replace(archive, cstr(backup));
     bool done = kept && rubraview_pal_fs_replace(cstr(c->out), archive);
     if (!done && kept) (void)rubraview_pal_fs_replace(cstr(backup), archive);
     if (!done) (void)rubraview_pal_fs_delete(cstr(c->out));
-    if (done) {
-        rubraview_fmt(app->arc_undo_backup, sizeof app->arc_undo_backup, "{}", PROVEN_ARG(backup));
-        rubraview_fmt(app->arc_undo_path, sizeof app->arc_undo_path, "{}", PROVEN_ARG(c->archive));
-    }
+    if (done) app_undo_archive(app, archive, cstr(backup), ++app->undo_batch);   /* RV-376 */
     if (book) arc_reopen_at(app, opened, page);
     if (app->picker_open && app->picker_arc_path && rubraview_path_same(cstr(app->picker_arc_path), archive) && picker_enter_archive(app, archive))
         picker_navigate(app, app_keep(app, cstr(c->dir)));   /* the listing keeps the view: ours goes with the job */
@@ -477,27 +476,26 @@ typedef struct apart {
 
 static apart_t *g_apart;   /* the one between its extraction and its file job */
 
-/* Written into our folder: now moved to the folder it was let go on by a file job; a move out of the archive takes
-   out what left our folder once that job is over (pending_poll). */
-static void apart_extracted(app_state_t *app, bool ok, void *ctx) {
+/* RV-380 (R414.2; owner, 2026-12-04: answered "대상에 바로 풀기"): written straight into the folder it was let go on, by
+   one extraction job in one window (names already there asked there), not into our folder and then copied by a second
+   job: a large file is written once. A move then takes out of the archive what arrived whole. */
+static void apart_told(app_state_t *app, const archwork_told_t *how, void *ctx) {
     apart_t *a = ctx;
     if (a != g_apart) return;
     g_apart = NULL;
     pick_t *p = a->pick;
-    if (ok) {
-        proven_u8str_view_t *views = pick_views(app, p);
-        /* a copy is copied on from our folder (its words say copying; our folder goes when the viewer closes), a move moved */
-        ok = views && filejob_start(app, app_keep(app, cstr(a->target)), views, p->count, a->moving, -1, false);
-    }
-    if (!ok) {
-        (void)rubraview_pal_fs_delete_tree(cstr(p->dest));
-        pick_free(p);
+    bool arrived = how->result == RUBRAVIEW_ARCHIVE_DONE && how->failed == 0 && how->skipped == 0;
+    if (a->moving && arrived) {
+        proven_result_mem_mut_t res = rubraview_arena_alloc_array(app->arena, p->count, sizeof(proven_u8str_view_t));
+        if (proven_is_ok(res.err)) {
+            proven_u8str_view_t *names = (proven_u8str_view_t *)(void *)res.value.ptr;
+            for (size_t i = 0; i < p->count; ++i) names[i] = app_keep(app, cstr(p->rels[i]));
+            (void)dragout_take_out(app, p->archive, names, p->count, NULL, NULL);
+        }
     } else if (a->moving) {
-        move_told(app, p);
-        g_pending_until = -1.0;   /* until the file job is over */
-    } else {
-        pick_free(p);
+        osd_say(app, TU8("not everything arrived whole: the archive is left as it was"));
     }
+    pick_free(p);
     rubraview_free(a);
 }
 
@@ -508,7 +506,7 @@ static void apart_start(app_state_t *app, pick_t *p, const char *target, bool mo
     a->moving = moving;
     rubraview_fmt(a->target, sizeof a->target, "{}", PROVEN_ARG(target));
     g_apart = a;
-    if (!archwork_extract_then(app, p->archive, p->inner, p->only, p->only_count, p->dest, apart_extracted, a)) {
+    if (!archwork_extract_into(app, p->archive, p->inner, p->only, p->only_count, a->target, apart_told, a)) {
         g_apart = NULL;
         rubraview_free(a);
         pick_free(p);
@@ -577,22 +575,38 @@ static void clip_forget(void) {
     g_clip_pick = NULL;
 }
 
-/* Ctrl+C / Ctrl+X inside an archive: written out now (Windows reads the clipboard as soon as it is set). */
+static bool g_clip_cut_asked;    /* RV-377: Ctrl+X pressed: copied all the same, and said so */
+
+/* Ctrl+C / Ctrl+X inside an archive: written out now (Windows reads the clipboard as soon as it is set).
+   RV-377 (R412.2; owner, 2026-12-03: "Ctrl+X(압축파일 내에서는 그냥 복사로 작용)"): Ctrl+X copies too; a paste never
+   changes the archive (D-278's cut by the clipboard ends; a right drag's Move out of it stays). */
 void picker_clip_put_archive(app_state_t *app, bool moving) {
     if (g_clip_job) { osd_say(app, TU8("still taking the last ones out (Esc stops it)")); return; }
+    g_clip_cut_asked = moving;
+    moving = false;
     size_t focus = app->picker.focus;
     rubraview_picker_operand_t op = picker_operand(app);   /* R364 */
     pick_t *p = pick_make(app, op.ticked ? SIZE_MAX : op.one != SIZE_MAX ? op.one : focus);
     if (!p) { osd_say(app, TU8("pick some files first")); return; }
-    if (moving && !p->movable) {
-        pick_free(p);
-        osd_say(app, TU8("this archive cannot be written again: Ctrl+C copies out of it"));
-        return;
-    }
     g_clip_job = out_start(app, p);
     if (!g_clip_job) { pick_free(p); return; }
     g_clip_moving = moving;
     osd_say(app, TU8("taking them out of the archive..."));
+}
+
+/* RV-380 (R414.2): our own Ctrl+V into a folder of what an archive put on the clipboard: extracted straight into the
+   folder by one extraction (names asked there), not copied on from our folder by a second job. True when it was ours
+   (started, or refused and said). */
+bool dragout_clip_paste_into(app_state_t *app, proven_u8str_view_t dir) {
+    pick_t *p = g_clip_pick;
+    if (!p || !p->from_archive || p->only_count == 0 || !rubraview_pal_clipboard_is_ours()) return false;
+    if (archwork_busy(app)) { osd_say(app, TU8("an archive is already being worked on (Esc stops it)")); return true; }
+    char d[RUBRAVIEW_ARCHIVE_PATH];
+    if (dir.size == 0 || dir.size >= sizeof d) return false;
+    proven_sys_mem_copy(d, dir.ptr, dir.size);
+    d[dir.size] = '\0';
+    if (!archwork_extract_into(app, p->archive, p->inner, p->only, p->only_count, d, NULL, NULL)) osd_say(app, TU8("could not put the file there"));
+    return true;
 }
 
 /* Our own Ctrl+V took a cut of ours: the same as Explorer's paste saying it moved. */
@@ -634,7 +648,9 @@ void dragout_poll(app_state_t *app, bool quitting) {
                     g_clip_pick = p;
                     p = NULL;
                     char line[128];
-                    rubraview_fmt(line, sizeof line, g_clip_moving ? T("{} to move: Ctrl+V in another folder") : T("{} to copy: Ctrl+V where they go"),
+                    rubraview_fmt(line, sizeof line, g_clip_moving ? T("{} to move: Ctrl+V in another folder")
+                                                   : g_clip_cut_asked ? T("{} to copy (out of an archive Ctrl+X copies): Ctrl+V where they go")
+                                                                      : T("{} to copy: Ctrl+V where they go"),
                                   PROVEN_ARG(g_clip_pick->count));
                     osd_say(app, cstr(line));
                 } else {
@@ -684,32 +700,21 @@ void dragout_poll(app_state_t *app, bool quitting) {
     }
 }
 
-/* Ctrl+Z in the open-file screen right after a move out of the archive it shows: the archive as it was. */
-bool dragout_undo(app_state_t *app) {
-    if (!app->picker_open || !app->arc_undo_backup[0] || app->arc_job || g_cut || !app->picker_arc_path ||
-        !rubraview_path_same(cstr(app->picker_arc_path), cstr(app->arc_undo_path)))
-        return false;
-    proven_u8str_view_t archive = app_keep(app, cstr(app->arc_undo_path)), dir = app_keep(app, app->picker_dir);
-    bool book = app->source.archive_path.size > 0 && rubraview_path_same(app->source.archive_path, archive);
-    size_t page = book && current_page_index(app) >= 0 ? (size_t)current_page_index(app) : 0;
-    if (book) { history_remember(app); unload_all_pages(app); source_close(app); }
-    bool ok = rubraview_pal_fs_replace(cstr(app->arc_undo_backup), archive);
-    if (ok) { app->arc_undo_backup[0] = '\0'; app->arc_undo_path[0] = '\0'; }
-    if (book) arc_reopen_at(app, archive, page);
-    if (picker_enter_archive(app, archive)) picker_navigate(app, dir);
-    osd_say(app, ok ? TU8("the archive is as it was before the last change") : TU8("could not take the change back"));
-    return true;
-}
-
 /* The end: ours off the clipboard (never written out for it), our folders gone. An older run's: dragout_sweep. */
 void dragout_quit(app_state_t *app) {
     /* RV-226: a target still copying out of our folders keeps them: dragout_sweep takes them a day later */
     bool still_taken = g_async_pick != NULL;
     dragout_poll(app, true);
+    /* RV-379 (owner, 2026-12-04: "Ctrl+C나 Ctrl+X로 복사했을 때, 탐색기나 다른 앱으로 가서 Ctrl+V 해도 잘 붙여넣게 ... 압축파일 내의
+       파일들도요"): what an archive gave the clipboard stays pasteable after the viewer ends (VM: it was emptied and its
+       folder removed): the clipboard flushed, its folder left for dragout_sweep (a day later), as a drag's is. */
+    char kept[RUBRAVIEW_ARCHIVE_PATH] = "";
+    if (g_clip_pick && g_clip_pick->dest[0]) rubraview_fmt(kept, sizeof kept, "{}", PROVEN_ARG(cstr(g_clip_pick->dest)));
     clip_forget();
-    rubraview_pal_clipboard_let_go();
+    if (!kept[0] || !rubraview_pal_clipboard_keep()) { kept[0] = '\0'; rubraview_pal_clipboard_let_go(); }
     for (size_t i = 0; i < g_made_count; ++i) {
-        if (!still_taken) (void)rubraview_pal_fs_delete_tree(cstr(g_made[i]));
+        bool on_clipboard = kept[0] && rubraview_path_same(cstr(g_made[i]), cstr(kept));
+        if (!still_taken && !on_clipboard) (void)rubraview_pal_fs_delete_tree(cstr(g_made[i]));
         rubraview_free(g_made[i]);
     }
     rubraview_free(g_made);

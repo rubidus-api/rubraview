@@ -552,7 +552,7 @@ int probe_gpu_file(proven_arena_t *arena, proven_u8str_view_t path) {
             if (page && frame.gpu_texture &&
                 rubraview_pal_texture_copy_video_frame(page, frame.gpu_texture, frame.gpu_subresource)) {
                 copied++;
-                rubraview_pal_render_begin(renderer, 0xFF000000u);
+                rubraview_pal_render_begin(renderer, THEMED(SHADE, 0xFF000000u));
                 rubraview_pal_render_draw_texture(renderer, page,
                     (rubraview_mat3x2_t){ .a = 320.0 / vopen.info.width, .d = 240.0 / vopen.info.height },
                     RUBRAVIEW_INTERP_LINEAR);
@@ -694,9 +694,9 @@ int run_diagnostics(proven_arena_t *arena, proven_u8str_view_t image_path) {
     console_line(line);
 
     console_line("rubraview: step 5 - drawing a plain rectangle");
-    rubraview_pal_render_begin(renderer, 0xFF203040u);
+    rubraview_pal_render_begin(renderer, THEMED(SURFACE_RAISED, 0xFF203040u));
     rubraview_pal_rect_t box = { 40.0, 40.0, 200.0, 120.0 };
-    rubraview_pal_render_fill_rect(renderer, box, 0xFFCC4444u, 4.0);
+    rubraview_pal_render_fill_rect(renderer, box, THEMED(DANGER, 0xFFCC4444u), 4.0);
     bool presented = rubraview_pal_render_end(renderer);
     console_line(presented ? "rubraview: step 5 ok - it was presented"
                            : "rubraview: step 5 FAILED - the device was lost");
@@ -732,7 +732,7 @@ int run_diagnostics(proven_arena_t *arena, proven_u8str_view_t image_path) {
 
         if (loaded.ok && loaded.texture) {
             console_line("rubraview: step 8 - putting it on the screen (5 seconds)");
-            rubraview_pal_render_begin(renderer, 0xFF101010u);
+            rubraview_pal_render_begin(renderer, THEMED(SURFACE_SUNKEN, 0xFF101010u));
             rubraview_mat3x2_t place = rubraview_mat3x2_identity();
             rubraview_pal_render_draw_texture(renderer, loaded.texture, place, RUBRAVIEW_INTERP_LINEAR);
             bool shown = rubraview_pal_render_end(renderer);

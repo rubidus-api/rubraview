@@ -42,14 +42,6 @@ static void panel_open_convert(app_state_t *app) {
     osd_say(app, TU8("this archive cannot be changed as it is: it is written again, the old file goes to the Recycle Bin"));
 }
 
-/* D-89: the file an archive was before its last edit in place is kept
-   beside it until the next edit or the end of the program. */
-void arc_undo_drop(app_state_t *app) {
-    if (app->arc_undo_backup[0]) (void)rubraview_pal_fs_delete(cstr(app->arc_undo_backup));
-    app->arc_undo_backup[0] = '\0';
-    app->arc_undo_path[0] = '\0';
-}
-
 bool on_archive_page(const app_state_t *app) {
     return app->source.kind != RUBRAVIEW_PAGE_SOURCE_FOLDER && app->source.archive_path.size > 0 && !app->list_is_set &&
            app->source.arc != NULL && current_page_index(app) >= 0;
@@ -143,7 +135,6 @@ void arc_edit_start(app_state_t *app, rubraview_arcedit_target_t target) {
         .data = job->data, .size = size, .target = target, .out_path = job->out,
         .level = arc_level(app),
     };
-    arc_undo_drop(app);   /* one step back, and it is this edit's from here */
     /* The choice holds for this book for the session. */
     if (job->convert && opened.size < sizeof(app->arc_choice_path)) {
         proven_sys_mem_copy(app->arc_choice_path, opened.ptr, opened.size);
@@ -232,8 +223,6 @@ static void arc_delete_whole(app_state_t *app) {
     rubraview_fs_listing_t listing = rubraview_pal_fs_list_dir(app->arena, dir);
     proven_u8str_view_t next = rubraview_page_source_sibling_archive(app->arena, &listing, path, true);
     if (next.size == 0) next = rubraview_page_source_sibling_archive(app->arena, &listing, path, false);
-    /* an edit of this archive kept to be undone (D-89) is for nobody now: Ctrl+Z brings the archive back instead */
-    if (rubraview_path_same(cstr(app->arc_undo_path), path)) arc_undo_drop(app);
     history_remember(app);
     unload_all_pages(app);
     source_close(app);   /* Windows deletes nothing that is mapped */
@@ -249,7 +238,7 @@ static void arc_delete_whole(app_state_t *app) {
         open_path(app, path);
         return;
     }
-    rubraview_undo_push(&app->undo, (rubraview_file_action_t){
+    app_undo_push(app, (rubraview_file_action_t){
         .op = purge ? RUBRAVIEW_FILE_OP_PURGE : RUBRAVIEW_FILE_OP_RECYCLE,
         .source_path = path,
     });
@@ -373,7 +362,7 @@ static void arc_job_finish(app_state_t *app, arc_job_t *job) {
     bool can_undo = false;
     if (!job->convert) {
         /* D-89: the old file steps aside as `name.rvold` so that Ctrl+Z can bring it back. */
-        char backup[sizeof(app->arc_undo_backup)];
+        char backup[1100];
         bool kept = first.size + 7 < sizeof(backup);
         if (kept) {
             proven_sys_mem_copy(backup, first.ptr, first.size);
@@ -382,14 +371,13 @@ static void arc_job_finish(app_state_t *app, arc_job_t *job) {
         }
         done = rubraview_pal_fs_replace(out, first);
         if (!done && kept) (void)rubraview_pal_fs_replace(cstr(backup), first);   /* back where it was */
-        if (done && kept) {
-            proven_sys_mem_copy(app->arc_undo_backup, backup, sizeof(backup));
-            proven_sys_mem_set(app->arc_undo_path, 0, sizeof(app->arc_undo_path));
-            proven_sys_mem_copy(app->arc_undo_path, first.ptr, first.size);
+        if (done && kept) {   /* RV-376: kept in the history, under a name of its own */
+            app_undo_archive(app, first, cstr(backup), ++app->undo_batch);
             can_undo = true;
         }
         said = done ? NULL : T("not changed: the archive could not be replaced (is it open elsewhere?)");
     } else {
+        uint32_t batch = ++app->undo_batch;   /* RV-376: the old set to the bin and the new file, one entry */
         char name[1024];
         proven_u8str_view_t base = rubraview_path_basename(first);
         size_t n = rubraview_arcedit_converted_name(base, job->job.target, name, sizeof(name));
@@ -406,6 +394,7 @@ static void arc_job_finish(app_state_t *app, arc_job_t *job) {
             bool binned = true;
             for (size_t i = 0; i < job->job.volume_count; ++i) {
                 if (!rubraview_pal_fs_recycle(cstr(job->job.volumes[i]))) binned = false;
+                else app_undo_push(app, (rubraview_file_action_t){ .op = RUBRAVIEW_FILE_OP_RECYCLE, .source_path = cstr(job->job.volumes[i]), .batch = batch });
             }
             if (binned && rubraview_pal_fs_replace(out, wanted)) { done = true; final = wanted; }
             else {
@@ -427,6 +416,7 @@ static void arc_job_finish(app_state_t *app, arc_job_t *job) {
                 final = target;
                 for (size_t i = 0; i < job->job.volume_count; ++i) {
                     if (!rubraview_pal_fs_recycle(cstr(job->job.volumes[i]))) said = T("written; the old archive could not be put in the Recycle Bin");
+                    else app_undo_push(app, (rubraview_file_action_t){ .op = RUBRAVIEW_FILE_OP_RECYCLE, .source_path = cstr(job->job.volumes[i]), .batch = batch });
                 }
             } else {
                 said = T("not changed: the new archive could not be given its name");
@@ -435,6 +425,7 @@ static void arc_job_finish(app_state_t *app, arc_job_t *job) {
     }
     if (!done) (void)rubraview_pal_fs_delete(out);
     final = app_keep(app, final);
+    if (done && job->convert) app_undo_job_step(app, app->undo_batch, RUBRAVIEW_FHIST_MADE, PROVEN_LIT(""), final, 0, false);   /* RV-376: last, so undone first */
     /* The format chosen holds for the book under its new name too. */
     if (done && job->convert && final.size < sizeof(app->arc_choice_path)) {
         proven_sys_mem_copy(app->arc_choice_path, final.ptr, final.size);
@@ -453,24 +444,6 @@ static void arc_job_finish(app_state_t *app, arc_job_t *job) {
     osd_say(app, cstr(line));
 }
 
-/* D-89: the last edit in place taken back — the book as it was before it,
-   while the reader is still in that book. */
-bool arc_undo(app_state_t *app) {
-    if (!app->arc_undo_backup[0] || app->arc_job) return false;
-    if (!on_archive_page(app)) return false;
-    proven_u8str_view_t first = rubraview_page_source_first_volume(&app->source);
-    if (!rubraview_path_same(first.size ? first : app->source.archive_path, cstr(app->arc_undo_path))) return false;
-    proven_u8str_view_t opened = app_keep(app, app->source.archive_path);
-    size_t page = (size_t)current_page_index(app);
-    history_remember(app);
-    unload_all_pages(app);
-    source_close(app);
-    bool ok = rubraview_pal_fs_replace(cstr(app->arc_undo_backup), cstr(app->arc_undo_path));
-    if (ok) { app->arc_undo_backup[0] = '\0'; app->arc_undo_path[0] = '\0'; }
-    arc_reopen(app, opened, NULL, page);
-    osd_say(app, ok ? TU8("the archive is as it was before the last change") : TU8("could not take the change back"));
-    return true;
-}
 
 /* Each pass: how far the writing has got; a finished one is taken up.
    A quit stops it and waits — the old archive stands. */

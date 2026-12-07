@@ -48,6 +48,7 @@ static bool start_process(proven_u8str_view_t command_line, DWORD flags) {
                              flags, NULL, NULL, &si, &pi);
     HeapFree(GetProcessHeap(), 0, wide);
     if (!ok) return false;
+    AllowSetForegroundWindow(pi.dwProcessId);   /* RV-372: a job's window comes up in front, with the keys */
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     return true;

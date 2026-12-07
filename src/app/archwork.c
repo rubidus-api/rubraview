@@ -115,6 +115,15 @@ static bool work_start(app_state_t *app, archwork_t *w) {
         a.codepage = (int32_t)app->archive_codepage;
     }
     w->job = filejob_archive_start(app, &a, names, w->only, w->rules);
+    if (w->job >= 0 && !w->then) {   /* RV-374: what, and where to (a drag's first step says its own) */
+        if (w->compress) app_log_paths(app, "archive", T("compress: {} -> {}"), names, n, cstr(w->output[0] ? w->output : w->dir));
+        else if (w->only) {
+            char what[RUBRAVIEW_ARCHIVE_PATH + 64];
+            int k = rubraview_fmt(what, sizeof what, T("{} picked in {}/{}"), PROVEN_ARG(w->only_count), PROVEN_ARG(cstr(w->archives[0])), PROVEN_ARG(cstr(w->inner)));
+            proven_u8str_view_t one = rubraview_bytes_view(what, k > 0 && (size_t)k < sizeof what ? k : 0);
+            app_log_paths(app, "archive", T("extract: {} -> {}"), &one, 1, w->dest[0] ? cstr(w->dest) : TU8("beside each archive"));
+        } else app_log_paths(app, "archive", T("extract: {} -> {}"), names, n, w->dest[0] ? cstr(w->dest) : TU8("beside each archive"));
+    }
     rubraview_free(names);
     if (w->job < 0) { work_free(w); return false; }
     w->started = true;   /* RV-320 */
@@ -634,6 +643,7 @@ void archwork_poll(app_state_t *app, bool quitting) {
         return;
     }
     archwork_take_done(w, fields, flen);   /* its answer into the fields this file read when the work was its thread's */
+    filejob_archive_record(app, w->job);   /* RV-378 (R411.12): what it made, one entry of the undo history */
     filejob_archive_forget(w->job);
     if (w->then && w->ex.result != RUBRAVIEW_ARCHIVE_PASSWORD_NEEDED && w->ex.result != RUBRAVIEW_ARCHIVE_PASSWORD_WRONG) {   /* RV-295 */
         bool ok = (w->ex.result == RUBRAVIEW_ARCHIVE_DONE || w->ex.result == RUBRAVIEW_ARCHIVE_NOTHING) && w->failed == 0;
@@ -647,7 +657,7 @@ void archwork_poll(app_state_t *app, bool quitting) {
         work_free(w);
         return;
     }
-    char line[512];
+    char line[RUBRAVIEW_ARCHIVE_PATH + 512];
     if (w->compress) {
         rubraview_archive_result_t r = w->pk.result;
         if (r != RUBRAVIEW_ARCHIVE_DONE && w->pk.older_parts && w->pk.set_name[0]) {   /* D-267: asked, the work kept */
@@ -660,7 +670,7 @@ void archwork_poll(app_state_t *app, bool quitting) {
             return;
         }
         if (r == RUBRAVIEW_ARCHIVE_DONE) {
-            proven_u8str_view_t name = rubraview_path_basename(proven_u8str_view_from_cstr(w->pk.written));
+            proven_u8str_view_t name = proven_u8str_view_from_cstr(w->pk.written);   /* RV-374: the whole path */
             rubraview_fmt(line, sizeof line, T("compressed: {} ({} files, {} folders)"), PROVEN_ARG(rubraview_bytes_view((const char *)name.ptr, (int)name.size)), PROVEN_ARG((unsigned)w->pk.files), PROVEN_ARG((unsigned)w->pk.folders));
         } else {
             rubraview_fmt(line, sizeof line, "{}{}{}", PROVEN_ARG(rubraview_archive_result_text(r)), PROVEN_ARG(w->pk.why[0] ? "  -  " : ""), PROVEN_ARG(w->pk.why));
@@ -710,6 +720,10 @@ void archwork_poll(app_state_t *app, bool quitting) {
         else if (w->skipped) rubraview_fmt(line, sizeof line, T("extracted {} files into {} ({} left out)"), PROVEN_ARG((unsigned)w->written), PROVEN_ARG(rubraview_bytes_view((const char *)where.ptr, (int)where.size)), PROVEN_ARG((unsigned)w->skipped));
         else rubraview_fmt(line, sizeof line, T("extracted {} files into {}"), PROVEN_ARG((unsigned)w->written), PROVEN_ARG(rubraview_bytes_view((const char *)where.ptr, (int)where.size)));
         if (w->password[0]) password_remember(app, proven_u8str_view_from_cstr(w->password));
+        if (w->last_root[0]) {   /* RV-374: the whole folder, in the log */
+            char into[RUBRAVIEW_ARCHIVE_PATH + 64];
+            if (rubraview_fmt(into, sizeof into, T("extracted into {}"), PROVEN_ARG(cstr(w->last_root))) > 0) app_log(app, "archive", cstr(into));
+        }
         size_t asked = xrows_take(app, w);   /* RV-258: the names taken, to the clashes window */
         w->asked = asked;   /* RV-320 */
         if (asked) {
@@ -836,7 +850,7 @@ static void xrows_carry_out(app_state_t *app) {
         rubraview_free(lead_archive); rubraview_free(lead_root); rubraview_free(lead_inner);
         return;
     }
-    size_t k = 0, recycled = 0, kept = 0;
+    size_t k = 0, kept = 0;
     for (size_t i = 0; i < g_xn;) {
         xrow_t *r = &g_x[i];
         bool mine = r->answer >= 0 && same_text(r->archive, lead.archive) && same_text(r->root, lead.root) && same_text(r->inner, lead.inner);
@@ -844,12 +858,10 @@ static void xrows_carry_out(app_state_t *app) {
         rubraview_fileop_answer_t a = (rubraview_fileop_answer_t)r->answer;
         uint8_t rule = a == RUBRAVIEW_FILEOP_ANSWER_KEEP_BOTH ? RUBRAVIEW_EXISTS_NUMBER
                      : a == RUBRAVIEW_FILEOP_ANSWER_SAME_ONLY ? RUBRAVIEW_EXISTS_SAME
-                     : a == RUBRAVIEW_FILEOP_ANSWER_OVERWRITE ? RUBRAVIEW_EXISTS_REPLACE : RUBRAVIEW_EXISTS_SKIP;
-        /* overwrite: the one there to the Recycle Bin first, as a copy's (D-310); refused, it stays and is left */
-        if (rule == RUBRAVIEW_EXISTS_REPLACE) {
-            if (rubraview_pal_fs_recycle(proven_u8str_view_from_cstr(r->target))) recycled++;
-            else rule = RUBRAVIEW_EXISTS_SKIP;
-        }
+                     : a == RUBRAVIEW_FILEOP_ANSWER_OVERWRITE ? RUBRAVIEW_EXISTS_RECYCLE : RUBRAVIEW_EXISTS_SKIP;
+        /* RV-379: overwrite: the one there to the Recycle Bin first, as a copy's (D-310) — by the job, many at a call; it
+           was done here, a shell call a file, and held the viewer (113 s for 2003 files on the VM). One the bin refuses is
+           the job's failure, asked about in its window (R409), not silently left. */
         if (rule != RUBRAVIEW_EXISTS_SKIP) { only[k] = r->entry; rules[k] = rule; k++; } else kept++;
         if (k == 1 && rule != RUBRAVIEW_EXISTS_SKIP && r->password) rubraview_fmt(w->password, sizeof w->password, "{}", PROVEN_ARG(r->password));
         if (r->inner) rubraview_fmt(w->inner, sizeof w->inner, "{}", PROVEN_ARG(r->inner));

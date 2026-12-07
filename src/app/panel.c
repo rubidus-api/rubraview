@@ -710,7 +710,7 @@ rows:
             char fit[160];
             rubraview_pal_render_draw_text(app->renderer, fit_text_measured(app->renderer, fit, sizeof(fit), rubraview_tr_u8(row->label), words.width, text_size * 1.02),
                                            words, text_size * 1.02, SETTINGS_ACCENT, RUBRAVIEW_TEXT_LEFT);
-            rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ r.x, r.y + r.height - 2.0, r.width, 1.0 }, 0x80E0B46Au, 0.0);
+            rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ r.x, r.y + r.height - 2.0, r.width, 1.0 }, THEMED(WARNING, 0x80E0B46Au), 0.0);
             continue;
         }
 
@@ -721,7 +721,7 @@ rows:
             bool adds = panel_adds_step(row->id);
             rubraview_pal_render_fill_rect(app->renderer, button, adds ? COLOR_TILE_CURRENT : COLOR_TILE_FILL, 2.0);
             if (adds && pal_rect_has(button, app->pointer_x, app->pointer_y))
-                rubraview_pal_render_fill_rect(app->renderer, button, 0x30FFFFFFu, 2.0);   /* lit under the pointer */
+                rubraview_pal_render_fill_rect(app->renderer, button, THEMED(HOVER, 0x30FFFFFFu), 2.0);   /* lit under the pointer */
             rubraview_pal_render_stroke_rect(app->renderer, button, COLOR_BOX_BORDER, 1.0, 2.0);
             char fit[240];
             proven_u8str_view_t text = button.width > 8.0 ? fit_text_measured(app->renderer, fit, sizeof(fit), row->label, button.width - 8.0, text_size) : PROVEN_LIT("");
@@ -754,7 +754,7 @@ rows:
                 char number[24], nfit[32];
                 int k = rubraview_fmt(number, sizeof(number), row->step >= 1.0 ? "{:.0}" : "{:.2}", PROVEN_ARG((double)row->value));
                 if (k > 0) rubraview_pal_render_draw_text(app->renderer, fit_text_measured(app->renderer, nfit, sizeof(nfit), (proven_u8str_view_t){ .ptr = (const proven_byte_t *)number, .size = (size_t)k }, at.width - 2.0, text_size * 0.9),
-                                                          at, text_size * 0.9, 0xFFB8D0F0u, RUBRAVIEW_TEXT_RIGHT);
+                                                          at, text_size * 0.9, THEMED(ACCENT, 0xFFB8D0F0u), RUBRAVIEW_TEXT_RIGHT);
             } else if (!app->panel_is_print && !app->panel_is_convert &&
                 (row->id == PANEL_RESIZE || row->id == PANEL_SHARPEN_RADIUS || row->id == PANEL_SHARPEN_THRESHOLD)) {
                 char number[16], nfit[24];

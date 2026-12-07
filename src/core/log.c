@@ -1,5 +1,6 @@
 /* RV-256 (D-308): a window's log, a ring of whole lines on the heap of its own. */
 #include "rubraview/log.h"
+#include "rubraview/path.h"
 
 #define LOG_MIN ((size_t)1024)
 
@@ -90,4 +91,45 @@ bool rubraview_log_resize(rubraview_log_t *log, size_t cap) {
     log->lines = smaller.lines;
     log->dropped = smaller.dropped;
     return true;
+}
+
+#define PATHS_GROUPS_MAX 16
+
+static size_t put_text(char *out, size_t cap, size_t at, proven_u8str_view_t text) {
+    for (size_t i = 0; i < text.size && at + 1 < cap; ++i) out[at++] = (char)text.ptr[i];
+    if (at < cap) out[at] = '\0';
+    return at;
+}
+
+size_t rubraview_log_paths(char *out, size_t cap, const proven_u8str_view_t *paths, size_t n, size_t groups,
+                           const char *many, const char *more) {
+    if (!out || cap == 0) return 0;
+    out[0] = '\0';
+    if (!paths || n == 0) return 0;
+    if (n == 1) return put_text(out, cap, 0, paths[0]);
+    if (groups > PATHS_GROUPS_MAX) groups = PATHS_GROUPS_MAX;
+    proven_u8str_view_t dir[PATHS_GROUPS_MAX];
+    size_t count[PATHS_GROUPS_MAX], first[PATHS_GROUPS_MAX], used = 0, rest = 0;
+    for (size_t i = 0; i < n; ++i) {
+        proven_u8str_view_t d = rubraview_path_dirname(paths[i]);
+        size_t g = 0;
+        while (g < used && !rubraview_path_same(dir[g], d)) g++;
+        if (g < used) { count[g]++; continue; }
+        if (used < groups) { dir[used] = d; count[used] = 1; first[used] = i; used++; continue; }
+        rest++;
+    }
+    size_t at = 0;
+    for (size_t g = 0; g < used; ++g) {
+        if (g > 0) at = put_text(out, cap, at, PROVEN_LIT("; "));
+        if (count[g] == 1) { at = put_text(out, cap, at, paths[first[g]]); continue; }
+        int k = many ? rubraview_fmt(out + at, cap - at, many, PROVEN_ARG(count[g]), PROVEN_ARG(dir[g]),
+                                     PROVEN_ARG(rubraview_path_basename(paths[first[g]]))) : -1;
+        if (k > 0) at += (size_t)k < cap - at ? (size_t)k : cap - at - 1;
+    }
+    if (rest > 0 && more) {
+        at = put_text(out, cap, at, PROVEN_LIT("; "));
+        int k = rubraview_fmt(out + at, cap - at, more, PROVEN_ARG(rest));
+        if (k > 0) at += (size_t)k < cap - at ? (size_t)k : cap - at - 1;
+    }
+    return at;
 }

@@ -77,7 +77,7 @@ void app_end(app_state_t *app) {
     rubraview_heldq_free(&app->heldq);
     rubraview_log_free(&app->log);   /* RV-256: never written unless saved */   /* RV-256: what still waited is not acted on */
     rubraview_baskets_free(&app->baskets);   /* RV-227: for this run only */          /* RV-223: ours off the clipboard, our folders gone */
-    arc_undo_drop(app);         /* D-89: the kept file of the last edit goes with the program */
+    app_undo_quit(app);         /* RV-376 (D-89): the archives' earlier files kept for undo go with the program */
     print_temp_drop(app);
     for (size_t i = 0; i < TILE_SETS; ++i) rubraview_pal_tiles_stop(app->tile_sets[i].tiles);
     rubraview_pal_gpu_resample_stop();       /* D-38 */

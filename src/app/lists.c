@@ -1229,7 +1229,7 @@ static void draw_favwin_in(app_state_t *app, double win_w, double win_h) {
         proven_u8str_view_t name = rubraview_favorites_title(&app->favorites, i), dir = rubraview_path_dirname(app->favorites.paths[i]);
         double x = text_x;
         rubraview_pal_rect_t c1 = { x, rect.y, c_name - small, rect.height };
-        rubraview_pal_render_draw_text(rr, files_fit_text(fit, sizeof(fit), name, c1.width, small), c1, small, kind == 1 ? 0xFFB8D8FFu : ink, RUBRAVIEW_TEXT_LEFT);
+        rubraview_pal_render_draw_text(rr, files_fit_text(fit, sizeof(fit), name, c1.width, small), c1, small, kind == 1 ? THEMED(ACCENT, 0xFFB8D8FFu) : ink, RUBRAVIEW_TEXT_LEFT);
         x += c_name;
         rubraview_pal_render_draw_text(rr, kind == 1 ? TU8("folder") : kind == 2 ? TU8("file") : TU8("gone"),
                                        (rubraview_pal_rect_t){ x, rect.y, c_kind - small, rect.height }, small, ink, RUBRAVIEW_TEXT_LEFT);
