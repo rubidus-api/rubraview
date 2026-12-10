@@ -316,6 +316,18 @@ bool rubraview_pal_render_draw_icon(rubraview_renderer_t *renderer, uint32_t cod
                                     rubraview_pal_rect_t rect, double size, uint32_t argb);
 
 /**
+ * R405.12: a skin's icon picture in place of a glyph: the PNG `png` (`key` names it: the same key, the same bytes)
+ * fitted into a square of `size` centred in `rect`, at `opacity`. Its texture is kept by the renderer and made again
+ * after a lost device. False when it does not decode (then the caller draws the glyph); a key that failed once is not
+ * tried again until rubraview_pal_render_forget_pictures.
+ */
+bool rubraview_pal_render_draw_picture(rubraview_renderer_t *renderer, uint64_t key, proven_mem_view_t png,
+                                       rubraview_pal_rect_t rect, double size, double opacity);
+
+/** R405.12: every kept icon picture let go (another skin chosen). */
+void rubraview_pal_render_forget_pictures(rubraview_renderer_t *renderer);
+
+/**
  * §3.22 / D-13: the settings window is a grid of fixed-width cells. This
  * is how big one cell is at `font_size` in the fixed-width face — the
  * width of one character and the height of one line.

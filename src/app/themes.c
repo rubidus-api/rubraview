@@ -92,6 +92,81 @@ static void fonts_take(app_state_t *app, const rubraview_theme_t *t) {
     }
 }
 
+/* ---- R405.12: a skin's icon pictures ---- */
+
+void skin_icons_free(app_state_t *app) {
+    for (size_t i = 0; i < app->skin_icon_count; ++i) rubraview_free(app->skin_icons[i].bytes);
+    rubraview_free(app->skin_icons);
+    app->skin_icons = NULL;
+    app->skin_icon_count = 0;
+}
+
+static void skin_left(app_state_t *app, const char *entry) {
+    char line[512];
+    rubraview_fmt(line, sizeof line, T("a skin's icon was left (a PNG of 2 MB at most, 32 MB in all): {}"), PROVEN_ARG(entry));
+    app_log(app, "theme", cstr(line));
+}
+
+/* The chosen skin's `icons/` read through FultaArc within their limits; anything else in it is not read, and no
+   picture is decoded until a button draws it. */
+static void skin_icons_load(app_state_t *app, bool read) {
+    skin_icons_free(app);
+    app->skin_gen++;
+    if (app->renderer) rubraview_pal_render_forget_pictures(app->renderer);
+    if (!read || (int)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("general"), PROVEN_LIT("theme"))) != 3) return;
+    rubraview_scratch_t sc;
+    proven_arena_t *sa = scratch_begin(app, &sc, 8u << 10);
+    proven_u8str_view_t path = rubraview_pal_fs_expand_env(sa, rubraview_settings_get_text(&app->settings, PROVEN_LIT("general"), PROVEN_LIT("theme_file")));
+    char p[2048];
+    bool skin = rubraview_path_has_ext(path, ".rvskin") && path.size < sizeof p;
+    if (skin) { proven_sys_mem_copy(p, path.ptr, path.size); p[path.size] = '\0'; }
+    scratch_end(app, &sc);
+    fulta_arc_t *arc = NULL;
+    if (!skin || fulta_arc_open_file(p, NULL, &arc) != FULTA_ARC_OK) return;
+    app->skin_icons = (struct skin_icon *)rubraview_alloc_zero(RUBRAVIEW_SKIN_ICONS_MAX, sizeof *app->skin_icons);
+    size_t total = 0;
+    for (size_t i = 0; app->skin_icons && i < fulta_arc_count(arc); ++i) {
+        const fulta_arc_entry_t *e = fulta_arc_entry(arc, i);
+        struct skin_icon *ic = &app->skin_icons[app->skin_icon_count];
+        if (!e || !e->name || (e->flags & FULTA_ARC_ENTRY_DIR) || !rubraview_skin_icon_entry(cstr(e->name), ic->name, &ic->px)) continue;
+        if (app->skin_icon_count >= RUBRAVIEW_SKIN_ICONS_MAX || e->size > RUBRAVIEW_SKIN_ICON_BYTES || total + e->size > RUBRAVIEW_SKIN_ICONS_BYTES) { skin_left(app, e->name); continue; }
+        uint8_t *buf = (uint8_t *)rubraview_alloc((size_t)e->size + 1);
+        skin_sink_t sk = { .buf = buf, .at = 0, .cap = (size_t)e->size };
+        fulta_arc_sink_t sink = { .ctx = &sk, .write = skin_write };
+        if (!buf || fulta_arc_extract(arc, i, &sink) != FULTA_ARC_OK || !rubraview_skin_icon_is_png((proven_mem_view_t){ buf, sk.at })) {
+            rubraview_free(buf);
+            skin_left(app, e->name);
+            continue;
+        }
+        ic->bytes = buf;
+        ic->size = sk.at;
+        total += sk.at;
+        app->skin_icon_count++;
+    }
+    fulta_arc_close(arc);
+}
+
+bool skin_icon_draw(app_state_t *app, rubraview_renderer_t *r, proven_u8str_view_t name, rubraview_pal_rect_t rect, double size, uint32_t argb) {
+    if (!app->skin_icon_count || !r || !rubraview_skin_icon_named(name)) return false;
+    size_t at[4];
+    int px[4];
+    size_t n = 0;
+    for (size_t i = 0; i < app->skin_icon_count && n < 4; ++i) {
+        const struct skin_icon *ic = &app->skin_icons[i];
+        if (!ic->bad && proven_u8str_view_eq(name, cstr(ic->name))) { at[n] = i; px[n] = ic->px; n++; }
+    }
+    int k = rubraview_skin_icon_pick(px, n, size);
+    if (k < 0) return false;
+    struct skin_icon *ic = &app->skin_icons[at[k]];
+    uint64_t key = ((uint64_t)app->skin_gen << 32) | at[k];
+    if (rubraview_pal_render_draw_picture(r, key, (proven_mem_view_t){ ic->bytes, ic->size }, rect, size, (double)(argb >> 24) / 255.0)) return true;
+    ic->bad = true;   /* said once; its glyph from now on */
+    char line[256];
+    rubraview_fmt(line, sizeof line, T("a skin's icon could not be read, its sign is drawn: {}"), PROVEN_ARG(ic->name));
+    app_log(app, "theme", cstr(line));
+    return false;
+}
+
 void theme_apply(app_state_t *app, bool chosen_now) {
     rubraview_scratch_t sc;
     proven_arena_t *sa = scratch_begin(app, &sc, THEME_MAX_FILE * 2 + (64u << 10));
@@ -101,6 +176,7 @@ void theme_apply(app_state_t *app, bool chosen_now) {
     scratch_end(app, &sc);
     g_theme = t;
     rubraview_pal_windows_dark_frames(!t.light);   /* RV-375 */
+    skin_icons_load(app, why == NULL);   /* R405.12: a skin refused brings no icons either */
     if (chosen_now && t.fonts) { fonts_take(app, &t); settings_write_if_changed(app, false); }
     if (why) { osd_say(app, cstr(why)); app_log(app, "theme", cstr(why)); }
     app->settings_dirty = true;

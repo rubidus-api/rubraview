@@ -2,7 +2,7 @@
 
 # Rubraview
 
-**소개 페이지: <https://rubidus-api.github.io/rubraview/ko.html>** — 기능마다 스크린샷과 함께.
+**소개 페이지: <https://rubidus-api.github.io/rubraview/ko/>** — 기능마다 스크린샷과 함께.
 
 순수 C23 과 WinAPI 로 지은, 가볍고 빠른 윈도우 멀티미디어 뷰어이자 동영상 재생기이며 일괄 이미지 처리기입니다.
 

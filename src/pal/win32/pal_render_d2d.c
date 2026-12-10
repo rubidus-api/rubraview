@@ -41,6 +41,7 @@ static const GUID RV_IID_IDXGISwapChain2 =   /* RV-215: the frame-latency waitab
 static const GUID RV_IID_IDXGISurface =
     { 0xcafcb56c, 0x6ac3, 0x4889, { 0xbf, 0x47, 0x9e, 0x23, 0xbb, 0xd2, 0x60, 0xec } };
 #include "rubraview/pal/pal_render.h"
+#include "rubraview/pal/pal_image.h"
 #include "rubraview/pal/pal_render_d2d_internal.h"
 #include "rubraview/pal/pal_hdr.h"
 #include "rubraview/pal/pal_vgrade.h"
@@ -144,6 +145,8 @@ struct rubraview_renderer {
     uint64_t content_serial;       /* the last value handed to a texture's `content` */
     rubraview_screencopy_t screencopy;
     ID2D1Bitmap1 *copies[RUBRAVIEW_SCREENCOPY_SLOTS];
+    struct { uint64_t key; rubraview_texture_t *tex; } pictures[64];   /* R405.12: a skin's icons (tex NULL: did not decode) */
+    size_t picture_count;
 };
 
 /* ---- internal accessors shared with the WIC image backend ---- */
@@ -495,6 +498,7 @@ void rubraview_pal_render_force_lost(rubraview_renderer_t *renderer) {
 
 void rubraview_pal_render_destroy(rubraview_renderer_t *renderer) {
     if (!renderer) return;
+    rubraview_pal_render_forget_pictures(renderer);
     release_back_buffer(renderer);
     rubraview_pal_hdr_present_free(renderer->hdr_present);
     renderer->hdr_present = NULL;
@@ -674,6 +678,7 @@ bool rubraview_pal_render_end(rubraview_renderer_t *renderer) {
             ID3D11Device_Release(renderer->decode_d3d);
             renderer->decode_d3d = NULL;
         }
+        rubraview_pal_render_forget_pictures(renderer);   /* R405.12: made again on the new device as they are drawn */
         renderer->free_textures = NULL;
         (void)create_device(renderer);
         return false; /* recreated or not, the caller must reload textures */
@@ -1097,6 +1102,38 @@ bool rubraview_pal_render_draw_icon(rubraview_renderer_t *renderer, uint32_t cod
     }
     IDWriteTextFormat_Release(format);
     return ok;
+}
+
+void rubraview_pal_render_forget_pictures(rubraview_renderer_t *renderer) {
+    if (!renderer) return;
+    for (size_t i = 0; i < renderer->picture_count; ++i)
+        if (renderer->pictures[i].tex) rubraview_pal_texture_destroy(renderer->pictures[i].tex);
+    renderer->picture_count = 0;
+}
+
+bool rubraview_pal_render_draw_picture(rubraview_renderer_t *renderer, uint64_t key, proven_mem_view_t png,
+                                       rubraview_pal_rect_t rect, double size, double opacity) {
+    if (!renderer || !renderer->target || png.size == 0 || size <= 0.0) return false;
+    rubraview_texture_t *tex = NULL;
+    size_t i = 0;
+    while (i < renderer->picture_count && renderer->pictures[i].key != key) ++i;
+    if (i < renderer->picture_count) tex = renderer->pictures[i].tex;
+    else {
+        if (renderer->picture_count == sizeof renderer->pictures / sizeof renderer->pictures[0]) rubraview_pal_render_forget_pictures(renderer);
+        rubraview_image_load_result_t r = rubraview_pal_image_load_texture_from_memory(renderer, png, false);
+        tex = r.ok && r.width > 0 && r.height > 0 ? r.texture : NULL;
+        if (!tex && r.texture) rubraview_pal_texture_destroy(r.texture);
+        renderer->pictures[renderer->picture_count].key = key;
+        renderer->pictures[renderer->picture_count].tex = tex;
+        renderer->picture_count++;
+    }
+    if (!tex) return false;
+    double k = size / (double)(tex->width > tex->height ? tex->width : tex->height);
+    double w = tex->width * k, h = tex->height * k;
+    rubraview_mat3x2_t m = { k, 0.0, 0.0, k, rect.x + (rect.width - w) / 2.0, rect.y + (rect.height - h) / 2.0 };
+    rubraview_pal_render_draw_texture_opacity(renderer, tex, m, RUBRAVIEW_INTERP_HIGH_QUALITY_CUBIC, opacity);
+    set_identity((ID2D1RenderTarget*)renderer->target);
+    return true;
 }
 
 static DWRITE_FONT_WEIGHT weight_of(int32_t weight) {

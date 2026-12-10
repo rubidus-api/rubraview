@@ -412,6 +412,7 @@ void draw_strip_button(app_state_t *app, rubraview_renderer_t *r, rubraview_pal_
     proven_u8str_view_t caption = toolbox_caption(app, &app->toolbox_tiles[i], &enabled);
     uint32_t ink = enabled ? COLOR_TEXT : THEMED(TEXT, 0x70F0F0F0u);
     uint32_t icon = rubraview_action_icon(app->toolbox_tiles[i].action, facts);
+    if (skin_icon_draw(app, r, app->toolbox_tiles[i].action, tile, tile.height * 0.5, ink)) return;   /* R405.12 */
     if (icon && proven_u8str_view_eq(app->toolbox_tiles[i].action, PROVEN_LIT("fit_cycle"))) {
         /* The fit's sign above and its short name below, both changing with the fit (owner, 2026-10-15). */
         rubraview_pal_rect_t top = { tile.x, tile.y + tile.height * 0.06, tile.width, tile.height * 0.58 };
@@ -568,7 +569,8 @@ static void draw_box_in(app_state_t *app, const rubraview_box_t *box, const rubr
         /* 1.25.0: P, lit and bold while on */
         rubraview_pal_render_fill_rect(app->renderer, pin, pinned ? TITLEBAR_ON : box_fill, 2.0);
         rubraview_pal_render_stroke_rect(app->renderer, pin, box_border, 1.0, 2.0);
-        if (!rubraview_pal_render_draw_icon(app->renderer, RUBRAVIEW_ICON_PIN, pin, pr.height * 0.42, pinned ? COLOR_TEXT : THEMED(TEXT, 0xC8F0F0F0u)))   /* RV-181 */
+        if (!skin_icon_draw(app, app->renderer, PROVEN_LIT("pin"), pin, pr.height * 0.42, pinned ? COLOR_TEXT : THEMED(TEXT, 0xC8F0F0F0u)) &&   /* R405.12 */
+            !rubraview_pal_render_draw_icon(app->renderer, RUBRAVIEW_ICON_PIN, pin, pr.height * 0.42, pinned ? COLOR_TEXT : THEMED(TEXT, 0xC8F0F0F0u)))   /* RV-181 */
             draw_text_weight(app, PROVEN_LIT("P"), pin, pr.height * 0.42, pinned ? COLOR_TEXT : THEMED(TEXT, 0xC8F0F0F0u), pinned);
         draw_box_grip(app, box, metrics, box_fill, box_border);
     }

@@ -170,3 +170,55 @@ double rubraview_theme_contrast(uint32_t a, uint32_t b) {
     if (la < lb) { double t = la; la = lb; lb = t; }
     return (la + 0.05) / (lb + 0.05);
 }
+
+/* ---- R405.12: a skin's icon pictures ---- */
+
+static bool icon_char(proven_byte_t c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; }
+static bool sep(proven_byte_t c) { return c == '/' || c == '\\'; }
+
+bool rubraview_skin_icon_entry(proven_u8str_view_t e, char name[RUBRAVIEW_SKIN_ICON_NAME], int *px) {
+    if (e.size < 10 || e.ptr[0] != 'i' || e.ptr[1] != 'c' || e.ptr[2] != 'o' || e.ptr[3] != 'n' || e.ptr[4] != 's' || !sep(e.ptr[5])) return false;
+    size_t at = 6, size = 0;
+    if (e.size - at > 3 && sep(e.ptr[at + 2]) && e.ptr[at] >= '0' && e.ptr[at] <= '9' && e.ptr[at + 1] >= '0' && e.ptr[at + 1] <= '9') {
+        size = (size_t)(e.ptr[at] - '0') * 10 + (size_t)(e.ptr[at + 1] - '0');
+        if (size != 32 && size != 48 && size != 64) return false;
+        at += 3;
+    }
+    if (e.size < at + 5) return false;
+    size_t end = e.size - 4;
+    const proven_byte_t *x = e.ptr + end;
+    if (x[0] != '.' || (x[1] | 0x20) != 'p' || (x[2] | 0x20) != 'n' || (x[3] | 0x20) != 'g') return false;
+    size_t n = end - at;
+    if (n == 0 || n >= RUBRAVIEW_SKIN_ICON_NAME) return false;
+    for (size_t i = 0; i < n; ++i) {
+        if (!icon_char(e.ptr[at + i])) return false;
+        name[i] = (char)e.ptr[at + i];
+    }
+    name[n] = '\0';
+    *px = (int)size;
+    return true;
+}
+
+int rubraview_skin_icon_pick(const int *px, size_t n, double side) {
+    int best = -1, any = -1, biggest = -1;
+    for (size_t i = 0; i < n; ++i) {
+        if (px[i] == 0) { if (any < 0) any = (int)i; continue; }
+        if ((double)px[i] >= side && (best < 0 || px[i] < px[best])) best = (int)i;
+        if (biggest < 0 || px[i] > px[biggest]) biggest = (int)i;
+    }
+    return best >= 0 ? best : any >= 0 ? any : biggest;
+}
+
+bool rubraview_skin_icon_is_png(proven_mem_view_t b) {
+    static const proven_byte_t SIG[8] = { 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
+    if (b.size < 8) return false;
+    for (size_t i = 0; i < 8; ++i) if (b.ptr[i] != SIG[i]) return false;
+    return true;
+}
+
+bool rubraview_skin_icon_named(proven_u8str_view_t name) {
+    static const char *const STATEFUL[] = { "media_play_pause", "media_mute", "toggle_layout", "fit_cycle", "toggle_fullscreen", "toggle_slideshow" };
+    for (size_t i = 0; i < sizeof STATEFUL / sizeof *STATEFUL; ++i)
+        if (proven_u8str_view_eq(name, proven_u8str_view_from_cstr(STATEFUL[i]))) return false;
+    return name.size > 0;
+}

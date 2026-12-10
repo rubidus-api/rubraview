@@ -1786,6 +1786,10 @@ typedef struct app_state {
     bool                   tiles_arrived;      /* a tile came in this pass: draw */
     bool                   picker_has_pending;
     rubraview_confirm_t    picker_confirm;
+    /* R405.12: a skin's icon pictures (themes.c), read when the skin is applied; `skin_gen` names this reading */
+    struct skin_icon { char name[RUBRAVIEW_SKIN_ICON_NAME]; int px; uint8_t *bytes; size_t size; bool bad; } *skin_icons;
+    size_t skin_icon_count;
+    uint32_t skin_gen;
 } app_state_t;
 
 
@@ -2767,6 +2771,10 @@ void theme_delete(app_state_t *app);
 size_t theme_roles_row(app_state_t *app, size_t index, char *buffer, size_t capacity);
 uint32_t theme_role_rgb(int role);
 void theme_role_edit(app_state_t *app, int role, bool reset);
+/* R405.12: the skin's picture for `name` (an action's, or pin, fullscreen, minimize, maximize, restore, resize, close)
+   drawn in a square of `size` in `rect`; false when the skin has none for it (the caller draws the glyph). */
+bool skin_icon_draw(app_state_t *app, rubraview_renderer_t *r, proven_u8str_view_t name, rubraview_pal_rect_t rect, double size, uint32_t argb);
+void skin_icons_free(app_state_t *app);
 /* RV-371: the notices' box (noticebox.c) */
 /* RV-376 (R411): the undo history (undohist.c) */
 void app_undo_push(app_state_t *app, rubraview_file_action_t a);

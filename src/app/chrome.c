@@ -375,6 +375,7 @@ void draw_titlebar(app_state_t *app, double win_w) {
         RUBRAVIEW_TITLEBAR_CLOSE,
     };
     const char *const GLYPHS[] = { "P", "F", "_", "[]", "R", "X" };   /* where the icons are missing */
+    static const char *const SKIN_NAMES[] = { "pin", "fullscreen", "minimize", "maximize", "resize", "close" };   /* R405.12: a skin's icons/<name>.png */
     const uint32_t ICONS[] = { RUBRAVIEW_ICON_PIN, RUBRAVIEW_ICON_WHOLE_SCREEN,
                                RUBRAVIEW_ICON_MINIMIZE, rubraview_pal_window_is_maximized(app->window) ? RUBRAVIEW_ICON_RESTORE : RUBRAVIEW_ICON_MAXIMIZE,
                                RUBRAVIEW_ICON_RESIZE, RUBRAVIEW_ICON_CLOSE };   /* RV-181 */
@@ -391,6 +392,8 @@ void draw_titlebar(app_state_t *app, double win_w) {
         bool hovered = rubraview_rect_contains(r, app->pointer_x, app->pointer_y);
         if (on[i]) rubraview_pal_render_fill_rect(app->renderer, br, TITLEBAR_ON, 0.0);
         if (hovered) rubraview_pal_render_fill_rect(app->renderer, br, BUTTONS[i] == RUBRAVIEW_TITLEBAR_CLOSE ? COLOR_CLOSE_HOVER : COLOR_TILE_FILL, 0.0);
+        const char *skin = i == 3 ? (rubraview_pal_window_is_maximized(app->window) ? "restore" : "maximize") : SKIN_NAMES[i];   /* R405.12 */
+        if (skin_icon_draw(app, app->renderer, cstr(skin), br, bh * 0.34 * bk, on[i] ? COLOR_TEXT : THEMED(TEXT, 0xC8F0F0F0u))) continue;
         if (!rubraview_pal_render_draw_icon(app->renderer, ICONS[i], br, bh * 0.34 * bk, on[i] ? COLOR_TEXT : THEMED(TEXT, 0xC8F0F0F0u)))
             draw_text_weight(app, cstr(GLYPHS[i]), br, bh * 0.36 * bk, on[i] ? COLOR_TEXT : THEMED(TEXT, 0xC8F0F0F0u), on[i]);
     }

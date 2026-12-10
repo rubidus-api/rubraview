@@ -2,7 +2,7 @@
 
 # Rubraview
 
-**Web site: <https://rubidus-api.github.io/rubraview/>** — every feature with its screenshots.
+**Web site: <https://rubidus-api.github.io/rubraview/en/>** — every feature with its screenshots.
 
 Lightweight, high-performance Windows desktop multimedia viewer, video player, and batch image processor built with pure C23 and WinAPI.
 

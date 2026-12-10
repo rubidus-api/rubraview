@@ -61,11 +61,19 @@ int32_t rubraview_settings_text_cells(proven_u8str_view_t text) { return cells_o
    same short word means other things elsewhere. */
 static proven_u8str_view_t tr(proven_u8str_view_t text) { return rubraview_tr_u8(text); }
 static proven_u8str_view_t tr_unit(proven_u8str_view_t unit) { return rubraview_tr_ctx_u8("unit", unit); }
-static const char *tr_choice(const char *word) { return rubraview_tr_ctx("choice", word); }
+static const char *tr_choice_word(const char *word) { return rubraview_tr_ctx("choice", word); }
+/* T664: a word two settings share in two senses takes the setting's own context: 7z blocks' "file" is one block per
+   file, Theme's a theme file. */
+static const char *tr_choice(const rubraview_setting_def_t *def, const char *word) {
+    if (proven_u8str_view_eq(def->section, PROVEN_LIT("archive")) && proven_u8str_view_eq(def->key, PROVEN_LIT("pack_solid")) &&
+        proven_cstr_len(word) == 4 && proven_sys_mem_cmp(word, "file", 4) == 0)
+        return TC("choice.pack_solid", "file");
+    return tr_choice_word(word);
+}
 
 proven_u8str_view_t rubraview_settings_choice_word(const rubraview_setting_def_t *def, int32_t index) {
     if (!def || index < 0 || index >= def->choice_count) return PROVEN_LIT("");
-    const char *word = tr_choice(def->choices[index]);
+    const char *word = tr_choice(def, def->choices[index]);
     if (proven_u8str_view_eq(def->section, PROVEN_LIT("general")) && proven_u8str_view_eq(def->key, PROVEN_LIT("language")) &&
         rubraview_lang_native_name(def->choices[index])) word = rubraview_lang_native_name(def->choices[index]);
     return (proven_u8str_view_t){ .ptr = (const proven_byte_t *)word, .size = proven_cstr_len(word) };
@@ -917,7 +925,7 @@ proven_u8str_view_t rubraview_settings_line_text(const rubraview_settings_view_t
                     break;
                 case RUBRAVIEW_SETTING_CHOICE: {
                     int32_t index = (int32_t)value;
-                    const char *word = index >= 0 && index < def->choice_count ? tr_choice(def->choices[index]) : "?";
+                    const char *word = index >= 0 && index < def->choice_count ? tr_choice(def, def->choices[index]) : "?";
                     /* The languages by their own names, so each is found whatever is on screen. */
                     if (index >= 0 && index < def->choice_count && proven_u8str_view_eq(def->section, PROVEN_LIT("general")) &&
                         proven_u8str_view_eq(def->key, PROVEN_LIT("language")) && rubraview_lang_native_name(def->choices[index])) {

@@ -92,6 +92,28 @@ size_t rubraview_theme_write(const rubraview_theme_t *t, char *out, size_t cap);
 /** WCAG contrast ratio of two colours (0x00RRGGBB), 1 to 21. */
 double rubraview_theme_contrast(uint32_t a, uint32_t b);
 
+/* ---- R405.12: a skin's icon pictures ---- */
+
+#define RUBRAVIEW_SKIN_ICON_NAME   49u            /* an action's or a title bar button's name, NUL-ended */
+#define RUBRAVIEW_SKIN_ICON_BYTES  (2u << 20)     /* one picture at most */
+#define RUBRAVIEW_SKIN_ICONS_BYTES (32u << 20)    /* all of a skin's together */
+#define RUBRAVIEW_SKIN_ICONS_MAX   256u
+
+/** A `.rvskin` entry that is an icon: `icons/<name>.png` (`*px` 0: drawn at any size) or `icons/<32|48|64>/<name>.png`
+    (`*px` that size); `name` an action's or a title bar button's, of a-z, 0-9 and `_`. False for anything else. */
+bool rubraview_skin_icon_entry(proven_u8str_view_t entry, char name[RUBRAVIEW_SKIN_ICON_NAME], int *px);
+
+/** Of one icon's pictures (their `px`, 0 for the one of any size), the one a button `side` pixels high takes: the
+    smallest sized one at least as big, else the one of any size, else the biggest; -1 when there is none. */
+int rubraview_skin_icon_pick(const int *px, size_t n, double side);
+
+/** Whether the bytes begin as a PNG does (a skin's icons are PNG only). */
+bool rubraview_skin_icon_is_png(proven_mem_view_t bytes);
+
+/** Whether a skin may give `name` a picture: not the buttons whose glyph shows a state (play or pause, mute, the
+    layout, the fit, full screen, the slide show), which one picture could not. */
+bool rubraview_skin_icon_named(proven_u8str_view_t name);
+
 #ifdef __cplusplus
 }
 #endif
