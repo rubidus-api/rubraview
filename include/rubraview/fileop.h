@@ -99,6 +99,7 @@ typedef struct rubraview_fileop_fs {
     int  (*same_bytes)(void *ctx, const char *a, const char *b);        /* 1 the same, 0 not, -1 could not tell */
     bool (*flush)(void *ctx, const char *path);
     bool (*same_volume)(void *ctx, const char *a, const char *b);
+    bool (*has_bin)(void *ctx, const char *path);   /* T661: false where there is no Recycle Bin (a share): what goes there is deleted; may be NULL (a bin everywhere) */
     uint32_t (*error)(void *ctx);   /* RV-370: the system's error of the last operation that failed (0 none); may be NULL */
 } rubraview_fileop_fs_t;
 

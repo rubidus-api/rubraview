@@ -143,6 +143,11 @@ static bool w_replace(void *ctx, const char *target, const char *staged) {
     return true;
 }
 
+static bool w_has_bin(void *ctx, const char *path) {   /* T661 */
+    (void)ctx;
+    return rubraview_pal_fs_has_bin(proven_u8str_view_from_cstr(path));
+}
+
 static bool w_make_dir(void *ctx, const char *path) {
     (void)ctx;
     WCHAR p[WPATH];
@@ -222,7 +227,7 @@ static bool w_same_volume(void *ctx, const char *a, const char *b) {
 }
 
 static const rubraview_fileop_fs_t W_FS = {
-    .ctx = NULL, .stat = w_stat, .list = w_list, .copy = w_copy, .rename = w_rename, .replace = w_replace, .replace_deleting = w_replace_deleting,
+    .ctx = NULL, .stat = w_stat, .list = w_list, .copy = w_copy, .rename = w_rename, .replace = w_replace, .replace_deleting = w_replace_deleting, .has_bin = w_has_bin,
     .recycle = w_recycle, .make_dir = w_make_dir, .remove_empty_dir = w_remove_empty_dir, .remove = w_remove,
     .same_bytes = w_same_bytes, .flush = w_flush, .same_volume = w_same_volume, .error = w_error,
 };

@@ -54,6 +54,12 @@ rubraview_file_dialog_result_t rubraview_pal_file_dialog_pick_folder(proven_aren
  */
 bool rubraview_pal_choose_font(void *parent_window_handle, proven_u8str_view_t current, char *out, size_t cap);
 
+/**
+ * RV-375 (R405.11): Windows' own colour box, `*rgb` (0x00RRGGBB) chosen in it and changed to what is picked; its
+ * custom colours begin with `custom` (up to 16). False when it was cancelled or there is none on this platform.
+ */
+bool rubraview_pal_choose_colour(void *parent_window_handle, uint32_t *rgb, const uint32_t *custom, size_t custom_count);
+
 #ifdef __cplusplus
 }
 #endif

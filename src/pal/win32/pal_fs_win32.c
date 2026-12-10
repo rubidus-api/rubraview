@@ -826,6 +826,8 @@ bool rubraview_pal_fs_recycle_was_delete(void) { return g_last_for_good; }
    and a removable one have none: there the shell deletes for good, and with no question asked it did so silently. */
 static bool path_has_bin(proven_u8str_view_t path) {
     const char *p = (const char *)path.ptr;
+    if (path.size >= 6 && rubraview_path_is_sep(p[0]) && rubraview_path_is_sep(p[1]) && p[2] == '?' && rubraview_path_is_sep(p[3]) && p[5] == ':')
+        { p += 4; path.size -= 4; }   /* T661: "\\?\C:\..." is the drive's, not a share */
     if (path.size < 2) return true;
     if (rubraview_path_is_sep(p[0]) && rubraview_path_is_sep(p[1])) return false;   /* \\server\share */
     if (p[1] != ':') return true;

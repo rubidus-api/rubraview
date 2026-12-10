@@ -53,6 +53,15 @@ static size_t g_request_count;
    its settings; an application message, as only our own class is sent it. */
 #define IPC_CONFIG_CHANGED (WM_APP + 0x2C4)
 static volatile int g_config_changed;   /* bit 0: the settings, bit 1: the keys */
+static volatile int g_system_colours_changed;   /* RV-375: Windows' apps switched light or dark */
+static BOOL g_dark_frames = TRUE;   /* RV-375: the frames of this process's windows, as the theme's base (Dark at first) */
+
+#ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
+#define DWMWA_USE_IMMERSIVE_DARK_MODE 20
+#endif
+static void frame_dark(HWND hwnd) {
+    (void)DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &g_dark_frames, sizeof g_dark_frames);
+}
 
 struct rubraview_window {
     HWND hwnd;
@@ -253,6 +262,11 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM l
             if (event.drop.count > 0) queue_push(w, event);
             return 0;
         }
+
+        case WM_SETTINGCHANGE:
+            /* RV-375 (R405.9): Windows' apps switched light or dark; the viewer follows it when its theme is System. */
+            if (lparam && rubraview_wcmp((const wchar_t *)lparam, L"ImmersiveColorSet") == 0) g_system_colours_changed = 1;
+            break;
 
         case IPC_CONFIG_CHANGED:
             /* D-105: another viewer wrote settings.ini or keymap.ini. */
@@ -781,7 +795,8 @@ rubraview_window_t *rubraview_pal_window_create(proven_arena_t *arena, const rub
                                 CW_USEDEFAULT, CW_USEDEFAULT, width, height,
                                 owner_hwnd, NULL, instance, w);
     if (!hwnd) return NULL;
-    if (g_helper_process) SetPropW(hwnd, HELPER_PROP, (HANDLE)1);   /* RV-312: no viewer's window: a hand-over passes it by */
+    if (g_helper_process) SetPropW(hwnd, HELPER_PROP, (HANDLE)1);
+    if (!w->tool) frame_dark(hwnd);   /* RV-375: Windows' title bar and frame as the theme's base */   /* RV-312: no viewer's window: a hand-over passes it by */
     if (!w->tool) {   /* RV-315: the size asked is at 100%: as large on a screen scaled up (it was not: text grew, windows did not) */
         UINT dpi = GetDpiForWindow(hwnd);
         if (dpi > 96) {
@@ -1671,6 +1686,31 @@ static BOOL CALLBACK config_tell_one(HWND hwnd, LPARAM lparam) {
 
 void rubraview_pal_instance_tell_config_changed(bool keys) {
     EnumWindows(config_tell_one, keys ? 1 : 0);
+}
+
+static BOOL CALLBACK frame_dark_one(HWND hwnd, LPARAM lparam) {
+    (void)lparam;
+    wchar_t name[64];
+    DWORD process = 0;
+    GetWindowThreadProcessId(hwnd, &process);
+    if (process == GetCurrentProcessId() && GetClassNameW(hwnd, name, 64) > 0 && rubraview_wcmp(name, RUBRAVIEW_WINDOW_CLASS) == 0 &&
+        !(GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW)) {
+        frame_dark(hwnd);
+        if (IsWindowVisible(hwnd)) SetWindowPos(hwnd, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+    return TRUE;
+}
+
+void rubraview_pal_windows_dark_frames(bool dark) {
+    if ((g_dark_frames != FALSE) == dark) return;
+    g_dark_frames = dark ? TRUE : FALSE;
+    EnumWindows(frame_dark_one, 0);
+}
+
+bool rubraview_pal_take_system_colours_changed(void) {
+    bool changed = g_system_colours_changed != 0;
+    g_system_colours_changed = 0;
+    return changed;
 }
 
 int rubraview_pal_instance_take_config_changed(void) {

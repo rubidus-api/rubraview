@@ -86,7 +86,7 @@ typedef struct rubraview_settings_view {
     int32_t dragging_line;           /* a number being dragged, or -1 */
     int32_t table_rows;              /* how tall a `table` line is, in rows (the key bindings) */
     /* Other tables by name, as tall as the viewer says (owner, 2026-10-16: the folders kept out of Recent). */
-    struct { proven_u8str_view_t name; int32_t rows; } named_tables[4];
+    struct { proven_u8str_view_t name; int32_t rows; } named_tables[6];
     int32_t named_table_count;
     int32_t focus_row;               /* on a focused table line: which row (1.., row 0 is its heading) */
 

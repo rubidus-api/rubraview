@@ -444,6 +444,11 @@ bool rubraview_pal_window_get_frame(const rubraview_window_t *window,
                                     int32_t *out_x, int32_t *out_y, int32_t *out_width, int32_t *out_height);
 /** RV-368 (R405.3): Windows' apps light (Settings › Personalisation › Colours), false when dark or not known. */
 bool rubraview_pal_system_light(void);
+/** RV-375 (R405.8): Windows' own title bars and frames of this process's windows dark or light (the theme's base);
+    windows made later take the same. Dark until told. */
+void rubraview_pal_windows_dark_frames(bool dark);
+/** RV-375 (R405.9): true once after Windows' apps switched light or dark while the viewer ran. */
+bool rubraview_pal_take_system_colours_changed(void);
 
 /** Move and size the frame; a place off every screen is pulled back onto the nearest one. */
 void rubraview_pal_window_set_frame(rubraview_window_t *window, int32_t x, int32_t y, int32_t width, int32_t height);

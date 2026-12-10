@@ -2761,6 +2761,12 @@ void theme_apply(app_state_t *app, bool chosen_now);
 void theme_load_for_job(proven_arena_t *arena, proven_u8str_view_t settings_dir);
 void theme_export(app_state_t *app);
 void theme_import(app_state_t *app);
+void theme_duplicate(app_state_t *app);   /* RV-375 */
+void theme_rename(app_state_t *app);
+void theme_delete(app_state_t *app);
+size_t theme_roles_row(app_state_t *app, size_t index, char *buffer, size_t capacity);
+uint32_t theme_role_rgb(int role);
+void theme_role_edit(app_state_t *app, int role, bool reset);
 /* RV-371: the notices' box (noticebox.c) */
 /* RV-376 (R411): the undo history (undohist.c) */
 void app_undo_push(app_state_t *app, rubraview_file_action_t a);

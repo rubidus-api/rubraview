@@ -272,6 +272,7 @@ void skip_dirs_table_rows(app_state_t *app) {
     rubraview_settings_view_set_named_table_rows(&app->settings_view, PROVEN_LIT("plugins"), (int32_t)(g_plugin_count > 0 ? g_plugin_count : 1) + 1);
     /* RV-186: G'MIC's list made, a row a category */
     rubraview_settings_view_set_named_table_rows(&app->settings_view, PROVEN_LIT("gmic_filters"), (g_gmic.category_count > 0 ? g_gmic.category_count : 1) + 1);
+    rubraview_settings_view_set_named_table_rows(&app->settings_view, PROVEN_LIT("theme_roles"), RUBRAVIEW_ROLE_COUNT + 1);   /* RV-375 */
 }
 
 /* The eight folders of before go into the list, once, and are emptied in the file. */
@@ -360,6 +361,7 @@ static size_t settings_table_row(void *user, proven_u8str_view_t source, size_t 
         }
         return w > 0 ? (size_t)w < capacity ? (size_t)w : capacity - 1 : 0;
     }
+    if (proven_u8str_view_eq(source, PROVEN_LIT("theme_roles"))) return theme_roles_row(app, index, buffer, capacity);   /* RV-375 */
     if (!proven_u8str_view_eq(source, PROVEN_LIT("keymap"))) return 0;
     return keys_table_row(app, index, buffer, capacity);   /* RV-310: settings_keys.c */
 }
@@ -1484,6 +1486,10 @@ void settings_event(app_state_t *app, rubraview_settings_event_t event) {
                 }
                 break;
             }
+            if (proven_u8str_view_eq(rubraview_settings_view_focused_table(&app->settings_view), PROVEN_LIT("theme_roles"))) {   /* RV-375 */
+                if (row >= 1) theme_role_edit(app, row - 1, event == RUBRAVIEW_SEVENT_TABLE_CLEAR);
+                break;
+            }
             if (g_keys_by_key) { settings_say(app, T("the keys by key are to read: Show by function to change them")); break; }
             if (g_keys_by_row && row >= 1 && (size_t)row <= g_key_row_count && !g_key_rows[row - 1].heading) {   /* RV-303 */
                 const rubraview_keyrow_entry_t *e = &g_key_rows[row - 1];
@@ -1671,6 +1677,12 @@ void settings_event(app_state_t *app, rubraview_settings_event_t event) {
                 theme_import(app);
             } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("theme.export"))) {
                 theme_export(app);
+            } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("theme.duplicate"))) {   /* RV-375 */
+                theme_duplicate(app);
+            } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("theme.rename"))) {
+                theme_rename(app);
+            } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("theme.delete"))) {
+                theme_delete(app);
             } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("lang.import"))) {
                 lang_import(app);
             }
@@ -2037,6 +2049,19 @@ static void skip_dirs_draw_x(app_state_t *app) {
         bool over = mr == row && mc >= skip_dirs_x_col(app) && mc < skip_dirs_x_col(app) + 3;
         rubraview_pal_render_fill_rect(r, cell, over ? COLOR_CLOSE_HOVER : SETTINGS_PANE, 2.0);
         rubraview_pal_render_draw_text(r, PROVEN_LIT("X"), cell, app->settings_font, SETTINGS_TEXT, RUBRAVIEW_TEXT_CENTER);
+    }
+}
+
+/* RV-375: each role's colour as a swatch at the end of its row. */
+static void theme_roles_draw(app_state_t *app) {
+    const rubraview_settings_view_t *v = &app->settings_view;
+    const double cw = app->settings_cell_w, ch = app->settings_cell_h;
+    for (int32_t k = 1; k <= RUBRAVIEW_ROLE_COUNT; ++k) {
+        int32_t row = rubraview_settings_view_table_screen_row(v, PROVEN_LIT("theme_roles"), k);
+        if (row < 0) continue;
+        rubraview_pal_rect_t cell = { cw * (v->cols - 8), settings_row_y(app, row) + ch * 0.15, cw * 6, ch * 0.7 };
+        rubraview_pal_render_fill_rect(app->settings_renderer, cell, 0xFF000000u | theme_role_rgb(k - 1), 2.0);   /* check-colours: the role's own colour, shown */
+        rubraview_pal_render_stroke_rect(app->settings_renderer, cell, THEMED(BORDER, 0xFF505050u), 1.0, 2.0);
     }
 }
 
@@ -2693,6 +2718,7 @@ void draw_settings_window(app_state_t *app) {
 
     skip_dirs_draw_x(app);
     skip_dirs_draw_frames(app);
+    theme_roles_draw(app);
     keys_layout_draw(app);   /* RV-217 */
 
     /* The marked block, shaded over the text it covers. */

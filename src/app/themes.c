@@ -100,6 +100,7 @@ void theme_apply(app_state_t *app, bool chosen_now) {
     (void)theme_from(&app->settings, sa, &t, &why);
     scratch_end(app, &sc);
     g_theme = t;
+    rubraview_pal_windows_dark_frames(!t.light);   /* RV-375 */
     if (chosen_now && t.fonts) { fonts_take(app, &t); settings_write_if_changed(app, false); }
     if (why) { osd_say(app, cstr(why)); app_log(app, "theme", cstr(why)); }
     app->settings_dirty = true;
@@ -115,13 +116,13 @@ void theme_load_for_job(proven_arena_t *arena, proven_u8str_view_t settings_dir)
     const char *why = NULL;
     rubraview_theme_t t;
     if (theme_from(&st, arena, &t, &why)) g_theme = t;
+    rubraview_pal_windows_dark_frames(!g_theme.light);   /* RV-375 */
 }
 
 /* ---- Export and Import (R405.4) ---- */
 
-static void export_chosen(app_state_t *app, void *ctx, bool accepted, const proven_u8str_view_t *paths, size_t n, uint32_t filter) {
-    (void)ctx; (void)filter;
-    if (!accepted || n == 0) return;
+/* The theme in use with the fonts in use: what Export and Duplicate write. */
+static void theme_in_use(app_state_t *app, rubraview_theme_t *out) {
     rubraview_theme_t t = g_theme;
     if (t.builtin_dark) rubraview_theme_builtin(&t, false);
     t.builtin_dark = false;
@@ -138,13 +139,29 @@ static void export_chosen(app_state_t *app, void *ctx, bool accepted, const prov
         rubraview_fmt(t.font_value[t.fonts], sizeof t.font_value[0], "{}", PROVEN_ARG((int64_t)lround(v)));
         t.fonts++;
     }
-    proven_u8str_view_t path = paths[0];
-    if (!rubraview_path_has_ext(path, ".rvtheme")) path = rubraview_path_with_ext(app->arena, path, ".rvtheme");
-    proven_u8str_view_t stem = rubraview_path_stem(path);
-    rubraview_fmt(t.name, sizeof t.name, "{}", PROVEN_ARG(stem));
+    *out = t;
+}
+
+/* `t` written to `path` (a `.rvtheme`), named by the file. */
+static bool theme_write_to(const rubraview_theme_t *from, proven_u8str_view_t path) {
+    rubraview_theme_t t = *from;
+    rubraview_fmt(t.name, sizeof t.name, "{}", PROVEN_ARG(rubraview_path_stem(path)));
     static char out[16384];
     size_t len = rubraview_theme_write(&t, out, sizeof out);
-    bool ok = len > 0 && rubraview_pal_fs_write_file(path, rubraview_bytes_view(out, len));
+    return len > 0 && rubraview_pal_fs_write_file(path, rubraview_bytes_view(out, len));
+}
+
+static proven_u8str_view_t as_theme_file(app_state_t *app, proven_u8str_view_t path) {
+    return rubraview_path_has_ext(path, ".rvtheme") ? path : rubraview_path_with_ext(app->arena, path, ".rvtheme");
+}
+
+static void export_chosen(app_state_t *app, void *ctx, bool accepted, const proven_u8str_view_t *paths, size_t n, uint32_t filter) {
+    (void)ctx; (void)filter;
+    if (!accepted || n == 0) return;
+    rubraview_theme_t t;
+    theme_in_use(app, &t);
+    proven_u8str_view_t path = as_theme_file(app, paths[0]);
+    bool ok = theme_write_to(&t, path);
     settings_say(app, ok ? T("the theme was written, its fonts with it") : T("the theme could not be written"));
     app_log(app, "theme", path);
     app->settings_dirty = true;
@@ -187,4 +204,182 @@ void theme_import(app_state_t *app) {
     choose_opts_t o = { .mode = RUBRAVIEW_CHOOSE_FILE, .title = T("Import a theme"), .filters = FILTERS, .filter_count = 1,
                         .over = app->settings_window ? rubraview_pal_window_native_handle(app->settings_window) : NULL };
     (void)choose_ask(app, &o, import_chosen, NULL);
+}
+
+/* ---- Duplicate, Rename, Delete of the user's themes (RV-375, R405.10) ---- */
+
+static proven_u8str_view_t themes_dir(app_state_t *app) {
+    return rubraview_path_join(app->arena, rubraview_path_dirname(app->settings_path), PROVEN_LIT("themes"));
+}
+
+/* The theme file in use when it is one of the user's (in the `themes` folder); "" when the theme is built in or a
+   file elsewhere. */
+static proven_u8str_view_t own_theme_file(app_state_t *app) {
+    if (lround(rubraview_settings_get(&app->settings, PROVEN_LIT("general"), PROVEN_LIT("theme"))) != 3) return PROVEN_LIT("");
+    proven_u8str_view_t file = rubraview_pal_fs_expand_env(app->arena, rubraview_settings_get_text(&app->settings, PROVEN_LIT("general"), PROVEN_LIT("theme_file")));
+    if (file.size == 0 || !rubraview_path_same(rubraview_path_dirname(file), themes_dir(app)) || !rubraview_pal_fs_exists(file)) return PROVEN_LIT("");
+    return file;
+}
+
+static void theme_choose_file(app_state_t *app, proven_u8str_view_t path) {
+    rubraview_settings_set_text(&app->settings, PROVEN_LIT("general"), PROVEN_LIT("theme_file"), app_keep(app, path));
+    rubraview_settings_set(&app->settings, PROVEN_LIT("general"), PROVEN_LIT("theme"), 3.0);
+    settings_write_if_changed(app, false);
+    theme_apply(app, false);
+}
+
+static void duplicate_chosen(app_state_t *app, void *ctx, bool accepted, const proven_u8str_view_t *paths, size_t n, uint32_t filter) {
+    (void)ctx; (void)filter;
+    if (!accepted || n == 0) return;
+    rubraview_theme_t t;
+    theme_in_use(app, &t);
+    proven_u8str_view_t path = as_theme_file(app, paths[0]);
+    if (!theme_write_to(&t, path)) { settings_say(app, T("the theme could not be written")); return; }
+    theme_choose_file(app, path);
+    settings_say(app, T("the copy is the theme in use; its colours can be changed below"));
+    app_log(app, "theme", path);
+}
+
+void theme_duplicate(app_state_t *app) {
+    proven_u8str_view_t dir = themes_dir(app);
+    if (!rubraview_pal_fs_exists(dir)) (void)rubraview_pal_fs_make_dirs(dir);
+    char name[RUBRAVIEW_THEME_NAME + 32];
+    rubraview_fmt(name, sizeof name, T("{} copy.rvtheme"), PROVEN_ARG(g_theme.name));
+    const rubraview_file_filter_t FILTERS[] = { { T("Rubraview theme (*.rvtheme)"), "*.rvtheme" } };
+    choose_opts_t o = { .mode = RUBRAVIEW_CHOOSE_SAVE, .title = T("Duplicate this theme"), .start_dir = dir, .name = app_keep(app, cstr(name)),
+                        .filters = FILTERS, .filter_count = 1, .over = app->settings_window ? rubraview_pal_window_native_handle(app->settings_window) : NULL };
+    (void)choose_ask(app, &o, duplicate_chosen, NULL);
+}
+
+static void rename_chosen(app_state_t *app, void *ctx, bool accepted, const proven_u8str_view_t *paths, size_t n, uint32_t filter) {
+    (void)ctx; (void)filter;
+    if (!accepted || n == 0) return;
+    proven_u8str_view_t from = own_theme_file(app);
+    if (from.size == 0) return;
+    bool skin = rubraview_path_has_ext(from, ".rvskin");
+    proven_u8str_view_t to = rubraview_path_has_ext(paths[0], skin ? ".rvskin" : ".rvtheme") ? paths[0]
+                           : rubraview_path_with_ext(app->arena, paths[0], skin ? ".rvskin" : ".rvtheme");
+    to = rubraview_path_join(app->arena, themes_dir(app), rubraview_path_basename(to));   /* kept among the user's themes */
+    if (rubraview_path_same(from, to)) return;
+    if (rubraview_pal_fs_exists(to)) { settings_say(app, T("a theme of that name is there already; nothing was changed")); return; }
+    if (!rubraview_pal_fs_move(from, to)) { settings_say(app, T("the theme could not be renamed")); return; }
+    if (!skin) {   /* the name inside the file follows the file's */
+        rubraview_scratch_t sc;
+        proven_arena_t *sa = scratch_begin(app, &sc, THEME_MAX_FILE * 2 + (64u << 10));
+        rubraview_theme_t t;
+        rubraview_theme_builtin(&t, false);
+        proven_u8str_view_t text = rubraview_pal_fs_read_file(sa, to, THEME_MAX_FILE);
+        if (text.size > 0 && rubraview_theme_parse(text, &t) == RUBRAVIEW_THEME_OK) (void)theme_write_to(&t, to);
+        scratch_end(app, &sc);
+    }
+    theme_choose_file(app, to);
+    settings_say(app, T("the theme was renamed"));
+    app_log(app, "theme", to);
+}
+
+void theme_rename(app_state_t *app) {
+    proven_u8str_view_t file = own_theme_file(app);
+    if (file.size == 0) { settings_say(app, T("only a theme of your own (in the themes folder) can be renamed")); return; }
+    bool skin = rubraview_path_has_ext(file, ".rvskin");
+    const rubraview_file_filter_t FILTERS[] = { { skin ? T("Rubraview skin (*.rvskin)") : T("Rubraview theme (*.rvtheme)"), skin ? "*.rvskin" : "*.rvtheme" } };
+    choose_opts_t o = { .mode = RUBRAVIEW_CHOOSE_SAVE, .title = T("Rename this theme"), .start_dir = themes_dir(app), .name = rubraview_path_basename(file),
+                        .filters = FILTERS, .filter_count = 1, .over = app->settings_window ? rubraview_pal_window_native_handle(app->settings_window) : NULL };
+    (void)choose_ask(app, &o, rename_chosen, NULL);
+}
+
+void theme_delete(app_state_t *app) {
+    proven_u8str_view_t file = own_theme_file(app);
+    if (file.size == 0) { settings_say(app, T("only a theme of your own (in the themes folder) can be deleted")); return; }
+    if (!rubraview_pal_fs_recycle(file)) { settings_say(app, T("the theme could not be deleted")); return; }
+    app_log(app, "theme", file);
+    rubraview_settings_set_text(&app->settings, PROVEN_LIT("general"), PROVEN_LIT("theme_file"), PROVEN_LIT(""));
+    rubraview_settings_set(&app->settings, PROVEN_LIT("general"), PROVEN_LIT("theme"), 0.0);
+    settings_write_if_changed(app, false);
+    theme_apply(app, false);
+    settings_say(app, T("the theme went to the Recycle Bin; Dark is in use"));
+}
+
+/* ---- The roles page (RV-375, R405.11) ---- */
+
+/* The theme in use as a `.rvtheme` of the user's own, made first when it is not one (a built-in theme, a skin or a
+   file elsewhere is copied into `themes`, named "<name> copy", and chosen): its path, or "" when it cannot be. */
+static proven_u8str_view_t own_writable_theme(app_state_t *app) {
+    proven_u8str_view_t file = own_theme_file(app);
+    if (file.size > 0 && rubraview_path_has_ext(file, ".rvtheme")) return file;
+    proven_u8str_view_t dir = themes_dir(app);
+    if (!rubraview_pal_fs_exists(dir) && !rubraview_pal_fs_make_dirs(dir)) return PROVEN_LIT("");
+    proven_u8str_view_t path = PROVEN_LIT("");
+    for (int i = 1; i < 100; ++i) {
+        char name[RUBRAVIEW_THEME_NAME + 40];
+        if (i == 1) rubraview_fmt(name, sizeof name, T("{} copy.rvtheme"), PROVEN_ARG(g_theme.name));
+        else rubraview_fmt(name, sizeof name, T("{} copy {}.rvtheme"), PROVEN_ARG(g_theme.name), PROVEN_ARG(i));
+        path = rubraview_path_join(app->arena, dir, cstr(name));
+        if (!rubraview_pal_fs_exists(path)) break;
+    }
+    rubraview_theme_t t;
+    theme_in_use(app, &t);
+    if (!theme_write_to(&t, path)) return PROVEN_LIT("");
+    theme_choose_file(app, path);
+    settings_say(app, T("the theme was copied into your themes, to be changed"));
+    return path;
+}
+
+/* Role `role`'s colour in the theme in use set to `rgb` (`reset`: its base's), written to the user's theme file and
+   drawn at once. */
+static void theme_role_put(app_state_t *app, int role, uint32_t rgb, bool reset) {
+    proven_u8str_view_t file = own_writable_theme(app);
+    if (file.size == 0) { settings_say(app, T("the theme could not be written")); return; }
+    rubraview_scratch_t sc;
+    proven_arena_t *sa = scratch_begin(app, &sc, THEME_MAX_FILE * 2 + (64u << 10));
+    rubraview_theme_t t;
+    rubraview_theme_builtin(&t, false);
+    proven_u8str_view_t text = rubraview_pal_fs_read_file(sa, file, THEME_MAX_FILE);
+    bool ok = text.size > 0 && rubraview_theme_parse(text, &t) == RUBRAVIEW_THEME_OK;
+    scratch_end(app, &sc);
+    if (!ok) { settings_say(app, T("that file is not a theme; nothing was changed")); return; }
+    if (reset) {
+        rubraview_theme_t base;
+        rubraview_theme_builtin(&base, t.light);
+        rgb = base.rgb[role];
+    }
+    t.rgb[role] = rgb & 0x00FFFFFFu;
+    if (!theme_write_to(&t, file)) { settings_say(app, T("the theme could not be written")); return; }
+    theme_apply(app, false);
+}
+
+size_t theme_roles_row(app_state_t *app, size_t index, char *buffer, size_t capacity) {
+    (void)app;
+    int w = 0;
+    if (index == 0) w = rubraview_fmt(buffer, capacity, "{}", PROVEN_ARG(T("Role  colour  (Enter or a click: Windows' colour box; Delete: the base's colour)")));
+    else if (index <= RUBRAVIEW_ROLE_COUNT) {
+        rubraview_theme_t t = g_theme;
+        if (t.builtin_dark) rubraview_theme_builtin(&t, false);
+        uint32_t c = t.rgb[index - 1];
+        static const char HEX[] = "0123456789ABCDEF";
+        char hex[8] = { '#', HEX[(c >> 20) & 15], HEX[(c >> 16) & 15], HEX[(c >> 12) & 15], HEX[(c >> 8) & 15], HEX[(c >> 4) & 15], HEX[c & 15], 0 };
+        const char *name = rubraview_theme_role_name((rubraview_theme_role_t)(index - 1));
+        size_t pad = 18 - (proven_cstr_len(name) < 18 ? proven_cstr_len(name) : 17);
+        w = rubraview_fmt(buffer, capacity, "{}{}{}", PROVEN_ARG(name), PROVEN_ARG(rubraview_bytes_view("                  ", (int)pad)), PROVEN_ARG(hex));
+    }
+    return w > 0 ? (size_t)w < capacity ? (size_t)w : capacity - 1 : 0;
+}
+
+uint32_t theme_role_rgb(int role) {
+    rubraview_theme_t t = g_theme;
+    if (t.builtin_dark) rubraview_theme_builtin(&t, false);
+    return role >= 0 && role < RUBRAVIEW_ROLE_COUNT ? t.rgb[role] : 0;
+}
+
+void theme_role_edit(app_state_t *app, int role, bool reset) {
+    if (role < 0 || role >= RUBRAVIEW_ROLE_COUNT) return;
+    if (reset) { theme_role_put(app, role, 0, true); return; }
+    uint32_t rgb = theme_role_rgb(role), custom[2];
+    size_t n = 0;
+    if (app->cpick.held) custom[n++] = app->cpick.rgb & 0x00FFFFFFu;   /* the colour picker's last colour, first among the box's own */
+    char clip[32];
+    size_t len = rubraview_pal_clipboard_get_text(app->settings_window, clip, sizeof clip);
+    uint32_t pasted = 0;
+    if (len > 0 && rubraview_theme_parse_rgb(rubraview_bytes_view(clip, (int)len), &pasted)) custom[n++] = pasted;   /* a #RRGGBB copied */
+    if (!rubraview_pal_choose_colour(app->settings_window ? rubraview_pal_window_native_handle(app->settings_window) : NULL, &rgb, custom, n)) return;
+    theme_role_put(app, role, rgb, false);
 }

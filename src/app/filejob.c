@@ -377,7 +377,7 @@ static void job_ended(app_state_t *app, fj_job_t *job) {
     }
     if (job->end.stopped) app_log(app, "file", PROVEN_LIT("the copy or move was stopped; what was not reached is where it was"));
     if (replaced > replaced_for_good) app_log(app, "file", TU8("replaced files are in the Recycle Bin; Ctrl+Z takes the new ones away and puts them back"));
-    if (replaced_for_good > 0) app_log(app, "file", PROVEN_LIT("replaced files were deleted for good, as chosen; Ctrl+Z cannot bring them back"));
+    if (replaced_for_good > 0) app_log(app, "file", PROVEN_LIT("replaced files were deleted for good (as chosen, or no Recycle Bin there); Ctrl+Z cannot bring them back"));
     if (app->picker_open) picker_navigate(app, app->picker_dir);   /* what arrived, listed */
     if (job->viewer_page >= 0 && job->nitems > 0) {   /* RV-259: the viewer's own; its name there said, a move leaves the list */
         const fj_item_t *it = &job->items[0];

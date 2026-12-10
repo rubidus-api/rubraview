@@ -2123,6 +2123,7 @@ uint64_t scene_signature(const app_state_t *app) {
         sig_page(&h, app, app->layout.spreads[app->spread_index].left_index);
         sig_page(&h, app, app->layout.spreads[app->spread_index].right_index);
     }
+    for (int r = 0; r < RUBRAVIEW_ROLE_COUNT; ++r) SIG(&h, g_theme.builtin_dark ? 0u : g_theme.rgb[r]);   /* RV-375: a theme changed redraws */
     SIG(&h, app->zoom); SIG(&h, app->pan_x); SIG(&h, app->pan_y); SIG(&h, (int)app->fit_mode);
     SIG(&h, app->titlebar.shown); SIG(&h, (int)app->toolbox.state); SIG(&h, (int)app->menubox.state);
     SIG(&h, app->toolbox.tile_count); SIG(&h, app->menubox.tile_count);

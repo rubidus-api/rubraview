@@ -230,3 +230,16 @@ bool rubraview_pal_choose_font(void *parent_window_handle, proven_u8str_view_t c
     if (n <= 0) { out[0] = '\0'; return false; }
     return true;
 }
+
+bool rubraview_pal_choose_colour(void *parent_window_handle, uint32_t *rgb, const uint32_t *custom, size_t custom_count) {
+    if (!rgb) return false;
+    static COLORREF kept[16];   /* the box's custom colours, kept between its openings as Windows' own programs do */
+    for (size_t i = 0; i < custom_count && i < 16; ++i)
+        kept[i] = RGB((custom[i] >> 16) & 0xFF, (custom[i] >> 8) & 0xFF, custom[i] & 0xFF);
+    CHOOSECOLORW cc = { .lStructSize = sizeof cc, .hwndOwner = (HWND)parent_window_handle,
+                        .rgbResult = RGB((*rgb >> 16) & 0xFF, (*rgb >> 8) & 0xFF, *rgb & 0xFF), .lpCustColors = kept,
+                        .Flags = CC_RGBINIT | CC_FULLOPEN | CC_ANYCOLOR };
+    if (!ChooseColorW(&cc)) return false;
+    *rgb = ((uint32_t)GetRValue(cc.rgbResult) << 16) | ((uint32_t)GetGValue(cc.rgbResult) << 8) | GetBValue(cc.rgbResult);
+    return true;
+}

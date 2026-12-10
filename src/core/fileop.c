@@ -319,8 +319,12 @@ static void gone(rubraview_fileop_t *op, const char *staged) { if (staged && op-
 
 /* A file's bytes into place: staged, checked when the source is to go, then renamed (or swapped) in. */
 /* RV-313: what the job removes, to the Recycle Bin or (the reader's choice) deleted for good */
+/* T661: where there is no Recycle Bin (a share), what the job removes is deleted: Windows would ask of each file, and
+   no answer could keep it */
+static bool no_bin(rubraview_fileop_t *op, const char *path) { return op->fs.has_bin && op->fs.remove && !op->fs.has_bin(op->fs.ctx, path); }
+static bool discards_for_good(rubraview_fileop_t *op, const char *path) { return (op->deletes_for_good && op->fs.remove) || no_bin(op, path); }
 static bool discard(rubraview_fileop_t *op, const char *path) {
-    if (op->deletes_for_good && op->fs.remove) return op->fs.remove(op->fs.ctx, path);
+    if (discards_for_good(op, path)) return op->fs.remove(op->fs.ctx, path);
     return op->fs.recycle(op->fs.ctx, path);
 }
 
@@ -345,7 +349,7 @@ static void put_file(rubraview_fileop_t *op, size_t i, bool overwrite) {
         }
     }
     if (!ok) { gone(op, staged); fail(op, it, same_vol ? "it could not be moved" : "it could not be copied"); rubraview_free(staged); return; }
-    bool for_good = overwrite && op->deletes_for_good && op->fs.replace_deleting;
+    bool for_good = overwrite && op->fs.replace_deleting && (op->deletes_for_good || no_bin(op, it->target));
     bool placed = !overwrite ? op->fs.rename(op->fs.ctx, staged, it->target)
                 : for_good ? op->fs.replace_deleting(op->fs.ctx, it->target, staged) : op->fs.replace(op->fs.ctx, it->target, staged);
     if (!placed) {
@@ -363,7 +367,8 @@ static void put_file(rubraview_fileop_t *op, size_t i, bool overwrite) {
     it->state = RUBRAVIEW_FILEOP_DONE;
     it->did = moving && same_vol ? RUBRAVIEW_FILEOP_DID_MOVE : RUBRAVIEW_FILEOP_DID_COPY;
     if (moving && !same_vol) {
-        if (discard(op, it->source)) { it->did = RUBRAVIEW_FILEOP_DID_MOVE; it->gone_for_good = it->gone_for_good || op->deletes_for_good; }
+        bool source_for_good = discards_for_good(op, it->source);
+        if (discard(op, it->source)) { it->did = RUBRAVIEW_FILEOP_DID_MOVE; it->gone_for_good = it->gone_for_good || source_for_good; }
         else it->why = "copied, but the source could not be removed: both are kept";
     }
 }
@@ -433,12 +438,13 @@ static void execute(rubraview_fileop_t *op, size_t i) {
                     (same_identity(&s, &t) || (s.size == t.size && op->fs.same_bytes && op->fs.same_bytes(op->fs.ctx, it->source, it->target) == 1));
         if (same) {
             if (op->kind == RUBRAVIEW_FILEOP_MOVE || op->same_recycles_copy) {
+                bool source_for_good = discards_for_good(op, it->source);
                 if (discard(op, it->source)) {
                     it->state = RUBRAVIEW_FILEOP_DONE;
-                    it->did = op->deletes_for_good && op->fs.remove ? RUBRAVIEW_FILEOP_DID_DELETE_SOURCE : RUBRAVIEW_FILEOP_DID_RECYCLE_SOURCE;
+                    it->did = source_for_good ? RUBRAVIEW_FILEOP_DID_DELETE_SOURCE : RUBRAVIEW_FILEOP_DID_RECYCLE_SOURCE;
                     it->gone_for_good = it->did == RUBRAVIEW_FILEOP_DID_DELETE_SOURCE;
                 }
-                else fail(op, it, op->deletes_for_good ? "the same file is there; the source could not be deleted" : "the same file is there; the source could not go to the Recycle Bin");
+                else fail(op, it, source_for_good ? "the same file is there; the source could not be deleted" : "the same file is there; the source could not go to the Recycle Bin");
             } else skip(it, "the same file is there");
             return;
         }

@@ -326,6 +326,9 @@ void frame_tick(app_state_t *app, frame_clock_t *fc, size_t handled) {
     page_failure_notice(app);   /* RV-110 */
     int config_changed = rubraview_pal_instance_take_config_changed();   /* D-105 */
     if (config_changed) settings_follow(app, config_changed);
+    /* RV-375 (R405.9): Windows switched light or dark; a viewer whose theme is System follows it now */
+    if (rubraview_pal_take_system_colours_changed() && lround(rubraview_settings_get(&app->settings, PROVEN_LIT("general"), PROVEN_LIT("theme"))) == 2)
+        theme_apply(app, false);
     settings_share(app, rubraview_pal_time_now_seconds());
 
     /* A queued decode takes the loop's idle slice. With nothing to
