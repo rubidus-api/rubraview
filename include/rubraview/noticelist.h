@@ -2,6 +2,7 @@
 #define RUBRAVIEW_NOTICELIST_H
 
 #include "rubraview/core.h"
+#include "rubraview/ui_box.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -23,6 +24,7 @@ typedef struct rubraview_notice {
     char     text[RUBRAVIEW_NOTICE_TEXT];
     size_t   len;
     double   when;      /* seconds, the caller's clock, when it was said last */
+    int64_t  wall;      /* R415.3: the time of day it was said last, Unix seconds; 0 not known */
     uint32_t count;     /* said this many times in a row */
     uint64_t serial;    /* which saying it is (the newest saying's) */
 } rubraview_notice_t;
@@ -39,6 +41,15 @@ typedef struct rubraview_noticelist {
 /** A notice added (or the newest counted again when it is the same text); its serial. A text past
     RUBRAVIEW_NOTICE_TEXT - 1 bytes is cut at a whole character. */
 uint64_t rubraview_noticelist_add(rubraview_noticelist_t *n, proven_u8str_view_t text, double now);
+
+/** R415.3: the same, with the time of day it was said (Unix seconds), for the file browser's list. */
+uint64_t rubraview_noticelist_add_at(rubraview_noticelist_t *n, proven_u8str_view_t text, double now, int64_t wall);
+
+/** R415.1 (owner, 2026-12-11): the file browser's box: `rows` rows of `row_h` under a head of `head_h`, `pad` round them,
+    its right edge at `right` and its foot `pad` above `bar_top` (the bottom row's top); `want_w` wide where the room
+    left of `right` allows. No higher than the room above the row; nothing when not even the head fits. */
+rubraview_rect_t rubraview_noticelist_browser_rect(double bar_top, double right, size_t rows, double row_h,
+                                         double head_h, double pad, double want_w);
 
 /** Notice `i`, 0 the oldest; NULL past the end. */
 const rubraview_notice_t *rubraview_noticelist_at(const rubraview_noticelist_t *n, size_t i);

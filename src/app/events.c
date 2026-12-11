@@ -76,6 +76,7 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
 
         case RUBRAVIEW_WINDOW_EVENT_KEY_DOWN:
             if (key_is(event->key.combo, "Escape") && cpick_escape(app)) break;   /* RV-331: leaves the colour picker */
+            if (key_is(event->key.combo, "Escape") && app->picker_open && app->notice_history) { app->notice_history = false; break; }   /* R415.2: the list first */
             if (app->sel_mode && key_is(event->key.combo, "Escape")) {   /* stops choosing, not the program */
                 sel_mode_set(app, false);
                 if (edit_panel_open(app)) panel_build_edit(app);

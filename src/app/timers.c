@@ -44,6 +44,7 @@ void tick_timers(app_state_t *app, double dt) {
     rubraview_transition_tick(&app->transition, dt);
     animation_tick(app, dt);
 
+    if (!app->picker_open) app->notice_history = false;   /* R415.2: the list is the file browser's */
     if (app->notice_seconds > 0.0) {
         /* A frame that waited on a long act (a save, a decode) must not
            spend the notice that act just raised before it is drawn. */

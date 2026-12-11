@@ -7,9 +7,9 @@ A viewer for images, comic archives and (later) video, for Windows.
 A build puts everything under `dist/`:
 
 ```
-dist/rubraview-v1.73.0.exe              the viewer, as built
-dist/rubraview-v1.73.0/                 the release bundle
-dist/rubraview-v1.73.0.zip              that bundle, zipped — the download
+dist/rubraview-v1.74.0.exe              the viewer, as built
+dist/rubraview-v1.74.0/                 the release bundle
+dist/rubraview-v1.74.0.zip              that bundle, zipped — the download
 dist/rubraview.exe                      the viewer on its own — the other download
 ```
 
@@ -1428,6 +1428,13 @@ inside the window and keeps its place. The `–` at its right makes it a small
 round icon that counts what comes while it is put away; click the icon to see
 them again, or drag it anywhere. Both go once the newest notice's time is
 over and come back with the next one. Every notice is in the log too.
+
+In the file browser a notice shows at the right, just above the buttons
+along the bottom, for 5 seconds, each with the date and time it was said;
+click it to put it away at once. The round **i** at the right end of the
+buttons lists this run's notices with their dates and times; click it, the
+list or anywhere else, or press `Esc`, to close it. Notices are not kept
+after the viewer closes.
 
 ## The title bar and the Floating Icon Group
 

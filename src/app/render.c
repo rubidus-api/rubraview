@@ -1370,6 +1370,7 @@ static void draw_picker(app_state_t *app, double win_w, double win_h) {
                                        rect.height * 0.34, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
     }
     choose_draw_foot(app, win_w, win_h, dpi);   /* RV-314: the kind, the name */
+    draw_notice_info_button(app, win_w, win_h, dpi);   /* R415: the notices' i, last at the right */
     bar.y += PICKER_BUTTON_ROW * dpi;
     bar.height -= PICKER_BUTTON_ROW * dpi;
 

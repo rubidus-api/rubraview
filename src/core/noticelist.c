@@ -17,6 +17,10 @@ static size_t whole_prefix(proven_u8str_view_t text, size_t cap) {
 }
 
 uint64_t rubraview_noticelist_add(rubraview_noticelist_t *n, proven_u8str_view_t text, double now) {
+    return rubraview_noticelist_add_at(n, text, now, 0);
+}
+
+uint64_t rubraview_noticelist_add_at(rubraview_noticelist_t *n, proven_u8str_view_t text, double now, int64_t wall) {
     if (!n) return 0;
     size_t len = whole_prefix(text, RUBRAVIEW_NOTICE_TEXT - 1);
     uint64_t serial = ++n->serial;
@@ -26,6 +30,7 @@ uint64_t rubraview_noticelist_add(rubraview_noticelist_t *n, proven_u8str_view_t
         if (last->len == len && (len == 0 || proven_sys_mem_cmp(last->text, text.ptr, len) == 0)) {
             last->count++;
             last->when = now;
+            last->wall = wall;
             last->serial = serial;
             return serial;
         }
@@ -36,6 +41,7 @@ uint64_t rubraview_noticelist_add(rubraview_noticelist_t *n, proven_u8str_view_t
     it->text[len] = '\0';
     it->len = len;
     it->when = now;
+    it->wall = wall;
     it->count = 1;
     it->serial = serial;
     if (n->scroll > 0.0) n->scroll += 1.0;   /* scrolled up: what is read stays where it is */
@@ -60,4 +66,14 @@ size_t rubraview_noticelist_first(const rubraview_noticelist_t *n, size_t visibl
     double most = (double)(n->count - visible);
     double s = n->scroll < 0.0 ? 0.0 : n->scroll > most ? most : n->scroll;
     return (size_t)(most - s + 0.5);
+}
+
+rubraview_rect_t rubraview_noticelist_browser_rect(double bar_top, double right, size_t rows, double row_h,
+                                                   double head_h, double pad, double want_w) {
+    double room_h = bar_top - 2.0 * pad, room_w = right - pad;
+    double h = head_h + (double)rows * row_h + 2.0 * pad;
+    if (room_h < head_h + 2.0 * pad || room_w <= 0.0) return (rubraview_rect_t){ 0 };
+    if (h > room_h) h = room_h;
+    double w = want_w < room_w ? want_w : room_w;
+    return (rubraview_rect_t){ right - w, bar_top - pad - h, w, h };
 }

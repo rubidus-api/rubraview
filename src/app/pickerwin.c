@@ -273,14 +273,21 @@ void picker_layout(app_state_t *app) {
 /* 1.24.0 (owner, 2026-10-19): the bottom holds what acts on the picks; picking and sorting are over the list. */
 /* 1.25.0 (owner, 2026-10-20: "우하단에 취소와 열기(또는 맥락에 따라서는 확인) 버튼"): Cancel and Open last, at the right. */
 
-/* Where the bottom's button `index` (0..PICKER_BOTTOM_COUNT-1) sits, in client coordinates. */
+/* Where the bottom's button `index` (0..PICKER_BOTTOM_COUNT-1) sits, in client coordinates. R415 (owner, 2026-12-11):
+   the round i of the notices (picker_info_rect) is last, at the right; the slots share what is left. */
 rubraview_pal_rect_t picker_button_rect(double win_w, double win_h, double dpi, int32_t index) {
     double row_h = PICKER_BUTTON_ROW * dpi;
     double top = win_h - PICKER_ACTION_HEIGHT * dpi;
     double gap = 6.0 * dpi;
-    double width = (win_w - gap * (PICKER_BOTTOM_COUNT + 1)) / (double)PICKER_BOTTOM_COUNT;
+    double width = (win_w - gap * (PICKER_BOTTOM_COUNT + 2) - (row_h - gap)) / (double)PICKER_BOTTOM_COUNT;
     return (rubraview_pal_rect_t){ gap + (double)index * (width + gap), top + gap * 0.5,
                                    width, row_h - gap };
+}
+
+/* R415.1: the round i at the bottom row's right end, as high as the buttons. */
+rubraview_pal_rect_t picker_info_rect(double win_w, double win_h, double dpi) {
+    double row_h = PICKER_BUTTON_ROW * dpi, gap = 6.0 * dpi, side = row_h - gap;
+    return (rubraview_pal_rect_t){ win_w - gap - side, win_h - PICKER_ACTION_HEIGHT * dpi + gap * 0.5, side, side };
 }
 
 /* D-260 (owner, 2026-11-02: "하단에 압축하기와 압축풀기 등의 버튼들을 상황에 맞게"): the bottom shows what fits the place

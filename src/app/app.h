@@ -219,6 +219,7 @@ static inline proven_u8str_view_t kinds_with_text(char *buf, size_t cap, const c
 #define MEDIA_SEEK_FINE 1.0    /* RV-107: Ctrl+Shift + an arrow */
 #define MEDIA_SEEK_LONG 30.0   /* the edge buttons' second step, Shift + an arrow (owner, 2026-09-29) */
 #define MEDIA_NOTICE_SECONDS 5.0
+#define BROWSER_NOTICE_SECONDS 5.0   /* R415.1 (owner, 2026-12-11): a notice's box in the file browser, then the bottom row's i */
 /* How far the picture may fall behind the clock before the clock is
    moved to the picture instead: on a machine that cannot decode in
    real time, playing a little slow beats a slideshow of jumps. */
@@ -788,6 +789,7 @@ typedef struct app_state {
     double                     notice_icon_x, notice_icon_y;   /* the minimised icon's centre, shares of the window */
     bool                       notice_icon_known, notice_moved;
     int32_t                    notice_drag;                    /* 0 none, 1 moved, 2 sized, 3 the icon */
+    bool                       notice_history;                 /* R415.2: the file browser's list of this run's notices, open */
     double                     notice_grab_x, notice_grab_y;
     rubraview_rect_t           notice_grab_rect;
     double                     lyrics_shift;           /* earlier / later while the song is open (R404.5) */
@@ -2800,6 +2802,8 @@ bool noticebox_release(app_state_t *app);
 bool noticebox_wheel(app_state_t *app, double x, double y, double delta);
 void draw_noticebox(app_state_t *app, double win_w, double win_h, double dpi);
 uint64_t noticebox_signature(const app_state_t *app);
+void draw_notice_info_button(app_state_t *app, double win_w, double win_h, double dpi);   /* R415: the bottom row's i */
+rubraview_pal_rect_t picker_info_rect(double win_w, double win_h, double dpi);
 void subs_show_lyrics(app_state_t *app, proven_u8str_view_t lrc_path);     /* RV-369: subtitles.c */
 void edit_mark_typed(app_state_t *app);   /* RV-324 */
 void edit_mark_text_begin(app_state_t *app);

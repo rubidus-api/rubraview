@@ -1,8 +1,9 @@
 # Rubrapack (part)
 
 - Source: Rubrapack, https://github.com/rubidus-api/rubrapack — MIT (see `LICENSE` here).
-- Taken at: commit `750d329` (v0.68.0), 2026-12-07 (R314: the newest release; `rp_appx.h`, `rp_wstr.h`, `LICENSE` and
-  `src/menu/rubrapack_menu.c` unchanged since v0.67.0: 0.68.0 gave `rubrapack.exe` an icon). Before:
+- Taken at: commit `c6ec102` (v0.69.0), 2026-12-11 (R314: the newest release; `rp_appx.h`, `rp_wstr.h`, `LICENSE` and
+  `src/menu/rubrapack_menu.c` unchanged since v0.68.0: 0.69.0 hardened its package reading). Before:
+  commit `750d329` (v0.68.0), 2026-12-07 (unchanged since v0.67.0: 0.68.0 gave `rubrapack.exe` an icon). Before:
   commit `ce7415f` (v0.67.0), 2026-12-03 (unchanged since v0.66.1: 0.67.0 changed its installer's helper and details box). Before:
   commit `a5e440f` (v0.66.1), 2026-12-01 (the files are 0.66.0's, byte for byte). Before:
   commit `365237b` (v0.66.0), 2026-12-01 (`rp_appx.h`, `rp_wstr.h` and `LICENSE`
