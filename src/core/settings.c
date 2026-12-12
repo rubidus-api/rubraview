@@ -95,7 +95,7 @@ rubraview_settings_t rubraview_settings_defaults(void) {
     settings.count = SCHEMA_COUNT;
     for (size_t i = 0; i < SCHEMA_COUNT; ++i) {
         settings.values[i] = SCHEMA[i].default_value;
-        settings.texts[i] = PROVEN_LIT("");
+        settings.texts[i] = SCHEMA[i].default_text;   /* RV-386: empty for most */
     }
     return settings;
 }
@@ -269,7 +269,8 @@ proven_u8str_view_t rubraview_settings_get_text(const rubraview_settings_t *sett
     proven_u8str_view_t empty = PROVEN_LIT("");
     int32_t index = index_of(section, key);
     if (!settings || index < 0) return empty;
-    return settings->texts[index];
+    /* RV-386: emptied, a text with a default reads as its default (empty for most) */
+    return settings->texts[index].size == 0 ? SCHEMA[index].default_text : settings->texts[index];
 }
 
 void rubraview_settings_set(rubraview_settings_t *settings, proven_u8str_view_t section, proven_u8str_view_t key, double value) {

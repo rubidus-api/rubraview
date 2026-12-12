@@ -56,6 +56,15 @@ rubraview_mat3x2_t rubraview_mat3x2_multiply(rubraview_mat3x2_t first, rubraview
 void rubraview_mat3x2_apply(rubraview_mat3x2_t m, double x, double y, double *out_x, double *out_y);
 
 /**
+ * RV-385 (R421): a page turned whole by quarter turns clockwise (`turns`, any integer, taken modulo 4) in a window
+ * `w` by `h`. _size gives the turned page's own width and height (the window's, crossed on an odd turn); the
+ * matrix takes the turned page's points to the window's; _back takes a window's point to the turned page's.
+ */
+void rubraview_quarter_turn_size(int turns, double w, double h, double *out_w, double *out_h);
+rubraview_mat3x2_t rubraview_quarter_turn(int turns, double w, double h);
+void rubraview_quarter_turn_back(int turns, double w, double h, double x, double y, double *out_x, double *out_y);
+
+/**
  * The interactive pan/zoom viewport matrix from §4.1.2:
  *   M = T(dx,dy) . S(scale,scale) . T(-cx,-cy)
  * i.e. translate the pivot point (cx,cy) to the origin, scale, then

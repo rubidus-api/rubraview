@@ -662,6 +662,11 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
         /* Turning changes which pages pair, so the spreads are made again,
            paired from the earlier page that was on screen (RV-224). */
         bool turn = true;
+        if (text_active(app)) {   /* RV-385 (R421): on a text page a turn is the page's own (text_rotate_cw) */
+            if (proven_u8str_view_eq(action, PROVEN_LIT("rotate_cw"))) handle_action(app, PROVEN_LIT("text_rotate_cw"));
+            else if (proven_u8str_view_eq(action, PROVEN_LIT("rotate_ccw"))) handle_action(app, PROVEN_LIT("text_rotate_ccw"));
+            return;
+        }
         if (edit_panel_open(app)) {   /* RV-265 (D-321): in Edit a turn or a mirror is a step of the picture */
             if (proven_u8str_view_eq(action, PROVEN_LIT("rotate_cw"))) edit_turn_apply(app, RUBRAVIEW_STEP_ROTATE, 1);
             else if (proven_u8str_view_eq(action, PROVEN_LIT("rotate_ccw"))) edit_turn_apply(app, RUBRAVIEW_STEP_ROTATE, 3);

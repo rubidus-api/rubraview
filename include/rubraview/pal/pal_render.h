@@ -251,6 +251,9 @@ void rubraview_pal_render_stroke_rect(rubraview_renderer_t *renderer,
 
 /** RV-317: push/pop an axis-aligned pixel clip rectangle around overflow strips. */
 void rubraview_pal_render_push_clip(rubraview_renderer_t *renderer, rubraview_pal_rect_t rect);
+/** RV-385 (R421): all that is drawn from now on (rectangles, clips, text, textures) also goes through `base`, after
+    its own transform: a text page turned whole. Set back with the identity before anything else is drawn. */
+void rubraview_pal_render_set_base(rubraview_renderer_t *renderer, rubraview_mat3x2_t base);
 void rubraview_pal_render_pop_clip(rubraview_renderer_t *renderer);
 
 typedef enum rubraview_text_align {

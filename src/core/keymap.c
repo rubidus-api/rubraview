@@ -504,6 +504,26 @@ bool rubraview_keymap_unbind_combo(proven_arena_t *arena, rubraview_keymap_t *ke
     return true;
 }
 
+size_t rubraview_keymap_function_rows(const rubraview_keymap_t *keymap, rubraview_keyfn_row_t *out, size_t cap) {
+    if (!keymap || !out) return 0;
+    size_t count = 0, n = 0;
+    const rubraview_key_context_info_t *all = rubraview_keymap_contexts(&count);
+    for (size_t c = 0; c <= count; ++c) {
+        bool heading = false;
+        for (size_t i = 0; i < keymap->count; ++i) {
+            proven_u8str_view_t ctx = keymap->bindings[i].context;
+            bool here = c < count ? proven_u8str_view_eq(ctx, proven_u8str_view_from_cstr(all[c].name)) : rubraview_keymap_context_info(ctx) == NULL;
+            if (!here) continue;
+            size_t keys = keymap->bindings[i].combo_count;
+            if (n + (heading ? 0 : 1) + (keys ? keys : 1) > cap) return n;   /* a binding whole or not at all */
+            if (!heading) { out[n++] = (rubraview_keyfn_row_t){ .binding = -(int32_t)c - 1, .combo = -1 }; heading = true; }
+            if (keys == 0) out[n++] = (rubraview_keyfn_row_t){ .binding = (int32_t)i, .combo = -1 };
+            for (size_t k = 0; k < keys; ++k) out[n++] = (rubraview_keyfn_row_t){ .binding = (int32_t)i, .combo = (int32_t)k };
+        }
+    }
+    return n;
+}
+
 proven_u8str_view_t rubraview_keymap_serialize(proven_arena_t *arena, const rubraview_keymap_t *keymap) {
     if (!arena || !keymap) return PROVEN_LIT("");
     rubraview_ini_doc_t doc = {0};

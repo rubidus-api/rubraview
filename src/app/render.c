@@ -1194,6 +1194,12 @@ static void draw_picker(app_state_t *app, double win_w, double win_h) {
     }
     /* RV-317: Row 1 (Path bar: nav arrows, clipped scrollable breadcrumbs with ‹ › overflow arrows, always-visible Edit icon) */
     rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ 0.0, top, win_w, crumb_h }, COLOR_BAR_FILL, 0.0);
+    /* RV-387 (R420, owner 2026-12-12: "경로선택 모드와 압축파일 내부 모드에서는 ... 경로창 배경색을 바꾸는 식으로 확실히 사용자가
+       현재상태를 알게"): the mode's colour laid thin over the path bar, and whole in a line under it */
+    rubraview_browse_mode_t browse = rubraview_browse_mode_of(picker_in_archive(app), app->picker_in_book, choose_mode_on(), app->picker_add_mode);
+    uint32_t browse_ink = rubraview_browse_mode_colour(browse);
+    rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ 0.0, top, win_w, crumb_h }, (browse_ink & 0x00FFFFFFu) | 0x40000000u, 0.0);
+    rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ 0.0, top + crumb_h - 3.0 * dpi, win_w, 3.0 * dpi }, browse_ink, 0.0);
     {
         static const char *const NAV[PICKER_NAV_COUNT] = { "\xE2\x86\xBB", "\xE2\x97\x80", "\xE2\x96\xB2", "\xE2\x96\xB6" };
         bool can[PICKER_NAV_COUNT] = { !app->picker_in_book, app->picker_back_n > 0, rubraview_picker_parent(app->picker_dir).size > 0 && !app->picker_in_book, app->picker_fwd_n > 0 };
@@ -1231,13 +1237,16 @@ static void draw_picker(app_state_t *app, double win_w, double win_h) {
         rubraview_pal_rect_t clip_c = { cs.view_x, cs.y - 2.0 * dpi, cs.view_w, cs.height + 4.0 * dpi };
         rubraview_pal_render_push_clip(app->renderer, clip_c);
         double cx = cs.view_x - cs.scroll;
+        /* RV-387: inside an archive, its own chip and those after it in the mode's colour */
+        size_t arc_from = picker_in_archive(app) ? rubraview_picker_archive_crumb(&crumbs, cstr(app->picker_arc_path)) : crumbs.count;
         for (size_t i = 0; i < crumbs.count; ++i) {
             double w = picker_chip_width(crumbs.items[i].label, dpi);
             rubraview_pal_rect_t chip = { cx, cs.y, w, cs.height };
             bool last = i + 1 == crumbs.count;
             bool over = pal_rect_has(clip_c, app->pointer_x, app->pointer_y) && pal_rect_has(chip, app->pointer_x, app->pointer_y);
             rubraview_pal_render_fill_rect(app->renderer, chip, over ? THEMED(HOVER, 0x40FFFFFFu) : last ? THEMED(SURFACE_RAISED, 0xFF282828u) : COLOR_TILE_FILL, 2.0);
-            rubraview_pal_render_stroke_rect(app->renderer, chip, COLOR_BOX_BORDER, 1.0, 2.0);
+            if (i >= arc_from) rubraview_pal_render_fill_rect(app->renderer, chip, (browse_ink & 0x00FFFFFFu) | 0x90000000u, 2.0);
+            rubraview_pal_render_stroke_rect(app->renderer, chip, i >= arc_from ? browse_ink : COLOR_BOX_BORDER, 1.0, 2.0);
             rubraview_pal_render_draw_text(app->renderer, crumbs.items[i].label, chip, crumb_h * 0.34, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
             cx += w + 4.0 * dpi;
         }
@@ -1374,13 +1383,20 @@ static void draw_picker(app_state_t *app, double win_w, double win_h) {
     bar.y += PICKER_BUTTON_ROW * dpi;
     bar.height -= PICKER_BUTTON_ROW * dpi;
 
-    char status[224];
+    char status[320];
     size_t selected = 0;
     uint64_t bytes = 0;
     rubraview_picker_selection_metrics(&app->picker, &selected, &bytes);
-    int written = rubraview_fmt(status, sizeof(status),
+    /* RV-387: the mode first, in its words */
+    int lead = rubraview_fmt(status, sizeof(status), "{}   |   ",
+                             PROVEN_ARG(rubraview_tr(rubraview_browse_mode_words(rubraview_browse_mode_of(picker_in_archive(app), app->picker_in_book,
+                                                                                                         choose_mode_on(), app->picker_add_mode)))));
+    if (lead < 0 || (size_t)lead >= sizeof(status)) lead = 0;
+    int written = rubraview_fmt(status + lead, sizeof(status) - (size_t)lead,
                            T("{} items   |   selected {} ({} bytes)   |   Enter opens, Ctrl+L types a path, Ctrl+D stars, Esc closes"),
                            PROVEN_ARG((size_t)app->picker_listing.count), PROVEN_ARG((size_t)selected), PROVEN_ARG((unsigned long long)bytes));
+    if (written > 0) written += lead;
+    if (written >= (int)sizeof(status)) written = (int)sizeof(status) - 1;
     if (written > 0) {
         rubraview_pal_render_draw_text(app->renderer,
                                        (proven_u8str_view_t){ .ptr = (const proven_byte_t *)status, .size = (size_t)written },

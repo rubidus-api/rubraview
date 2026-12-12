@@ -216,6 +216,8 @@ static const struct { const char *action; const char *words; } WORDS[] = {
     { "text_line_down", "Text: a line down (while auto-scrolling, faster)" },
     { "text_line_up", "Text: a line up (while auto-scrolling, slower)" },
     { "text_reload", "Text: read the file again, at the same place" },
+    { "text_rotate_ccw", "Turn a text page a quarter anticlockwise" },
+    { "text_rotate_cw", "Turn a text page a quarter clockwise" },
     { "text_screen_down", "Text: a screen down; at the end, the next file" },
     { "text_screen_up", "Text: a screen up; at the start, the file before" },
     { "text_select_all", "Text: select all" },

@@ -1,4 +1,4 @@
-**한국어** | [English](README.md) — **Rubraview v1.74.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.74.0/rubraview-v1.74.0.zip) · [설치 파일 MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.74.0/rubraview-v1.74.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.74.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE만](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
+**한국어** | [English](README.md) — **Rubraview v1.75.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.75.0/rubraview-v1.75.0.zip) · [설치 파일 MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.75.0/rubraview-v1.75.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.75.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE만](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
 
 # Rubraview
 
@@ -236,6 +236,8 @@
 
 | 키 | 하는 일 |
 |---|---|
+| `Y` | 텍스트 페이지를 시계 방향으로 90도 돌리기 |
+| `Shift+Y` | 텍스트 페이지를 반시계 방향으로 90도 돌리기 |
 | `Space` | 텍스트 자동 스크롤 시작/멈춤 |
 | `Ctrl+R` | 텍스트: 파일을 다시 읽기 (보던 곳 그대로) |
 | `Ctrl+]`, `Shift+Up` | 자동 스크롤 빠르게 |

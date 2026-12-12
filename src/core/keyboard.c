@@ -317,3 +317,71 @@ size_t rubraview_keyrows_filter(rubraview_keyrow_entry_t *rows, size_t n, int mo
     if (head != SIZE_MAX && keep && found == 0) w = head;
     return w;
 }
+
+/* RV-383 (R416): the line a cap is drawn in, from where it stands — the main block's rows by their tops, the block
+   under it by the half rows of the pad (the arrows a quarter lower go with the pad's row beside them) */
+size_t rubraview_keyboard_band_of(size_t cap) {
+    if (cap >= sizeof CAPS / sizeof CAPS[0]) return 0;
+    double y = CAPS[cap].y;
+    if (y < LOW) {
+        static const float TOPS[] = { 0.0f, 1.5f, 2.5f, 3.5f, 4.5f, 5.5f };
+        size_t b = 0;
+        for (size_t i = 0; i < sizeof TOPS / sizeof TOPS[0]; ++i) if (y + 1e-6 >= TOPS[i]) b = i;
+        return b;
+    }
+    double low = y - LOW - 1.5;   /* 0, 1, 2 (2.25 the Up arrow), 3 (3.25 the others), 4 */
+    size_t b = low <= 0.0 ? 0 : (size_t)(low + 1e-6);
+    if (b > 4) b = 4;
+    return 6 + b;
+}
+
+size_t rubraview_keyboard_key_lines(const rubraview_keyrow_entry_t *rows, size_t count, proven_u8str_view_t key_name, uint32_t kinds,
+                                    size_t *out, size_t cap) {
+    size_t n = 0;
+    if (!rows || key_name.size == 0 || key_name.size >= 32) return 0;
+    char name[32];
+    proven_sys_mem_copy(name, key_name.ptr, key_name.size);
+    name[key_name.size] = '\0';
+    for (size_t i = 0; i < count && n < cap; ++i) {
+        const rubraview_keyrow_entry_t *e = &rows[i];
+        if (e->heading || e->binding < 0 || !same_name(e->combo.key_name, name)) continue;
+        if (kinds && !(rubraview_keyboard_mark_of(e->combo) & kinds)) continue;
+        if (out) out[n] = i;
+        n++;
+    }
+    return n;
+}
+
+uint32_t rubraview_keyboard_key_kinds(const rubraview_keyrow_entry_t *rows, size_t count, proven_u8str_view_t key_name) {
+    uint32_t kinds = 0;
+    if (!rows || key_name.size == 0 || key_name.size >= 32) return 0;
+    char name[32];
+    proven_sys_mem_copy(name, key_name.ptr, key_name.size);
+    name[key_name.size] = '\0';
+    for (size_t i = 0; i < count; ++i)
+        if (!rows[i].heading && rows[i].binding >= 0 && same_name(rows[i].combo.key_name, name)) kinds |= rubraview_keyboard_mark_of(rows[i].combo);
+    return kinds;
+}
+
+size_t rubraview_keyboard_lines(bool split) { return (split ? 2u : 1u) * RUBRAVIEW_KEYBOARD_BANDS; }
+
+/* RV-383: a cap's half of its line when split — by its middle, the main block at 7.5, the block under it at 4 — and
+   that half's own left (its leftmost cap's), so each half starts at the edge */
+#define SPLIT_WIDEST 4.0
+double rubraview_keyboard_place(size_t cap, bool split, size_t *line, double *width) {
+    size_t count = sizeof CAPS / sizeof CAPS[0];
+    if (cap >= count) { if (line) *line = 0; if (width) *width = 0.0; return 0.0; }
+    size_t band = rubraview_keyboard_band_of(cap);
+    if (width) *width = split && CAPS[cap].w > SPLIT_WIDEST ? SPLIT_WIDEST : CAPS[cap].w;
+    if (!split) { if (line) *line = band; return CAPS[cap].x; }
+    double cut = band < 6 ? 7.5 : 4.0;
+    bool right = CAPS[cap].x + CAPS[cap].w / 2.0 >= cut;
+    double left = 1e9;
+    for (size_t i = 0; i < count; ++i) {
+        if (rubraview_keyboard_band_of(i) != band) continue;
+        if ((CAPS[i].x + CAPS[i].w / 2.0 >= cut) != right) continue;
+        if (CAPS[i].x < left) left = CAPS[i].x;
+    }
+    if (line) *line = band * 2 + (right ? 1 : 0);
+    return CAPS[cap].x - left;
+}

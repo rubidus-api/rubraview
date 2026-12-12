@@ -162,6 +162,12 @@ static bool setting(parser_t *p, const token_t *t, int n, rubraview_setting_type
     int i = 3;
     while (i < n) {
         if (t[i].kind == TOKEN_EQUALS) {
+            if (i + 1 < n && t[i + 1].kind == TOKEN_QUOTED && type == RUBRAVIEW_SETTING_PATH) {   /* RV-386: a text's default */
+                def.default_text = t[i + 1].text;
+                have_default = true;
+                i += 2;
+                continue;
+            }
             if (i + 1 >= n || t[i + 1].kind != TOKEN_WORD) return fail(p, "`=` needs a default after it");
             proven_u8str_view_t v = t[i + 1].text;
             if (type == RUBRAVIEW_SETTING_BOOL) {

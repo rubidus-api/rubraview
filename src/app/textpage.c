@@ -201,6 +201,11 @@ void text_open_any(app_state_t *app, proven_u8str_view_t path) {
     g_forced_next[0] = '\0';   /* not opened after all */
 }
 
+/* RV-386 (R419): a name of the kinds in Settings › Text › Also text */
+bool text_kind_listed(const app_state_t *app, proven_u8str_view_t name) {
+    return rubraview_name_of_kinds(rubraview_path_basename(name), rubraview_settings_get_text(&app->settings, PROVEN_LIT("text"), PROVEN_LIT("kinds")));
+}
+
 bool is_text_path(proven_u8str_view_t path) {
     if (text_forced(path)) return true;
     return g_text_on && path.size > 0 && rubraview_glob_match_list(rubraview_path_basename(path), PROVEN_LIT(TEXT_FILTER));

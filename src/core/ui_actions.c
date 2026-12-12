@@ -192,6 +192,7 @@ uint32_t rubraview_action_icon(proven_u8str_view_t action, const rubraview_actio
         { "zoom_in", 0xE8A3 },               /* ZoomIn */
         { "zoom_out", 0xE71F },              /* ZoomOut */
         { "rotate_cw", 0xE7AD },             /* Rotate */
+        { "text_rotate_cw", 0xE7AD },        /* RV-385: the text page's own */
         { "toggle_slideshow", 0xE786 },      /* Slideshow */
         { "anim_step_back", 0xE76B },        /* ChevronLeft */
         { "anim_step_forward", 0xE76C },     /* ChevronRight */

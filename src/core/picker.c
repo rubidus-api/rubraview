@@ -1451,3 +1451,39 @@ size_t rubraview_picker_came_from(const rubraview_fs_listing_t *listing, proven_
     }
     return best;
 }
+
+rubraview_browse_mode_t rubraview_browse_mode_of(bool in_archive, bool in_book, bool choosing, bool adding) {
+    return in_archive ? RUBRAVIEW_BROWSE_ARCHIVE : in_book ? RUBRAVIEW_BROWSE_BOOK : choosing ? RUBRAVIEW_BROWSE_CHOOSE
+         : adding ? RUBRAVIEW_BROWSE_ADD : RUBRAVIEW_BROWSE_FOLDER;
+}
+
+uint32_t rubraview_browse_mode_colour(rubraview_browse_mode_t mode) {
+    /* far apart in hue, each readable under white text when laid thin over a dark or a light bar */
+    static const uint32_t COLOURS[RUBRAVIEW_BROWSE_COUNT] = {
+        [RUBRAVIEW_BROWSE_FOLDER] = 0xFF3A78C8u,    /* blue */
+        [RUBRAVIEW_BROWSE_ARCHIVE] = 0xFFD8901Cu,   /* amber */
+        [RUBRAVIEW_BROWSE_BOOK] = 0xFF3EA05Au,      /* green */
+        [RUBRAVIEW_BROWSE_CHOOSE] = 0xFF9A5CD0u,    /* violet */
+        [RUBRAVIEW_BROWSE_ADD] = 0xFFD0507Au,       /* rose */
+    };
+    return (unsigned)mode < RUBRAVIEW_BROWSE_COUNT ? COLOURS[mode] : COLOURS[0];
+}
+
+const char *rubraview_browse_mode_words(rubraview_browse_mode_t mode) {
+    static const char *const WORDS[RUBRAVIEW_BROWSE_COUNT] = {
+        [RUBRAVIEW_BROWSE_FOLDER] = N_("A folder"),
+        [RUBRAVIEW_BROWSE_ARCHIVE] = N_("Inside an archive"),
+        [RUBRAVIEW_BROWSE_BOOK] = N_("Pages of this book"),
+        [RUBRAVIEW_BROWSE_CHOOSE] = N_("Choosing for another window"),
+        [RUBRAVIEW_BROWSE_ADD] = N_("Adding to the list"),
+    };
+    return (unsigned)mode < RUBRAVIEW_BROWSE_COUNT ? WORDS[mode] : WORDS[0];
+}
+
+size_t rubraview_picker_archive_crumb(const rubraview_breadcrumbs_t *crumbs, proven_u8str_view_t archive) {
+    if (!crumbs) return 0;
+    if (archive.size == 0) return crumbs->count;
+    for (size_t i = 0; i < crumbs->count; ++i)
+        if (rubraview_path_same(crumbs->items[i].prefix, archive)) return i;
+    return crumbs->count;
+}

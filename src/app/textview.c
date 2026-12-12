@@ -74,7 +74,28 @@ static void text_column(app_state_t *app, double win_w, double *x, double *w) {
     *w = *x + width > right && right - *x > 40.0 * dpi ? right - *x : width;
 }
 
+static void draw_text_page_on(app_state_t *app, int32_t win_w, int32_t win_h);
+
+/* RV-385 (R421, owner 2026-12-12: "텍스트뷰어도 회전 기능이 있었으면"): the page turned whole, laid out for the turned
+   width, everything on it drawn through the turn; the boxes over it are drawn after, upright */
 void draw_text_page(app_state_t *app, int32_t win_w, int32_t win_h) {
+    if ((app->text_turn & 3) == 0) { draw_text_page_on(app, win_w, win_h); return; }
+    double vw = 0.0, vh = 0.0;
+    rubraview_quarter_turn_size(app->text_turn, (double)win_w, (double)win_h, &vw, &vh);
+    rubraview_pal_render_set_base(app->renderer, rubraview_quarter_turn(app->text_turn, (double)win_w, (double)win_h));
+    draw_text_page_on(app, (int32_t)lround(vw), (int32_t)lround(vh));
+    rubraview_pal_render_set_base(app->renderer, rubraview_mat3x2_identity());
+}
+
+/* RV-385: a window's point on the turned page, and the page's size */
+static void text_turned(app_state_t *app, double *x, double *y, double *w, double *h) {
+    int32_t ww = 0, wh = 0;
+    rubraview_pal_window_get_size(app->window, &ww, &wh);
+    if (x && y) rubraview_quarter_turn_back(app->text_turn, (double)ww, (double)wh, *x, *y, x, y);
+    rubraview_quarter_turn_size(app->text_turn, (double)ww, (double)wh, w, h);
+}
+
+static void draw_text_page_on(app_state_t *app, int32_t win_w, int32_t win_h) {
     text_page_t *t = app->text;
     if (!t || t->view.count == 0) return;
     uint32_t paper = 0;
@@ -184,6 +205,7 @@ void draw_text_page(app_state_t *app, int32_t win_w, int32_t win_h) {
 bool text_sb(app_state_t *app, rubraview_scrollbar_t *sb, double bw, double dpi) {
     text_page_t *t = app->text;
     if (!text_active(app) || t->view.count == 0 || t->view_h <= 0.0) return false;
+    if (app->text_turn & 3) return false;   /* RV-385: turned, no bar: the wheel and the keys move it */
     int32_t w = 0, h = 0;
     rubraview_pal_window_get_size(app->window, &w, &h);
     *sb = (rubraview_scrollbar_t){ .area = { (double)w - bw - 2.0 * dpi, t->top_pad + 2.0 * dpi, bw, t->view_h - 4.0 * dpi },
@@ -353,6 +375,14 @@ bool text_action(app_state_t *app, proven_u8str_view_t action) {
     if (!t || !text_active(app)) { osd_say(app, TU8("for a text file")); return true; }
     double line = text_line_h(app);
     double screen = t->view_h > line * 2.0 ? t->view_h - line * 1.5 : line;
+    if (proven_u8str_view_eq(action, PROVEN_LIT("text_rotate_cw")) || proven_u8str_view_eq(action, PROVEN_LIT("text_rotate_ccw"))) {
+        /* RV-385 (R421): a quarter turn of the whole page; laid out again for the turned width as it is drawn */
+        app->text_turn = (app->text_turn + (proven_u8str_view_eq(action, PROVEN_LIT("text_rotate_cw")) ? 1 : 3)) & 3;
+        char said[48];
+        int n = rubraview_fmt(said, sizeof said, T("the page turned: {} degrees"), PROVEN_ARG((int)(app->text_turn * 90)));
+        if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)said, .size = (size_t)n });
+        return true;
+    }
     if (proven_u8str_view_eq(action, PROVEN_LIT("text_autoscroll"))) {
         t->autoscroll = !t->autoscroll;
         t->autoscroll_last = rubraview_pal_time_now_seconds();
@@ -477,6 +507,7 @@ static size_t text_offset_at(app_state_t *app, double x, double y) {
 bool text_press(app_state_t *app, double x, double y, uint32_t mods) {
     if (!text_active(app)) return false;
     if (scrollbar_press(app, RVSB_TEXT, x, y)) return true;   /* RV-172: its bar */
+    text_turned(app, &x, &y, NULL, NULL);   /* RV-385 */
     text_page_t *t = app->text;
     t->press_x = x;
     t->press_y = y;
@@ -490,8 +521,8 @@ bool text_press(app_state_t *app, double x, double y, uint32_t mods) {
 void text_drag(app_state_t *app, double x, double y) {
     text_page_t *t = app->text;
     if (!t || !t->selecting) return;
-    int32_t win_w = 0, win_h = 0;
-    rubraview_pal_window_get_size(app->window, &win_w, &win_h);
+    double win_w = 0.0, win_h = 0.0;
+    text_turned(app, &x, &y, &win_w, &win_h);   /* RV-385 */
     /* Past the top or the bottom the text comes to the pointer. */
     if (y < t->top_pad) text_scroll_by(app, -text_line_h(app) * 0.5);
     else if (y > (double)win_h - 4.0) text_scroll_by(app, text_line_h(app) * 0.5);
@@ -502,8 +533,8 @@ bool text_release(app_state_t *app, double x, double y) {
     text_page_t *t = app->text;
     if (!t || !t->selecting) return false;
     t->selecting = false;
-    int32_t win_w = 0, win_h = 0;
-    rubraview_pal_window_get_size(app->window, &win_w, &win_h);
+    double win_w = 0.0, win_h = 0.0;
+    text_turned(app, &x, &y, &win_w, &win_h);   /* RV-385 */
     bool click = t->sel_a == t->sel_b && fabs(x - t->press_x) < 6.0 && fabs(y - t->press_y) < 6.0;
     bool middle = t->press_x > win_w / 3.0 && t->press_x < win_w * 2.0 / 3.0 && t->press_y > win_h / 3.0 && t->press_y < win_h * 2.0 / 3.0;
     if (click && middle) handle_action(app, PROVEN_LIT("text_autoscroll"));

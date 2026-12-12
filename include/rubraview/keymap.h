@@ -197,6 +197,16 @@ bool rubraview_keymap_unbind_last(rubraview_keymap_t *keymap, size_t index);
     copy sharing the old one is untouched); false when it does not have it. */
 bool rubraview_keymap_unbind_combo(proven_arena_t *arena, rubraview_keymap_t *keymap, size_t index, rubraview_key_combo_t combo);
 
+/** RV-388 (R418): a row of the Keys page by function. `binding` < 0 is a context's heading, -(its place in
+    rubraview_keymap_contexts + 1), the place past the last for "other"; else a binding with `combo` the key the row
+    holds, -1 for a binding without a key. */
+typedef struct { int32_t binding; int32_t combo; } rubraview_keyfn_row_t;
+
+/** RV-388 (R418): the rows by function: each context that has bindings, its heading, then for each binding a row a
+    key (in its order), one row when it has none; contexts in rubraview_keymap_contexts's order, "other" last.
+    Returns how many were written, at most `cap`. */
+size_t rubraview_keymap_function_rows(const rubraview_keymap_t *keymap, rubraview_keyfn_row_t *out, size_t cap);
+
 /**
  * keymap.ini in the INI and TOML subset (D-13): a section per context in
  * order of first appearance, the global one as `[common]`, every value a

@@ -537,8 +537,13 @@ bool rubraview_pal_render_resize(rubraview_renderer_t *renderer, int32_t width, 
 
 /* ---- frame ---- */
 
+/* RV-385: what every transform is followed by (the identity but while a text page is drawn turned) */
+static rubraview_mat3x2_t g_base = { .a = 1.0, .d = 1.0 };
+static bool g_base_on;
+
 void rubraview_pal_render_begin(rubraview_renderer_t *renderer, uint32_t clear_argb) {
     if (!renderer || !renderer->target) return;
+    g_base_on = false;   /* RV-385: a turn never outlives the frame it was drawn in */
 
     ID2D1RenderTarget *rt = (ID2D1RenderTarget*)renderer->target;
     /* RV-215 (D-269): the frame begun when the screen can take it, so what is drawn is what is newest when shown;
@@ -691,6 +696,7 @@ bool rubraview_pal_render_end(rubraview_renderer_t *renderer) {
 static D2D1_MATRIX_3X2_F to_d2d_matrix(rubraview_mat3x2_t m) {
     /* rubraview: x' = a*x + c*y + e, y' = b*x + d*y + f
        Direct2D: x' = x*_11 + y*_21 + _31, y' = x*_12 + y*_22 + _32 */
+    if (g_base_on) m = rubraview_mat3x2_multiply(m, g_base);
     D2D1_MATRIX_3X2_F out;
     out._11 = (FLOAT)m.a; out._12 = (FLOAT)m.b;
     out._21 = (FLOAT)m.c; out._22 = (FLOAT)m.d;
@@ -1040,6 +1046,12 @@ void rubraview_pal_render_stroke_rect(rubraview_renderer_t *renderer,
     }
 
     ID2D1SolidColorBrush_Release(brush);
+}
+
+void rubraview_pal_render_set_base(rubraview_renderer_t *renderer, rubraview_mat3x2_t base) {
+    g_base = base;
+    g_base_on = !(base.a == 1.0 && base.b == 0.0 && base.c == 0.0 && base.d == 1.0 && base.e == 0.0 && base.f == 0.0);
+    if (renderer && renderer->target) set_identity((ID2D1RenderTarget*)renderer->target);
 }
 
 void rubraview_pal_render_push_clip(rubraview_renderer_t *renderer, rubraview_pal_rect_t rect) {

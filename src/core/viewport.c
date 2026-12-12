@@ -108,3 +108,32 @@ bool rubraview_fit_within_limits(int32_t width, int32_t height, int32_t max_side
     *out_height = h < 1 ? 1 : h;
     return true;
 }
+
+static int quarter(int turns) { return ((turns % 4) + 4) % 4; }
+
+void rubraview_quarter_turn_size(int turns, double w, double h, double *out_w, double *out_h) {
+    bool odd = quarter(turns) % 2 == 1;
+    if (out_w) *out_w = odd ? h : w;
+    if (out_h) *out_h = odd ? w : h;
+}
+
+rubraview_mat3x2_t rubraview_quarter_turn(int turns, double w, double h) {
+    switch (quarter(turns)) {
+        case 1: return (rubraview_mat3x2_t){ .a = 0.0, .b = 1.0, .c = -1.0, .d = 0.0, .e = w, .f = 0.0 };    /* its top to the right */
+        case 2: return (rubraview_mat3x2_t){ .a = -1.0, .b = 0.0, .c = 0.0, .d = -1.0, .e = w, .f = h };
+        case 3: return (rubraview_mat3x2_t){ .a = 0.0, .b = -1.0, .c = 1.0, .d = 0.0, .e = 0.0, .f = h };    /* its top to the left */
+        default: return rubraview_mat3x2_identity();
+    }
+}
+
+void rubraview_quarter_turn_back(int turns, double w, double h, double x, double y, double *out_x, double *out_y) {
+    double tx = x, ty = y;
+    switch (quarter(turns)) {
+        case 1: tx = y; ty = w - x; break;
+        case 2: tx = w - x; ty = h - y; break;
+        case 3: tx = h - y; ty = x; break;
+        default: break;
+    }
+    if (out_x) *out_x = tx;
+    if (out_y) *out_y = ty;
+}

@@ -7,9 +7,9 @@ A viewer for images, comic archives and (later) video, for Windows.
 A build puts everything under `dist/`:
 
 ```
-dist/rubraview-v1.74.0.exe              the viewer, as built
-dist/rubraview-v1.74.0/                 the release bundle
-dist/rubraview-v1.74.0.zip              that bundle, zipped — the download
+dist/rubraview-v1.75.0.exe              the viewer, as built
+dist/rubraview-v1.75.0/                 the release bundle
+dist/rubraview-v1.75.0.zip              that bundle, zipped — the download
 dist/rubraview.exe                      the viewer on its own — the other download
 ```
 
@@ -1353,6 +1353,13 @@ While it does:
 A `.txt`, `.log`, `.nfo` or `.md` file opens as text, in the same window and
 the same walk through the folder as pictures and films (`PageDown` at its end
 goes on to the next file). A text file inside a ZIP or a 7z opens the same way.
+Settings › Text › **Also text** lists more kinds, as extensions (`c`, `.c`
+and `*.c` alike) and whole names (`makefile`), apart by spaces; it comes with
+source code, scripts, web pages and settings files (`bat`, `c`, `cpp`, `h`,
+`html`, `rs`, `py`, `json`, `md`, `makefile` and more). Inside an archive
+looked into in the file browser, **Open** on such a name shows it in the
+text viewer; outside, a right click on one has **Open in the text viewer**
+first. Emptied, the list comes back as it was.
 Nothing is ever written to it. Settings › Text › **Show text files** off
 leaves text files out of every list and does not open them (Windows may
 still send one: which program opens a type is Explorer's choice). The
@@ -1380,6 +1387,13 @@ Encoding can name one for every file instead. Files over 64 MB are not shown.
 Joined lines get a space between them, except between Chinese or Japanese
 characters, which are written without one. `Shift+B` removes the indents at
 the start of each line or paragraph, or keeps them.
+
+**Turning the page.** `Y` turns the whole text page a quarter clockwise and
+`Shift+Y` back (the Toolbar's **Rotate** too), for a screen stood on its side:
+the lines are wrapped again to the turned width, and the wheel, the keys and a
+drag to select work along them. The scroll bar is not shown while the page is
+turned. The turn stays for the next text file until it is turned back or the
+program closes.
 
 **Auto-scroll.** `Space` starts and stops it. While it runs, `Ctrl+]` / `Ctrl+[`
 (faster and slower, as a film's speed and the slide show's), the
@@ -2333,6 +2347,12 @@ Recycle Bin. **Write a text list of what is removed** leaves
 `bbb.txt (=aaa.txt)` for each. Links, hidden and online-only files are not
 looked at.
 
+The path bar's colour says what the screen is showing, and the status line
+at the bottom starts with it in words: blue for a folder, amber inside an
+archive (the archive's own chip and those after it amber too), green for the
+pages of the book being read, violet while choosing for another window, rose
+while picking what to add to the list.
+
 At the path bar's left end, ⟳ reads the list again (`F5`): what was ticked,
 the filter, the focus and the place in the list stay. Beside it, ◀ goes back to the folder you were in
 before, ▲ up a folder and ▶ forward again (`Alt+Left`, `Alt+Up`,
@@ -2429,8 +2449,9 @@ opened, **Reset: all** to the defaults, and the file is written when the
 window closes. The **Keys** page lists every key, under a heading for each kind of file
 that says when its keys are asked (everywhere; files; moving about;
 pictures; pages inside one file; the slide show; playing — a film, music or
-an animation; films; music; text): select one and press `Enter`, then the
-key to add; `Delete` takes the last one off. A key another action already
+an animation; films; music; text), each key of an action on a row of its own:
+select a row and press `Enter`, then the key to add; `Delete` takes that row's
+key off, whichever it is, and leaves the action's other keys as they were. A key another action already
 uses where the two are asked together is refused, and the message says
 which. **Show by key / by function** turns the list round: the keys in order, each
 key's family together (`A`, `Shift+A`, `Ctrl+A`, ...), with a row for each
@@ -2441,19 +2462,25 @@ keyboard (Esc, F1 to F12, the number row, Q W E R T Y ...) or A to Z, then
 keyboard's rows lie — Esc and the function keys, the number row, the three
 rows of letters, the space bar, the editing keys, the arrows, the number
 pad, then any other key — each row's keys first, then under it every one
-of them with what it does on the screen **By keyboard row, on** names
+of them with what it does on the screen **Keyboard and rows, on** names
 (everywhere, a picture, a film, music or a text): each of a key's
 combinations on its own line (`R`, `Shift+R`, `Ctrl+R`), a key with
 nothing on it *not set*, a common key marked *[everywhere]*, and a key
 that an earlier one hides named after it (*hides: ...*). There `Enter`
 on a key and then another key gives the action that key instead;
-`Delete` takes the key off. **By keyboard row, show** keeps the
+`Delete` takes the key off. **Keyboard and rows, show** keeps the
 combinations of one kind — a key alone, with `Shift`, with `Ctrl` or with
 `Alt` alone, or combined (two or more of them) — every row staying and
 saying how many it leaves out; **By keyboard row, find** keeps only the
 keys whose name or action has the letters typed (`Shift+R`, *zoom*), the
-rows with none going away (empty: every key). The help (`?` or `H`) ends
-with a list by key too.
+rows with none going away (empty: every key). **Show the keyboard** draws
+the keyboard a row of keys at a time, and under each key what it does on the
+same screen, a line for each of its keys with a coloured dot first (alone
+red, `Shift` yellow, `Ctrl` blue, `Alt` green, two or more purple, those
+named); the dots on the key are the same. Resting the pointer on a key or
+its words shows all it does there, on a dot only that kind; a click puts it
+under the page. In a narrow window each row is drawn in two halves, so the
+words have room. The help (`?` or `H`) ends with a list by key too.
 
 **The left hand's keys (RFC-0010).** `W` `A` `S` `D` do what the arrows do
 where the arrows mean the same: `A` / `D` the page before and after on a
@@ -2686,6 +2713,8 @@ listed under a later heading only means that while that is on screen.
 
 | Keys | What it does |
 |---|---|
+| `Y` | Turn a text page a quarter clockwise |
+| `Shift+Y` | Turn a text page a quarter anticlockwise |
 | `Space` | Auto-scroll a text file: start or stop |
 | `Ctrl+R` | Text: read the file again, at the same place |
 | `Ctrl+]`, `Shift+Up` | Auto-scroll faster |

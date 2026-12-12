@@ -53,3 +53,30 @@ bool rubraview_glob_match_list(proven_u8str_view_t name, proven_u8str_view_t pat
     }
     return false;
 }
+
+static bool same_tail(proven_u8str_view_t name, const proven_byte_t *w, size_t n) {
+    if (n > name.size) return false;
+    for (size_t k = 0; k < n; ++k)
+        if (rubraview_ascii_tolower((unsigned char)name.ptr[name.size - n + k]) != rubraview_ascii_tolower((unsigned char)w[k])) return false;
+    return true;
+}
+
+bool rubraview_name_of_kinds(proven_u8str_view_t name, proven_u8str_view_t words) {
+    if (!name.ptr || name.size == 0 || !words.ptr) return false;
+    size_t i = 0;
+    while (i < words.size) {
+        while (i < words.size && (words.ptr[i] == ' ' || words.ptr[i] == ',' || words.ptr[i] == ';' || words.ptr[i] == '\t')) ++i;
+        size_t start = i;
+        while (i < words.size && words.ptr[i] != ' ' && words.ptr[i] != ',' && words.ptr[i] != ';' && words.ptr[i] != '\t') ++i;
+        const proven_byte_t *w = words.ptr + start;
+        size_t n = i - start;
+        if (n > 0 && w[0] == '*') { ++w; --n; }
+        bool ext = n > 0 && w[0] == '.';
+        if (ext) { ++w; --n; }
+        if (n == 0) continue;
+        /* ".c" / "*.c": an extension only; "c": an extension, or the whole name */
+        if (n < name.size && name.ptr[name.size - n - 1] == '.' && same_tail(name, w, n)) return true;
+        if (!ext && n == name.size && same_tail(name, w, n)) return true;
+    }
+    return false;
+}

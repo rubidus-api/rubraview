@@ -94,6 +94,7 @@ bool app_start(app_state_t *app, rubraview_mem_t *mem) {
     app->transition = rubraview_transition_create(RUBRAVIEW_TRANSITION_CROSSFADE, 0.25);
     app->settings_last_setting = -1;
     app->settings_tip_help = -1;
+    app->settings_tip_key = -1;   /* RV-383 */
     app->cursor = rubraview_cursor_hide_create(1.5);      /* §3.2.5 */
     app->filmstrip = rubraview_filmstrip_create(0, FILMSTRIP_THUMB * dpi, (double)win_w);
 

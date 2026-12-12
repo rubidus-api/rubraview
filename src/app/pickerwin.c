@@ -1448,6 +1448,11 @@ static void archive_open_entry(app_state_t *app, const rubraview_fs_entry_t *ent
     char rel[RUBRAVIEW_ARCHIVE_PATH];
     char kinds_buf[1024];
     if (!picker_archive_rel(app, entry->path, rel, sizeof rel)) return;
+    if (g_text_on && text_kind_listed(app, entry->name) &&   /* RV-386 (R419): Also text; .txt, .md ... stay pages of the book */
+        !rubraview_glob_match_list(entry->name, PROVEN_LIT(IMAGE_FILTER ";" MEDIA_FILTER ";" TEXT_FILTER))) {
+        text_open_entry(app, proven_u8str_view_from_cstr(app->picker_arc_path), cstr(rel));
+        return;
+    }
     if (!rubraview_glob_match_list(entry->name, kinds_with_text(kinds_buf, sizeof(kinds_buf), IMAGE_FILTER ";" MEDIA_FILTER))) {
         osd_say(app, TU8("extract it to open it (right click, Extract)"));
         return;

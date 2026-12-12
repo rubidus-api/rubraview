@@ -778,7 +778,7 @@ void load_keymap(app_state_t *app);
 
 static void ap_keys_tables(app_state_t *app, bool first) {   /* RV-193, RV-303, RFC-0010 §4.8 */
     (void)first;
-    if (g_keys_by_key || g_keys_by_row) keymap_table_refresh(app);
+    if (g_keys_by_key || g_keys_by_row || g_keys_layout) keymap_table_refresh(app);   /* RV-383: the keyboard reads the screen chosen too */
 }
 
 static void ap_fit(app_state_t *app, bool first) {
@@ -1518,14 +1518,22 @@ void settings_event(app_state_t *app, rubraview_settings_event_t event) {
                 app->key_capture = row;
                 rubraview_fmt(text, sizeof(text), T("press the key to add to {} (Esc: leave it as it is)"),
                          PROVEN_ARG(rubraview_bytes_view(b->action.ptr, (int)b->action.size)));
-            } else if (b->combo_count == 0) {
+            } else if (keymap_row_combo(row) < 0 || (size_t)keymap_row_combo(row) >= b->combo_count) {
                 rubraview_fmt(text, sizeof(text), T("{} has no key to take off"), PROVEN_ARG(rubraview_bytes_view(b->action.ptr, (int)b->action.size)));
             } else {
+                /* RV-388 (R418, owner 2026-12-12: "먼저 등록한 키를 지우려고 뒤의 키들을 다 지워야 하는 구조"): the key of
+                   the row chosen, whichever it is; the others stay */
                 char one[64];
-                proven_u8str_view_t last = rubraview_key_combo_format(one, sizeof(one), b->combos[b->combo_count - 1]);
-                rubraview_keymap_unbind_last(&app->keymap, (size_t)at);
+                /* the action's last key of several: its row becomes the next action's, so the focus goes up to this one's */
+                bool was_last = keymap_row_combo(row) > 0 && (size_t)keymap_row_combo(row) + 1 == b->combo_count;
+                rubraview_key_combo_t gone = b->combos[keymap_row_combo(row)];
+                proven_u8str_view_t named = rubraview_key_combo_format(one, sizeof(one), gone);
+                proven_u8str_view_t action = b->action;
+                rubraview_keymap_unbind_combo(app->arena, &app->keymap, (size_t)at, gone);
                 rubraview_fmt(text, sizeof(text), T("took {} off {} (Revert puts it back)"),
-                         PROVEN_ARG(rubraview_bytes_view(last.ptr, (int)last.size)), PROVEN_ARG(rubraview_bytes_view(b->action.ptr, (int)b->action.size)));
+                         PROVEN_ARG(rubraview_bytes_view(named.ptr, (int)named.size)), PROVEN_ARG(rubraview_bytes_view(action.ptr, (int)action.size)));
+                keymap_table_refresh(app);
+                if (was_last) rubraview_settings_view_focus_table_row(&app->settings_view, PROVEN_LIT("keymap"), row - 1);
             }
             settings_say(app, text);
             break;
@@ -1768,6 +1776,7 @@ static void settings_capture_key(app_state_t *app, rubraview_key_combo_t combo) 
             rubraview_fmt(text, sizeof(text), T("could not add {}"), PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)name.size)));
             break;
     }
+    if (result == RUBRAVIEW_BIND_ADDED) keymap_table_refresh(app);   /* RV-388: the new key's own row */
     settings_say(app, text);
 }
 
@@ -2164,7 +2173,7 @@ size_t settings_pump(app_state_t *app) {
         if (blink != app->spath_blink_on) { app->spath_blink_on = blink; app->settings_dirty = true; }
     }
     /* the keys page: a row rested on says what its action does */
-    if (app->settings_open && (app->settings_tip_row > 0 || app->settings_tip_help >= 0) && !app->settings_tip_shown &&
+    if (app->settings_open && (app->settings_tip_row > 0 || app->settings_tip_help >= 0 || app->settings_tip_key >= 0) && !app->settings_tip_shown &&
         rubraview_pal_time_now_seconds() - app->settings_tip_since >= 0.6) {
         app->settings_tip_shown = true;
         app->settings_dirty = true;
@@ -2350,9 +2359,11 @@ size_t settings_pump(app_state_t *app) {
                 } else {
                     rubraview_pal_window_set_cursor_shape(app->settings_window, RUBRAVIEW_CURSOR_ARROW);
                 }
-                {   /* RV-252: the circle under the pointer lights */
-                    int32_t dot = keys_dot_under(app, event.mouse.x, event.mouse.y);
-                    if (dot != g_keys_dot_hover) { g_keys_dot_hover = dot; app->settings_dirty = true; }
+                int32_t key_tip = -1;
+                {   /* RV-252: the circle under the pointer lights; RV-383: the key or circle is what the tip is for */
+                    key_tip = keys_hover_under(app, event.mouse.x, event.mouse.y);
+                    int32_t dot = key_tip >= 0 && key_tip % 8 < RUBRAVIEW_KEYMARK_KINDS ? key_tip : -1;
+                    if (dot != g_keys_dot_hover || key_tip != g_keys_tip_hover) { g_keys_dot_hover = dot; g_keys_tip_hover = key_tip; app->settings_dirty = true; }
                 }
                 if (scrollbar_motion(app, app->settings_window, event.mouse.x, event.mouse.y)) { app->settings_dirty = true; break; }   /* RV-170 */
                 if (scrollbar_hover(app, RVSB_SETTINGS, event.mouse.x, event.mouse.y)) app->settings_dirty = true;   /* its parts light */
@@ -2376,10 +2387,12 @@ size_t settings_pump(app_state_t *app) {
                         }
                     }
                 }
-                if (tip != app->settings_tip_row || help != app->settings_tip_help) {
+                if (g_keys_layout) tip = -1;   /* RV-383 (R416.1): on the keyboard the tip is the key's, never a table row's */
+                if (tip != app->settings_tip_row || help != app->settings_tip_help || key_tip != app->settings_tip_key) {
                     if (app->settings_tip_shown) app->settings_dirty = true;
                     app->settings_tip_help = help;
                     app->settings_tip_row = tip;
+                    app->settings_tip_key = key_tip;
                     app->settings_tip_since = rubraview_pal_time_now_seconds();
                     app->settings_tip_shown = false;
                 }
@@ -2454,6 +2467,18 @@ size_t settings_pump(app_state_t *app) {
                 }
                 app->settings_sel.active = false;   /* the text under it has moved */
                 settings_event(app, rubraview_settings_view_scroll(view, event.mouse.wheel_delta > 0 ? -3 : 3));
+                {   /* RV-383: the page moved under a still pointer: what it rests on now, the tip begun again */
+                    int32_t key_tip = keys_hover_under(app, event.mouse.x, event.mouse.y);
+                    g_keys_tip_hover = key_tip;
+                    g_keys_dot_hover = key_tip >= 0 && key_tip % 8 < RUBRAVIEW_KEYMARK_KINDS ? key_tip : -1;
+                    if (key_tip != app->settings_tip_key || app->settings_tip_row > 0) {
+                        app->settings_tip_key = key_tip;
+                        app->settings_tip_row = -1;
+                        app->settings_tip_since = rubraview_pal_time_now_seconds();
+                        app->settings_tip_shown = false;
+                    }
+                    app->settings_dirty = true;
+                }
                 break;
             }
             default:
@@ -2461,6 +2486,7 @@ size_t settings_pump(app_state_t *app) {
         }
         if (!app->settings_open) break;
     }
+    keys_layout_update(app);   /* RV-383: the keyboard laid out for the window before it is drawn */
     return handled;
 }
 
@@ -2767,27 +2793,43 @@ void draw_settings_window(app_state_t *app) {
                                        (rubraview_pal_rect_t){ x0, msg_y, (double)w - x0 - 8.0 * dpi, ch }, fs * 0.92, SETTINGS_DIM, RUBRAVIEW_TEXT_LEFT);
     }
 
-    if (app->settings_tip_shown && app->settings_tip_row > 0 && (size_t)(app->settings_tip_row - 1) < app->keymap.count) {
-        /* what the row's action does, under the pointer */
-        const rubraview_key_binding_t *b = &app->keymap.bindings[app->settings_tip_row - 1];
-        const char *words = rubraview_action_words(b->action);
-        if (words) words = rubraview_tr(words);
-        char tip[400];
-        int n = rubraview_fmt(tip, sizeof(tip), "{}: {}", PROVEN_ARG(rubraview_bytes_view(b->action.ptr, (int)b->action.size)), PROVEN_ARG(words ? words : T("(no words for it)")));
+    {
+        /* what the row's action does, under the pointer; RV-383 (R416.1): the row's own binding (a heading has none),
+           and on the keyboard what the key or the circle it rests on does, a line each */
+        char tip[1200];
+        size_t n = 0;
+        int32_t bi = app->settings_tip_shown ? keys_tip_binding(app, app->settings_tip_row) : -1;
+        if (bi >= 0) {
+            const rubraview_key_binding_t *b = &app->keymap.bindings[bi];
+            const char *words = rubraview_action_words(b->action);
+            if (words) words = rubraview_tr(words);
+            int k = rubraview_fmt(tip, sizeof(tip), "{}: {}", PROVEN_ARG(rubraview_bytes_view(b->action.ptr, (int)b->action.size)), PROVEN_ARG(words ? words : T("(no words for it)")));
+            n = k > 0 ? (size_t)k : 0;
+        } else if (app->settings_tip_shown && app->settings_tip_key >= 0 && g_keys_layout) {
+            n = keys_hover_text(app, app->settings_tip_key, "\n", app->settings_tip_key % 8 != 7, tip, sizeof tip);   /* a circle: its key named */
+        }
         if (n > 0) {
+            if (n >= sizeof tip) n = sizeof tip - 1;
+            proven_u8str_view_t said = { .ptr = (const proven_byte_t *)tip, .size = n };
             int32_t ww = 0, wh = 0;
             rubraview_pal_window_get_size(app->settings_window, &ww, &wh);
-            double tw = (double)n * cw * 0.95 + cw * 2.0, th = ch * 1.6;
+            double most = (double)ww * 0.7 > cw * 30.0 ? (double)ww * 0.7 : cw * 30.0, tw = 0.0, th = 0.0;
+            if (!rubraview_pal_render_measure_text_wrapped(r, said, fs, most, &tw, &th)) { tw = (double)n * cw * 0.95; th = ch; }
+            tw += cw * 2.0;
+            th += ch * 0.6;
             if (tw > (double)ww - 4.0) tw = (double)ww - 4.0;
             double x = app->settings_tip_x + cw, y = app->settings_tip_y + ch * 1.2;
             if (x + tw > (double)ww) x = (double)ww - tw - 2.0;
             if (y + th > (double)wh) y = app->settings_tip_y - th - ch * 0.4;
             if (x < 0.0) x = 0.0;
+            if (y < 0.0) y = 0.0;
             rubraview_pal_rect_t box = { x, y, tw, th };
             rubraview_pal_render_fill_rect(r, box, THEMED(SURFACE_RAISED, 0xF0303030u), 3.0);
             rubraview_pal_render_stroke_rect(r, box, COLOR_BOX_BORDER, 1.0, 3.0);
-            rubraview_pal_render_draw_text(r, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)tip, .size = (size_t)n < sizeof(tip) ? (size_t)n : sizeof(tip) - 1 },
-                                           box, fs, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
+            rubraview_pal_rect_t inner = { x + cw, y + ch * 0.3, tw - cw * 2.0, th - ch * 0.6 };
+            bool lines = false;
+            for (size_t c = 0; c < n && !lines; ++c) lines = tip[c] == '\n';
+            rubraview_pal_render_draw_text(r, said, inner, fs, COLOR_TEXT, lines ? RUBRAVIEW_TEXT_LEFT : RUBRAVIEW_TEXT_CENTER);
         }
     }
     if (app->settings_tip_shown && app->settings_tip_row <= 0 && app->settings_tip_help >= 0 &&

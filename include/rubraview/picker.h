@@ -128,6 +128,28 @@ proven_u8str_view_t rubraview_picker_typed_path(proven_arena_t *arena, proven_u8
  */
 rubraview_breadcrumbs_t rubraview_picker_breadcrumbs(proven_u8str_view_t path);
 
+/** RV-387 (R420): what the file browser is doing, said by its path bar's colour and in its status line. */
+typedef enum rubraview_browse_mode {
+    RUBRAVIEW_BROWSE_FOLDER,    /* a folder of the disk */
+    RUBRAVIEW_BROWSE_ARCHIVE,   /* inside an archive looked into */
+    RUBRAVIEW_BROWSE_BOOK,      /* the pages of the book being read */
+    RUBRAVIEW_BROWSE_CHOOSE,    /* choosing a file or a folder for another window */
+    RUBRAVIEW_BROWSE_ADD,       /* picking what to add to the list */
+    RUBRAVIEW_BROWSE_COUNT
+} rubraview_browse_mode_t;
+
+/** RV-387: the mode, the most particular first: an archive, a book, choosing, adding, else a folder. */
+rubraview_browse_mode_t rubraview_browse_mode_of(bool in_archive, bool in_book, bool choosing, bool adding);
+
+/** RV-387: the mode's colour (0xAARRGGBB, opaque): laid thin over the path bar, whole under its line. */
+uint32_t rubraview_browse_mode_colour(rubraview_browse_mode_t mode);
+
+/** RV-387: the mode in words, for the status line ("Inside an archive" ...; English, translated by the caller). */
+const char *rubraview_browse_mode_words(rubraview_browse_mode_t mode);
+
+/** RV-387: the first of `crumbs` inside `archive` (its own chip: the one whose path is it), or `crumbs->count`. */
+size_t rubraview_picker_archive_crumb(const rubraview_breadcrumbs_t *crumbs, proven_u8str_view_t archive);
+
 /**
  * RV-229: the first of `n` chips (`widths[i]` wide, `gap` after each) shown in `room` when they do not all fit — the
  * last ones kept, after a chip `more_w` wide standing for those left out. 0 when they all fit; the last one alone

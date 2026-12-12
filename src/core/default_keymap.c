@@ -264,6 +264,8 @@ static const char *const KEYMAP_PARTS[] = {
        its speed too. RV-184: faster and slower on Ctrl+] and Ctrl+[, bigger and smaller on Plus and Minus,
        the spacing with Alt (as Alt+wheel), the encoding on Shift+N; E is Edit and Ctrl+L the file list here too. */
     "[text]\n"
+    "text_rotate_cw = \"Y\"\n"   /* RV-385 (R421): the page turned whole, as a picture on Y */
+    "text_rotate_ccw = \"Shift+Y\"\n"
     "text_autoscroll = \"Space\"\n"   /* RFC-0010 (D-367): S is a line down */
     "text_reload = \"Ctrl+R\"\n"   /* S, akin to the slide show (owner, 2026-10-20); Space too (2026-10-18) */
     "text_faster = \"Ctrl+BracketRight, Shift+Up\"\n"

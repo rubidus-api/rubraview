@@ -111,6 +111,20 @@ static size_t ctx_row_list(const app_state_t *app, ctx_row_t *rows) {
             (app->picker_ctx_index >= app->picker_listing.count || app->picker_listing.entries[app->picker_ctx_index].is_directory)) continue;
         rows[n++] = (ctx_row_t){ item->caption, item->action, item->group, -1 };
     }
+    /* RV-386 (R419, owner 2026-12-12: "압축파일 밖에서는 우클릭 메뉴에 텍스트 뷰어로 보게"): a file of the kinds in Also text
+       has Open in the text viewer first, in the first group */
+    if (app->picker_open && app->ctx_list == rubraview_boxes_context(doc, PROVEN_LIT("pickerone")) && g_text_on &&
+        app->picker_ctx_index < app->picker_listing.count && !app->picker_listing.entries[app->picker_ctx_index].is_directory &&
+        text_kind_listed(app, app->picker_listing.entries[app->picker_ctx_index].name)) {
+        for (size_t i = 1; i < n; ++i) {
+            if (!proven_u8str_view_eq(rows[i].action, PROVEN_LIT("picker_open_text"))) continue;
+            ctx_row_t first = rows[i];
+            first.group = rows[0].group;
+            for (size_t k = i; k > 0; --k) rows[k] = rows[k - 1];
+            rows[0] = first;
+            break;
+        }
+    }
     return n;
 }
 

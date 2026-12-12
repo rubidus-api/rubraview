@@ -57,6 +57,34 @@ int rubraview_keyboard_dot_at(double x, double y, double w, double h, double uni
 /* The cap at (x, y) key units, or -1. */
 int32_t rubraview_keyboard_cap_at(double x, double y);
 
+/* ---- RV-383 (R416; owner, 2026-12-12: "각 1줄 찍고 그 밑에 각 키 밑에 단축키 기능 설명하고 ... 교대로"): the keyboard
+   drawn a line of keys at a time, what each key does written under it ---- */
+
+/* The lines the keyboard is drawn in, top to bottom: the main block's six (the function row, the number row, Tab's,
+   Caps Lock's, Shift's, the bottom row), then under it five of the editing keys and the arrows beside the pad (Insert
+   and Num Lock's, Delete and 7's, Up and 4's, the other arrows and 1's, 0's). A cap two rows tall (the pad's + and
+   Enter) is in its top's line; Up and the other arrows, a quarter lower than the pad's rows, in theirs. */
+#define RUBRAVIEW_KEYBOARD_BANDS 11
+size_t rubraview_keyboard_band_of(size_t cap);
+
+/* For a narrow window each of those lines in two, its left half then its right (the main block parted at 7.5 key
+   units, the block under it between the arrows and the pad), each half moved to the left edge: 22 lines, none wider
+   than 8 key units, so a key has twice the room for its words. How many lines, whole or `split`. */
+size_t rubraview_keyboard_lines(bool split);
+/* Where a cap is drawn: its line (into `line`), its width (into `width`: split, a cap wider than 4 key units, the
+   space bar, is drawn 4 wide) and its left in key units from that line's left. */
+double rubraview_keyboard_place(size_t cap, bool split, size_t *line, double *width);
+
+typedef struct rubraview_keyrow_entry rubraview_keyrow_entry_t;
+
+/* What one key does on a screen: of `rows` (rubraview_keymap_rows's list, filtered or not), the indexes of the
+   lines of `key_name` (any case) that have a binding, of the kinds in `kinds` (RUBRAVIEW_KEYMARK_*; 0: every kind),
+   in their order. How many were written (at most `cap`). */
+size_t rubraview_keyboard_key_lines(const rubraview_keyrow_entry_t *rows, size_t count, proven_u8str_view_t key_name, uint32_t kinds,
+                                    size_t *out, size_t cap);
+/* The kinds those lines are of: the key's dots on that screen. */
+uint32_t rubraview_keyboard_key_kinds(const rubraview_keyrow_entry_t *rows, size_t count, proven_u8str_view_t key_name);
+
 /* ---- RV-303 (RFC-0010 §4.8, D-367): the keys by keyboard row ---- */
 
 /* The keyboard's rows, top to bottom, then the blocks under it, then the keys it does not show. */
@@ -79,14 +107,14 @@ const char *rubraview_keyboard_row_heading(size_t row);
 /* The row a cap of rubraview_keyboard_caps is in. */
 size_t rubraview_keyboard_row_of(size_t cap);
 
-typedef struct rubraview_keyrow_entry {
+struct rubraview_keyrow_entry {
     uint8_t row;                   /* RUBRAVIEW_KEYROW_* */
     bool heading;                  /* the row's own line: its name and its keys */
     rubraview_key_combo_t combo;   /* a key and its modifiers; the key alone for one with nothing bound */
     int32_t binding;               /* the binding that acts on this screen, -1 for none ("not set") */
     int32_t hidden;                /* a binding of a later context in the chain with the same key, never reached; -1 */
     int32_t left_out;              /* a heading: how many of its row's bound combinations rubraview_keyrows_filter left out */
-} rubraview_keyrow_entry_t;
+};
 
 /* What every key does on one screen, row by row: each row's heading line, then each of its keys — every
    combination of it bound in a context `mode` asks (rubraview_keymap_mode_chain, no slide show running), in the

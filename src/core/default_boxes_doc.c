@@ -56,6 +56,7 @@ static const char *const PARTS[] = {
 "  tile center_picture           \"Centre\"\n"   /* RV-214 (owner, 2026-10-31): a film's too */
 "  tile zoom_cycle               \"100%\"\n"
 "  tile fit_cycle                \"Fit\"\n"
+"  tile rotate_cw                \"Rotate\"\n"   /* RV-384 (owner, 2026-12-12: "동영상이나 이미지 뷰어에서 회전이 툴바에") */
 "  tile film_adjust              \"Adjust\"\n"   /* RV-270 (owner, 2026-11-11: "아이콘도 동영상 모드에서") */
 "  tile pick_colour              \"Colour\"\n"
 "  group\n"
@@ -254,6 +255,7 @@ static const char *const PARTS[] = {
 "  group\n"
 "  tile text_breaks              \"Breaks\"\n"
 "  tile text_indent              \"Indent\"\n"
+"  tile text_rotate_cw           \"Rotate\"\n"   /* RV-385 (R421) */
 "  tile text_wrap                \"Word wrap\"\n"
 "  group\n"
 "  tile text_find                \"Find\"\n"

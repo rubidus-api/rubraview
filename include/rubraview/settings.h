@@ -98,6 +98,8 @@ typedef struct rubraview_setting_def {
     uint16_t pair;
     /** RV-311: a text setting's kind (rubraview_text_kind_t); 0 for the others. */
     uint8_t text_kind;
+    /** RV-386: a text setting's default (`= "..."`), what an empty or missing value reads as; empty for most. */
+    proven_u8str_view_t default_text;
     /** The owner (2026-10-17): a fuller explanation, the tooltip on its name (`help` lines). */
     proven_u8str_view_t help;
 } rubraview_setting_def_t;

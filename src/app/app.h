@@ -1121,6 +1121,7 @@ typedef struct app_state {
 
     /* M3 additions */
     rubraview_orientation_t orientation;   /* RV-041, per view rather than per file */
+    int32_t                 text_turn;     /* RV-385 (R421): a text page turned whole, quarter turns clockwise, 0..3 */
     bool   orient_set_aside;               /* RV-265 (D-321): Edit open, the page drawn as it saves; read view_orientation() */
     int    frame_wanted;                   /* RV-108: FRAME_COPY or FRAME_SAVE, until the next frame is shown */
     bool   swipe_going;                    /* RV-107: a pan gesture under way, and how far it has gone */
@@ -1591,6 +1592,7 @@ typedef struct app_state {
     int32_t                    settings_page_scroll;
     rubraview_pal_rect_t       settings_btn[RUBRAVIEW_BUTTON_COUNT];
     int32_t                    settings_tip_row;   /* the keys table's row the pointer rests on; -1 (owner, 2026-10-14) */
+    int32_t                    settings_tip_key;   /* RV-383: on the keyboard, the key (x8+7) or circle (x8+kind) the pointer rests on; -1 */
     double                     settings_tip_since, settings_tip_x, settings_tip_y;
     bool                       settings_tip_shown;
     int32_t                    settings_tip_help;  /* the def whose name the pointer rests on, for its help; -1 */
@@ -2582,6 +2584,7 @@ bool is_text_path(proven_u8str_view_t path);
 bool text_forced(proven_u8str_view_t path);
 void text_forced_turn(void);
 void text_open_any(app_state_t *app, proven_u8str_view_t path);
+bool text_kind_listed(const app_state_t *app, proven_u8str_view_t name);   /* RV-386: Settings › Text › Also text */
 bool text_forced_in_memory(proven_u8str_view_t path);
 void text_open_entry(app_state_t *app, proven_u8str_view_t archive, proven_u8str_view_t inner);
 void text_entry_pump(app_state_t *app);
