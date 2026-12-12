@@ -1202,7 +1202,7 @@ static void draw_picker(app_state_t *app, double win_w, double win_h) {
     rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ 0.0, top + crumb_h - 3.0 * dpi, win_w, 3.0 * dpi }, browse_ink, 0.0);
     {
         static const char *const NAV[PICKER_NAV_COUNT] = { "\xE2\x86\xBB", "\xE2\x97\x80", "\xE2\x96\xB2", "\xE2\x96\xB6" };
-        bool can[PICKER_NAV_COUNT] = { !app->picker_in_book, app->picker_back_n > 0, rubraview_picker_parent(app->picker_dir).size > 0 && !app->picker_in_book, app->picker_fwd_n > 0 };
+        bool can[PICKER_NAV_COUNT] = { !app->picker_in_book, app->picker_back_n > 0, rubraview_picker_parent(app->picker_dir).size > 0, app->picker_fwd_n > 0 };
         for (int k = 0; k < PICKER_NAV_COUNT; ++k) {
             rubraview_pal_rect_t b = picker_nav_rect(app, dpi, k);
             bool over = pal_rect_has(b, app->pointer_x, app->pointer_y) && can[k];
@@ -1294,7 +1294,8 @@ static void draw_picker(app_state_t *app, double win_w, double win_h) {
                 rubraview_pal_render_fill_rect(app->renderer, h, hl ? COLOR_TILE_CURRENT : ho ? THEMED(HOVER, 0x40FFFFFFu) : COLOR_TILE_FILL, 3.0);
                 rubraview_pal_render_stroke_rect(app->renderer, h, COLOR_BOX_BORDER, 1.0, 3.0);
                 if (k == PICKER_TOOL_FIRST)
-                    rubraview_pal_render_draw_text(app->renderer, half == 0 ? TU8("Folders") : TU8("Files"), h, 13.5 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
+                    draw_sign(app->renderer, half == 0 ? RUBRAVIEW_ICON_FOLDER : RUBRAVIEW_ICON_FILE,
+                              half == 0 ? "D" : "F", h, h.height * 0.46, COLOR_TEXT);
                 else if (half == 0)
                     draw_sign(app->renderer, starred ? 0xE735u : 0xE734u, starred ? "\xE2\x98\x85" : "\xE2\x98\x86", h, h.height * 0.46,
                               !can ? THEMED(TEXT, 0x50F0F0F0u) : starred ? THEMED(WARNING, 0xFFFFC83Du) : COLOR_TEXT);

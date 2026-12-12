@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds dist/rubraview-v<version>-store.msix, the package uploaded to the
-# Microsoft Store (D-122), with rubrapack from the folder scripts/package.sh
-# made (run `make package` first).
+# Microsoft Store (D-122), with rubrapack from dist/rubraview-v<version>.zip
+# (run `make package` first).
 #
 # The package's identity is Partner Center's (Product identity), read from
 # the file RUBRAVIEW_STORE_IDENTITY names: three lines, a name, a tab, the
@@ -18,17 +18,24 @@
 set -eu
 
 version=${1:-$(sed -n 's/^#define RUBRAVIEW_VERSION_STRING "\(.*\)".*/\1/p' include/rubraview/version.h)}
-stage="dist/rubraview-v$version"
+zip_in="dist/rubraview-v$version.zip"
 out="dist/rubraview-v$version-store.msix"
 # R314: without RUBRAPACK, the newest release beside this checkout (scripts/rubrapack-latest.sh), else the PATH's.
 rubrapack=${RUBRAPACK:-$(sh scripts/rubrapack-latest.sh bin 2>/dev/null || echo rubrapack)}
 
 fail() { printf '%s\n' "package-store: $1" >&2; exit 1; }
 
-[ -f "$stage/rubraview.exe" ] || fail "$stage is missing - run 'make package' first"
+[ -f "$zip_in" ] || fail "$zip_in is missing - run 'make package' first"
 command -v "$rubrapack" >/dev/null 2>&1 || fail "no rubrapack (set RUBRAPACK)"
 [ -n "${RUBRAVIEW_STORE_IDENTITY:-}" ] || fail "RUBRAVIEW_STORE_IDENTITY names no file"
 [ -r "$RUBRAVIEW_STORE_IDENTITY" ] || fail "the file RUBRAVIEW_STORE_IDENTITY names cannot be read"
+
+mkdir -p build
+stage_root=$(mktemp -d build/store-stage-XXXXXX)
+trap 'rm -rf "$stage_root"' EXIT
+python3 -c "import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$zip_in" "$stage_root"
+stage="$stage_root/rubraview-v$version"
+[ -f "$stage/rubraview.exe" ] || fail "$zip_in does not hold rubraview-v$version/rubraview.exe"
 
 field() {
   tr -d '\r' < "$RUBRAVIEW_STORE_IDENTITY" | awk -F '\t' -v key="$1" '$1 == key { print $2; exit }'

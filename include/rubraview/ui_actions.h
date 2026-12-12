@@ -140,6 +140,8 @@ void rubraview_confirm_clear(rubraview_confirm_t *confirm);
 #define RUBRAVIEW_ICON_CHECK      0xE73Eu   /* checkmark: inline confirm */
 #define RUBRAVIEW_ICON_COPY       0xE8C8u   /* copy pages: inline path copy */
 #define RUBRAVIEW_ICON_BROWSE     0xE838u   /* folder open: inline browse */
+#define RUBRAVIEW_ICON_FOLDER     0xE8B7u   /* folder: folders first */
+#define RUBRAVIEW_ICON_FILE       0xE7C3u   /* page/file: files first */
 #define RUBRAVIEW_ICON_UP         0xE70Eu   /* chevron up: find previous */
 
 #ifdef __cplusplus

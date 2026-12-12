@@ -1,6 +1,6 @@
 #!/bin/sh
-# Builds the release layout under dist/rubraview-v<version>/ (RV-083,
-# RFC-0001 §11.2 M9).
+# Builds the release zip and installer under dist/ (RV-083, RFC-0001 §11.2 M9)
+# using a temporary staging folder under build/ that is removed on exit.
 #
 # What ships is deliberately short: one executable, the manual, the
 # licences of the vendored libraries, and the changelog. There is no
@@ -15,17 +15,18 @@ version=${1:-$(sed -n 's/^#define RUBRAVIEW_VERSION_STRING "\(.*\)".*/\1/p' incl
 exe="rubraview-v$version.exe"
 
 # Everything a build produces lives under dist/ (owner, 2026-09-11).
-# The bundle is a folder named for the version, so it can be zipped and
-# sent as it stands, and two versions can sit side by side without one
-# overwriting the other.
-out="dist/rubraview-v$version"
+# Assemble the bundle in a temporary staging directory under build/ so
+# dist/ holds only final release files (no leftover versioned folders).
+mkdir -p build
+stage_root=$(mktemp -d build/stage-XXXXXX)
+trap 'rm -rf "$stage_root"' EXIT
+out="$stage_root/rubraview-v$version"
 
 if [ ! -f "dist/$exe" ]; then
   printf '%s\n' "package: dist/$exe is missing — run 'make win64' first" >&2
   exit 1
 fi
 
-rm -rf "$out"
 mkdir -p "$out" "$out/licences"
 
 # Inside the bundle the program is plain `rubraview.exe`: the folder and
@@ -77,10 +78,12 @@ if command -v "$objdump" >/dev/null 2>&1; then
   printf '%s\n' "package: imports recorded in dist/rubraview-v$version.imports.txt (beside the bundle, not in it)"
 fi
 
-printf '%s\n' "package: $out ready (version $version)"
-# The zip, made here so what is published is exactly this folder.
-( cd dist && rm -f "rubraview-v$version.zip" && \
-  python3 -c "import os,sys,zipfile; d=sys.argv[1]; z=zipfile.ZipFile(d+'.zip','w',zipfile.ZIP_DEFLATED); [z.write(os.path.join(r,f)) for r,_,fs in os.walk(d) for f in sorted(fs)]; z.close()" "rubraview-v$version" )
+printf '%s\n' "package: staged $out (version $version)"
+# The zip, made from the temporary stage so the archive still unpacks as rubraview-v$version/.
+zip_out="$(pwd)/dist/rubraview-v$version.zip"
+rm -f "$zip_out"
+( cd "$stage_root" && \
+  python3 -c "import os,sys,zipfile; d,out=sys.argv[1],sys.argv[2]; z=zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED); [z.write(os.path.join(r,f)) for r,_,fs in os.walk(d) for f in sorted(fs)]; z.close()" "rubraview-v$version" "$zip_out" )
 
 # D-90: the installer, from the same folder, with rubrapack
 # (https://github.com/rubidus-api/rubrapack/releases — one program, no
@@ -121,4 +124,3 @@ else
   printf '%s\n' "package: no rubrapack (set RUBRAPACK): $msi was NOT made" >&2
   printf '%s\n' "package: dist/rubraview-v$version.zip and dist/rubraview.exe are the release"
 fi
-ls -1 "$out"

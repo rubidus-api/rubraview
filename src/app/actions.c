@@ -1429,7 +1429,7 @@ static bool picker_handle_key_in(app_state_t *app, rubraview_key_combo_t combo) 
     if (combo.modifiers & RUBRAVIEW_MOD_ALT) {   /* 1.24.0: back, forward and up through the folders, as Explorer */
         if (key_is(combo, "Left"))  { picker_history_go(app, false); return true; }
         if (key_is(combo, "Right")) { picker_history_go(app, true); return true; }
-        if (key_is(combo, "Up"))    { if (!app->picker_in_book) picker_go_up(app); return true; }
+        if (key_is(combo, "Up"))    { picker_go_up(app); return true; }
     }
 
     if (combo.key_name.size == 1 && combo.modifiers == 0) {
@@ -1460,8 +1460,28 @@ static bool picker_handle_key_in(app_state_t *app, rubraview_key_combo_t combo) 
         }
     }
 
+    if (proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Escape"))) {
+        app->picker_open = false;
+        return true;
+    }
+    if (proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Backspace"))) {
+        picker_go_up(app);
+        return true;
+    }
+
     size_t count = app->picker_listing.count;
-    if (count == 0) { app->picker_open = false; return true; }
+    if (count == 0) {
+        if (proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Right")) ||
+            proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Left")) ||
+            proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Down")) ||
+            proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Up")) ||
+            ((key_is(combo, "PageDown") || key_is(combo, "PageUp")) && !(combo.modifiers & (RUBRAVIEW_MOD_CTRL | RUBRAVIEW_MOD_ALT))) ||
+            key_is(combo, "Home") || key_is(combo, "End") ||
+            (proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Enter")) && !(combo.modifiers & RUBRAVIEW_MOD_ALT))) {
+            return true;
+        }
+        return false;
+    }
 
     if (proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Right"))) {
         if (app->picker.focus + 1 < count) app->picker.focus++;
@@ -1498,18 +1518,6 @@ static bool picker_handle_key_in(app_state_t *app, rubraview_key_combo_t combo) 
     if (proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Enter")) && !(combo.modifiers & RUBRAVIEW_MOD_ALT)) {   /* Alt+Enter: Properties (RV-281) */
         if ((combo.modifiers & RUBRAVIEW_MOD_SHIFT) && picker_enter_book(app, app->picker.focus)) return true;
         picker_activate(app, app->picker.focus);
-        return true;
-    }
-    if (proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Escape"))) {
-        app->picker_open = false;
-        return true;
-    }
-    if (proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Backspace"))) {
-        proven_u8str_view_t parent = rubraview_picker_parent(app->picker_dir);
-        if (parent.size > 0) {
-            picker_navigate(app, parent);
-            if (!app->picker_focus_set) app->picker.focus = 0;   /* RV-373: the folder just left keeps it */
-        }
         return true;
     }
     return false;

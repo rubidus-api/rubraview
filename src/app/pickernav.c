@@ -485,8 +485,9 @@ static void picker_navigate_to(app_state_t *app, proven_u8str_view_t dir, bool f
     /* Directories first, then files, each in the Sort by order — folders are
        what a reader scans for first on a touch screen. */
     rubraview_sort_item_t *items = NULL;
-    proven_result_mem_mut_t res = rubraview_arena_alloc_array(pa, listing.count, sizeof(rubraview_sort_item_t));
-    if (!places && !in_book && !recent && proven_is_ok(res.err)) {   /* the recent files stay newest first */
+    if (!places && !in_book && !recent && listing.count > 0) {   /* the recent files stay newest first */
+        proven_result_mem_mut_t res = rubraview_arena_alloc_array(pa, listing.count, sizeof(rubraview_sort_item_t));
+        if (proven_is_ok(res.err)) {
         items = (rubraview_sort_item_t*)(void*)res.value.ptr;
         for (size_t i = 0; i < listing.count; ++i) {
             items[i] = (rubraview_sort_item_t){
@@ -519,31 +520,14 @@ static void picker_navigate_to(app_state_t *app, proven_u8str_view_t dir, bool f
             }
             listing.entries = ordered;
         }
+        }
     }
 
-    /* `..` first, wherever there is a folder above this one (owner,
-       2026-09-23). `Ctrl+Backspace` did this already, but not by touch.
-       Above a drive is the PC page, so every folder has one. */
-    proven_u8str_view_t parent = rubraview_picker_parent(dir);
+    /* R422: no synthetic `..` row in the list; the top `▲` button, breadcrumbs,
+       Backspace and Alt+Up go up to the parent folder. */
     app->picker_in_book = in_book;
     app->picker_page_of = level.page_of;
     app->picker_page_skip = 0;
-    if (parent.size > 0) {
-        proven_result_mem_mut_t up_res =
-            rubraview_arena_alloc_array(pa, (listing.count + 1), sizeof(rubraview_fs_entry_t));
-        if (proven_is_ok(up_res.err)) {
-            rubraview_fs_entry_t *with_up = (rubraview_fs_entry_t*)(void*)up_res.value.ptr;
-            with_up[0] = (rubraview_fs_entry_t){
-                .name = PROVEN_LIT(".."),
-                .path = parent,
-                .is_directory = true,
-            };
-            proven_sys_mem_copy(with_up + 1, listing.entries, listing.count * sizeof(rubraview_fs_entry_t));
-            listing.entries = with_up;
-            listing.count += 1;
-            app->picker_page_skip = 1;
-        }
-    }
 
     int32_t win_w = 0, win_h = 0;
     rubraview_pal_window_get_size(app->window, &win_w, &win_h);
@@ -555,11 +539,14 @@ static void picker_navigate_to(app_state_t *app, proven_u8str_view_t dir, bool f
     rubraview_fs_listing_t old_rows = app->picker_map ? app->picker_full : app->picker_listing;
     const bool *old_ticked = app->picker_map ? app->picker_full_selected : app->picker_selected;
     bool same_folder = app->picker_dir.size > 0 && proven_u8str_view_eq(dir, app->picker_dir);
-    proven_result_mem_mut_t sel_res = rubraview_arena_alloc_array(pa, listing.count, sizeof(bool));
-    app->picker_selected = proven_is_ok(sel_res.err) ? (bool*)(void*)sel_res.value.ptr : NULL;
-    if (app->picker_selected) proven_sys_mem_set(app->picker_selected, 0, listing.count * sizeof(bool));
-    if (app->picker_selected && same_folder && old_ticked)
-        (void)rubraview_picker_carry_ticks(pa, &old_rows, old_ticked, &listing, app->picker_selected);
+    app->picker_selected = NULL;
+    if (listing.count > 0) {
+        proven_result_mem_mut_t sel_res = rubraview_arena_alloc_array(pa, listing.count, sizeof(bool));
+        app->picker_selected = proven_is_ok(sel_res.err) ? (bool*)(void*)sel_res.value.ptr : NULL;
+        if (app->picker_selected) proven_sys_mem_set(app->picker_selected, 0, listing.count * sizeof(bool));
+        if (app->picker_selected && same_folder && old_ticked)
+            (void)rubraview_picker_carry_ticks(pa, &old_rows, old_ticked, &listing, app->picker_selected);
+    }
 
     rubraview_picker_mode_t mode = app->picker.mode;   /* the mode outlives the folder */
     picker_thumbs_free(app);
@@ -578,7 +565,7 @@ static void picker_navigate_to(app_state_t *app, proven_u8str_view_t dir, bool f
     picker_layout(app);
     app->picker.selected = app->picker_selected;
     rubraview_picker_set_mode(&app->picker, mode);
-    /* The focus starts on the first file: `..` and the folders are for
+    /* The focus starts on the first file: the folders are for
        going somewhere, and "Same type" reads the focused file. */
     for (size_t i = 0; i < listing.count; ++i) {
         if (!listing.entries[i].is_directory) { app->picker.focus = i; break; }

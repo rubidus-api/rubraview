@@ -359,7 +359,7 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
                             favpop_close(app);
                             if (app->rename_active) rename_end(app);
                             if (nav == PICKER_NAV_REFRESH) picker_refresh(app);
-                            else if (nav == PICKER_NAV_UP) { if (!app->picker_in_book) picker_go_up(app); }
+                            else if (nav == PICKER_NAV_UP) picker_go_up(app);
                             else picker_history_go(app, nav == PICKER_NAV_FORWARD);
                             break;
                         }

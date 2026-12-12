@@ -147,9 +147,7 @@ static double tool_chip_width(const app_state_t *app, int which, double dpi) {
     char buf[160];
     double w = picker_chip_width(picker_tool_label(app, which, buf, sizeof(buf)), dpi);
     if (which == PICKER_TOOL_ALL || which == PICKER_TOOL_FIT) return 44.0 * dpi;            /* R387: the box alone */
-    if (which == PICKER_TOOL_FAVS) return 2.0 * 44.0 * dpi;     /* R387: the star and the book */
-    if (which == PICKER_TOOL_FIRST)
-        return picker_chip_width(TU8("Folders"), dpi) + picker_chip_width(TU8("Files"), dpi);
+    if (which == PICKER_TOOL_FAVS || which == PICKER_TOOL_FIRST) return 2.0 * 44.0 * dpi;     /* R387/R423: two icon halves */
     if (which == PICKER_TOOL_FILTER && app->picker_filter[0]) w += 18.0 * dpi;
     return w;
 }
@@ -396,7 +394,7 @@ rubraview_pal_rect_t picker_tool_rect(const app_state_t *app, int which, double 
 /* R387: the left (0) or right (1) half of a tool made of two, joined as one button. */
 rubraview_pal_rect_t picker_tool_half(const app_state_t *app, int which, int half, double dpi) {
     rubraview_pal_rect_t t = picker_tool_rect(app, which, dpi);
-    double left = which == PICKER_TOOL_FIRST ? picker_chip_width(TU8("Folders"), dpi) : t.width * 0.5;
+    double left = t.width * 0.5;
     if (half == 0) t.width = left;
     else { t.x += left; t.width -= left; }
     return t;
@@ -497,7 +495,7 @@ bool name_holds(proven_u8str_view_t name, proven_u8str_view_t part) {
     return false;
 }
 
-/* The rows whose names hold every word of `text` (R392; the case of letters aside), `..` always; empty: all of them. What
+/* The rows whose names hold every word of `text` (R392; the case of letters aside); empty: all of them. What
    was picked stays picked, shown or not, and is there again when the filter is cleared. */
 void picker_filter_set(app_state_t *app, proven_u8str_view_t text) {
     if (app->picker_in_book || !app->picker_full.entries) return;
@@ -530,8 +528,7 @@ void picker_filter_set(app_state_t *app, proven_u8str_view_t text) {
     bool rated = rubraview_rating_filter(part, &stars, &part);   /* RV-333: by rating, a part of the name after it */
     for (size_t i = 0; i < n; ++i) {
         const rubraview_fs_entry_t *e = &app->picker_full.entries[i];
-        bool up = e->is_directory && proven_u8str_view_eq(e->name, PROVEN_LIT(".."));
-        if (!up && ((part.size > 0 && !rubraview_picker_name_holds_words(e->name, part)) || (rated && (e->is_directory || !rubraview_xmpside_carrier(e->name) || !rubraview_rating_passes(rating_of(e->path), stars))))) continue;
+        if ((part.size > 0 && !rubraview_picker_name_holds_words(e->name, part)) || (rated && (e->is_directory || !rubraview_xmpside_carrier(e->name) || !rubraview_rating_passes(rating_of(e->path), stars)))) continue;
         app->picker_filtered[k] = *e;
         app->picker_filtered_selected[k] = app->picker_full_selected ? app->picker_full_selected[i] : false;
         app->picker_map[k] = i;

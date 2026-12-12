@@ -7,9 +7,9 @@ A viewer for images, comic archives and (later) video, for Windows.
 A build puts everything under `dist/`:
 
 ```
-dist/rubraview-v1.75.0.exe              the viewer, as built
-dist/rubraview-v1.75.0/                 the release bundle
-dist/rubraview-v1.75.0.zip              that bundle, zipped — the download
+dist/rubraview-v1.75.1.exe              the viewer, as built
+dist/rubraview-v1.75.1.zip              the release bundle, zipped — the download
+dist/rubraview-v1.75.1.msi              the Windows installer
 dist/rubraview.exe                      the viewer on its own — the other download
 ```
 
