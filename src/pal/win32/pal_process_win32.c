@@ -121,6 +121,14 @@ bool rubraview_pal_process_read_bytes(uint64_t *bytes) {
     return true;
 }
 
+bool rubraview_pal_process_write_bytes(uint64_t *bytes) {
+    if (!bytes) return false;
+    IO_COUNTERS io;
+    if (!GetProcessIoCounters(GetCurrentProcess(), &io)) return false;
+    *bytes = io.WriteTransferCount;
+    return true;
+}
+
 #endif /* _WIN32 */
 
 /* GetCurrentPackageFamilyName is in kernel32 from Windows 8; looked up by

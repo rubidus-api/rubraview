@@ -96,6 +96,7 @@ void draw_files_window(app_state_t *app) {
                        (checked && app->list_press_row < app->list_checked_count && app->list_checked[app->list_press_row]));
         if ((int32_t)i == current) rubraview_pal_render_fill_rect(r, row, (COLOR_TILE_CURRENT & 0x00FFFFFFu) | 0x90000000u, 2.0);
         else if (carried) rubraview_pal_render_fill_rect(r, row, THEMED(SELECTION, 0x405B9BD5u), 2.0);
+        else if (checked) rubraview_pal_render_fill_rect(r, row, THEMED(SELECTION, 0x285B9BD5u), 2.0);
         else if ((int32_t)i == app->files_hover) rubraview_pal_render_fill_rect(r, row, COLOR_TILE_FILL, 2.0);
         if ((int32_t)i == app->files_selected) rubraview_pal_render_stroke_rect(r, row, COLOR_TEXT, 1.0, 2.0);
         if (lw->editable) draw_list_row_parts(app, r, lw, at, shown, app->files_px, app->files_py, i);
@@ -128,6 +129,15 @@ void draw_files_window(app_state_t *app) {
         if (m > 0 && tw > 0.0)
             rubraview_pal_render_draw_text(r, fit_text_measured(r, cut, sizeof(cut), (proven_u8str_view_t){ (const proven_byte_t *)line, (size_t)(m < (int)sizeof(line) ? m : (int)sizeof(line) - 1) }, text.width, font),
                                            text, font, COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
+    }
+    if (shown == 0) {
+        double head_h = rubraview_listwin_head_height(lw);
+        double body_h = lw->height > head_h ? lw->height - head_h : lw->row_height * 2.0;
+        rubraview_pal_rect_t empty = { lw->x + 8.0, lw->y + head_h, fmax(0.0, lw->width - 16.0), body_h };
+        proven_u8str_view_t msg = count > 0 ? TU8("No matching files")
+            : (!app->list_is_set && !outer && !in_archive) ? TU8("This folder is empty")
+            : TU8("The list is empty");
+        rubraview_pal_render_draw_text(r, msg, empty, font, THEMED(TEXT_DIM, 0xFF9AA2ACu), RUBRAVIEW_TEXT_CENTER);
     }
     draw_list_drop_line(app, r, lw, true);
     draw_scrollbar(app, r, RVSB_FILES, app->files_px, app->files_py);   /* where in a long list the rows are; RV-170: it moves them */
@@ -268,7 +278,7 @@ size_t files_pump(app_state_t *app) {
                     if (popups_press(app, event.mouse.x, event.mouse.y, right) || !right) { app->files_dirty = true; break; }
                 }
                 if (event.mouse.button == RUBRAVIEW_MOUSE_LEFT || right) {
-                    list_press(app, &app->files_list, event.mouse.x, event.mouse.y, right, true);   /* RV-117: as the floating list */
+                    list_press(app, &app->files_list, event.mouse.x, event.mouse.y, right, true, event.mouse.modifiers);   /* RV-117: as the floating list */
                 }
                 app->files_dirty = true;
                 break;
@@ -301,26 +311,64 @@ size_t files_pump(app_state_t *app) {
                     if (!(combo.modifiers & (RUBRAVIEW_MOD_CTRL | RUBRAVIEW_MOD_ALT))) break;   /* letters come as text */
                 }
                 if (key_is(combo, "Escape")) { files_close(app); return handled; }
+                if ((combo.modifiers & RUBRAVIEW_MOD_CTRL) && !(combo.modifiers & (RUBRAVIEW_MOD_SHIFT | RUBRAVIEW_MOD_ALT)) &&
+                    key_is(combo, "A") && list_editable(app) && app->list_checked) {
+                    bool all = count > 0;
+                    for (size_t r = 0; r < count && all; ++r) { size_t p = list_page(app, r); if (!(p < app->list_checked_count && app->list_checked[p])) all = false; }
+                    for (size_t r = 0; r < count; ++r) { size_t p = list_page(app, r); if (p < app->list_checked_count) app->list_checked[p] = !all; }
+                    app->list_span_end = SIZE_MAX;
+                    app->files_dirty = true;
+                    break;
+                }
+                if (combo.modifiers == 0 && key_is(combo, "Space") && list_editable(app) && app->list_checked && count > 0) {
+                    int32_t cur = list_current_item(app);
+                    size_t row = app->files_selected >= 0 ? list_row_of(app, (size_t)app->files_selected)
+                               : cur >= 0 ? list_row_of(app, (size_t)cur) : 0;
+                    if (row >= count) row = 0;
+                    size_t page = list_page(app, row);
+                    if (page < app->list_checked_count) {
+                        app->list_checked[page] = !app->list_checked[page];
+                        app->files_selected = (int32_t)page;
+                        app->list_anchor = row;
+                        app->list_span_end = SIZE_MAX;
+                        app->files_want_now = true;
+                        rubraview_listwin_reveal(&app->files_list, row, count);
+                        app->files_dirty = true;
+                    }
+                    break;
+                }
                 if (key_is(combo, "Enter")) {
                     files_go_to(app, app->files_selected >= 0 ? app->files_selected : files_target(app));
                     break;
                 }
-                if (key_is(combo, "Up")) step = -1;
-                else if (key_is(combo, "Down")) step = +1;
-                else if (key_is(combo, "PageUp")) step = -(rows > 1 ? rows - 1 : 1);
-                else if (key_is(combo, "PageDown")) step = rows > 1 ? rows - 1 : 1;
-                else if (key_is(combo, "Home")) step = -(long)count;
-                else if (key_is(combo, "End")) step = (long)count;
+                if (!(combo.modifiers & (RUBRAVIEW_MOD_CTRL | RUBRAVIEW_MOD_ALT))) {
+                    if (key_is(combo, "Up")) step = -1;
+                    else if (key_is(combo, "Down")) step = +1;
+                    else if (key_is(combo, "PageUp")) step = -(rows > 1 ? rows - 1 : 1);
+                    else if (key_is(combo, "PageDown")) step = rows > 1 ? rows - 1 : 1;
+                    else if (key_is(combo, "Home")) step = -(long)count;
+                    else if (key_is(combo, "End")) step = (long)count;
+                }
                 if (step != 0) {   /* 1.25.0: through the rows shown */
                     int32_t current = list_current_item(app);
                     size_t from = app->files_selected >= 0 ? list_row_of(app, (size_t)app->files_selected) : SIZE_MAX;
                     size_t here = current >= 0 ? list_row_of(app, (size_t)current) : SIZE_MAX;
                     size_t to = rubraview_filewin_step(from, here, step, count);
                     if (to != SIZE_MAX && list_page(app, to) != SIZE_MAX) {
+                        size_t start_row = from < count ? from : (here < count ? here : 0);
                         app->files_selected = (int32_t)list_page(app, to);
                         app->files_hover = -1;           /* the keys have it now, wherever the pointer was left */
                         app->files_want_now = true;
                         rubraview_listwin_reveal(&app->files_list, to, count);
+                        if ((combo.modifiers & RUBRAVIEW_MOD_SHIFT) && list_editable(app) && app->list_checked) {
+                            if (app->list_anchor >= count) app->list_anchor = start_row;
+                            const size_t *map = list_viewed(app) ? app->list_map : NULL;
+                            rubraview_list_range_select(app->list_checked, app->list_checked_count, map, count,
+                                                        &app->list_anchor, &app->list_span_end, to, false);
+                        } else {
+                            app->list_anchor = to;
+                            app->list_span_end = SIZE_MAX;
+                        }
                         app->files_dirty = true;
                     }
                     break;

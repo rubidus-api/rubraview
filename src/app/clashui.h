@@ -58,6 +58,7 @@ struct clashui {
     rubraview_scrollbar_t      sb;
     rubraview_scrollbar_hold_t hold;
     int32_t            rows_shown;
+    size_t             anchor[2];
     /* RV-289.7: the thumbnails — those on screen asked first, then the rows near them */
     rubraview_thumbs_t *thumbs;
     clashui_thumb_t    *cache;

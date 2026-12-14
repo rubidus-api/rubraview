@@ -462,6 +462,12 @@ void rubraview_pal_window_set_opacity(rubraview_window_t *window, double percent
 /** Hide a window without destroying it, or show it again in front. */
 void rubraview_pal_window_set_visible(rubraview_window_t *window, bool visible);
 
+/** R427: lightweight startup / slow-path wait card (non-activating, painted immediately). */
+void rubraview_pal_waitbox_show(const rubraview_window_t *owner, proven_u8str_view_t text);
+void rubraview_pal_waitbox_update(proven_u8str_view_t text);
+void rubraview_pal_waitbox_close(void);
+bool rubraview_pal_waitbox_active(void);
+
 /** §4.2: DPI / 96.0 for the monitor the window is currently on. */
 double rubraview_pal_window_dpi_scale(const rubraview_window_t *window);
 

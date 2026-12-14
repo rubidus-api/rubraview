@@ -1455,7 +1455,10 @@ static bool picker_handle_key_in(app_state_t *app, rubraview_key_combo_t combo) 
             app->picker_has_pending = false;   /* any letter gives up waiting */
         }
         if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
-            rubraview_picker_type_ahead(&app->picker, c);
+            if (rubraview_picker_type_ahead(&app->picker, c)) {
+                app->picker_anchor = app->picker.focus;
+                app->picker_span_end = SIZE_MAX;
+            }
             return true;
         }
     }
@@ -1483,36 +1486,51 @@ static bool picker_handle_key_in(app_state_t *app, rubraview_key_combo_t combo) 
         return false;
     }
 
-    if (proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Right"))) {
+    if (combo.modifiers == 0 && key_is(combo, "Space") && !app->picker_in_book && app->picker_selected &&
+        app->picker.focus < count && !picker_is_up(app, app->picker.focus)) {
+        app->picker_selected[app->picker.focus] = !app->picker_selected[app->picker.focus];
+        app->picker_anchor = app->picker.focus;
+        app->picker_span_end = SIZE_MAX;
+        app->picker_focus_set = true;
+        picker_alone_forget(app);
+        return true;
+    }
+
+    bool no_ca = !(combo.modifiers & (RUBRAVIEW_MOD_CTRL | RUBRAVIEW_MOD_ALT));
+    bool shift = (combo.modifiers & RUBRAVIEW_MOD_SHIFT) != 0;
+    size_t before = app->picker.focus < count ? app->picker.focus : 0;
+    bool moved = false;
+    if (no_ca && proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Right"))) {
         if (app->picker.focus + 1 < count) app->picker.focus++;
-        rubraview_picker_reveal_focus(&app->picker);
-        return true;
-    }
-    if (proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Left"))) {
+        moved = true;
+    } else if (no_ca && proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Left"))) {
         if (app->picker.focus > 0) app->picker.focus--;
-        rubraview_picker_reveal_focus(&app->picker);
-        return true;
-    }
-    if (proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Down"))) {
-        app->picker.focus = (app->picker.focus + columns < count)
-            ? app->picker.focus + columns : count - 1;
-        rubraview_picker_reveal_focus(&app->picker);
-        return true;
-    }
-    if (proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Up"))) {
+        moved = true;
+    } else if (no_ca && proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Down"))) {
+        app->picker.focus = (app->picker.focus + columns < count) ? app->picker.focus + columns : count - 1;
+        moved = true;
+    } else if (no_ca && proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Up"))) {
         app->picker.focus = (app->picker.focus >= columns) ? app->picker.focus - columns : 0;
-        rubraview_picker_reveal_focus(&app->picker);
-        return true;
-    }
-    /* RV-249: a screenful of rows through the list, not the picture behind it */
-    if ((key_is(combo, "PageDown") || key_is(combo, "PageUp")) && !(combo.modifiers & (RUBRAVIEW_MOD_CTRL | RUBRAVIEW_MOD_ALT))) {
+        moved = true;
+    } else if (no_ca && (key_is(combo, "PageDown") || key_is(combo, "PageUp"))) {
         rubraview_picker_page(&app->picker, key_is(combo, "PageDown"));
-        return true;
-    }
-    /* The owner (2026-11-02: "열기 화면의 홈 엔드 키"): the first tile and the last, as Explorer. */
-    if (key_is(combo, "Home") || key_is(combo, "End")) {
+        moved = true;
+    } else if (no_ca && (key_is(combo, "Home") || key_is(combo, "End"))) {
         app->picker.focus = key_is(combo, "Home") ? 0 : count - 1;
+        moved = true;
+    }
+    if (moved) {
         rubraview_picker_reveal_focus(&app->picker);
+        if (shift && !app->picker_in_book && app->picker_selected) {
+            if (app->picker_anchor >= count) app->picker_anchor = before;
+            rubraview_list_range_select(app->picker_selected, count, NULL, count,
+                                        &app->picker_anchor, &app->picker_span_end, app->picker.focus, false);
+            app->picker_focus_set = true;
+            picker_alone_forget(app);
+        } else {
+            app->picker_anchor = app->picker.focus;
+            app->picker_span_end = SIZE_MAX;
+        }
         return true;
     }
     if (proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Enter")) && !(combo.modifiers & RUBRAVIEW_MOD_ALT)) {   /* Alt+Enter: Properties (RV-281) */
@@ -1877,8 +1895,11 @@ void dispatch_key(app_state_t *app, rubraview_key_combo_t combo) {
         return;
     }
     if (triage_handle_key(app, combo)) return;
+    if (favwin_key(app, combo)) return;
+    if (recentwin_key(app, combo)) return;
     if (favpop_key(app, combo)) return;
     if (picker_handle_key(app, combo)) return;
+    if (listwin_key(app, combo)) return;
     /* RV-251: the open-file screen is the window's own screen, not a sheet over the picture: what it does not take
        reaches the window's common actions and the ways to open, never the picture, film or file behind it */
     if (app->picker_open) {

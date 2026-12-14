@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <wctype.h>
 #include "rubraview/stream.h"
+#include "rubraview/ui_chrome.h"
 #include "rubraview/pal/pal_window.h"
 #include "rubraview/pal/pal_time.h"
 #include "rubraview/path.h"
@@ -1472,6 +1473,154 @@ void rubraview_pal_window_set_visible(rubraview_window_t *window, bool visible) 
     } else {
         ShowWindow(window->hwnd, SW_HIDE);
     }
+}
+
+/* ---- R427: lightweight GDI wait card for startup and slow operations ---- */
+
+static HWND    g_wait_hwnd = NULL;
+static HFONT   g_wait_font = NULL;
+static double  g_wait_dpi = 1.0;
+static wchar_t g_wait_text[512];
+static bool    g_wait_class_registered = false;
+
+static void waitbox_set_text(proven_u8str_view_t text) {
+    if (!text.ptr || text.size == 0) {
+        g_wait_text[0] = L'\0';
+        return;
+    }
+    int len = text.size > (size_t)INT_MAX ? INT_MAX : (int)text.size;
+    int n = MultiByteToWideChar(CP_UTF8, 0, (LPCCH)text.ptr, len, g_wait_text, (int)(sizeof(g_wait_text) / sizeof(g_wait_text[0])) - 1);
+    g_wait_text[n > 0 ? n : 0] = L'\0';
+}
+
+static LRESULT CALLBACK waitbox_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+    switch (msg) {
+        case WM_ERASEBKGND:
+            return 1;
+        case WM_PAINT: {
+            PAINTSTRUCT ps;
+            HDC hdc = BeginPaint(hwnd, &ps);
+            RECT rc;
+            GetClientRect(hwnd, &rc);
+            COLORREF bg = g_dark_frames ? RGB(27, 30, 35) : RGB(244, 245, 247);
+            COLORREF border = g_dark_frames ? RGB(58, 65, 75) : RGB(198, 204, 212);
+            COLORREF fg = g_dark_frames ? RGB(230, 230, 230) : RGB(30, 34, 40);
+            HBRUSH br = CreateSolidBrush(bg);
+            FillRect(hdc, &rc, br);
+            DeleteObject(br);
+            HBRUSH frame_br = CreateSolidBrush(border);
+            FrameRect(hdc, &rc, frame_br);
+            DeleteObject(frame_br);
+            int pad_x = (int)lround(14.0 * g_wait_dpi);
+            if (rc.right - rc.left > 2 * pad_x) { rc.left += pad_x; rc.right -= pad_x; }
+            SetBkMode(hdc, TRANSPARENT);
+            SetTextColor(hdc, fg);
+            if (!g_wait_font) {
+                int hfont_px = -(int)lround(14.0 * g_wait_dpi);
+                g_wait_font = CreateFontW(hfont_px, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                                          DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                          CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+            }
+            HGDIOBJ old_font = g_wait_font ? SelectObject(hdc, g_wait_font) : NULL;
+            DrawTextW(hdc, g_wait_text, -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+            if (old_font) SelectObject(hdc, old_font);
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
+        case WM_NCDESTROY:
+            if (hwnd == g_wait_hwnd) g_wait_hwnd = NULL;
+            if (g_wait_font) { DeleteObject(g_wait_font); g_wait_font = NULL; }
+            return 0;
+        default:
+            return DefWindowProcW(hwnd, msg, wparam, lparam);
+    }
+}
+
+static void waitbox_paint_now(void) {
+    if (!g_wait_hwnd) return;
+    InvalidateRect(g_wait_hwnd, NULL, FALSE);
+    UpdateWindow(g_wait_hwnd);
+    MSG msg;
+    while (PeekMessageW(&msg, g_wait_hwnd, WM_PAINT, WM_PAINT, PM_REMOVE)) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+}
+
+void rubraview_pal_waitbox_show(const rubraview_window_t *owner, proven_u8str_view_t text) {
+    waitbox_set_text(text);
+    HINSTANCE inst = GetModuleHandleW(NULL);
+    if (!g_wait_class_registered) {
+        WNDCLASSW wc = {
+            .style = CS_DROPSHADOW,
+            .lpfnWndProc = waitbox_proc,
+            .hInstance = inst,
+            .hCursor = LoadCursorW(NULL, IDC_WAIT),
+            .lpszClassName = L"RubraviewWaitBox",
+        };
+        if (RegisterClassW(&wc) || GetLastError() == ERROR_CLASS_ALREADY_EXISTS) {
+            g_wait_class_registered = true;
+        } else {
+            return;
+        }
+    }
+    HWND owner_hwnd = (owner && owner->hwnd && IsWindowVisible(owner->hwnd)) ? owner->hwnd : NULL;
+    RECT rc = { 0, 0, 1280, 800 };
+    double dpi = 1.0;
+    if (owner_hwnd && GetWindowRect(owner_hwnd, &rc)) {
+        dpi = rubraview_pal_window_dpi_scale(owner);
+        if (dpi <= 0.0) dpi = 1.0;
+    } else {
+        MONITORINFO mi = { .cbSize = sizeof(mi) };
+        HMONITOR mon = MonitorFromPoint((POINT){ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
+        if (GetMonitorInfoW(mon, &mi)) rc = mi.rcWork;
+        HDC sc = GetDC(NULL);
+        if (sc) {
+            int logpx = GetDeviceCaps(sc, LOGPIXELSX);
+            if (logpx > 0) dpi = (double)logpx / 96.0;
+            ReleaseDC(NULL, sc);
+        }
+    }
+    if (g_wait_font && fabs(g_wait_dpi - dpi) > 0.01) {
+        DeleteObject(g_wait_font);
+        g_wait_font = NULL;
+    }
+    g_wait_dpi = dpi;
+    rubraview_rect_t wr = rubraview_waitbox_rect((double)rc.left, (double)rc.top,
+                                                 (double)(rc.right - rc.left), (double)(rc.bottom - rc.top), dpi);
+    int x = (int)lround(wr.x), y = (int)lround(wr.y);
+    int w = (int)lround(wr.width), h = (int)lround(wr.height);
+    if (w < 1) w = 1;
+    if (h < 1) h = 1;
+    if (g_wait_hwnd && (HWND)GetWindowLongPtrW(g_wait_hwnd, GWLP_HWNDPARENT) != owner_hwnd) {
+        DestroyWindow(g_wait_hwnd);
+        g_wait_hwnd = NULL;
+    }
+    if (!g_wait_hwnd) {
+        g_wait_hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"RubraviewWaitBox", L"Rubraview",
+                                      WS_POPUP, x, y, w, h, owner_hwnd, NULL, inst, NULL);
+    } else {
+        SetWindowPos(g_wait_hwnd, NULL, x, y, w, h, SWP_NOACTIVATE | SWP_NOZORDER);
+    }
+    if (!g_wait_hwnd) return;
+    ShowWindow(g_wait_hwnd, SW_SHOWNOACTIVATE);
+    waitbox_paint_now();
+}
+
+void rubraview_pal_waitbox_update(proven_u8str_view_t text) {
+    waitbox_set_text(text);
+    waitbox_paint_now();
+}
+
+void rubraview_pal_waitbox_close(void) {
+    if (!g_wait_hwnd) return;
+    HWND hwnd = g_wait_hwnd;
+    g_wait_hwnd = NULL;
+    DestroyWindow(hwnd);
+}
+
+bool rubraview_pal_waitbox_active(void) {
+    return g_wait_hwnd != NULL;
 }
 
 double rubraview_pal_window_dpi_scale(const rubraview_window_t *window) {

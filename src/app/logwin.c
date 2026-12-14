@@ -75,7 +75,7 @@ void log_close(app_state_t *app) {
 
 void log_show(app_state_t *app) {
     if (app->log_open) { log_close(app); return; }   /* Ctrl+Shift+L again puts it away */
-    rubraview_window_config_t config = { .title = T("Rubraview - log"), .width = 900, .height = 600, .owner = app->window };
+    rubraview_window_config_t config = { .title = T("Rubraview - log"), .width = 900, .height = 600, .owner = app->window, .hidden = true };
     app->log_window = rubraview_pal_window_create(window_block_take(app, &app->log_block), &config);
     if (!app->log_window) { osd_say(app, TU8("the log window could not be opened")); return; }
     if (app->log_frame[2] > 0 && app->log_frame[3] > 0)
@@ -103,6 +103,8 @@ void log_show(app_state_t *app) {
     app->log_foot_h = app->log_cell_h * 2.5;
     app->log_built = (size_t)-1;
     app->log_dirty = true;
+    draw_log_window(app);
+    rubraview_pal_window_set_visible(app->log_window, true);
 }
 
 #define LOG_BACKGROUND THEMED(SURFACE_SUNKEN, 0xFF16181Cu)

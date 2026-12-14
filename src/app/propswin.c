@@ -87,9 +87,11 @@ void props_show(app_state_t *app, const char *const *paths, size_t count, int32_
     v->origin = origin;
     v->origin_index = origin_index;
     v->editing = -1;
-    rubraview_window_config_t config = { .title = T("Rubraview - properties"), .width = 520, .height = 640, .owner = app->window };
+    if (v->count == 0) { props_free(v); osd_say(app, TU8("there is no file on disk to show the properties of")); return; }
+    app_wait_begin(app, T("Loading..."), proven_u8str_view_from_cstr(v->paths[0]));
+    rubraview_window_config_t config = { .title = T("Rubraview - properties"), .width = 520, .height = 640, .owner = app->window, .hidden = true };
     app->props_window = rubraview_pal_window_create(window_block_take(app, &app->props_block), &config);
-    if (!app->props_window) { props_free(v); osd_say(app, TU8("the properties window could not be opened")); return; }
+    if (!app->props_window) { app_wait_end(app); props_free(v); osd_say(app, TU8("the properties window could not be opened")); return; }
     if (app->props_frame[2] > 0 && app->props_frame[3] > 0)
         rubraview_pal_window_set_frame(app->props_window, app->props_frame[0], app->props_frame[1], app->props_frame[2], app->props_frame[3]);
     int32_t w = 0, h = 0;
@@ -99,6 +101,7 @@ void props_show(app_state_t *app, const char *const *paths, size_t count, int32_
     if (!app->props_renderer) {
         rubraview_pal_window_destroy(app->props_window); window_block_give(app, &app->props_block);
         app->props_window = NULL;
+        app_wait_end(app);
         props_free(v);
         osd_say(app, TU8("the properties window could not be drawn"));
         return;
@@ -109,6 +112,10 @@ void props_show(app_state_t *app, const char *const *paths, size_t count, int32_
     propsec_read(app);
     ask_details(app);
     app_log(app, "properties", rubraview_bytes_view(v->paths[0], proven_cstr_len(v->paths[0])));
+    app->props_dirty = true;
+    draw_props_window(app);
+    rubraview_pal_window_set_visible(app->props_window, true);
+    app_wait_end(app);
 }
 
 /* ---- Apply ---- */

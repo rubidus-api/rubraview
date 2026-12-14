@@ -6,6 +6,35 @@
  */
 #include "app.h"
 
+void app_wait_begin(app_state_t *app, const char *prefix, proven_u8str_view_t path) {
+    if (!app) return;
+    char buf[512];
+    proven_u8str_view_t label = rubraview_waitbox_label(rubraview_mem_mut(buf, sizeof(buf)), prefix, path);
+    app->wait_depth++;
+    rubraview_pal_waitbox_show(app->window, label);
+}
+
+void app_wait_update(app_state_t *app, const char *prefix, proven_u8str_view_t path) {
+    if (!app || app->wait_depth <= 0) return;
+    char buf[512];
+    proven_u8str_view_t label = rubraview_waitbox_label(rubraview_mem_mut(buf, sizeof(buf)), prefix, path);
+    rubraview_pal_waitbox_update(label);
+}
+
+void app_wait_end(app_state_t *app) {
+    if (!app || app->wait_depth <= 0) return;
+    if (--app->wait_depth == 0) rubraview_pal_waitbox_close();
+}
+
+static void app_finish_startup_reveal(app_state_t *app) {
+    if (!app->main_hidden) {
+        frame_fit_boxes(app);
+        render_frame(app);
+        rubraview_pal_window_set_visible(app->window, true);
+    }
+    app_wait_end(app);
+}
+
 bool app_start(app_state_t *app, rubraview_mem_t *mem) {
     proven_arena_t *const arena = &mem->persist.arena;
 
@@ -14,12 +43,32 @@ bool app_start(app_state_t *app, rubraview_mem_t *mem) {
     app->fit_mode = RUBRAVIEW_FIT_WINDOW;
     app->zoom = 1.0;
     app->layout_exempt = -1;
+    app->files_selected = -1;
+    app->listwin_focus = -1;
+    app->list_anchor = SIZE_MAX;
+    app->list_span_end = SIZE_MAX;
+    app->recent_focus = SIZE_MAX;
+    app->recent_anchor = SIZE_MAX;
+    app->recent_span_end = SIZE_MAX;
+    app->fav_focus = SIZE_MAX;
+    app->fav_anchor = SIZE_MAX;
+    app->fav_span_end = SIZE_MAX;
+    app->subs_focus = SIZE_MAX;
+    app->subs_anchor = SIZE_MAX;
+    app->subs_span_end = SIZE_MAX;
+    app->picker_anchor = SIZE_MAX;
+    app->picker_span_end = SIZE_MAX;
     /* Found with RV-108: Export began at quality 0 — the options were never given their defaults. */
     app->export_options = rubraview_export_defaults();
     app->curve_dragging = -1;   /* no point held; 0 would mean the first one */
     app->orientation = rubraview_orientation_identity();
     app->spread_detect = true; /* §3.3.4 default */
     app->layout_opts = rubraview_layout_opts_default(RUBRAVIEW_PAGE_LAYOUT_SINGLE, RUBRAVIEW_READING_LTR);
+
+    bool want_hidden = g_launch_count > 0 && shell_verb_extracts(g_launch_verb);
+    if (!want_hidden) {
+        app_wait_begin(app, T("Starting Rubraview..."), PROVEN_LIT(""));
+    }
 
     rubraview_window_config_t window_config = {
         /* The version is in the title so a screenshot identifies the
@@ -28,12 +77,13 @@ bool app_start(app_state_t *app, rubraview_mem_t *mem) {
         .width = 1280,
         .height = 800,
         .frameless = true, /* §2 invariant 5: zero-margin canvas */
-        /* RV-272: a launch for Explorer's Extract alone shows only the extraction's own window */
-        .hidden = g_launch_count > 0 && shell_verb_extracts(g_launch_verb),
+        /* R427: always create hidden until initial layout + first frame are ready */
+        .hidden = true,
     };
-    app->main_hidden = window_config.hidden;
+    app->main_hidden = want_hidden;
     app->window = rubraview_pal_window_create(arena, &window_config);
     if (!app->window) {
+        app_wait_end(app);
         return false;
     }
 
@@ -43,6 +93,7 @@ bool app_start(app_state_t *app, rubraview_mem_t *mem) {
     rubraview_pal_fs_set_owner(rubraview_pal_window_native_handle(app->window));   /* RV-329: Windows' questions in front */
     ui_font_apply_all(app);
     if (!app->renderer) {
+        app_wait_end(app);
         report_startup_failure();
         rubraview_pal_window_destroy(app->window);
         return false;
@@ -66,6 +117,7 @@ bool app_start(app_state_t *app, rubraview_mem_t *mem) {
        program or in AppData); the decoder choice comes from that, not
        only from a file in the working folder. */
     settings_took_effect(app);
+    app_wait_update(app, T("Starting Rubraview..."), PROVEN_LIT(""));
     app->osd = rubraview_osd_create(2.0, 0.5);            /* §3.1 */
     app->osd_size_page = -1;
     app->stats_size_page = -1;
@@ -119,12 +171,14 @@ bool app_start(app_state_t *app, rubraview_mem_t *mem) {
        menu asked is gathered with what the other launches of the same
        selection hand over (D-86). */
     app->launch_page = g_launch_page;
-    if (choose_mode_on()) { choose_begin(app); return true; }   /* RV-314 */
+    if (choose_mode_on()) { choose_begin(app); app_finish_startup_reveal(app); return true; }   /* RV-314 */
     if (g_launch_count > 0) {
+        app_wait_update(app, T("Opening..."), g_launch_paths[0]);
         shell_request_take(app, g_launch_verb, g_launch_whole || g_launch_verb == RUBRAVIEW_SHELL_VERB_NONE,
                            g_launch_paths, g_launch_count);
         if (rubraview_shellreq_ready(&app->shell_requests, rubraview_pal_time_now_seconds())) shell_requests_flush(app);
     }
     startup_without_file(app, g_launch_count == 0);
+    app_finish_startup_reveal(app);
     return true;
 }

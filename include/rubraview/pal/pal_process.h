@@ -69,6 +69,8 @@ uint32_t rubraview_pal_process_self(uint64_t *started);
  * any file or drive, the system's cache included. False when it cannot be had.
  */
 bool rubraview_pal_process_read_bytes(uint64_t *bytes);
+/** R428: bytes written by this process so far. False when unavailable. */
+bool rubraview_pal_process_write_bytes(uint64_t *bytes);
 
 #ifdef __cplusplus
 }

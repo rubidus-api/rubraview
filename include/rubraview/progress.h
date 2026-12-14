@@ -20,6 +20,7 @@ typedef struct rubraview_progress {
     double last_t;         /* the last sample's time */
     uint64_t last_done;
     double rate;           /* units (bytes, or files) a second, smoothed */
+    double instant_rate;   /* units a second over the latest sample window */
     bool have_rate;
 } rubraview_progress_t;
 
@@ -40,6 +41,18 @@ int rubraview_progress_percent(uint64_t done, uint64_t total);
 
 /** Seconds as hours, minutes and seconds, rounded up to the second (a few seconds left is never "0"). */
 void rubraview_progress_split(double seconds, int *hours, int *minutes, int *secs);
+
+/** R428: overall average speed (`done / (now - started)`), or -1.0 when elapsed < 0.05 s. */
+double rubraview_progress_average(const rubraview_progress_t *p, uint64_t done, double now);
+
+/** R428: format transfer speed (`"-"`, `"512 B/s"`, `"1.50 KB/s"`, `"42.5 MB/s"`, etc.); returns byte count. */
+size_t rubraview_progress_speed_text(char *buf, size_t cap, double bytes_per_sec);
+
+/** R429: compute box height for wrapped text so multi-line wraps expand cleanly without clipping. */
+double rubraview_progress_wrapped_height(double measured_h, double min_line_h, double extra_pad);
+
+/** R429: true when the footer checkbox sits inline left of a single-row button block inside `avail_w`. */
+bool rubraview_progress_footer_inline(double checkbox_w, double buttons_w, size_t button_rows, double gap, double avail_w);
 
 #ifdef __cplusplus
 }

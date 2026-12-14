@@ -50,3 +50,8 @@ bool rubraview_pal_process_read_bytes(uint64_t *bytes) {
     if (bytes) *bytes = 0;
     return false;   /* the viewer's live rows are Windows' */
 }
+
+bool rubraview_pal_process_write_bytes(uint64_t *bytes) {
+    if (bytes) *bytes = 0;
+    return false;
+}

@@ -206,6 +206,7 @@ static void announce(app_state_t *app, fj_job_t *job, const char *words) {
     osd_say(app, cstr(words));
     app->notice_seconds = 30.0;   /* until the window is there */
     job->announced = app->notice_serial;
+    if (app->window && !app->main_hidden && !rubraview_pal_waitbox_active()) render_frame(app);
 }
 
 static void announce_done(app_state_t *app, fj_job_t *job) {

@@ -43,6 +43,7 @@ typedef struct rubraview_edgenav {
     double button;         /* a button's width, scaled by DPI; the column's height is shared by the four */
     double gap;            /* between the buttons, and from the window's edge */
     double reach;          /* RV-285: the least a side is; it is 10 % of the window's width when that is more */
+    double right_inset;    /* R426: reserved along the right edge for a scrollbar + margin (0 when none) */
 } rubraview_edgenav_t;
 
 #define RUBRAVIEW_EDGE_SIDE_SHARE 0.10   /* RV-285: a side, of the window's width */

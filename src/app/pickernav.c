@@ -131,6 +131,7 @@ static void picker_apply_sort(app_state_t *app) {
             }
         }
         app->picker.range_anchor = RUBRAVIEW_PICKER_NO_ANCHOR;
+        app->picker_span_end = SIZE_MAX;
     }
     rubraview_free(order); rubraview_free(media); rubraview_free(entries); rubraview_free(thumbs); rubraview_free(picked);
 }
@@ -423,6 +424,8 @@ static void picker_navigate_to(app_state_t *app, proven_u8str_view_t dir, bool f
     } else {
         dir = rubraview_pal_fs_absolute(pa, dir);
     }
+    bool wait_list = in_arc || rubraview_pal_net_is_remote(dir);
+    if (wait_list) app_wait_begin(app, in_arc ? T("Opening...") : T("Reading folder..."), dir);
     rubraview_fs_listing_t listing = in_arc ? archive_listing(app, pa, dir)
                                    : in_book ? level.listing
                                    : places ? rubraview_pal_fs_list_places(pa)
@@ -432,9 +435,10 @@ static void picker_navigate_to(app_state_t *app, proven_u8str_view_t dir, bool f
     /* RV-326 (R375): a network place that lists nothing may want a sign-in: asked once, then listed again */
     if (!places && !recent && !desktop && !in_arc && !in_book && listing.count == 0 && rubraview_path_unc(dir, NULL, NULL) != RUBRAVIEW_UNC_NONE &&
         !rubraview_pal_fs_exists(dir)) {
-        if (!net_place_reach(app, dir)) return;
+        if (!net_place_reach(app, dir)) { if (wait_list) app_wait_end(app); return; }
         listing = rubraview_pal_fs_list_dir(pa, dir);
     }
+    if (wait_list) app_wait_end(app);
     /* R402.2: a favourite entered as a folder is one, kept so */
     if (!places && !recent && !desktop && !in_arc && !in_book && listing.count > 0 &&
         rubraview_favorites_find(&app->favorites, dir) < app->favorites.count) favorite_learn_kind(app, dir, true);
@@ -571,6 +575,8 @@ static void picker_navigate_to(app_state_t *app, proven_u8str_view_t dir, bool f
         if (!listing.entries[i].is_directory) { app->picker.focus = i; break; }
     }
     app->picker_focus_set = false;   /* R364: a folder read anew: nothing chosen yet */
+    app->picker_anchor = SIZE_MAX;
+    app->picker_span_end = SIZE_MAX;
     picker_alone_forget(app);
     picker_apply_sort(app);   /* the column chosen in the details view, kept (owner, 2026-10-16) */
     picker_filter_forget(app);   /* 1.22.0: the folder is what a filter is taken from */

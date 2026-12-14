@@ -185,9 +185,10 @@ static void fontpick_say(app_state_t *app, const char *text) {
 }
 
 static void fontpick_open_with(app_state_t *app, proven_u8str_view_t now_text, rubraview_window_t *owner) {
+    app_wait_begin(app, T("Loading..."), PROVEN_LIT(""));
     size_t cap = 4u << 20;
     app->fontpick_mem = rubraview_alloc(cap);
-    if (!app->fontpick_mem) return;
+    if (!app->fontpick_mem) { app_wait_end(app); return; }
     proven_arena_t arena = proven_arena_create((proven_mem_mut_t){ .ptr = (proven_byte_t*)app->fontpick_mem, .size = cap });
     app->fontpick_all_count = rubraview_pal_font_families(&arena, &app->fontpick_all);
     proven_result_mem_mut_t list = proven_arena_alloc(&arena, (app->fontpick_all_count + 1) * sizeof(uint32_t));
@@ -195,13 +196,14 @@ static void fontpick_open_with(app_state_t *app, proven_u8str_view_t now_text, r
     if (app->fontpick_all_count == 0 || !proven_is_ok(list.err) || !proven_is_ok(drawn.err)) {
         rubraview_free(app->fontpick_mem);
         app->fontpick_mem = NULL;
+        app_wait_end(app);
         fontpick_say(app, T("no fonts could be listed"));
         return;
     }
     app->fontpick_list = (uint32_t*)(void*)list.value.ptr;
     app->fontpick_drawn = (uint8_t*)drawn.value.ptr;
     proven_sys_mem_set(app->fontpick_drawn, 0, app->fontpick_all_count + 1);
-    rubraview_window_config_t config = { .title = T("Rubraview font"), .width = 680, .height = 600, .owner = owner };
+    rubraview_window_config_t config = { .title = T("Rubraview font"), .width = 680, .height = 600, .owner = owner, .hidden = true };
     app->fontpick_window = rubraview_pal_window_create(window_block_take(app, &app->fontpick_block), &config);
     int32_t w = 0, h = 0;
     if (app->fontpick_window) rubraview_pal_window_get_size(app->fontpick_window, &w, &h);
@@ -213,6 +215,7 @@ static void fontpick_open_with(app_state_t *app, proven_u8str_view_t now_text, r
         app->fontpick_window = NULL;
         rubraview_free(app->fontpick_mem);
         app->fontpick_mem = NULL;
+        app_wait_end(app);
         fontpick_say(app, T("the font picker could not open"));
         return;
     }
@@ -238,6 +241,9 @@ static void fontpick_open_with(app_state_t *app, proven_u8str_view_t now_text, r
     if (app->fontpick_sel > 0) app->fontpick_first = (size_t)app->fontpick_sel > rows / 2 ? (size_t)app->fontpick_sel - rows / 2 : 0;
     fontpick_reveal(app);
     app->fontpick_dirty = true;
+    draw_fontpick_window(app);
+    rubraview_pal_window_set_visible(app->fontpick_window, true);
+    app_wait_end(app);
 }
 
 /* What the picker keeps: the family chosen with its weight and italic; empty for the program's face. */

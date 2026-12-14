@@ -51,6 +51,9 @@ void listwin_toggle(app_state_t *app) {
     rubraview_pal_window_get_size(app->window, &w, &h);
     listwin_place_clear(app, (double)w, (double)h);
     app->listwin_shown_page = -1;   /* the next frame scrolls to the file on screen */
+    app->listwin_focus = -1;
+    app->list_anchor = SIZE_MAX;
+    app->list_span_end = SIZE_MAX;
 }
 
 /* A press on the window: true when it took it. */
@@ -121,6 +124,9 @@ void listwin_sync(app_state_t *app) {
         rubraview_free(app->list_checked);
         app->list_checked = (bool*)rubraview_alloc_zero(count ? count : 1, sizeof(bool));
         app->list_checked_count = app->list_checked ? count : 0;
+        app->listwin_focus = -1;
+        app->list_anchor = SIZE_MAX;
+        app->list_span_end = SIZE_MAX;
     }
 }
 
@@ -213,6 +219,9 @@ void list_view_changed(app_state_t *app) {
     app->files_dirty = true;
     app->listwin_shown_page = -1;   /* the file on screen brought into view again */
     app->files_followed = -1;
+    app->listwin_focus = -1;
+    app->list_anchor = SIZE_MAX;
+    app->list_span_end = SIZE_MAX;
 }
 
 void list_filter_set(app_state_t *app, proven_u8str_view_t text) {
@@ -345,6 +354,9 @@ void list_apply(app_state_t *app, const size_t *order, size_t n, const rubraview
     app->listwin.first = first;                              /* the rows stay where they were */
     rubraview_listwin_scroll(&app->listwin, 0, page_count(app));
     app->listwin_shown_page = current_page_index(app);
+    app->listwin_focus = -1;
+    app->list_anchor = SIZE_MAX;
+    app->list_span_end = SIZE_MAX;
     if (playing && app->media && position > 1.0) {
         play_seek(app, position);
         if (paused && !app->media_paused) media_toggle_pause(app);
@@ -368,6 +380,9 @@ void list_empty(app_state_t *app) {
     app->list_checked_count = 0;
     app->listwin.first = 0;
     app->listwin_shown_page = -1;
+    app->listwin_focus = -1;
+    app->list_anchor = SIZE_MAX;
+    app->list_span_end = SIZE_MAX;
     app->files_selected = app->files_hover = app->files_want = -1;
     files_preview_drop(app);
     listwin_sync(app);
@@ -653,9 +668,24 @@ void list_delete_answer(app_state_t *app, bool yes) {
     if (m > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)m < sizeof(line) ? (size_t)m : sizeof(line) - 1 });
 }
 
+static void list_range_select(app_state_t *app, size_t target_row, bool additive) {
+    size_t rows = list_rows(app);
+    const size_t *map = list_viewed(app) ? app->list_map : NULL;
+    rubraview_list_range_select(app->list_checked, app->list_checked_count, map, rows,
+                                &app->list_anchor, &app->list_span_end, target_row, additive);
+}
+
+static void list_toggle_all_visible(app_state_t *app) {
+    size_t rows = list_rows(app), on = 0;
+    for (size_t r = 0; r < rows; ++r) { size_t p = list_page(app, r); on += p < app->list_checked_count && app->list_checked[p]; }
+    bool all = rows > 0 && on == rows;
+    for (size_t r = 0; r < rows; ++r) { size_t p = list_page(app, r); if (p < app->list_checked_count) app->list_checked[p] = !all; }
+    app->list_span_end = SIZE_MAX;
+}
+
 /* A press on either list (RV-117: the floating one, or the file window's,
    `in_files`, which its own frame moves, sizes and closes): true when it took it. */
-bool list_press(app_state_t *app, rubraview_listwin_t *lw, double x, double y, bool right, bool in_files) {
+bool list_press(app_state_t *app, rubraview_listwin_t *lw, double x, double y, bool right, bool in_files, uint32_t modifiers) {
     size_t row = 0, count = list_item_count(app);
     listwin_sync(app);
     lw->editable = list_editable(app);
@@ -699,14 +729,30 @@ bool list_press(app_state_t *app, rubraview_listwin_t *lw, double x, double y, b
         return true;
     }
     bool *one = NULL;
+    bool ctrl = (modifiers & RUBRAVIEW_MOD_CTRL) != 0, shift = (modifiers & RUBRAVIEW_MOD_SHIFT) != 0;
     switch (part) {
         case RUBRAVIEW_LISTWIN_CLOSE: lw->open = false; break;
         case RUBRAVIEW_LISTWIN_TITLE: if (!in_files) rubraview_listwin_drag_begin(lw, x, y); break;
         case RUBRAVIEW_LISTWIN_RESIZE: rubraview_listwin_resize_begin(lw, x, y); break;
         case RUBRAVIEW_LISTWIN_MAXIMIZE: if (!in_files) listwin_maximize_toggle(app, lw); break;
         case RUBRAVIEW_LISTWIN_ROW:
-            /* Known when it is let go: not moved, it goes to that file; carried, the row moves. */
             if (index >= count) break;
+            if (lw->editable && app->list_checked && (shift || ctrl)) {
+                if (shift) {
+                    list_range_select(app, row, ctrl);
+                } else {
+                    if (index < app->list_checked_count) app->list_checked[index] = !app->list_checked[index];
+                    app->list_anchor = row;
+                    app->list_span_end = SIZE_MAX;
+                }
+                if (in_files) { app->files_selected = (int32_t)index; app->files_want_now = true; }
+                else app->listwin_focus = (int32_t)index;
+                break;
+            }
+            app->list_anchor = row;
+            app->list_span_end = SIZE_MAX;
+            if (!in_files) app->listwin_focus = (int32_t)index;
+            /* Known when it is let go: not moved, it goes to that file; carried, the row moves. */
             app->list_held_in_files = in_files;
             app->list_row_pressed = true;
             app->list_row_dragging = false;
@@ -714,7 +760,16 @@ bool list_press(app_state_t *app, rubraview_listwin_t *lw, double x, double y, b
             app->list_press_y = y;
             break;
         case RUBRAVIEW_LISTWIN_ROW_CHECK:
-            if (index < app->list_checked_count) app->list_checked[index] = !app->list_checked[index];
+            if (index >= count) break;
+            if (shift && lw->editable && app->list_checked) {
+                list_range_select(app, row, ctrl);
+            } else {
+                if (index < app->list_checked_count) app->list_checked[index] = !app->list_checked[index];
+                app->list_anchor = row;
+                app->list_span_end = SIZE_MAX;
+            }
+            if (in_files) { app->files_selected = (int32_t)index; app->files_want_now = true; }
+            else app->listwin_focus = (int32_t)index;
             break;
         case RUBRAVIEW_LISTWIN_ROW_REMOVE:
         case RUBRAVIEW_LISTWIN_ROW_UP:
@@ -730,13 +785,9 @@ bool list_press(app_state_t *app, rubraview_listwin_t *lw, double x, double y, b
         case RUBRAVIEW_LISTWIN_DEL:
             if (app->list_checked && app->list_checked_count == count) list_remove(app, app->list_checked);
             break;
-        case RUBRAVIEW_LISTWIN_ALL: {   /* every row checked, or, when they all are, none (owner, 2026-10-14); 1.25.0: the rows shown */
-            size_t rows = list_rows(app), on = 0;
-            for (size_t r = 0; r < rows; ++r) { size_t p = list_page(app, r); on += p < app->list_checked_count && app->list_checked[p]; }
-            bool all = rows > 0 && on == rows;
-            for (size_t r = 0; r < rows; ++r) { size_t p = list_page(app, r); if (p < app->list_checked_count) app->list_checked[p] = !all; }
+        case RUBRAVIEW_LISTWIN_ALL:   /* every row checked, or, when they all are, none (owner, 2026-10-14); 1.25.0: the rows shown */
+            list_toggle_all_visible(app);
             break;
-        }
         case RUBRAVIEW_LISTWIN_ADD: list_add_picked(app, in_files ? app->files_window : app->window); break;
         case RUBRAVIEW_LISTWIN_URL: address_begin(app); break;   /* RV-158 */
         case RUBRAVIEW_LISTWIN_SAVE: list_save(app); break;
@@ -756,8 +807,60 @@ bool list_press(app_state_t *app, rubraview_listwin_t *lw, double x, double y, b
     return true;
 }
 
-bool listwin_press(app_state_t *app, double x, double y, bool right) {
-    return list_press(app, &app->listwin, x, y, right, false);
+bool listwin_press(app_state_t *app, double x, double y, bool right, uint32_t modifiers) {
+    return list_press(app, &app->listwin, x, y, right, false, modifiers);
+}
+
+static long listwin_nav_step(const rubraview_listwin_t *lw, rubraview_key_combo_t combo, size_t count) {
+    if (count == 0 || (combo.modifiers & (RUBRAVIEW_MOD_CTRL | RUBRAVIEW_MOD_ALT))) return 0;
+    long rows_vis = (long)rubraview_listwin_rows_visible(lw);
+    if (key_is(combo, "Up")) return -1;
+    if (key_is(combo, "Down")) return +1;
+    if (key_is(combo, "PageUp")) return -(rows_vis > 1 ? rows_vis - 1 : 1);
+    if (key_is(combo, "PageDown")) return rows_vis > 1 ? rows_vis - 1 : 1;
+    if (key_is(combo, "Home")) return -(long)count;
+    if (key_is(combo, "End")) return (long)count;
+    return 0;
+}
+
+bool listwin_key(app_state_t *app, rubraview_key_combo_t combo) {
+    if (!app->listwin.open || app->picker_open || app->rename_active) return false;
+    listwin_sync(app);
+    size_t count = list_rows(app);
+    if ((combo.modifiers & RUBRAVIEW_MOD_CTRL) && !(combo.modifiers & (RUBRAVIEW_MOD_SHIFT | RUBRAVIEW_MOD_ALT)) &&
+        key_is(combo, "A") && list_editable(app) && app->list_checked) {
+        list_toggle_all_visible(app);
+        return true;
+    }
+    if (combo.modifiers == 0 && key_is(combo, "Enter") && app->listwin_focus >= 0 && (size_t)app->listwin_focus < list_item_count(app)) {
+        size_t row = (size_t)app->listwin_focus;
+        if (list_showing_outer(app)) {
+            if (row != app->book_row) book_jump(app, row);
+        } else if ((int32_t)row != current_page_index(app)) {
+            go_to_spread(app, spread_for_chosen_page(app, (int32_t)row));
+            update_precache(app);
+        }
+        return true;
+    }
+    long step = listwin_nav_step(&app->listwin, combo, count);
+    if (step == 0) return false;
+    int32_t cur = list_current_item(app);
+    size_t from = app->listwin_focus >= 0 ? list_row_of(app, (size_t)app->listwin_focus) : SIZE_MAX;
+    size_t here = cur >= 0 ? list_row_of(app, (size_t)cur) : SIZE_MAX;
+    size_t to = rubraview_filewin_step(from, here, step, count);
+    size_t page = to != SIZE_MAX ? list_page(app, to) : SIZE_MAX;
+    if (to == SIZE_MAX || page == SIZE_MAX) return false;
+    size_t start_row = from < count ? from : (here < count ? here : 0);
+    app->listwin_focus = (int32_t)page;
+    rubraview_listwin_reveal(&app->listwin, to, count);
+    if ((combo.modifiers & RUBRAVIEW_MOD_SHIFT) && list_editable(app) && app->list_checked) {
+        if (app->list_anchor >= count) app->list_anchor = start_row;
+        list_range_select(app, to, false);
+    } else {
+        app->list_anchor = to;
+        app->list_span_end = SIZE_MAX;
+    }
+    return true;
 }
 
 /* The pointer moved with something of a list held (`in_files`: over the file window). */
@@ -837,6 +940,9 @@ void recentwin_build(app_state_t *app) {
         row->size = row->there ? st.size_bytes : 0;
     }
     if (app->recentwin.first > app->recent_row_count) app->recentwin.first = 0;
+    app->recent_focus = SIZE_MAX;
+    app->recent_anchor = SIZE_MAX;
+    app->recent_span_end = SIZE_MAX;
 }
 
 void recentwin_toggle(app_state_t *app) {
@@ -930,7 +1036,9 @@ static void draw_recentwin_in(app_state_t *app, double win_w, double win_h) {
         const struct recent_row *row = &app->recent_rows[i];
         rubraview_rect_t r0 = rubraview_listwin_row_rect(lw, i, count);
         rubraview_pal_rect_t rect = { r0.x + 2.0, r0.y, r0.width - 4.0, r0.height };
-        if (i == hovered) rubraview_pal_render_fill_rect(rr, rect, COLOR_TILE_FILL, 2.0);
+        if (row->checked) rubraview_pal_render_fill_rect(rr, rect, THEMED(SELECTION, 0x285B9BD5u), 2.0);
+        else if (i == hovered) rubraview_pal_render_fill_rect(rr, rect, COLOR_TILE_FILL, 2.0);
+        if (i == app->recent_focus) rubraview_pal_render_stroke_rect(rr, rect, COLOR_TEXT, 1.0, 2.0);
         list_check_mark(rr, rubraview_listwin_row_part_rect(lw, i, count, RUBRAVIEW_LISTWIN_ROW_CHECK), row->checked, false);
         list_button(rr, app->pointer_x, app->pointer_y, rubraview_listwin_row_part_rect(lw, i, count, RUBRAVIEW_LISTWIN_ROW_REMOVE), "x",
                     small, false, COLOR_TEXT);
@@ -960,12 +1068,31 @@ static void draw_recentwin_in(app_state_t *app, double win_w, double win_h) {
     draw_scrollbar(app, rr, RVSB_RECENT, app->pointer_x, app->pointer_y);   /* RV-170: where the rows are, and it moves them */
 }
 
+static void recent_range_select(app_state_t *app, size_t target, bool additive) {
+    size_t count = app->recent_row_count;
+    if (count == 0 || target >= count) return;
+    bool tmp[RECENT_KEPT] = { false };
+    for (size_t i = 0; i < count && i < RECENT_KEPT; ++i) tmp[i] = app->recent_rows[i].checked;
+    rubraview_list_range_select(tmp, count, NULL, count, &app->recent_anchor, &app->recent_span_end, target, additive);
+    for (size_t i = 0; i < count && i < RECENT_KEPT; ++i) app->recent_rows[i].checked = tmp[i];
+}
+
+static void recentwin_activate_row(app_state_t *app, size_t index) {
+    if (index >= app->recent_row_count) return;
+    proven_u8str_view_t path = app->recent_rows[index].path;
+    if (!favorite_reach(app, path)) return;   /* R402.1: a network file signed into first */
+    if (!rubraview_pal_fs_exists(path)) { osd_say(app, TU8("that file is no longer there")); return; }
+    app->recentwin.open = false;
+    open_path_or_tree(app, path);
+}
+
 /* A press on the recent window: true when it took it. */
-bool recentwin_press(app_state_t *app, double x, double y) {
+bool recentwin_press(app_state_t *app, double x, double y, uint32_t modifiers) {
     rubraview_listwin_t *lw = &app->recentwin;
     if (!lw->open || !rubraview_rect_contains(rubraview_listwin_rect(lw), x, y)) return false;
     if (scrollbar_press(app, RVSB_RECENT, x, y)) return true;   /* RV-170 */
     size_t count = app->recent_row_count, index = 0;
+    bool ctrl = (modifiers & RUBRAVIEW_MOD_CTRL) != 0, shift = (modifiers & RUBRAVIEW_MOD_SHIFT) != 0;
     switch (rubraview_listwin_hit(lw, x, y, count, &index)) {
         case RUBRAVIEW_LISTWIN_CLOSE:  lw->open = false; break;
         case RUBRAVIEW_LISTWIN_TITLE:  rubraview_listwin_drag_begin(lw, x, y); break;
@@ -974,10 +1101,19 @@ bool recentwin_press(app_state_t *app, double x, double y) {
         case RUBRAVIEW_LISTWIN_ALL: {
             bool all = recentwin_checked(app) < count;
             for (size_t i = 0; i < count; ++i) app->recent_rows[i].checked = all;
+            app->recent_span_end = SIZE_MAX;
             break;
         }
         case RUBRAVIEW_LISTWIN_ROW_CHECK:
-            if (index < count) app->recent_rows[index].checked = !app->recent_rows[index].checked;
+            if (index < count) {
+                if (shift) recent_range_select(app, index, ctrl);
+                else {
+                    app->recent_rows[index].checked = !app->recent_rows[index].checked;
+                    app->recent_anchor = index;
+                    app->recent_span_end = SIZE_MAX;
+                }
+                app->recent_focus = index;
+            }
             break;
         case RUBRAVIEW_LISTWIN_ROW_REMOVE:
             if (index < count) {
@@ -1008,14 +1144,63 @@ bool recentwin_press(app_state_t *app, double x, double y) {
         case RUBRAVIEW_LISTWIN_ROW:
         case RUBRAVIEW_LISTWIN_ROW_UP: case RUBRAVIEW_LISTWIN_ROW_DOWN:   /* no arrows here: the name starts there */
             if (index < count) {
-                proven_u8str_view_t path = app->recent_rows[index].path;
-                if (!favorite_reach(app, path)) break;   /* R402.1: a network file signed into first */
-                if (!rubraview_pal_fs_exists(path)) { osd_say(app, TU8("that file is no longer there")); break; }
-                lw->open = false;
-                open_path_or_tree(app, path);
+                if (shift) {
+                    recent_range_select(app, index, ctrl);
+                    app->recent_focus = index;
+                } else if (ctrl) {
+                    app->recent_rows[index].checked = !app->recent_rows[index].checked;
+                    app->recent_focus = index;
+                    app->recent_anchor = index;
+                    app->recent_span_end = SIZE_MAX;
+                } else {
+                    app->recent_focus = index;
+                    app->recent_anchor = index;
+                    app->recent_span_end = SIZE_MAX;
+                    recentwin_activate_row(app, index);
+                }
             }
             break;
         default: break;   /* the bar's other places, a row's arrows: nothing here */
+    }
+    return true;
+}
+
+bool recentwin_key(app_state_t *app, rubraview_key_combo_t combo) {
+    if (!app->recentwin.open || app->picker_open || app->rename_active) return false;
+    size_t count = app->recent_row_count;
+    if ((combo.modifiers & RUBRAVIEW_MOD_CTRL) && !(combo.modifiers & (RUBRAVIEW_MOD_SHIFT | RUBRAVIEW_MOD_ALT)) &&
+        key_is(combo, "A")) {
+        bool all = recentwin_checked(app) < count;
+        for (size_t i = 0; i < count; ++i) app->recent_rows[i].checked = all;
+        app->recent_span_end = SIZE_MAX;
+        return true;
+    }
+    if (combo.modifiers == 0 && key_is(combo, "Space") && count > 0) {
+        size_t at = app->recent_focus < count ? app->recent_focus : 0;
+        app->recent_rows[at].checked = !app->recent_rows[at].checked;
+        app->recent_focus = at;
+        app->recent_anchor = at;
+        app->recent_span_end = SIZE_MAX;
+        rubraview_listwin_reveal(&app->recentwin, at, count);
+        return true;
+    }
+    if (combo.modifiers == 0 && key_is(combo, "Enter") && app->recent_focus < count) {
+        recentwin_activate_row(app, app->recent_focus);
+        return true;
+    }
+    long step = listwin_nav_step(&app->recentwin, combo, count);
+    if (step == 0) return false;
+    size_t start_row = app->recent_focus < count ? app->recent_focus : 0;
+    size_t to = rubraview_filewin_step(app->recent_focus, 0, step, count);
+    if (to == SIZE_MAX) return false;
+    app->recent_focus = to;
+    rubraview_listwin_reveal(&app->recentwin, to, count);
+    if (combo.modifiers & RUBRAVIEW_MOD_SHIFT) {
+        if (app->recent_anchor >= count) app->recent_anchor = start_row;
+        recent_range_select(app, to, false);
+    } else {
+        app->recent_anchor = to;
+        app->recent_span_end = SIZE_MAX;
     }
     return true;
 }
@@ -1132,6 +1317,9 @@ void favwin_build(app_state_t *app) {
     }
     app->fav_checked_n = app->favorites.count;
     if (app->favwin.first > app->favorites.count) app->favwin.first = 0;
+    app->fav_focus = SIZE_MAX;
+    app->fav_anchor = SIZE_MAX;
+    app->fav_span_end = SIZE_MAX;
 }
 
 void favwin_toggle(app_state_t *app) {
@@ -1216,7 +1404,9 @@ static void draw_favwin_in(app_state_t *app, double win_w, double win_h) {
     for (size_t i = lw->first; i < count && i < lw->first + rows; ++i) {
         rubraview_rect_t r0 = rubraview_listwin_row_rect(lw, i, count);
         rubraview_pal_rect_t rect = { r0.x + 2.0, r0.y, r0.width - 4.0, r0.height };
-        if (i == hovered) rubraview_pal_render_fill_rect(rr, rect, COLOR_TILE_FILL, 2.0);
+        if (app->fav_checked[i]) rubraview_pal_render_fill_rect(rr, rect, THEMED(SELECTION, 0x285B9BD5u), 2.0);
+        else if (i == hovered) rubraview_pal_render_fill_rect(rr, rect, COLOR_TILE_FILL, 2.0);
+        if (i == app->fav_focus) rubraview_pal_render_stroke_rect(rr, rect, COLOR_TEXT, 1.0, 2.0);
         list_check_mark(rr, rubraview_listwin_row_part_rect(lw, i, count, RUBRAVIEW_LISTWIN_ROW_CHECK), app->fav_checked[i], false);
         list_button(rr, app->pointer_x, app->pointer_y, rubraview_listwin_row_part_rect(lw, i, count, RUBRAVIEW_LISTWIN_ROW_REMOVE), "x", small, false, COLOR_TEXT);
         list_button(rr, app->pointer_x, app->pointer_y, rubraview_listwin_row_part_rect(lw, i, count, RUBRAVIEW_LISTWIN_ROW_UP), "\xE2\x96\xB2", small, false,
@@ -1246,11 +1436,36 @@ static void draw_favwin_in(app_state_t *app, double win_w, double win_h) {
     draw_scrollbar(app, rr, RVSB_FAVS, app->pointer_x, app->pointer_y);   /* RV-170 */
 }
 
-bool favwin_press(app_state_t *app, double x, double y) {
+static void favwin_activate_row(app_state_t *app, size_t index) {
+    if (index >= app->favorites.count) return;
+    proven_u8str_view_t path = app_keep(app, app->favorites.paths[index]);
+    int kind = app->fav_kind[index];
+    if (rubraview_pal_net_is_remote(path) || app->favorites.kinds[index] != RUBRAVIEW_FAVORITE_KIND_UNKNOWN) {
+        /* R402: signed into first, then asked what it is; R402.2: a kept kind checked now too */
+        if (!favorite_reach(app, path)) return;
+        rubraview_fs_entry_t st;
+        kind = rubraview_pal_fs_stat(app->arena, path, &st) ? (st.is_directory ? 1 : 2) : 0;
+        if (kind) favorite_learn_kind(app, path, kind == 1);
+    }
+    if (!kind) { osd_say(app, TU8("that is no longer there")); return; }
+    app->favwin.open = false;
+    if (kind == 1) {   /* a folder: the open-file screen there */
+        if (!app->picker_open) picker_open(app);
+        picker_navigate(app, path);
+        app->picker.focus = 0;
+        app->picker_open = app->picker_listing.count > 0;
+    } else {
+        app->picker_open = false;
+        open_path_or_tree(app, path);
+    }
+}
+
+bool favwin_press(app_state_t *app, double x, double y, uint32_t modifiers) {
     rubraview_listwin_t *lw = &app->favwin;
     if (!lw->open || !rubraview_rect_contains(rubraview_listwin_rect(lw), x, y)) return false;
     if (scrollbar_press(app, RVSB_FAVS, x, y)) return true;   /* RV-170 */
     size_t count = app->favorites.count, index = 0;
+    bool ctrl = (modifiers & RUBRAVIEW_MOD_CTRL) != 0, shift = (modifiers & RUBRAVIEW_MOD_SHIFT) != 0;
     switch (rubraview_listwin_hit(lw, x, y, count, &index)) {
         case RUBRAVIEW_LISTWIN_CLOSE:  lw->open = false; break;
         case RUBRAVIEW_LISTWIN_TITLE:  rubraview_listwin_drag_begin(lw, x, y); break;
@@ -1259,6 +1474,7 @@ bool favwin_press(app_state_t *app, double x, double y) {
         case RUBRAVIEW_LISTWIN_ALL: {
             bool all = favwin_checked(app) < count;
             for (size_t i = 0; i < count; ++i) app->fav_checked[i] = all;
+            app->fav_span_end = SIZE_MAX;
             break;
         }
         case RUBRAVIEW_LISTWIN_ADD: {
@@ -1270,7 +1486,15 @@ bool favwin_press(app_state_t *app, double x, double y) {
             break;
         }
         case RUBRAVIEW_LISTWIN_ROW_CHECK:
-            if (index < count) app->fav_checked[index] = !app->fav_checked[index];
+            if (index < count) {
+                if (shift) rubraview_list_range_select(app->fav_checked, RUBRAVIEW_FAVORITES_MAX, NULL, count, &app->fav_anchor, &app->fav_span_end, index, ctrl);
+                else {
+                    app->fav_checked[index] = !app->fav_checked[index];
+                    app->fav_anchor = index;
+                    app->fav_span_end = SIZE_MAX;
+                }
+                app->fav_focus = index;
+            }
             break;
         case RUBRAVIEW_LISTWIN_ROW_REMOVE:
             if (index < count) {
@@ -1308,29 +1532,63 @@ bool favwin_press(app_state_t *app, double x, double y) {
         }
         case RUBRAVIEW_LISTWIN_ROW:
             if (index < count) {
-                proven_u8str_view_t path = app_keep(app, app->favorites.paths[index]);
-                int kind = app->fav_kind[index];
-                if (rubraview_pal_net_is_remote(path) || app->favorites.kinds[index] != RUBRAVIEW_FAVORITE_KIND_UNKNOWN) {
-                    /* R402: signed into first, then asked what it is; R402.2: a kept kind checked now too */
-                    if (!favorite_reach(app, path)) break;
-                    rubraview_fs_entry_t st;
-                    kind = rubraview_pal_fs_stat(app->arena, path, &st) ? (st.is_directory ? 1 : 2) : 0;
-                    if (kind) favorite_learn_kind(app, path, kind == 1);
-                }
-                if (!kind) { osd_say(app, TU8("that is no longer there")); break; }
-                lw->open = false;
-                if (kind == 1) {   /* a folder: the open-file screen there */
-                    if (!app->picker_open) picker_open(app);
-                    picker_navigate(app, path);
-                    app->picker.focus = 0;
-                    app->picker_open = app->picker_listing.count > 0;
+                if (shift) {
+                    rubraview_list_range_select(app->fav_checked, RUBRAVIEW_FAVORITES_MAX, NULL, count, &app->fav_anchor, &app->fav_span_end, index, ctrl);
+                    app->fav_focus = index;
+                } else if (ctrl) {
+                    app->fav_checked[index] = !app->fav_checked[index];
+                    app->fav_focus = index;
+                    app->fav_anchor = index;
+                    app->fav_span_end = SIZE_MAX;
                 } else {
-                    app->picker_open = false;
-                    open_path_or_tree(app, path);
+                    app->fav_focus = index;
+                    app->fav_anchor = index;
+                    app->fav_span_end = SIZE_MAX;
+                    favwin_activate_row(app, index);
                 }
             }
             break;
         default: break;
+    }
+    return true;
+}
+
+bool favwin_key(app_state_t *app, rubraview_key_combo_t combo) {
+    if (!app->favwin.open || app->rename_active) return false;
+    size_t count = app->favorites.count;
+    if ((combo.modifiers & RUBRAVIEW_MOD_CTRL) && !(combo.modifiers & (RUBRAVIEW_MOD_SHIFT | RUBRAVIEW_MOD_ALT)) &&
+        key_is(combo, "A")) {
+        bool all = favwin_checked(app) < count;
+        for (size_t i = 0; i < count; ++i) app->fav_checked[i] = all;
+        app->fav_span_end = SIZE_MAX;
+        return true;
+    }
+    if (combo.modifiers == 0 && key_is(combo, "Space") && count > 0) {
+        size_t at = app->fav_focus < count ? app->fav_focus : 0;
+        app->fav_checked[at] = !app->fav_checked[at];
+        app->fav_focus = at;
+        app->fav_anchor = at;
+        app->fav_span_end = SIZE_MAX;
+        rubraview_listwin_reveal(&app->favwin, at, count);
+        return true;
+    }
+    if (combo.modifiers == 0 && key_is(combo, "Enter") && app->fav_focus < count) {
+        favwin_activate_row(app, app->fav_focus);
+        return true;
+    }
+    long step = listwin_nav_step(&app->favwin, combo, count);
+    if (step == 0) return false;
+    size_t start_row = app->fav_focus < count ? app->fav_focus : 0;
+    size_t to = rubraview_filewin_step(app->fav_focus, 0, step, count);
+    if (to == SIZE_MAX) return false;
+    app->fav_focus = to;
+    rubraview_listwin_reveal(&app->favwin, to, count);
+    if (combo.modifiers & RUBRAVIEW_MOD_SHIFT) {
+        if (app->fav_anchor >= count) app->fav_anchor = start_row;
+        rubraview_list_range_select(app->fav_checked, RUBRAVIEW_FAVORITES_MAX, NULL, count, &app->fav_anchor, &app->fav_span_end, to, false);
+    } else {
+        app->fav_anchor = to;
+        app->fav_span_end = SIZE_MAX;
     }
     return true;
 }
@@ -1537,7 +1795,7 @@ void files_show(app_state_t *app) {
         osd_say(app, TU8("nothing is open to list"));
         return;
     }
-    rubraview_window_config_t config = { .title = T("Rubraview files"), .width = 760, .height = 560, .owner = app->window };
+    rubraview_window_config_t config = { .title = T("Rubraview files"), .width = 760, .height = 560, .owner = app->window, .hidden = true };
     app->files_window = rubraview_pal_window_create(window_block_take(app, &app->files_block), &config);
     if (!app->files_window) {
         osd_say(app, TU8("the file list could not be opened"));
@@ -1567,6 +1825,9 @@ void files_show(app_state_t *app) {
     files_preview_drop(app);
     rubraview_pal_window_accept_drops(app->files_window, true);   /* RV-117: files dragged in join the list */
     files_layout(app);
+    app->files_dirty = true;
+    draw_files_window(app);
+    rubraview_pal_window_set_visible(app->files_window, true);
 }
 
 /* The file whose picture the right side shows: the one pointed at, else the

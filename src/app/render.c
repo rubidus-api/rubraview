@@ -1123,6 +1123,16 @@ static void draw_picker(app_state_t *app, double win_w, double win_h) {
         }
         if (y + 12.0 * dpi >= header_h) draw_picker_check(app, index, win_w, dpi);   /* 1.22.0 */
     }
+    if (app->picker_listing.count == 0) {
+        double body_h = win_h - action_h - header_h;
+        if (body_h > 0.0) {
+            proven_u8str_view_t msg = app->picker_filter[0] != '\0' ? TU8("No matching files")
+                : rubraview_picker_is_recent(app->picker_dir) ? TU8("nothing opened lately")
+                : TU8("This folder is empty");
+            rubraview_pal_rect_t empty = { 16.0 * dpi, header_h, fmax(0.0, win_w - 32.0 * dpi), body_h };
+            rubraview_pal_render_draw_text(app->renderer, msg, empty, 15.0 * dpi, THEMED(TEXT_DIM, 0xFF9AA2ACu), RUBRAVIEW_TEXT_CENTER);
+        }
+    }
 
     /* Breadcrumb: every segment is its own tappable tile. Drawn after the
        grid, on a bar of its own, so a row scrolled half under it does not
@@ -1496,6 +1506,10 @@ static void draw_favpop(app_state_t *app, double win_w, double win_h) {
                                                       (proven_u8str_view_t){ (const proven_byte_t *)raw, rn > 0 ? (size_t)rn : 0 },
                                                       tr.width, 14.0 * dpi);
         rubraview_pal_render_draw_text(app->renderer, drawn, tr, 14.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
+    }
+    if (fav_count == 0 && lo.left_list.width > 0.0 && lo.left_list.height > 0.0) {
+        rubraview_pal_rect_t empty = { lo.left_list.x, lo.left_list.y, lo.left_list.width, lo.left_list.height };
+        rubraview_pal_render_draw_text(app->renderer, TU8("The list is empty"), empty, 14.0 * dpi, THEMED(TEXT_DIM, 0xFF9AA2ACu), RUBRAVIEW_TEXT_CENTER);
     }
 
     size_t place_count = favpop_place_count(app);

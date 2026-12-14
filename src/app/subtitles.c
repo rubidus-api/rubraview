@@ -442,7 +442,7 @@ static void subs_sync(app_state_t *app) {
     app->subs_for_count = of_count;
     app->subs_for_language = language;
     app->subs_count = 0;
-    app->subs_anchor = SIZE_MAX;
+    app->subs_anchor = app->subs_focus = app->subs_span_end = SIZE_MAX;
     app->subs_hover = app->subs_now = -1;
     app->subs_edit_row = -1;
     app->subs_edit_composing_len = 0;
@@ -860,7 +860,7 @@ void subs_show(app_state_t *app) {
         return;
     }
     rubraview_window_config_t config = { .title = app->media_info.has_video ? T("Rubraview subtitles") : T("Rubraview lyrics"),   /* RV-369 */
-                                         .width = 620, .height = 560, .owner = app->window };
+                                         .width = 620, .height = 560, .owner = app->window, .hidden = true };
     app->subs_window = rubraview_pal_window_create(window_block_take(app, &app->subs_block), &config);
     if (!app->subs_window) {
         osd_say(app, TU8("the subtitle list could not be opened"));
@@ -888,6 +888,9 @@ void subs_show(app_state_t *app) {
     app->subs_edit_row = app->subs_click_row = -1;
     if (app->subs_amount_len == 0) { proven_sys_mem_copy(app->subs_amount, "0.1", 3); app->subs_amount_len = 3; }
     subs_layout(app);
+    app->subs_dirty = true;
+    draw_subs_window(app);
+    rubraview_pal_window_set_visible(app->subs_window, true);
 }
 
 static rubraview_pal_rect_t subs_part_rect(const app_state_t *app, subs_part_t part) {
@@ -947,7 +950,8 @@ static void subs_rows_again(app_state_t *app, int32_t cue) {
     subs_sync(app);
     for (size_t r = 0; cue >= 0 && r < app->subs_count; ++r) {
         if (app->subs_rows[r] != (uint32_t)cue) continue;
-        app->subs_anchor = r;
+        app->subs_anchor = app->subs_focus = r;
+        app->subs_span_end = SIZE_MAX;
         rubraview_listwin_reveal(&app->subs_list, r, app->subs_count);
         break;
     }
@@ -1335,6 +1339,8 @@ void draw_subs_window(app_state_t *app) {
         rubraview_pal_rect_t row = { rr.x + 2.0, rr.y, rw, rr.height };
         if ((int32_t)i == app->subs_now) rubraview_pal_render_fill_rect(r, row, (COLOR_TILE_CURRENT & 0x00FFFFFFu) | 0x90000000u, 2.0);
         else if ((int32_t)i == app->subs_hover) rubraview_pal_render_fill_rect(r, row, COLOR_TILE_FILL, 2.0);
+        else if (kind == SUBS_TEXT && app->subs_chosen[i]) rubraview_pal_render_fill_rect(r, row, THEMED(SELECTION, 0x285B9BD5u), 2.0);
+        if (i == app->subs_focus) rubraview_pal_render_stroke_rect(r, row, COLOR_TEXT, 1.0, 2.0);
         double x = row.x + pad;
         if (kind == SUBS_TEXT) {
             rubraview_pal_rect_t box = subs_row_box(app, rr);
@@ -1379,6 +1385,12 @@ void draw_subs_window(app_state_t *app) {
         if (text.width > 0.0) rubraview_pal_render_draw_text(r, fit_text_measured(r, cut, sizeof(cut), said, text.width, font), text, font,
                                                              kind == SUBS_TEXT ? COLOR_TEXT : THEMED(TEXT, 0xB0F0F0F0u), RUBRAVIEW_TEXT_LEFT);
     }
+    if (count == 0) {
+        double body_h = lw->height > lw->title_height ? lw->height - lw->title_height : lw->row_height * 2.0;
+        rubraview_pal_rect_t empty = { lw->x + 8.0, lw->y + lw->title_height, fmax(0.0, lw->width - 16.0), body_h };
+        proven_u8str_view_t msg = kind == SUBS_NONE ? (app->media ? TU8("no subtitle is on") : TU8("no film is open")) : TU8("The list is empty");
+        rubraview_pal_render_draw_text(r, msg, empty, font, THEMED(TEXT_DIM, 0xFF9AA2ACu), RUBRAVIEW_TEXT_CENTER);
+    }
     draw_scrollbar(app, r, RVSB_SUBS, app->subs_px, app->subs_py);   /* where in a long list the rows are; RV-170: it moves them */
     if (!rubraview_pal_render_end(r)) subs_close(app);   /* its device went: the key opens it again */
 }
@@ -1415,6 +1427,7 @@ static void subs_press(app_state_t *app, double x, double y, uint32_t modifiers)
         if (subs_in(all_zone, x, y)) {
             bool every = count > 0 && rubraview_subwin_chosen_count(app->subs_chosen, count) == count;
             rubraview_subwin_choose_all(app->subs_chosen, count, !every);
+            app->subs_span_end = SIZE_MAX;
         } else if (subs_in(subs_part_rect(app, SUBS_PART_EARLIER), x, y)) {
             subs_move(app, -1);
         } else if (subs_in(subs_part_rect(app, SUBS_PART_LATER), x, y)) {
@@ -1426,12 +1439,16 @@ static void subs_press(app_state_t *app, double x, double y, uint32_t modifiers)
         return;
     }
     if (rubraview_listwin_hit(&app->subs_list, x, y, count, &index) != RUBRAVIEW_LISTWIN_ROW) return;
-    if (kind != SUBS_TEXT) { subs_go_to(app, index); return; }
+    app->subs_focus = index;
+    if (kind != SUBS_TEXT) { subs_go_to(app, index); app->subs_dirty = true; return; }
     rubraview_rect_t rr = rubraview_listwin_row_rect(&app->subs_list, index, count);
     rubraview_pal_rect_t box = subs_row_box(app, rr);
     bool on_box = x < box.x + box.width + app->subs_list.row_height * 0.3;
+    bool shift = (modifiers & RUBRAVIEW_MOD_SHIFT) != 0;
     bool ctrl = on_box || (modifiers & RUBRAVIEW_MOD_CTRL) != 0;
-    if (rubraview_subwin_click(app->subs_chosen, count, &app->subs_anchor, index, ctrl, (modifiers & RUBRAVIEW_MOD_SHIFT) != 0)) {
+    if (!shift) app->subs_span_end = SIZE_MAX;
+    if (rubraview_subwin_click(app->subs_chosen, count, &app->subs_anchor, index, ctrl, shift)) {
+        if (shift) app->subs_span_end = index;
         /* The first click goes there; a second one soon after edits the text. */
         double now = rubraview_pal_time_now_seconds();
         if (app->subs_click_row == (int32_t)index && now - app->subs_click_at < 0.45) {
@@ -1567,17 +1584,44 @@ size_t subs_pump(app_state_t *app) {
                 }
                 if ((combo.modifiers & RUBRAVIEW_MOD_CTRL) && key_is(combo, "A")) {
                     if (subs_kind(app) == SUBS_TEXT) rubraview_subwin_choose_all(app->subs_chosen, count, true);
+                    app->subs_span_end = SIZE_MAX;
                     app->subs_dirty = true;
                     break;
                 }
-                if (key_is(combo, "Up")) step = -1;
-                else if (key_is(combo, "Down")) step = +1;
-                else if (key_is(combo, "PageUp")) step = -(rows > 1 ? rows - 1 : 1);
-                else if (key_is(combo, "PageDown")) step = rows > 1 ? rows - 1 : 1;
-                else if (key_is(combo, "Home")) step = -(long)count;
-                else if (key_is(combo, "End")) step = (long)count;
+                if (!(combo.modifiers & (RUBRAVIEW_MOD_CTRL | RUBRAVIEW_MOD_ALT | RUBRAVIEW_MOD_SHIFT)) &&
+                    key_is(combo, "Space") && subs_kind(app) == SUBS_TEXT && count > 0) {
+                    size_t row = app->subs_focus < count ? app->subs_focus : (app->subs_anchor < count ? app->subs_anchor : 0);
+                    app->subs_chosen[row] = !app->subs_chosen[row];
+                    app->subs_focus = app->subs_anchor = row;
+                    app->subs_span_end = SIZE_MAX;
+                    app->subs_dirty = true;
+                    break;
+                }
+                if (!(combo.modifiers & (RUBRAVIEW_MOD_CTRL | RUBRAVIEW_MOD_ALT))) {
+                    if (key_is(combo, "Up")) step = -1;
+                    else if (key_is(combo, "Down")) step = +1;
+                    else if (key_is(combo, "PageUp")) step = -(rows > 1 ? rows - 1 : 1);
+                    else if (key_is(combo, "PageDown")) step = rows > 1 ? rows - 1 : 1;
+                    else if (key_is(combo, "Home")) step = -(long)count;
+                    else if (key_is(combo, "End")) step = (long)count;
+                }
                 if (step != 0) {                 /* the list moves; the film stays */
-                    rubraview_listwin_scroll(&app->subs_list, step, count);
+                    if (subs_kind(app) == SUBS_TEXT && count > 0) {
+                        bool shift = (combo.modifiers & RUBRAVIEW_MOD_SHIFT) != 0;
+                        if (shift && app->subs_anchor >= count) app->subs_anchor = app->subs_focus < count ? app->subs_focus : 0;
+                        size_t next = rubraview_filewin_step(app->subs_focus, app->subs_focus, step, count);
+                        app->subs_focus = next;
+                        rubraview_listwin_reveal(&app->subs_list, next, count);
+                        if (shift) {
+                            rubraview_list_range_select(app->subs_chosen, count, NULL, count,
+                                                        &app->subs_anchor, &app->subs_span_end, next, false);
+                        } else {
+                            app->subs_anchor = next;
+                            app->subs_span_end = SIZE_MAX;
+                        }
+                    } else {
+                        rubraview_listwin_scroll(&app->subs_list, step, count);
+                    }
                     app->subs_scrolled_at = rubraview_pal_time_now_seconds();
                     app->subs_dirty = true;
                     break;

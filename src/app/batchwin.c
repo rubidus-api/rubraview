@@ -713,7 +713,7 @@ void batch_window_close(app_state_t *app) {
 
 static bool batch_window_show(app_state_t *app) {
     if (app->batch_window) return true;
-    rubraview_window_config_t config = { .title = T("Rubraview Batch"), .width = 620, .height = 760, .owner = app->window };
+    rubraview_window_config_t config = { .title = T("Rubraview Batch"), .width = 620, .height = 760, .owner = app->window, .hidden = true };
     app->batch_window = rubraview_pal_window_create(window_block_take(app, &app->batch_block), &config);
     if (!app->batch_window) return false;
     owned_window_frame(app, app->batch_window, app->batch_frame, 0);
@@ -738,6 +738,10 @@ void batch_window_toggle(app_state_t *app, bool from_explorer) {
     if (!batch_window_show(app)) { panel_open_batch(app); return; }   /* no window: the panel in the viewer, as before */
     if (fresh) proven_sys_mem_set(app->batch_panel.column_scroll, 0, sizeof(app->batch_panel.column_scroll));   /* opened again: from its top */
     batch_refresh(app);
+    if (fresh) {
+        draw_batch_window(app);
+        rubraview_pal_window_set_visible(app->batch_window, true);
+    }
 }
 
 static void owned_after(app_state_t *app) {
@@ -930,7 +934,7 @@ void names_window_close(app_state_t *app) {
 
 void names_window_open(app_state_t *app) {
     if (app->names_window) return;
-    rubraview_window_config_t config = { .title = T("Rubraview Batch: names"), .width = 900, .height = 640, .owner = app->batch_window ? app->batch_window : app->window };
+    rubraview_window_config_t config = { .title = T("Rubraview Batch: names"), .width = 900, .height = 640, .owner = app->batch_window ? app->batch_window : app->window, .hidden = true };
     app->names_window = rubraview_pal_window_create(window_block_take(app, &app->names_block), &config);
     if (!app->names_window) { osd_say(app, TU8("the names window could not be opened")); return; }
     int32_t bx = 0, by = 0, bw = 0, bh = 0;
@@ -953,6 +957,8 @@ void names_window_open(app_state_t *app) {
     names_panel_build(app);
     owned_panel_out(app);
     app->names_dirty = true;
+    draw_batch_window(app);
+    rubraview_pal_window_set_visible(app->names_window, true);
 }
 
 static const char *const NAMES_TAKEN_FORMS[4] = { "2024-05-01", "20240501", "2024-05-01_132207", "240501" };

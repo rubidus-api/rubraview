@@ -78,7 +78,7 @@ void packwin_free(packwin_t *p) {
 }
 
 bool packwin_show(packwin_t *p, proven_arena_t *arena, proven_u8str_view_t ui_font) {
-    rubraview_window_config_t config = { .title = T("Rubraview - compress"), .width = 620, .height = 460 };
+    rubraview_window_config_t config = { .title = T("Rubraview - compress"), .width = 620, .height = 460, .hidden = true };
     p->window = rubraview_pal_window_create(arena, &config);
     if (!p->window) return false;
     int32_t w = 0, h = 0;
@@ -89,6 +89,8 @@ bool packwin_show(packwin_t *p, proven_arena_t *arena, proven_u8str_view_t ui_fo
     rubraview_pal_render_set_ui_font(p->renderer, face.family, face.weight, face.italic);
     rubraview_pal_window_text_input(p->window, true);
     p->open = p->dirty = true;
+    packwin_draw(p);
+    rubraview_pal_window_set_visible(p->window, true);
     return true;
 }
 

@@ -357,15 +357,23 @@ typedef struct jp_win {
     rubraview_editctl_t pw_ec;
     char   pw_buf[256], pw_comp[64];
     editbox_view_t pw_view;
+    /* R428: real-time & average compression and write speeds */
+    bool   show_pack_speed, write_known, have_final_speed;
+    int    pack_phase;
+    rubraview_progress_t write_rate;
+    uint64_t write_from, write_done;
+    double final_pack_avg, final_write_avg;
 } jp_win_t;
+
+static void pw_draw(jp_win_t *w, const rubraview_jobwire_progress_t *p, bool ended, bool stopping, double now);
 
 static bool pw_show(jp_win_t *w, proven_arena_t *arena, proven_u8str_view_t ui_font, double now) {
     /* RV-372 (R408, owner, 2026-12-03: "작업창이 뜰 때는 메인창이 아니라 그 창이 새로 위로 올라와 포커싱이 되게"): in front
        with the keys (was RV-296/RV-298: the viewer kept them) */
-    rubraview_window_config_t config = { .title = w->title ? w->title : w->moving ? T("Rubraview - move") : T("Rubraview - copy"), .width = 600, .height = 230 };
+    rubraview_window_config_t config = { .title = w->title ? w->title : w->moving ? T("Rubraview - move") : T("Rubraview - copy"),
+                                         .width = 420, .height = w->show_pack_speed ? 248 : 206, .hidden = true };
     w->window = rubraview_pal_window_create(arena, &config);
     if (!w->window) return false;
-    rubraview_pal_window_set_visible(w->window, true);
     int32_t ww = 0, hh = 0;
     rubraview_pal_window_get_size(w->window, &ww, &hh);
     w->renderer = rubraview_pal_render_create(arena, rubraview_pal_window_native_handle(w->window), ww, hh);
@@ -374,6 +382,8 @@ static bool pw_show(jp_win_t *w, proven_arena_t *arena, proven_u8str_view_t ui_f
     rubraview_pal_render_set_ui_font(w->renderer, face.family, face.weight, face.italic);
     rubraview_progress_begin(&w->rate, now);
     w->open = w->dirty = true;
+    pw_draw(w, &(rubraview_jobwire_progress_t){0}, false, false, now);
+    rubraview_pal_window_set_visible(w->window, true);
     return true;
 }
 
@@ -390,11 +400,62 @@ static void pw_line(rubraview_renderer_t *r, const char *text, int n, rubraview_
     if (n > 0) rubraview_pal_render_draw_text(r, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)text, .size = (size_t)n }, at, size, argb, RUBRAVIEW_TEXT_LEFT);
 }
 
+static double pw_wrap(rubraview_renderer_t *r, const char *text, int n, double x, double y, double width, double size, uint32_t argb, double dpi) {
+    if (!text || n <= 0 || width <= 1.0) return 0.0;
+    proven_u8str_view_t view = { .ptr = (const proven_byte_t *)text, .size = (size_t)n };
+    double tw = 0.0, th = 0.0;
+    bool ok = rubraview_pal_render_measure_text_wrapped(r, view, size, width, &tw, &th);
+    double h = rubraview_progress_wrapped_height(ok ? th : 0.0, ceil(size * 1.35), 2.0 * dpi);
+    rubraview_pal_render_draw_text(r, view, (rubraview_pal_rect_t){ x, y, width, h }, size, argb, RUBRAVIEW_TEXT_LEFT);
+    return h;
+}
+
+typedef struct jp_item {
+    const char *text;
+    int         len;
+    uint32_t    argb;
+} jp_item_t;
+
+static double pw_flow(rubraview_renderer_t *r, const jp_item_t *items, size_t n, double x, double y, double width,
+                      double size, double col_gap, double row_gap, double dpi) {
+    jp_item_t kept[8];
+    double widths[8] = {0}, xs[8] = {0};
+    uint32_t rows[8] = {0};
+    size_t m = 0;
+    for (size_t i = 0; i < n && m < 8; ++i) {
+        if (!items[i].text || items[i].len <= 0) continue;
+        kept[m] = items[i];
+        proven_u8str_view_t v = { .ptr = (const proven_byte_t *)items[i].text, .size = (size_t)items[i].len };
+        (void)rubraview_pal_render_measure_text(r, v, size, &widths[m]);
+        m++;
+    }
+    if (m == 0) return 0.0;
+    (void)rubraview_flow_inline(widths, m, col_gap, width, rows, xs);
+    double cy = y, line_h = ceil(size * 1.35) + 2.0 * dpi;
+    for (size_t i = 0; i < m; ) {
+        size_t end = i;
+        while (end < m && rows[end] == rows[i]) ++end;
+        if (i > 0) cy += row_gap;
+        double rh = line_h;
+        if (end - i == 1 && widths[i] > width) {
+            rh = pw_wrap(r, kept[i].text, kept[i].len, x, cy, width, size, kept[i].argb, dpi);
+        } else {
+            for (size_t k = i; k < end; ++k) {
+                double bw = fmin(widths[k] + 4.0 * dpi, fmax(1.0, width - xs[k]));
+                pw_line(r, kept[k].text, kept[k].len, (rubraview_pal_rect_t){ x + xs[k], cy, bw, line_h }, size, kept[k].argb);
+            }
+        }
+        cy += rh;
+        i = end;
+    }
+    return cy - y;
+}
+
 /* RV-370: the window made taller while it asks, so the list and its buttons are seen without scrolling. */
 static void pw_grow(jp_win_t *w) {
     int32_t x = 0, y = 0, fw = 0, fh = 0;
     if (!w->open || !rubraview_pal_window_get_frame(w->window, &x, &y, &fw, &fh)) return;
-    int32_t want = (int32_t)(440.0 * rubraview_pal_window_dpi_scale(w->window));
+    int32_t want = (int32_t)(380.0 * rubraview_pal_window_dpi_scale(w->window));
     if (fh < want) rubraview_pal_window_set_frame(w->window, x, y, fw, want);
 }
 
@@ -407,63 +468,90 @@ static void pw_draw(jp_win_t *w, const rubraview_jobwire_progress_t *p, bool end
     rubraview_renderer_t *r = w->renderer;
     int32_t ww = 0, hh = 0;
     rubraview_pal_window_get_size(w->window, &ww, &hh);
-    /* RV-315: laid out from the top; the buttons wrap; the whole scrolls when the window is shorter than it */
-    double dpi = rubraview_pal_window_dpi_scale(w->window), pad = 18.0 * dpi;
-    double cw = dlgpage_width(&w->page, (double)ww, dpi), width = cw - 2.0 * pad, sy = w->page.scroll;
+    /* RV-315 / R429: compact margins, inline-flowing metrics, word-wrapped paths/messages */
+    double dpi = rubraview_pal_window_dpi_scale(w->window), pad = 12.0 * dpi;
+    double cw = dlgpage_width(&w->page, (double)ww, dpi), width = fmax(80.0 * dpi, cw - 2.0 * pad), sy = w->page.scroll;
     rubraview_pal_render_begin(r, PW_BACK);
-    double y = pad * 0.7 - sy;
-    pw_line(r, w->head, (int)proven_cstr_len(w->head), (rubraview_pal_rect_t){ pad, y, width, 26.0 * dpi }, 15.0 * dpi, PW_TEXT);
-    y += 34.0 * dpi;
+    double y = pad - sy;
+    y += pw_wrap(r, w->head, (int)proven_cstr_len(w->head), pad, y, width, 14.0 * dpi, PW_TEXT, dpi) + 8.0 * dpi;
     bool bytes = p->bytes_total > 0;
     uint64_t done = bytes ? p->bytes_done : p->done + p->skipped + p->failed, total = bytes ? p->bytes_total : p->total;
     if (ended) { done = total; }
     double f = total ? (double)done / (double)total : 0.0;
     if (f > 1.0) f = 1.0;
-    rubraview_pal_rect_t bar = { pad, y, width, 14.0 * dpi };
+    rubraview_pal_rect_t bar = { pad, y, width, 10.0 * dpi };
     rubraview_pal_render_fill_rect(r, bar, THEMED(SURFACE_SUNKEN, 0xFF141414u), bar.height * 0.5);
     if (f > 0.0) rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ bar.x, bar.y, fmax(bar.height, bar.width * f), bar.height }, PW_ON, bar.height * 0.5);
-    y += 24.0 * dpi;
+    y += bar.height + 8.0 * dpi;
     char line[400], a[32], b[32];
     int n;
     if (ended) {
         n = (int)proven_cstr_len(w->summary);
-        pw_line(r, w->summary, n, (rubraview_pal_rect_t){ pad, y, width, 22.0 * dpi }, 13.0 * dpi, PW_TEXT);
+        y += pw_wrap(r, w->summary, n, pad, y, width, 12.5 * dpi, PW_TEXT, dpi);
+        if (w->show_pack_speed && w->have_final_speed && !w->asking_pw && !w->asking_failed) {
+            char ac[32], aw[32];
+            (void)rubraview_progress_speed_text(ac, sizeof ac, w->final_pack_avg);
+            (void)rubraview_progress_speed_text(aw, sizeof aw, w->final_write_avg);
+            y += 4.0 * dpi;
+            n = rubraview_fmt(line, sizeof line, T("Average — Compress: {}, Write: {}"), PROVEN_ARG(ac), PROVEN_ARG(aw));
+            y += pw_wrap(r, line, n, pad, y, width, 12.0 * dpi, PW_DIM, dpi);
+        }
         if (w->asking_failed) {   /* RV-370 (R409.2): each failure, its likely cause, from where to where */
-            size_t shown_n = 0, total = 0;
+            size_t shown_n = 0, total_failed = 0;
             char second[700];
             int n2 = 0;
             for (size_t i = 0; failed_line(i, line, sizeof line, &n, second, sizeof second, &n2); ++i) {
-                total++;
+                total_failed++;
                 if (shown_n >= 200) continue;
                 shown_n++;
-                y += 26.0 * dpi;
-                pw_line(r, line, n, (rubraview_pal_rect_t){ pad, y, width, 20.0 * dpi }, 13.0 * dpi, THEMED(DANGER, 0xFFF08080u));
-                y += 20.0 * dpi;
-                pw_line(r, second, n2, (rubraview_pal_rect_t){ pad + 12.0 * dpi, y, width - 12.0 * dpi, 18.0 * dpi }, 11.5 * dpi, PW_DIM);
+                y += 5.0 * dpi;
+                y += pw_wrap(r, line, n, pad, y, width, 12.5 * dpi, THEMED(DANGER, 0xFFF08080u), dpi);
+                y += 1.0 * dpi;
+                y += pw_wrap(r, second, n2, pad + 10.0 * dpi, y, fmax(60.0 * dpi, width - 10.0 * dpi), 11.5 * dpi, PW_DIM, dpi);
             }
-            if (total > shown_n) {
-                y += 24.0 * dpi;
-                n = rubraview_fmt(line, sizeof line, T("and {} more"), PROVEN_ARG(total - shown_n));
-                pw_line(r, line, n, (rubraview_pal_rect_t){ pad, y, width, 20.0 * dpi }, 13.0 * dpi, PW_DIM);
+            if (total_failed > shown_n) {
+                y += 4.0 * dpi;
+                n = rubraview_fmt(line, sizeof line, T("and {} more"), PROVEN_ARG(total_failed - shown_n));
+                y += pw_wrap(r, line, n, pad, y, width, 12.0 * dpi, PW_DIM, dpi);
             }
         }
     } else {
+        char s_counts[160], s_eta[160], s_comp[128], s_write[128];
+        jp_item_t items[4];
+        size_t ni = 0;
         (void)rubraview_picker_size_text(a, sizeof a, p->bytes_done);
         (void)rubraview_picker_size_text(b, sizeof b, p->bytes_total);
-        n = rubraview_fmt(line, sizeof line, T("{} of {} files, {} of {} ({}%)"), PROVEN_ARG(p->done + p->skipped + p->failed), PROVEN_ARG(p->total),
-                          PROVEN_ARG(a), PROVEN_ARG(b), PROVEN_ARG(rubraview_progress_percent(done, total)));
-        pw_line(r, line, n, (rubraview_pal_rect_t){ pad, y, width, 22.0 * dpi }, 13.0 * dpi, PW_TEXT);
-        y += 24.0 * dpi;
-        if (stopping) n = rubraview_fmt(line, sizeof line, "{}", PROVEN_ARG(T("stopping after the file in hand...")));
-        else n = (int)time_left_text(line, sizeof line, rubraview_progress_left(&w->rate, done, total, now));
-        pw_line(r, line, n, (rubraview_pal_rect_t){ pad, y, width, 22.0 * dpi }, 13.0 * dpi, PW_DIM);
+        int nc = rubraview_fmt(s_counts, sizeof s_counts, T("{} of {} files, {} of {} ({}%)"),
+                               PROVEN_ARG(p->done + p->skipped + p->failed), PROVEN_ARG(p->total),
+                               PROVEN_ARG(a), PROVEN_ARG(b), PROVEN_ARG(rubraview_progress_percent(done, total)));
+        items[ni++] = (jp_item_t){ s_counts, nc, PW_TEXT };
+        int ne = stopping ? rubraview_fmt(s_eta, sizeof s_eta, "{}", PROVEN_ARG(T("stopping after the file in hand...")))
+                          : (int)time_left_text(s_eta, sizeof s_eta, rubraview_progress_left(&w->rate, done, total, now));
+        items[ni++] = (jp_item_t){ s_eta, ne, PW_DIM };
+        if (w->show_pack_speed && w->pack_phase == 1) {
+            char ic[32], ac[32], iw[32], aw[32];
+            double inst_c = w->rate.have_rate ? w->rate.instant_rate : -1.0;
+            double avg_c = rubraview_progress_average(&w->rate, done, now);
+            (void)rubraview_progress_speed_text(ic, sizeof ic, inst_c);
+            (void)rubraview_progress_speed_text(ac, sizeof ac, avg_c);
+            int nk = rubraview_fmt(s_comp, sizeof s_comp, T("Compress: {} (avg {})"), PROVEN_ARG(ic), PROVEN_ARG(ac));
+            items[ni++] = (jp_item_t){ s_comp, nk, PW_DIM };
+            if (w->write_known) {
+                double inst_w = w->write_rate.have_rate ? w->write_rate.instant_rate : -1.0;
+                double avg_w = rubraview_progress_average(&w->write_rate, w->write_done, now);
+                (void)rubraview_progress_speed_text(iw, sizeof iw, inst_w);
+                (void)rubraview_progress_speed_text(aw, sizeof aw, avg_w);
+                int nw = rubraview_fmt(s_write, sizeof s_write, T("Write: {} (avg {})"), PROVEN_ARG(iw), PROVEN_ARG(aw));
+                items[ni++] = (jp_item_t){ s_write, nw, PW_DIM };
+            }
+        }
+        y += pw_flow(r, items, ni, pad, y, width, 12.5 * dpi, 14.0 * dpi, 3.0 * dpi, dpi);
         if (p->clashes > 0) {
-            y += 24.0 * dpi;
+            y += 4.0 * dpi;
             n = rubraview_fmt(line, sizeof line, T("{} names already there wait in the other window"), PROVEN_ARG(p->clashes));
-            pw_line(r, line, n, (rubraview_pal_rect_t){ pad, y, width, 22.0 * dpi }, 13.0 * dpi, PW_DIM);
+            y += pw_wrap(r, line, n, pad, y, width, 12.0 * dpi, PW_DIM, dpi);
         }
     }
-    y += 24.0 * dpi;
     if (ended && w->asking_pw) {   /* RV-312: the password, typed here (hidden) */
         rubraview_pal_rect_t box = { pad, y + 6.0 * dpi, width, 28.0 * dpi };
         rubraview_pal_render_fill_rect(r, box, THEMED(SURFACE_SUNKEN, 0xFF101215u), 3.0 * dpi);
@@ -475,18 +563,6 @@ static void pw_draw(jp_win_t *w, const rubraview_jobwire_progress_t *p, bool end
         y = box.y + box.height;
     }
     w->box_btn = (rubraview_pal_rect_t){0};
-    if (!w->asking_pw && !(ended && w->yes)) {   /* R400: Close when done, ticked or not, while it works and after */
-        double side = 16.0 * dpi, by = y + 8.0 * dpi, tw = 0.0;
-        const char *word = T("Close when done");
-        (void)rubraview_pal_render_measure_text(r, cstr(word), 13.0 * dpi, &tw);
-        rubraview_pal_rect_t sq = { pad, by, side, side };
-        w->box_btn = (rubraview_pal_rect_t){ pad - 4.0 * dpi, by - 6.0 * dpi, side + 16.0 * dpi + tw, side + 12.0 * dpi };
-        rubraview_pal_render_fill_rect(r, sq, g_close_box ? PW_ON : THEMED(SURFACE_SUNKEN, 0xFF141414u), 3.0 * dpi);
-        rubraview_pal_render_stroke_rect(r, sq, pal_rect_has(w->box_btn, w->px, w->py) ? PW_TEXT : THEMED(BORDER, 0xFF4A525Cu), 1.0, 3.0 * dpi);
-        if (g_close_box) rubraview_pal_render_draw_text(r, PROVEN_LIT("\xE2\x9C\x93"), sq, 13.0 * dpi, PW_TEXT, RUBRAVIEW_TEXT_CENTER);
-        pw_line(r, word, (int)proven_cstr_len(word), (rubraview_pal_rect_t){ pad + side + 8.0 * dpi, by - 3.0 * dpi, tw + 8.0 * dpi, side + 6.0 * dpi }, 13.0 * dpi, PW_TEXT);
-        y = by + side;
-    }
     /* the buttons, left to right as read: what the end offers, then Close (Stop while it works) */
     const char *words[4];
     rubraview_pal_rect_t *rects[4], rect[4];
@@ -502,18 +578,47 @@ static void pw_draw(jp_win_t *w, const rubraview_jobwire_progress_t *p, bool end
         words[nb] = T("Open it here"); rects[nb] = &w->here_btn; kinds[nb++] = 1;
     }
     if (!stopping || ended) { words[nb] = ended ? (w->asking_failed ? T("Give up") : T("Close")) : T("Stop"); rects[nb] = &w->button; kinds[nb++] = 0; }
-    double bh = 36.0 * dpi, gap = 8.0 * dpi;
-    double block = dlgpage_buttons(r, words, nb, pad, cw - pad, 0.0, 13.0 * dpi, 20.0 * dpi, 72.0 * dpi, bh, gap, rect);
-    double foot = fmax(y + sy + 14.0 * dpi, (double)hh - pad - block);   /* at the foot when there is room, else after the rest */
+    double bh = 30.0 * dpi, gap = 6.0 * dpi;
+    double block = dlgpage_buttons(r, words, nb, pad, cw - pad, 0.0, 12.5 * dpi, 14.0 * dpi, 64.0 * dpi, bh, gap, rect);
+    size_t button_rows = 0;
+    double buttons_w = 0.0;
+    if (nb > 0) {
+        button_rows = 1;
+        for (size_t i = 1; i < nb; ++i) if (fabs(rect[i].y - rect[i - 1].y) > 0.5) button_rows++;
+        if (button_rows == 1) buttons_w = (rect[nb - 1].x + rect[nb - 1].width) - rect[0].x;
+    }
+    bool show_box = !w->asking_pw && !(ended && w->yes);
+    double cb_tw = 0.0, side = 15.0 * dpi, cb_w = 0.0;
+    const char *cb_word = NULL;
+    if (show_box) {
+        cb_word = T("Close when done");
+        (void)rubraview_pal_render_measure_text(r, cstr(cb_word), 12.5 * dpi, &cb_tw);
+        cb_w = side + 8.0 * dpi + cb_tw + 4.0 * dpi;
+    }
+    bool inline_foot = show_box && rubraview_progress_footer_inline(cb_w, buttons_w, button_rows, 10.0 * dpi, width);
+    double cb_h = show_box && !inline_foot ? 20.0 * dpi : 0.0;
+    double cb_gap = show_box && !inline_foot && nb > 0 ? 6.0 * dpi : 0.0;
+    double foot_h = inline_foot ? block : cb_h + cb_gap + block;
+    double foot = fmax(y + sy + 10.0 * dpi, (double)hh - pad - foot_h);   /* at the foot when there is room, else after the rest */
+    if (show_box) {
+        double by = inline_foot ? foot - sy + (bh - side) * 0.5 : foot - sy + 2.0 * dpi;
+        rubraview_pal_rect_t sq = { pad, by, side, side };
+        w->box_btn = (rubraview_pal_rect_t){ pad - 4.0 * dpi, by - 5.0 * dpi, side + 14.0 * dpi + cb_tw, side + 10.0 * dpi };
+        rubraview_pal_render_fill_rect(r, sq, g_close_box ? PW_ON : THEMED(SURFACE_SUNKEN, 0xFF141414u), 3.0 * dpi);
+        rubraview_pal_render_stroke_rect(r, sq, pal_rect_has(w->box_btn, w->px, w->py) ? PW_TEXT : THEMED(BORDER, 0xFF4A525Cu), 1.0, 3.0 * dpi);
+        if (g_close_box) rubraview_pal_render_draw_text(r, PROVEN_LIT("\xE2\x9C\x93"), sq, 12.5 * dpi, PW_TEXT, RUBRAVIEW_TEXT_CENTER);
+        pw_line(r, cb_word, (int)proven_cstr_len(cb_word), (rubraview_pal_rect_t){ pad + side + 8.0 * dpi, by - 3.0 * dpi, cb_tw + 6.0 * dpi, side + 6.0 * dpi }, 12.5 * dpi, PW_TEXT);
+    }
+    double btn_top = foot + (inline_foot ? 0.0 : cb_h + cb_gap);
     for (size_t i = 0; i < nb; ++i) {
-        rubraview_pal_rect_t bt = { rect[i].x, rect[i].y + foot - sy, rect[i].width, rect[i].height };
+        rubraview_pal_rect_t bt = { rect[i].x, rect[i].y + btn_top - sy, rect[i].width, rect[i].height };
         *rects[i] = bt;
         bool on = pal_rect_has(bt, w->px, w->py);
         rubraview_pal_render_fill_rect(r, bt, kinds[i] ? (on ? THEMED(ACCENT_HOVER, 0xFF4F9CF7u) : PW_ON) : (on ? THEMED(HOVER, 0x50FFFFFFu) : THEMED(SURFACE_RAISED, 0xFF2A2F36u)), 4.0 * dpi);
         if (!kinds[i]) rubraview_pal_render_stroke_rect(r, bt, THEMED(BORDER, 0xFF4A525Cu), 1.0, 4.0 * dpi);
-        rubraview_pal_render_draw_text(r, cstr(words[i]), bt, 13.0 * dpi, kinds[i] ? THEMED(TEXT_ON_ACCENT, 0xFFE6E6E6u) : PW_TEXT, RUBRAVIEW_TEXT_CENTER);
+        rubraview_pal_render_draw_text(r, cstr(words[i]), bt, 12.5 * dpi, kinds[i] ? THEMED(TEXT_ON_ACCENT, 0xFFE6E6E6u) : PW_TEXT, RUBRAVIEW_TEXT_CENTER);
     }
-    if (dlgpage_end(&w->page, r, (double)ww, (double)hh, foot + block + pad, w->px, w->py, dpi)) w->dirty = true;
+    if (dlgpage_end(&w->page, r, (double)ww, (double)hh, foot + foot_h + pad, w->px, w->py, dpi)) w->dirty = true;
     if (!rubraview_pal_render_end(r)) w->dirty = true;
 }
 
@@ -994,6 +1099,7 @@ static bool start_archive(proven_arena_t *arena, rubraview_jobwire_msg_t *m, cla
         return true;
     }
     if (A.kind == RUBRAVIEW_JOBWIRE_COMPRESS) {
+        pw->show_pack_speed = true;
         A.pk = (rubraview_compress_job_t){ .sources = (const char *const *)A.names, .source_count = A.n, .output = A.output,
                                            .format = (rubraview_pack_format_t)a.format, .level = a.level, .method = (rubraview_pack_method_t)a.method,
                                            .solid_off = a.solid_off, .volume_bytes = a.volume_bytes, .names_hidden = a.names_hidden,
@@ -1060,6 +1166,7 @@ static bool pack_begin(jp_win_t *pw, proven_arena_t *arena, proven_u8str_view_t 
     if (g_note_path[0]) { (void)rubraview_fmt(g_note.where, sizeof g_note.where, "{}", PROVEN_ARG(A.output)); note_write(); }
     (void)rubraview_fmt(pw->head, sizeof pw->head, T("Compressing into {}"), PROVEN_ARG(rubraview_path_basename(cstr(A.output))));
     (void)rubraview_fmt(pw->into, sizeof pw->into, "{}", PROVEN_ARG(rubraview_path_basename(cstr(A.output))));
+    pw->show_pack_speed = true;
     (void)pw_show(pw, arena, ui_font, rubraview_pal_time_now_seconds());
     A.thread = CreateThread(NULL, 0, archive_worker, NULL, 0, NULL);
     return A.thread != NULL;
@@ -1455,7 +1562,35 @@ int jobproc_main(const wchar_t *pipe_name) {
             if (t - last_progress > 0.25 || fin) {
                 send_with(put_progress, &now);
                 last_progress = t;
-                rubraview_progress_sample(&pw.rate, now.bytes_done, t);
+                if (A.kind == RUBRAVIEW_JOBWIRE_COMPRESS) {
+                    int ph = (int)now.skipped;
+                    if (ph == 1 && pw.pack_phase != 1) {
+                        rubraview_progress_begin(&pw.rate, t);
+                        rubraview_progress_begin(&pw.write_rate, t);
+                        pw.write_known = rubraview_pal_process_write_bytes(&pw.write_from);
+                        pw.write_done = 0;
+                        pw.have_final_speed = false;
+                    } else if (pw.pack_phase == 1 && ph != 1 && !pw.have_final_speed) {
+                        uint64_t cur_w = 0;
+                        if (pw.write_known && rubraview_pal_process_write_bytes(&cur_w) && cur_w >= pw.write_from)
+                            pw.write_done = cur_w - pw.write_from;
+                        uint64_t pack_bytes = shown.bytes_total > 0 ? shown.bytes_total : pw.rate.last_done;
+                        pw.final_pack_avg = rubraview_progress_average(&pw.rate, pack_bytes, t);
+                        pw.final_write_avg = pw.write_known ? rubraview_progress_average(&pw.write_rate, pw.write_done, t) : -1.0;
+                        pw.have_final_speed = pw.final_pack_avg >= 0.0;
+                    }
+                    pw.pack_phase = ph;
+                    rubraview_progress_sample(&pw.rate, now.bytes_done, t);
+                    if (ph == 1 && pw.write_known) {
+                        uint64_t cur_w = 0;
+                        if (rubraview_pal_process_write_bytes(&cur_w)) {
+                            pw.write_done = cur_w >= pw.write_from ? cur_w - pw.write_from : 0;
+                            rubraview_progress_sample(&pw.write_rate, pw.write_done, t);
+                        }
+                    }
+                } else {
+                    rubraview_progress_sample(&pw.rate, now.bytes_done, t);
+                }
                 shown = now;
                 shown.done = now.done; shown.total = now.total; shown.skipped = 0; shown.failed = 0;
                 pw.dirty = true;
@@ -1465,6 +1600,15 @@ int jobproc_main(const wchar_t *pipe_name) {
                 ended = true;
                 g_ended_at = t;
                 WaitForSingleObject(A.thread, 5000);
+                if (A.kind == RUBRAVIEW_JOBWIRE_COMPRESS && pw.pack_phase == 1 && !pw.have_final_speed) {
+                    uint64_t cur_w = 0;
+                    if (pw.write_known && rubraview_pal_process_write_bytes(&cur_w) && cur_w >= pw.write_from)
+                        pw.write_done = cur_w - pw.write_from;
+                    uint64_t pack_bytes = now.bytes_done > 0 ? now.bytes_done : pw.rate.last_done;
+                    pw.final_pack_avg = rubraview_progress_average(&pw.rate, pack_bytes, t);
+                    pw.final_write_avg = pw.write_known ? rubraview_progress_average(&pw.write_rate, pw.write_done, t) : -1.0;
+                    pw.have_final_speed = pw.final_pack_avg >= 0.0;
+                }
                 if (A.kind == RUBRAVIEW_JOBWIRE_COMPRESS && A.pk.older_parts && A.pk.set_name[0] && !pw.open && !A.quiet)
                     (void)pw_show(&pw, arena, ui.ui_font, t);   /* RV-312: asked here, never in the main window */
                 bool locked = A.kind == RUBRAVIEW_JOBWIRE_EXTRACT && !A.quiet &&

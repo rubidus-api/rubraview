@@ -31,15 +31,21 @@ double rubraview_edgenav_reach(const rubraview_edgenav_t *nav, double view_w) {
     return share > nav->reach ? share : nav->reach;
 }
 
+static double right_edge(const rubraview_edgenav_t *nav, double view_w) {
+    double inset = (nav && nav->right_inset > 0.0) ? nav->right_inset : 0.0;
+    return view_w > inset ? view_w - inset : 0.0;
+}
+
 /* Both columns, the reach on each side, and a picture's worth between them. */
 static bool room_for(const rubraview_edgenav_t *nav, double view_w, double view_h) {
-    return view_w >= 2.0 * rubraview_edgenav_reach(nav, view_w) + nav->button && view_h >= column_height(nav, view_h) + 2.0 * nav->gap;
+    return right_edge(nav, view_w) >= 2.0 * rubraview_edgenav_reach(nav, view_w) + nav->button &&
+           view_h >= column_height(nav, view_h) + 2.0 * nav->gap;
 }
 
 rubraview_rect_t rubraview_edgenav_rect(const rubraview_edgenav_t *nav, rubraview_edge_side_t side, int32_t slot,
                                         double view_w, double view_h) {
     if (!nav || side == RUBRAVIEW_EDGE_NONE || slot < 0 || slot >= RUBRAVIEW_EDGE_SLOTS) return (rubraview_rect_t){0};
-    double x = side == RUBRAVIEW_EDGE_LEFT ? nav->gap : view_w - nav->gap - nav->button;
+    double x = side == RUBRAVIEW_EDGE_LEFT ? nav->gap : right_edge(nav, view_w) - nav->gap - nav->button;
     double sh = slot_height(nav, view_h);
     double y = stack_top(nav, view_h) + slot * (sh + nav->gap);
     return (rubraview_rect_t){ x, y, nav->button, sh };
@@ -52,8 +58,9 @@ rubraview_edge_side_t rubraview_edgenav_revealed(const rubraview_edgenav_t *nav,
     double bottom = view_h - stack_top(nav, view_h) + nav->gap * 2.0;
     if (py < top || py >= bottom) return RUBRAVIEW_EDGE_NONE;
     double reach = rubraview_edgenav_reach(nav, view_w);
+    double re = right_edge(nav, view_w);
     if (px >= 0.0 && px < reach) return RUBRAVIEW_EDGE_LEFT;
-    if (px < view_w && px >= view_w - reach) return RUBRAVIEW_EDGE_RIGHT;
+    if (px < re && px >= re - reach) return RUBRAVIEW_EDGE_RIGHT;
     return RUBRAVIEW_EDGE_NONE;
 }
 
@@ -115,8 +122,9 @@ int32_t rubraview_edge_press_slot(const rubraview_edge_press_t *press, const rub
     for (int32_t slot = 0; slot < RUBRAVIEW_EDGE_SLOTS; ++slot) {
         rubraview_rect_t r = rubraview_edgenav_rect(nav, press->side, slot, view_w, view_h);
         /* the whole side's width counts, not only the drawn button: a finger is wide */
-        double left = press->side == RUBRAVIEW_EDGE_LEFT ? 0.0 : view_w - rubraview_edgenav_reach(nav, view_w);
-        rubraview_rect_t lane = { left, r.y, rubraview_edgenav_reach(nav, view_w), r.height };
+        double reach = rubraview_edgenav_reach(nav, view_w);
+        double left = press->side == RUBRAVIEW_EDGE_LEFT ? 0.0 : right_edge(nav, view_w) - reach;
+        rubraview_rect_t lane = { left, r.y, reach, r.height };
         if (rubraview_rect_contains(lane, x, y)) return slot;
     }
     return -1;

@@ -488,7 +488,6 @@ void settings_open(app_state_t *app) {
 
     if (app->settings_window) {
         /* Made on the first F10 and hidden on close: shown again as it was. */
-        rubraview_pal_window_set_visible(app->settings_window, true);
         settings_measure(app);
         int32_t cols = 0, rows = 0;
         settings_grid(app, &cols, &rows);
@@ -497,11 +496,13 @@ void settings_open(app_state_t *app) {
         app->settings_dirty = true;
         app->settings_mouse_down = false;
         app->settings_message[0] = '\0';
+        draw_settings_window(app);
+        rubraview_pal_window_set_visible(app->settings_window, true);
         return;
     }
 
     rubraview_window_config_t config = {
-        .title = T("Rubraview settings"), .width = 980, .height = 680, .owner = app->window,
+        .title = T("Rubraview settings"), .width = 980, .height = 680, .owner = app->window, .hidden = true,
     };
     app->settings_window = rubraview_pal_window_create(app->arena, &config);
     if (!app->settings_window) {
@@ -538,6 +539,8 @@ void settings_open(app_state_t *app) {
     app->settings_dirty = true;
     app->settings_mouse_down = false;
     app->settings_message[0] = '\0';
+    draw_settings_window(app);
+    rubraview_pal_window_set_visible(app->settings_window, true);
 }
 
 /* RFC-0006: settings.ini's text as written, and the folders read from it, in

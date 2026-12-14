@@ -7,6 +7,21 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/**
+ * Select a contiguous range of visual rows `[anchor..target]`:
+ * - If `*anchor >= row_count`, sets `*anchor = target`.
+ * - If `!additive` and `*span_end < row_count`, clears rows in the prior
+ *   `[anchor..*span_end]` span that fall outside `[anchor..target]` while
+ *   leaving unrelated previously checked rows untouched.
+ * - Sets all rows in `[anchor..target]` to checked (`true`) and updates
+ *   `*span_end = target`.
+ * If `map` is non-NULL, visual row `r` indexes `checked[map[r]]`.
+ */
+void rubraview_list_range_select(bool *checked, size_t checked_count,
+                                 const size_t *map, size_t row_count,
+                                 size_t *anchor, size_t *span_end,
+                                 size_t target, bool additive);
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -216,6 +231,21 @@ size_t rubraview_filewin_step(size_t selected, size_t current, long delta, size_
  * its shape kept; a picture smaller than the room is not enlarged.
  */
 rubraview_rect_t rubraview_filewin_fit(rubraview_rect_t box, double w, double h, double margin);
+
+/**
+ * Select a contiguous range of visual rows `[anchor..target]`:
+ * - If `*anchor >= row_count`, sets `*anchor = target`.
+ * - If `!additive` and `*span_end < row_count`, clears rows in the prior
+ *   `[anchor..*span_end]` span that fall outside `[anchor..target]` while
+ *   leaving unrelated previously checked rows untouched.
+ * - Sets all rows in `[anchor..target]` to checked (`true`) and updates
+ *   `*span_end = target`.
+ * If `map` is non-NULL, visual row `r` indexes `checked[map[r]]`.
+ */
+void rubraview_list_range_select(bool *checked, size_t checked_count,
+                                 const size_t *map, size_t row_count,
+                                 size_t *anchor, size_t *span_end,
+                                 size_t target, bool additive);
 
 #ifdef __cplusplus
 }

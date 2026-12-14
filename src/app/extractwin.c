@@ -11,8 +11,8 @@
 
 void archwork_password_typed(app_state_t *app, proven_u8str_view_t password);   /* archwork.c */
 
-#define XW_W 560
-#define XW_H 262
+#define XW_W 420
+#define XW_H 224
 #define XW_QUEUE 8
 
 typedef struct { rubraview_shell_verb_t verb; char **paths; size_t count; } xw_req_t;
@@ -38,7 +38,7 @@ static rubraview_extract_after_t after_setting(const app_state_t *app, const cha
 
 static bool xw_make(app_state_t *app) {
     if (app->xw_open) return true;
-    rubraview_window_config_t config = { .title = T("Rubraview - extract"), .width = XW_W, .height = XW_H, .stands_alone = true };
+    rubraview_window_config_t config = { .title = T("Rubraview - extract"), .width = XW_W, .height = XW_H, .stands_alone = true, .hidden = true };
     app->xw_window = rubraview_pal_window_create(window_block_take(app, &app->xw_block), &config);
     if (!app->xw_window) return false;
     int32_t w = 0, h = 0;
@@ -132,6 +132,8 @@ static void start(app_state_t *app, rubraview_shell_verb_t verb, const proven_u8
     app->xw_line[0] = app->xw_path[0] = '\0';
     rubraview_fmt(app->xw_title, sizeof app->xw_title, "{}", PROVEN_ARG(T("Extracting")));
     app->xw_dirty = true;
+    draw_extract_window(app);
+    rubraview_pal_window_set_visible(app->xw_window, true);
     if (verb == RUBRAVIEW_SHELL_VERB_EXTRACT_TO) {   /* RV-314: Rubraview's own folder window, over this one; the archives kept till it answers */
         free_req(&g_to);
         g_to.paths = (char **)rubraview_malloc_product(count ? count : 1, sizeof(char *), 1);
@@ -191,8 +193,9 @@ void extractwin_ask_password(app_state_t *app, proven_u8str_view_t archive, bool
     app->xw_state = XW_PASSWORD;
     rubraview_pal_window_text_input(app->xw_window, true);
     rubraview_pal_window_text_ime(app->xw_window, false);   /* D-262: hidden, plain letters; the eye brings the IME */
-    rubraview_pal_window_set_visible(app->xw_window, true);
     app->xw_dirty = true;
+    draw_extract_window(app);
+    rubraview_pal_window_set_visible(app->xw_window, true);
 }
 
 static void password_answer(app_state_t *app, bool given) {
@@ -246,8 +249,9 @@ void extractwin_finished(app_state_t *app, bool succeeded, bool names_asked, pro
     if (!app->xw_open && !xw_make(app)) { extractwin_check_end(app); return; }
     app->xw_state = XW_DONE;
     rubraview_fmt(app->xw_title, sizeof app->xw_title, "{}", PROVEN_ARG(succeeded ? T("Extracted") : app->xw_path[0] ? T("Extracted, not all of it") : T("Not extracted")));
-    rubraview_pal_window_set_visible(app->xw_window, true);
     app->xw_dirty = true;
+    draw_extract_window(app);
+    rubraview_pal_window_set_visible(app->xw_window, true);
 }
 
 /* ---- the box ---- */
@@ -269,44 +273,69 @@ static void box_toggle(app_state_t *app) {
 
 static void draw_button(app_state_t *app, rubraview_pal_rect_t b, const char *word, bool first, double dpi) {
     bool over = pal_rect_has(b, app->xw_px, app->xw_py);
-    rubraview_pal_render_fill_rect(app->renderer, b, first ? COLOR_TILE_CURRENT : over ? THEMED(HOVER, 0x50FFFFFFu) : COLOR_TILE_FILL, 5.0 * dpi);
-    if (first && over) rubraview_pal_render_fill_rect(app->renderer, b, THEMED(HOVER, 0x30FFFFFFu), 5.0 * dpi);
-    if (!first) rubraview_pal_render_stroke_rect(app->renderer, b, COLOR_BOX_BORDER, 1.0, 5.0 * dpi);
-    rubraview_pal_render_draw_text(app->renderer, cstr(word), b, 14.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
+    rubraview_pal_render_fill_rect(app->renderer, b, first ? COLOR_TILE_CURRENT : over ? THEMED(HOVER, 0x50FFFFFFu) : COLOR_TILE_FILL, 4.0 * dpi);
+    if (first && over) rubraview_pal_render_fill_rect(app->renderer, b, THEMED(HOVER, 0x30FFFFFFu), 4.0 * dpi);
+    if (!first) rubraview_pal_render_stroke_rect(app->renderer, b, COLOR_BOX_BORDER, 1.0, 4.0 * dpi);
+    rubraview_pal_render_draw_text(app->renderer, cstr(word), b, 12.5 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
 }
 
-/* "Close when done", its row's top at `y`. */
-static void draw_done_box(app_state_t *app, double y, double dpi) {
-    double pad = 20.0 * dpi, side = 18.0 * dpi;
-    y += 4.0 * dpi;
+static double xw_wrap(app_state_t *app, proven_u8str_view_t text, double x, double y, double width, double size, uint32_t argb, double dpi, bool bold) {
+    if (text.size == 0 || width <= 1.0) return 0.0;
+    double tw = 0.0, th = 0.0;
+    bool ok = rubraview_pal_render_measure_text_wrapped(app->renderer, text, size, width, &tw, &th);
+    double h = rubraview_progress_wrapped_height(ok ? th : 0.0, ceil(size * 1.35), 2.0 * dpi);
+    rubraview_pal_rect_t rect = { x, y, width, h };
+    rubraview_pal_render_draw_text(app->renderer, text, rect, size, argb, RUBRAVIEW_TEXT_LEFT);
+    if (bold) rubraview_pal_render_draw_text(app->renderer, text, (rubraview_pal_rect_t){ rect.x + 0.5 * dpi, rect.y, rect.width, rect.height }, size, argb, RUBRAVIEW_TEXT_LEFT);
+    return h;
+}
+
+/* "Close when done", its row's top at `y`; returns its width (draws only when `draw`). */
+static double draw_done_box(app_state_t *app, double y, double dpi, bool draw) {
+    double pad = 12.0 * dpi, side = 15.0 * dpi;
     const char *word = T("Close when done");
     double tw = 0.0;
-    (void)rubraview_pal_render_measure_text(app->renderer, cstr(word), 14.0 * dpi, &tw);
+    (void)rubraview_pal_render_measure_text(app->renderer, cstr(word), 12.5 * dpi, &tw);
+    double cb_w = side + 8.0 * dpi + tw + 4.0 * dpi;
+    if (!draw) return cb_w;
     rubraview_pal_rect_t sq = { pad, y, side, side };
-    app->xw_box = (rubraview_pal_rect_t){ pad - 4.0 * dpi, y - 8.0 * dpi, side + 16.0 * dpi + tw, side + 16.0 * dpi };
+    app->xw_box = (rubraview_pal_rect_t){ pad - 4.0 * dpi, y - 5.0 * dpi, side + 14.0 * dpi + tw, side + 10.0 * dpi };
     bool on = box_ticked(app);
     rubraview_pal_render_fill_rect(app->renderer, sq, on ? COLOR_TILE_CURRENT : THEMED(SURFACE_SUNKEN, 0xFF141414u), 3.0 * dpi);
     rubraview_pal_render_stroke_rect(app->renderer, sq, pal_rect_has(app->xw_box, app->xw_px, app->xw_py) ? COLOR_TEXT : COLOR_BOX_BORDER, 1.0 * dpi, 3.0 * dpi);
-    if (on) rubraview_pal_render_draw_text(app->renderer, PROVEN_LIT("\xE2\x9C\x93"), sq, 14.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
-    rubraview_pal_render_draw_text(app->renderer, cstr(word), (rubraview_pal_rect_t){ pad + side + 8.0 * dpi, y - 2.0 * dpi, tw + 8.0 * dpi, side + 4.0 * dpi },
-                                   14.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
+    if (on) rubraview_pal_render_draw_text(app->renderer, PROVEN_LIT("\xE2\x9C\x93"), sq, 12.5 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
+    rubraview_pal_render_draw_text(app->renderer, cstr(word), (rubraview_pal_rect_t){ pad + side + 8.0 * dpi, y - 3.0 * dpi, tw + 6.0 * dpi, side + 6.0 * dpi },
+                                   12.5 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
+    return cb_w;
 }
 
-/* RV-315: the foot after what is above it (`above`, on the page; at the window's foot when there is room): "Close when
-   done" on a row of its own, then the buttons in rows that wrap, against the right; their rectangles to `out`. Returns
-   the page's height. */
+/* RV-315 / R429: compact footer — inline "Close when done" with 1-row buttons when room allows, else stacked;
+   returns page height. */
 static double draw_foot(app_state_t *app, double cw, double h, double above, double sy, const char *const *words, int n,
                         rubraview_pal_rect_t *out, bool box, double dpi) {
-    double pad = 20.0 * dpi, bh = 38.0 * dpi, gap = 10.0 * dpi, box_h = box ? 34.0 * dpi : 0.0;
+    double pad = 12.0 * dpi, bh = 32.0 * dpi, gap = 6.0 * dpi, width = fmax(80.0 * dpi, cw - 2.0 * pad);
     rubraview_pal_rect_t r[3] = { 0 };
-    double block = n > 0 ? dlgpage_buttons(app->renderer, words, (size_t)n, pad, cw - pad, 0.0, 14.0 * dpi, 16.0 * dpi, 96.0 * dpi, bh, gap, r) : 0.0;
-    double foot = fmax(above + 16.0 * dpi, h - pad - block - box_h);
-    if (box) draw_done_box(app, foot - sy, dpi);
+    double block = n > 0 ? dlgpage_buttons(app->renderer, words, (size_t)n, pad, cw - pad, 0.0, 12.5 * dpi, 14.0 * dpi, 64.0 * dpi, bh, gap, r) : 0.0;
+    size_t button_rows = 0;
+    double buttons_w = 0.0;
+    if (n > 0) {
+        button_rows = 1;
+        for (int i = 1; i < n; ++i) if (fabs(r[i].y - r[i - 1].y) > 0.5) button_rows++;
+        if (button_rows == 1) buttons_w = (r[n - 1].x + r[n - 1].width) - r[0].x;
+    }
+    double cb_w = box ? draw_done_box(app, 0.0, dpi, false) : 0.0;
+    bool inline_foot = box && rubraview_progress_footer_inline(cb_w, buttons_w, button_rows, 10.0 * dpi, width);
+    double cb_h = box && !inline_foot ? 22.0 * dpi : 0.0;
+    double cb_gap = box && !inline_foot && n > 0 ? 6.0 * dpi : 0.0;
+    double foot_h = inline_foot ? block : cb_h + cb_gap + block;
+    double foot = fmax(above + 10.0 * dpi, h - pad - foot_h);
+    if (box) (void)draw_done_box(app, inline_foot ? foot - sy + (bh - 15.0 * dpi) * 0.5 : foot - sy + 2.0 * dpi, dpi, true);
+    double btn_top = foot + (inline_foot ? 0.0 : cb_h + cb_gap);
     for (int i = 0; i < n; ++i) {
-        out[i] = (rubraview_pal_rect_t){ r[i].x, r[i].y + foot + box_h - sy, r[i].width, r[i].height };
+        out[i] = (rubraview_pal_rect_t){ r[i].x, r[i].y + btn_top - sy, r[i].width, r[i].height };
         draw_button(app, out[i], words[i], i == 0, dpi);
     }
-    return foot + box_h + block + pad;
+    return foot + foot_h + pad;
 }
 
 void draw_extract_window(app_state_t *app) {
@@ -318,18 +347,16 @@ void draw_extract_window(app_state_t *app) {
     app->xw_drawn_at = now;
     int32_t iw = 0, ih = 0;
     rubraview_pal_window_get_size(app->xw_window, &iw, &ih);
-    double w = (double)iw, h = (double)ih, dpi = rubraview_pal_window_dpi_scale(app->xw_window), pad = 20.0 * dpi;
-    double cw = dlgpage_width(&app->xw_page, w, dpi), sy = app->xw_page.scroll;   /* RV-315 */
+    double w = (double)iw, h = (double)ih, dpi = rubraview_pal_window_dpi_scale(app->xw_window), pad = 12.0 * dpi;
+    double cw = dlgpage_width(&app->xw_page, w, dpi), width = fmax(80.0 * dpi, cw - 2.0 * pad), sy = app->xw_page.scroll;   /* RV-315 */
     rubraview_renderer_t *main_renderer = app->renderer;
     app->renderer = app->xw_renderer;   /* the cards' drawing helpers draw with app->renderer */
     rubraview_pal_render_begin(app->renderer, THEMED(SURFACE_RAISED, 0xFF242424u));
     rubraview_pal_rect_t c = { 0.0, -sy, cw, h };
-    rubraview_pal_rect_t tr = { pad, pad - 4.0 * dpi - sy, cw - 2.0 * pad, 30.0 * dpi };
+    double y = pad - sy;
     bool working = app->xw_state == XW_WORKING && app->prog.source == PROGRESS_ARCHWORK && app->prog.windowed;
     const char *title = working ? app->prog.title : app->xw_title;
-    rubraview_pal_render_draw_text(app->renderer, cstr(title), tr, 18.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
-    rubraview_pal_render_draw_text(app->renderer, cstr(title), (rubraview_pal_rect_t){ tr.x + 0.6 * dpi, tr.y, tr.width, tr.height }, 18.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
-    double y = tr.y + 34.0 * dpi;   /* on screen; y + sy on the page */
+    y += xw_wrap(app, cstr(title), pad, y, width, 15.0 * dpi, COLOR_TEXT, dpi, true) + 6.0 * dpi;   /* on screen; y + sy on the page */
     double page = 0.0;
     app->xw_btn_n = 0;
     app->xw_stop = app->xw_eye = app->xw_box = (rubraview_pal_rect_t){0};   /* only what is drawn now answers */
@@ -337,10 +364,9 @@ void draw_extract_window(app_state_t *app) {
     if (app->xw_state == XW_PASSWORD) {
         const char *hint = app->xw_pw_shown ? T("Type its password, then Enter (shown: any letter)")
                                             : T("Type its password, then Enter (English letters, digits and symbols)");
-        rubraview_pal_render_draw_text(app->renderer, cstr(hint), (rubraview_pal_rect_t){ pad, y, cw - 2.0 * pad, 22.0 * dpi }, 13.0 * dpi, THEMED(TEXT, 0xB0F0F0F0u), RUBRAVIEW_TEXT_LEFT);
-        y += 30.0 * dpi;
-        double eye_w = 64.0 * dpi;
-        rubraview_pal_rect_t field = { pad, y, fmax(40.0 * dpi, cw - 2.0 * pad - eye_w - 8.0 * dpi), 36.0 * dpi };
+        y += xw_wrap(app, cstr(hint), pad, y, width, 12.5 * dpi, THEMED(TEXT, 0xB0F0F0F0u), dpi, false) + 8.0 * dpi;
+        double eye_w = 56.0 * dpi;
+        rubraview_pal_rect_t field = { pad, y, fmax(40.0 * dpi, width - eye_w - 6.0 * dpi), 32.0 * dpi };
         rubraview_pal_render_fill_rect(app->renderer, field, THEMED(SURFACE_SUNKEN, 0xFF141414u), 4.0 * dpi);
         rubraview_pal_render_stroke_rect(app->renderer, field, COLOR_TILE_CURRENT, 1.5 * dpi, 4.0 * dpi);
         char shown[600];
@@ -353,31 +379,30 @@ void draw_extract_window(app_state_t *app) {
         }
         if (n + 2 < sizeof shown) { shown[n++] = '|'; shown[n] = '\0'; }
         rubraview_pal_render_draw_text(app->renderer, (proven_u8str_view_t){ (const proven_byte_t *)shown, n },
-                                       (rubraview_pal_rect_t){ field.x + 10.0 * dpi, field.y, field.width - 20.0 * dpi, field.height }, 15.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
+                                       (rubraview_pal_rect_t){ field.x + 8.0 * dpi, field.y, field.width - 16.0 * dpi, field.height }, 14.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
         secure_wipe(rubraview_mem_mut(shown, sizeof shown));
-        app->xw_eye = (rubraview_pal_rect_t){ field.x + field.width + 8.0 * dpi, y, eye_w, field.height };
+        app->xw_eye = (rubraview_pal_rect_t){ field.x + field.width + 6.0 * dpi, y, eye_w, field.height };
         draw_button(app, app->xw_eye, app->xw_pw_shown ? T("Hide") : T("Show"), false, dpi);
         const char *words[2] = { T("OK"), T("Cancel") };
         page = draw_foot(app, cw, h, y + field.height + sy, sy, words, 2, app->xw_btn, false, dpi);
         app->xw_btn_n = 2;
     } else if (working) {
         const char *note = app->prog.stopping ? T("stopping...") : T("Esc or Stop stops it");
-        rubraview_pal_render_draw_text(app->renderer, cstr(note), (rubraview_pal_rect_t){ pad, y - 4.0 * dpi, cw - 2.0 * pad, 22.0 * dpi }, 13.0 * dpi, THEMED(TEXT, 0xB0F0F0F0u), RUBRAVIEW_TEXT_LEFT);
-        progress_rows(app, c, y + 22.0 * dpi, dpi);
-        double below = y + 22.0 * dpi + 24.0 * dpi + 3.0 * 22.0 * dpi + sy;   /* the bar and its three rows */
+        y += xw_wrap(app, cstr(note), pad, y, width, 12.5 * dpi, THEMED(TEXT, 0xB0F0F0F0u), dpi, false) + 6.0 * dpi;
+        double end_y = progress_rows(app, c, y, dpi);
+        double below = end_y + sy;
         const char *words[1] = { T("Stop") };
         page = draw_foot(app, cw, h, below, sy, words, app->prog.stopping ? 0 : 1, &app->xw_stop, true, dpi);
     } else if (app->xw_state == XW_WORKING) {
-        rubraview_pal_render_draw_text(app->renderer, cstr(T("Starting...")), (rubraview_pal_rect_t){ pad, y, cw - 2.0 * pad, 22.0 * dpi }, 14.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
-        page = draw_foot(app, cw, h, y + 22.0 * dpi + sy, sy, NULL, 0, app->xw_btn, true, dpi);
+        y += xw_wrap(app, cstr(T("Starting...")), pad, y, width, 13.0 * dpi, COLOR_TEXT, dpi, false);
+        page = draw_foot(app, cw, h, y + sy, sy, NULL, 0, app->xw_btn, true, dpi);
     } else {   /* done */
-        rubraview_pal_render_draw_text(app->renderer, cstr(app->xw_line), (rubraview_pal_rect_t){ pad, y, cw - 2.0 * pad, 44.0 * dpi }, 14.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
-        double below = y + 44.0 * dpi + sy;
+        y += xw_wrap(app, cstr(app->xw_line), pad, y, width, 13.0 * dpi, COLOR_TEXT, dpi, false);
+        double below = y + sy;
         if (app->xw_path[0]) {
-            char fit[1200];
-            proven_u8str_view_t path = files_fit_text(fit, sizeof fit, cstr(app->xw_path), cw - 2.0 * pad, 13.0 * dpi);
-            rubraview_pal_render_draw_text(app->renderer, path, (rubraview_pal_rect_t){ pad, y + 48.0 * dpi, cw - 2.0 * pad, 22.0 * dpi }, 13.0 * dpi, THEMED(TEXT, 0xB0F0F0F0u), RUBRAVIEW_TEXT_LEFT);
-            below = y + 70.0 * dpi + sy;
+            y += 4.0 * dpi;
+            y += xw_wrap(app, cstr(app->xw_path), pad, y, width, 12.0 * dpi, THEMED(TEXT, 0xB0F0F0F0u), dpi, false);
+            below = y + sy;
             const char *words[3] = { T("Open it here"), T("Show in Explorer"), T("Close") };
             page = draw_foot(app, cw, h, below, sy, words, 3, app->xw_btn, true, dpi);
             app->xw_btn_n = 3;

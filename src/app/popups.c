@@ -1771,7 +1771,7 @@ void draw_edge_nav(app_state_t *app, double win_w, double win_h) {
         { { "<", "-10", "<<", "|<" }, { ">", "+10", ">>", ">|" } },
         { { "-5s", "-5%", "<<", "|<" }, { "+5s", "+5%", ">>", ">|" } },   /* RV-206: 5 % */
     };
-    rubraview_edgenav_t nav = rubraview_edgenav_create(rubraview_pal_window_dpi_scale(app->window));
+    rubraview_edgenav_t nav = edge_nav_layout(app, win_w);
     rubraview_edge_hit_t hit = rubraview_edgenav_hit(&nav, app->pointer_x, app->pointer_y, win_w, win_h);
     if (held) hit = (rubraview_edge_hit_t){ side, rubraview_edge_press_slot(&app->edge_press, &nav, app->pointer_x, app->pointer_y, win_w, win_h) };
     double opacity = box_opacity(app, &app->toolbox);
@@ -2046,7 +2046,9 @@ static void draw_listwin_in(app_state_t *app, double win_w, double win_h) {
                        (checked && app->list_press_row < app->list_checked_count && app->list_checked[app->list_press_row]));
         if ((int32_t)page == current) rubraview_pal_render_fill_rect(app->renderer, row, (COLOR_TILE_CURRENT & 0x00FFFFFFu) | 0x90000000u, 2.0);
         else if (carried) rubraview_pal_render_fill_rect(app->renderer, row, THEMED(SELECTION, 0x405B9BD5u), 2.0);
+        else if (checked) rubraview_pal_render_fill_rect(app->renderer, row, THEMED(SELECTION, 0x285B9BD5u), 2.0);
         else if (i == hovered) rubraview_pal_render_fill_rect(app->renderer, row, COLOR_TILE_FILL, 2.0);
+        if ((int32_t)page == app->listwin_focus) rubraview_pal_render_stroke_rect(app->renderer, row, COLOR_TEXT, 1.0, 2.0);
         if (lw->editable) draw_list_row_parts(app, app->renderer, lw, i, count, app->pointer_x, app->pointer_y, page);
         char line[512], fit[512];
         proven_u8str_view_t name = list_item_name(app, page);
@@ -2062,6 +2064,15 @@ static void draw_listwin_in(app_state_t *app, double win_w, double win_h) {
                                                   files_fit_text(fit, sizeof(fit), (proven_u8str_view_t){ (const proven_byte_t *)line, (size_t)(m < (int)sizeof(line) ? m : (int)sizeof(line) - 1) },
                                                                  text.width, small),
                                                   text, small, COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
+    }
+    if (count == 0) {
+        double head_h = rubraview_listwin_head_height(lw);
+        double body_h = lw->height > head_h ? lw->height - head_h : lw->row_height * 2.0;
+        rubraview_pal_rect_t empty = { lw->x + 8.0, lw->y + head_h, fmax(0.0, lw->width - 16.0), body_h };
+        proven_u8str_view_t msg = total > 0 ? TU8("No matching files")
+            : (!app->list_is_set && !outer && app->source.archive_path.size == 0) ? TU8("This folder is empty")
+            : TU8("The list is empty");
+        rubraview_pal_render_draw_text(app->renderer, msg, empty, small, THEMED(TEXT_DIM, 0xFF9AA2ACu), RUBRAVIEW_TEXT_CENTER);
     }
     draw_list_drop_line(app, app->renderer, lw, false);   /* a row being carried */
     /* A bar says where in a long list the rows are; RV-170: dragged, pressed or by its buttons it moves them. */

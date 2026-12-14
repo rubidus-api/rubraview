@@ -328,7 +328,7 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
             if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT && app->px_edit_open && !(app->edit_window && edit_panel_open(app)) &&
                 px_box_press(app, event->mouse.x, event->mouse.y)) break;   /* RV-265: the size box's card, before what is under it */
             if (app->picker_open && app->favwin.open && event->mouse.button == RUBRAVIEW_MOUSE_LEFT &&
-                favwin_press(app, event->mouse.x, event->mouse.y)) break;   /* 1.24.0: over the open-file screen too */
+                favwin_press(app, event->mouse.x, event->mouse.y, event->mouse.modifiers)) break;   /* 1.24.0: over the open-file screen too */
             if (app->chrome_hidden) {
                 /* D-110: the click that brings the bar and the boxes back
                    is only that — it turns no page and pauses nothing. */
@@ -457,11 +457,13 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
                     app->picker_focus_set = true;   /* R364: the focus is what a click moves; the ticks stay */
                     picker_alone_forget(app);
                     if (!app->picker_in_book) {   /* 1.22.0 */
-                        /* a check box picks, in any mode; folders too */
-                        if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT && !picker_is_up(app, index) && app->picker_selected &&
+                        bool ctrl = (event->mouse.modifiers & RUBRAVIEW_MOD_CTRL) != 0, shift = (event->mouse.modifiers & RUBRAVIEW_MOD_SHIFT) != 0;
+                        /* a check box picks, in any mode; folders too (Shift+click ranges through below) */
+                        if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT && !shift && !picker_is_up(app, index) && app->picker_selected &&
                             pal_rect_has(picker_check_rect(app, index, (double)pw, dpi), event->mouse.x, event->mouse.y)) {
                             app->picker_selected[index] = !app->picker_selected[index];
                             app->picker_anchor = index;
+                            app->picker_span_end = SIZE_MAX;
                             break;
                         }
                         if (event->mouse.button == RUBRAVIEW_MOUSE_RIGHT) {   /* RV-223: its list on release; moved, a right drag */
@@ -471,21 +473,20 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
                             app->picker_rhold_y = event->mouse.y;
                             break;
                         }
-                        /* 1.24.0 (owner, 2026-10-19): Ctrl+click picks or lets go of one, Shift+click a range from the last one clicked */
-                        bool ctrl = (event->mouse.modifiers & RUBRAVIEW_MOD_CTRL) != 0, shift = (event->mouse.modifiers & RUBRAVIEW_MOD_SHIFT) != 0;
+                        /* 1.24.0 / R424: Ctrl+click toggles one, Shift+click ranges from anchor (Ctrl+Shift keeps prior span) */
                         if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT && (ctrl || shift) && app->picker_selected && !picker_is_up(app, index)) {
                             if (shift) {
-                                size_t from = app->picker_anchor < app->picker_listing.count ? app->picker_anchor : index;
-                                size_t lo = from < index ? from : index, hi = from < index ? index : from;
-                                /* R364 (D-410): the range joins what is ticked; nothing let go */
-                                for (size_t i = lo; i <= hi; ++i) app->picker_selected[i] = !picker_is_up(app, i);
+                                rubraview_list_range_select(app->picker_selected, app->picker_listing.count, NULL,
+                                                            app->picker_listing.count, &app->picker_anchor, &app->picker_span_end,
+                                                            index, ctrl);
                             } else {
                                 app->picker_selected[index] = !app->picker_selected[index];
                                 app->picker_anchor = index;
+                                app->picker_span_end = SIZE_MAX;
                             }
                             break;
                         }
-                        if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT) app->picker_anchor = index;
+                        if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT) { app->picker_anchor = index; app->picker_span_end = SIZE_MAX; }
                         if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT) {   /* a tap on release; held still, a right click */
                             app->picker_hold = true;
                             app->picker_hold_index = index;
@@ -551,10 +552,10 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
             /* The floating lists over the picture are theirs, not the selection's ("Edit to all"). */
             if (edit_panel_open(app) && app->recentwin.open && event->mouse.button == RUBRAVIEW_MOUSE_LEFT &&
                 rubraview_rect_contains(rubraview_listwin_rect(&app->recentwin), event->mouse.x, event->mouse.y) &&
-                recentwin_press(app, event->mouse.x, event->mouse.y)) break;
+                recentwin_press(app, event->mouse.x, event->mouse.y, event->mouse.modifiers)) break;
             if (edit_panel_open(app) && app->listwin.open &&
                 rubraview_rect_contains(rubraview_listwin_rect(&app->listwin), event->mouse.x, event->mouse.y) &&
-                listwin_press(app, event->mouse.x, event->mouse.y, event->mouse.button == RUBRAVIEW_MOUSE_RIGHT)) break;
+                listwin_press(app, event->mouse.x, event->mouse.y, event->mouse.button == RUBRAVIEW_MOUSE_RIGHT, event->mouse.modifiers)) break;
             /* RV-137 (owner, 2026-10-18): in its own window, Edit chooses an area only after its button. */
             bool choosing = app->sel_mode;   /* only after the button (owner, 2026-10-18: a drag moved boxes too) */
             bool on_picture = event->mouse.button == RUBRAVIEW_MOUSE_LEFT && edit_panel_open(app) &&
@@ -585,15 +586,16 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
             if (!edit_away && panel_handle_press(app, event->mouse.x, event->mouse.y)) break;
             if (app->eqwin.open && eqwin_press(app, event->mouse.x, event->mouse.y,
                                               event->mouse.button == RUBRAVIEW_MOUSE_RIGHT)) break;
-            if (app->recentwin.open && event->mouse.button == RUBRAVIEW_MOUSE_LEFT && recentwin_press(app, event->mouse.x, event->mouse.y)) break;
-            if (app->favwin.open && event->mouse.button == RUBRAVIEW_MOUSE_LEFT && favwin_press(app, event->mouse.x, event->mouse.y)) break;
-            if (app->listwin.open && listwin_press(app, event->mouse.x, event->mouse.y, event->mouse.button == RUBRAVIEW_MOUSE_RIGHT)) break;
+            if (app->recentwin.open && event->mouse.button == RUBRAVIEW_MOUSE_LEFT && recentwin_press(app, event->mouse.x, event->mouse.y, event->mouse.modifiers)) break;
+            if (app->favwin.open && event->mouse.button == RUBRAVIEW_MOUSE_LEFT && favwin_press(app, event->mouse.x, event->mouse.y, event->mouse.modifiers)) break;
+            if (app->listwin.open && listwin_press(app, event->mouse.x, event->mouse.y, event->mouse.button == RUBRAVIEW_MOUSE_RIGHT, event->mouse.modifiers)) break;
             if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT && app->subbox.selected &&
                 subbox_press(app, event->mouse.x, event->mouse.y, true)) break;   /* D-33: S M R X on top */
             /* The anchors answer before the rest of the chrome: a
                press there is a click *or* the start of a drag. */
             if (event->mouse.button == RUBRAVIEW_MOUSE_RIGHT && navbox_right_press(app, event->mouse.x, event->mouse.y)) break;   /* RV-378: Undo's list */
             if (box_press(app, event->mouse.x, event->mouse.y)) break;
+            if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT && text_active(app) && scrollbar_press(app, RVSB_TEXT, event->mouse.x, event->mouse.y)) break;
             if (handle_chrome_click(app, event->mouse.x, event->mouse.y)) break;
             if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT && subbox_press(app, event->mouse.x, event->mouse.y, false)) break;
 

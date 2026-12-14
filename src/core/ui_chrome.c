@@ -1,6 +1,7 @@
 #include "rubraview/core.h"
 #include "rubraview/ui_chrome.h"
 #include "rubraview/lang.h"
+#include "rubraview/path.h"
 #include "rubraview/playback.h"
 #include <stdio.h>
 #include <string.h>
@@ -387,4 +388,64 @@ bool rubraview_cursor_hide_tick(rubraview_cursor_hide_t *cursor, double delta_se
     if (cursor->idle_seconds < cursor->delay) return false;
     cursor->hidden = true;
     return true;
+}
+
+/* ---- Startup & slow-path wait card (R427) ---- */
+
+rubraview_rect_t rubraview_waitbox_rect(double work_x, double work_y, double work_w, double work_h, double dpi_scale) {
+    double dpi = dpi_scale > 0.0 ? dpi_scale : 1.0;
+    double w = 340.0 * dpi, h = 76.0 * dpi;
+    double max_w = work_w - 32.0 * dpi;
+    double max_h = work_h - 32.0 * dpi;
+    if (max_w < (work_w >= 220.0 ? 220.0 : work_w)) max_w = work_w >= 220.0 ? 220.0 : work_w;
+    if (max_h < (work_h >= 56.0 ? 56.0 : work_h)) max_h = work_h >= 56.0 ? 56.0 : work_h;
+    if (w > max_w) w = max_w;
+    if (h > max_h) h = max_h;
+    if (w < 0.0) w = 0.0;
+    if (h < 0.0) h = 0.0;
+    return (rubraview_rect_t){
+        .x = work_x + (work_w - w) * 0.5,
+        .y = work_y + (work_h - h) * 0.5,
+        .width = w,
+        .height = h,
+    };
+}
+
+static size_t waitbox_append_utf8(char *out, size_t cap, size_t at, proven_u8str_view_t src) {
+    if (!src.ptr || src.size == 0 || at + 1 >= cap) return at;
+    size_t room = cap - 1 - at;
+    size_t n = src.size < room ? src.size : room;
+    if (n < src.size) {
+        while (n > 0 && ((uint8_t)src.ptr[n] & 0xC0u) == 0x80u) n--;
+    }
+    if (n > 0) proven_sys_mem_copy(out + at, src.ptr, n);
+    return at + n;
+}
+
+proven_u8str_view_t rubraview_waitbox_label(proven_mem_mut_t buf, const char *prefix, proven_u8str_view_t path) {
+    char *out = (char *)buf.ptr;
+    size_t cap = (size_t)buf.size;
+    if (!out || cap == 0) return PROVEN_LIT("");
+    proven_u8str_view_t pre = prefix ? proven_u8str_view_from_cstr(prefix) : PROVEN_LIT("");
+    size_t at = waitbox_append_utf8(out, cap, 0, pre);
+    if (path.ptr && path.size > 0) {
+        proven_u8str_view_t trimmed = path;
+        while (trimmed.size > 0 && (trimmed.ptr[trimmed.size - 1] == '/' || trimmed.ptr[trimmed.size - 1] == '\\')) {
+            if (trimmed.size == 3 && trimmed.ptr[1] == ':') break;
+            if (trimmed.size == 1) break;
+            trimmed.size--;
+        }
+        proven_u8str_view_t name = rubraview_path_basename(trimmed);
+        if (name.size == 0) name = trimmed.size > 0 ? trimmed : path;
+        char ell[256];
+        if (rubraview_utf8_chars(name) > 36) {
+            name = rubraview_middle_ellipsis(rubraview_mem_mut(ell, sizeof(ell)), name, 18, 15);
+        }
+        if (pre.size > 0 && name.size > 0) {
+            at = waitbox_append_utf8(out, cap, at, PROVEN_LIT("  "));
+        }
+        at = waitbox_append_utf8(out, cap, at, name);
+    }
+    out[at] = '\0';
+    return (proven_u8str_view_t){ .ptr = (const proven_byte_t *)out, .size = at };
 }

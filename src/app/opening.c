@@ -195,7 +195,7 @@ void layout_load(app_state_t *app) {
     rubraview_fs_entry_t entry;
     if (last && last->size > 0 &&
         (rubraview_picker_is_places(*last) || rubraview_picker_is_recent(*last) ||
-         rubraview_picker_is_desktop(*last) ||
+         rubraview_picker_is_desktop(*last) || rubraview_pal_net_is_remote(*last) ||
          (rubraview_pal_fs_stat(app->arena, *last, &entry) && entry.is_directory)))
         app->picker_last = app_keep(app, *last);
 }
@@ -611,8 +611,11 @@ static bool open_folder_keeping(app_state_t *app, proven_u8str_view_t dir, prove
     source_close(app);
 
     bool deep = g_cli_subfolders || rubraview_settings_get(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("subfolders")) > 0.5;
+    bool waited = deep || rubraview_pal_net_is_remote(dir);
+    if (waited) app_wait_begin(app, T("Reading folder..."), dir);
     folder_files_t all = {0};
     folder_gather(app, dir, dir, 0, deep, &all);
+    if (waited) app_wait_end(app);
     if (all.count == 0) { rubraview_free(all.entries); return false; }
 
     /* The filters; when they leave nothing, the folder as it is — and a word about it. */
@@ -854,9 +857,16 @@ void open_path(app_state_t *app, proven_u8str_view_t path) {
         open_set_ordered(app, one, 1, TU8("live: an internet radio station"), true, PROVEN_LIT(""));
         return;
     }
+    bool waited = rubraview_pal_net_is_remote(path) ||
+                  rubraview_glob_match_list(rubraview_path_basename(path), PROVEN_LIT(ARCHIVE_FILTER));
+    if (waited) app_wait_begin(app, T("Opening..."), path);
     rubraview_fs_entry_t entry;
-    if (!rubraview_pal_fs_stat(app->arena, path, &entry)) return;
-    if (!entry.is_directory && path_is_playlist(entry.path)) { open_playlist(app, entry.path); return; }   /* RV-106 */
+    if (!rubraview_pal_fs_stat(app->arena, path, &entry)) { if (waited) app_wait_end(app); return; }
+    if (!entry.is_directory && path_is_playlist(entry.path)) {
+        open_playlist(app, entry.path);
+        if (waited) app_wait_end(app);
+        return;
+    }   /* RV-106 */
 
     /* Remember where the reader was in whatever was open before. */
     history_remember(app);
@@ -888,7 +898,7 @@ void open_path(app_state_t *app, proven_u8str_view_t path) {
         opened = open_folder_keeping(app, folder, entry.path);
         key = folder;
     }
-    if (!opened) return;
+    if (!opened) { if (waited) app_wait_end(app); return; }
     recent_note(app, entry.path);
 
     /* §3.17.1: reopening something read before starts where it stopped,
@@ -943,6 +953,7 @@ void open_path(app_state_t *app, proven_u8str_view_t path) {
     }
 
     finish_open(app, start_page);
+    if (waited) app_wait_end(app);
 }
 
 /* §3.8.1 point 4: reaching the end of a volume continues into the next

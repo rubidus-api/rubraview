@@ -378,3 +378,28 @@ size_t rubraview_list_row_after(size_t row, size_t count, bool forward, bool rou
     if (!round || count < 2) return SIZE_MAX;
     return forward ? 0 : count - 1;
 }
+
+void rubraview_list_range_select(bool *checked, size_t checked_count,
+                                 const size_t *map, size_t row_count,
+                                 size_t *anchor, size_t *span_end,
+                                 size_t target, bool additive) {
+    if (!checked || !anchor || !span_end || row_count == 0 || target >= row_count) return;
+    if (*anchor >= row_count) *anchor = target;
+    size_t a = *anchor;
+    size_t new_lo = a < target ? a : target;
+    size_t new_hi = a < target ? target : a;
+    if (!additive && *span_end < row_count) {
+        size_t old_lo = a < *span_end ? a : *span_end;
+        size_t old_hi = a < *span_end ? *span_end : a;
+        for (size_t r = old_lo; r <= old_hi; ++r) {
+            if (r >= new_lo && r <= new_hi) continue;
+            size_t idx = map ? map[r] : r;
+            if (idx < checked_count) checked[idx] = false;
+        }
+    }
+    for (size_t r = new_lo; r <= new_hi; ++r) {
+        size_t idx = map ? map[r] : r;
+        if (idx < checked_count) checked[idx] = true;
+    }
+    *span_end = target;
+}

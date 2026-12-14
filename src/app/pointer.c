@@ -67,13 +67,25 @@ static bool over_a_box(app_state_t *app, double x, double y) {
     return false;
 }
 
+rubraview_edgenav_t edge_nav_layout(app_state_t *app, double view_w) {
+    double dpi = rubraview_pal_window_dpi_scale(app->window);
+    rubraview_edgenav_t nav = rubraview_edgenav_create(dpi);
+    rubraview_scrollbar_t sb;
+    if (scrollbar_of(app, RVSB_TEXT, &sb) && sb.area.width > 0.0 && sb.area.x < view_w) {
+        nav.right_inset = (view_w - sb.area.x) + 12.0 * dpi;
+    }
+    return nav;
+}
+
 rubraview_edge_side_t edge_nav_side(app_state_t *app, double x, double y) {
     if (!edge_nav_allowed(app) || over_a_box(app, x, y)) return RUBRAVIEW_EDGE_NONE;
     if (app->listwin.open && rubraview_rect_contains(rubraview_listwin_rect(&app->listwin), x, y)) return RUBRAVIEW_EDGE_NONE;
+    if (app->recentwin.open && rubraview_rect_contains(rubraview_listwin_rect(&app->recentwin), x, y)) return RUBRAVIEW_EDGE_NONE;
+    if (app->favwin.open && rubraview_rect_contains(rubraview_listwin_rect(&app->favwin), x, y)) return RUBRAVIEW_EDGE_NONE;
     if (app->eqwin.open && rubraview_rect_contains(rubraview_eqwin_rect(&app->eqwin), x, y)) return RUBRAVIEW_EDGE_NONE;
     int32_t w = 0, h = 0;
     rubraview_pal_window_get_size(app->window, &w, &h);
-    rubraview_edgenav_t nav = rubraview_edgenav_create(rubraview_pal_window_dpi_scale(app->window));
+    rubraview_edgenav_t nav = edge_nav_layout(app, (double)w);
     return rubraview_edgenav_revealed(&nav, x, y, (double)w, (double)h);
 }
 
@@ -98,7 +110,7 @@ bool edge_press_release(app_state_t *app, double x, double y) {
     if (!app->edge_press.on) return false;
     int32_t w = 0, h = 0;
     rubraview_pal_window_get_size(app->window, &w, &h);
-    rubraview_edgenav_t nav = rubraview_edgenav_create(rubraview_pal_window_dpi_scale(app->window));
+    rubraview_edgenav_t nav = edge_nav_layout(app, (double)w);
     bool plain = !app->edge_press.column && !app->edge_press.dragged;
     rubraview_edge_side_t side = app->edge_press.side;
     const char *action = rubraview_edge_press_release(&app->edge_press, &nav, x, y, (double)w, (double)h, app->media != NULL);

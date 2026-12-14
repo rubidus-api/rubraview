@@ -464,6 +464,8 @@ static void picker_reinstall(app_state_t *app) {
         if (!app->picker_listing.entries[i].is_directory) { app->picker.focus = i; break; }
     }
     app->picker_focus_set = false;   /* R364: rows anew, nothing chosen yet */
+    app->picker_anchor = SIZE_MAX;
+    app->picker_span_end = SIZE_MAX;
     picker_alone_forget(app);
 }
 
@@ -948,6 +950,8 @@ void picker_select_everything(app_state_t *app) {
         if (!app->picker_selected[i]) all = false;
     }
     for (size_t i = 0; i < app->picker_listing.count; ++i) app->picker_selected[i] = !all && !picker_is_up(app, i);
+    app->picker_anchor = SIZE_MAX;
+    app->picker_span_end = SIZE_MAX;
     picker_alone_forget(app);   /* R364: the ticks are what is acted on now */
     char line[64];
     int k = all ? rubraview_fmt(line, sizeof(line), "{}", PROVEN_ARG(T("nothing picked"))) : rubraview_fmt(line, sizeof(line), T("{} picked"), PROVEN_ARG((size_t)rows));

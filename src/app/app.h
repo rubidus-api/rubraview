@@ -587,12 +587,16 @@ typedef struct app_state {
     uint8_t                fav_kind[RUBRAVIEW_FAVORITES_MAX];   /* 0 gone, 1 folder, 2 file */
     bool                   fav_checked[RUBRAVIEW_FAVORITES_MAX];
     size_t                 fav_checked_n;
+    size_t                 fav_focus, fav_anchor, fav_span_end;
     struct recent_row { proven_u8str_view_t path; int64_t opened; uint64_t size; bool there; bool checked; bool remote; } recent_rows[RECENT_KEPT];
     size_t                 recent_row_count;
+    size_t                 recent_focus, recent_anchor, recent_span_end;
     int32_t                listwin_shown_page;   /* the page it last scrolled to, to follow a new one */
+    int32_t                listwin_focus;        /* R424: row focused by keys/clicks in floating playlist; -1: none */
     /* D-111: the list changed from its window. */
     bool                  *list_checked;         /* one a page: its row is checked */
     size_t                 list_checked_count;
+    size_t                 list_anchor, list_span_end;
     bool                   list_row_pressed, list_row_dragging;   /* a row's name held; moved, the row is being carried */
     bool                   list_held_in_files;  /* RV-117: that row is the file window's (F3), not the floating list's */
     size_t                 list_ctx_row;        /* RV-117: the row a right click opened its list for */
@@ -910,6 +914,7 @@ typedef struct app_state {
     const char                *subs_for_language;
     uint32_t                subs_for_generation;   /* RFC-0006: the subtitle memory emptied since: another track at the same place */
     size_t                     subs_anchor;        /* the row last clicked */
+    size_t                     subs_focus, subs_span_end;
     int32_t                    subs_hover, subs_now;
     double                     subs_scrolled_at;   /* the reader moved the list: it does not follow for a while */
     /* RV-170: the scroll bar held (`sb_which`, RVSB_NONE for none), by what, and the pointer in its window */
@@ -1343,7 +1348,7 @@ typedef struct app_state {
     rubraview_rect_t       undo_grab_rect;
     char                 (*picker_hist)[PICKER_HIST_PATH]; /* 1.24.0: the way back, then the way forward (PICKER_HIST each) */
     int32_t                picker_back_n, picker_fwd_n;
-    size_t                 picker_anchor;        /* 1.24.0: where a Shift+click's range starts */
+    size_t                 picker_anchor, picker_span_end; /* 1.24.0 / R424: where a Shift range starts and last ended */
     /* R364 (D-410): the check boxes and the focus apart. A row acted on alone while the focus stays on it (a right
        click or a drag on a row not ticked, a file key with none ticked); SIZE_MAX none. The focus chosen (a click or a
        key) since the folder was read: only then is it what the actions act on when nothing is ticked. */
@@ -1674,6 +1679,7 @@ typedef struct app_state {
     rubraview_window_t    *log_window;
     /* RV-272: an extraction asked from Explorer, in a window of its own (extractwin.c) */
     bool                   main_hidden;          /* the viewer's window made but not shown: this launch was for that */
+    int32_t                wait_depth;           /* R427: nested startup / slow-path wait card depth */
     bool                   xw_open;
     rubraview_window_t    *xw_window;
     rubraview_renderer_t  *xw_renderer;
@@ -2116,6 +2122,9 @@ void animation_tick(app_state_t *app, double dt);
 void app_end(app_state_t *app);
 proven_u8str_view_t app_keep(app_state_t *app, proven_u8str_view_t text);
 bool app_start(app_state_t *app, rubraview_mem_t *mem);
+void app_wait_begin(app_state_t *app, const char *prefix, proven_u8str_view_t path);
+void app_wait_update(app_state_t *app, const char *prefix, proven_u8str_view_t path);
+void app_wait_end(app_state_t *app);
 void append_arg(char *buf, size_t cap, size_t *pos, proven_u8str_view_t text);
 void append_arg_cstr(char *buf, size_t cap, size_t *pos, const char *text);
 void append_number(char *buf, size_t cap, size_t *pos, size_t value);
@@ -2331,6 +2340,7 @@ void draw_titlebar(app_state_t *app, double win_w);
 void draw_titlebar_menu(app_state_t *app, double win_w);   /* RV-321 */
 proven_u8str_view_t action_first_key(const app_state_t *app, proven_u8str_view_t action, char *buffer, size_t capacity);
 void draw_toolbox_window(app_state_t *app);
+rubraview_edgenav_t edge_nav_layout(app_state_t *app, double view_w);
 rubraview_edge_side_t edge_nav_side(app_state_t *app, double x, double y);
 bool edge_column_shown(app_state_t *app);   /* RV-206 */
 bool edit_apply_pending(app_state_t *app, bool say);
@@ -2397,7 +2407,8 @@ void favorites_add_picked(app_state_t *app);
 size_t favpop_picked_files(const app_state_t *app, size_t *out, size_t cap);
 void favwin_build(app_state_t *app);
 void favwin_motion(app_state_t *app, double x, double y);
-bool favwin_press(app_state_t *app, double x, double y);
+bool favwin_press(app_state_t *app, double x, double y, uint32_t modifiers);
+bool favwin_key(app_state_t *app, rubraview_key_combo_t combo);
 bool favwin_release(app_state_t *app);
 void favwin_toggle(app_state_t *app);
 bool ffmpeg_button(app_state_t *app, int32_t id);
@@ -2652,7 +2663,7 @@ void list_filter_set(app_state_t *app, proven_u8str_view_t text);
 void list_insert_paths(app_state_t *app, const proven_u8str_view_t *paths, size_t count, size_t to);
 void list_motion(app_state_t *app, double x, double y, bool in_files);
 size_t list_page(app_state_t *app, size_t row);
-bool list_press(app_state_t *app, rubraview_listwin_t *lw, double x, double y, bool right, bool in_files);
+bool list_press(app_state_t *app, rubraview_listwin_t *lw, double x, double y, bool right, bool in_files, uint32_t modifiers);
 void listwin_maximize_toggle(app_state_t *app, rubraview_listwin_t *lw);   /* RV-197 */
 void draw_listwin_maximize(app_state_t *app, rubraview_renderer_t *rr, const rubraview_listwin_t *lw);
 void list_remove(app_state_t *app, const bool *gone);
@@ -2669,7 +2680,8 @@ bool list_viewed(const app_state_t *app);
 void listwin_button(app_state_t *app, rubraview_rect_t r, const char *label, double size, bool on, uint32_t color);
 void listwin_motion(app_state_t *app, double x, double y);
 void listwin_place_clear(app_state_t *app, double win_w, double win_h);
-bool listwin_press(app_state_t *app, double x, double y, bool right);
+bool listwin_press(app_state_t *app, double x, double y, bool right, uint32_t modifiers);
+bool listwin_key(app_state_t *app, rubraview_key_combo_t combo);
 bool listwin_release(app_state_t *app);
 void listwin_sync(app_state_t *app);
 void listwin_toggle(app_state_t *app);
@@ -3007,7 +3019,8 @@ size_t recent_skip_dirs(const app_state_t *app, proven_u8str_view_t *out);
 void recent_sync(app_state_t *app, proven_u8str_view_t opened, bool clear);
 void recentwin_build(app_state_t *app);
 void recentwin_motion(app_state_t *app, double x, double y);
-bool recentwin_press(app_state_t *app, double x, double y);
+bool recentwin_press(app_state_t *app, double x, double y, uint32_t modifiers);
+bool recentwin_key(app_state_t *app, rubraview_key_combo_t combo);
 bool recentwin_release(app_state_t *app);
 void recentwin_toggle(app_state_t *app);
 void rename_begin(app_state_t *app);
@@ -3130,7 +3143,7 @@ void extractwin_window_close(app_state_t *app);
 void main_window_show(app_state_t *app);
 void archwork_extract_windowed(app_state_t *app, const proven_u8str_view_t *paths, size_t count, int mode, proven_u8str_view_t dest);
 bool archwork_windowed(const app_state_t *app);
-void progress_rows(app_state_t *app, rubraview_pal_rect_t c, double y, double dpi);
+double progress_rows(app_state_t *app, rubraview_pal_rect_t c, double y, double dpi);
 size_t log_pump(app_state_t *app);
 bool log_sb(app_state_t *app, rubraview_scrollbar_t *sb, double bw, double dpi);   /* RV-264 */
 void log_sb_to(app_state_t *app, size_t first);

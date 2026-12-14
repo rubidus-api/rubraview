@@ -3627,7 +3627,7 @@ void edit_window_close(app_state_t *app) {
 
 void edit_window_show(app_state_t *app) {
     if (app->edit_window || !edit_panel_open(app)) return;
-    rubraview_window_config_t config = { .title = T("Rubraview Edit"), .width = 980, .height = 640, .owner = app->window };
+    rubraview_window_config_t config = { .title = T("Rubraview Edit"), .width = 980, .height = 640, .owner = app->window, .hidden = true };
     app->edit_window = rubraview_pal_window_create(window_block_take(app, &app->edit_block), &config);
     if (!app->edit_window) return;   /* the panel stays in the viewer, as before */
     if (app->edit_frame[2] > 0 && app->edit_frame[3] > 0) {
@@ -3664,6 +3664,8 @@ void edit_window_show(app_state_t *app) {
     edit_sel_build(app);              /* the selection's numbers, always there */
     panel_build_edit(app);
     app->edit_dirty = true;
+    draw_edit_window(app);
+    rubraview_pal_window_set_visible(app->edit_window, true);
 }
 
 /* The change list: a press on a row's box, x, arrows or name. */

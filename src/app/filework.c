@@ -318,7 +318,11 @@ void picker_path_begin(app_state_t *app) {
    false (and said) when it cannot be. Any other path: true at once. */
 bool net_place_reach(app_state_t *app, proven_u8str_view_t path) {
     char why[256];
-    switch (rubraview_pal_net_reach(rubraview_pal_window_native_handle(app->window), path, why, sizeof why)) {
+    bool remote = rubraview_pal_net_is_remote(path);
+    if (remote) app_wait_begin(app, T("Connecting to network..."), path);
+    rubraview_net_reach_t reached = rubraview_pal_net_reach(rubraview_pal_window_native_handle(app->window), path, why, sizeof why);
+    if (remote) app_wait_end(app);
+    switch (reached) {
         case RUBRAVIEW_NET_NOT_UNC: case RUBRAVIEW_NET_OPEN: return true;
         case RUBRAVIEW_NET_LOGGED_IN: osd_say(app, TU8("signed in to the network place")); return true;
         case RUBRAVIEW_NET_CANCELLED: osd_say(app, TU8("not signed in: the network place stays closed")); return false;

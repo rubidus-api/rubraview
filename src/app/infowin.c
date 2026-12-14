@@ -557,11 +557,12 @@ void info_close(app_state_t *app) {
 
 void info_show(app_state_t *app) {
     if (app->info_open) { info_close(app); return; }   /* I or Ctrl+I again puts it away */
+    app_wait_begin(app, T("Loading..."), current_file_path(app));
     rubraview_window_config_t config = {
-        .title = T("Rubraview - information"), .width = 760, .height = 640, .owner = app->window,
+        .title = T("Rubraview - information"), .width = 760, .height = 640, .owner = app->window, .hidden = true,
     };
     app->info_window = rubraview_pal_window_create(window_block_take(app, &app->info_block), &config);
-    if (!app->info_window) { osd_say(app, TU8("the information window could not be opened")); return; }
+    if (!app->info_window) { app_wait_end(app); osd_say(app, TU8("the information window could not be opened")); return; }
     if (app->info_frame[2] > 0 && app->info_frame[3] > 0) {
         rubraview_pal_window_set_frame(app->info_window, app->info_frame[0], app->info_frame[1],
                                        app->info_frame[2], app->info_frame[3]);
@@ -573,6 +574,7 @@ void info_show(app_state_t *app) {
     if (!app->info_renderer) {
         rubraview_pal_window_destroy(app->info_window); window_block_give(app, &app->info_block);
         app->info_window = NULL;
+        app_wait_end(app);
         osd_say(app, TU8("the information window could not be drawn"));
         return;
     }
@@ -590,6 +592,10 @@ void info_show(app_state_t *app) {
     app->info_foot_h = app->info_cell_h * 1.5;
     app->info_key = info_key_now(app);
     info_gather(app);
+    app->info_dirty = true;
+    draw_info_window(app);
+    rubraview_pal_window_set_visible(app->info_window, true);
+    app_wait_end(app);
 }
 
 #define INFO_BACKGROUND THEMED(SURFACE_SUNKEN, 0xFF16181Cu)
@@ -885,7 +891,7 @@ void help_show(app_state_t *app) {
     if (app->help_open) { help_close(app); return; }   /* ? again puts it away */
 
     rubraview_window_config_t config = {
-        .title = T("Rubraview help - keys"), .width = 860, .height = 720, .owner = app->window,
+        .title = T("Rubraview help - keys"), .width = 860, .height = 720, .owner = app->window, .hidden = true,
     };
     app->help_window = rubraview_pal_window_create(window_block_take(app, &app->help_block), &config);
     if (!app->help_window) {
@@ -913,6 +919,9 @@ void help_show(app_state_t *app) {
     app->help_px = app->help_py = -1.0;
     app->help_foot_h = app->help_cell_h * 1.4;
     help_rebuild(app);
+    app->help_dirty = true;
+    draw_help_window(app);
+    rubraview_pal_window_set_visible(app->help_window, true);
 }
 
 /* How many lines fit, and how far the reader may scroll. */

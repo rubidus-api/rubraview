@@ -38,6 +38,7 @@ void clashui_set_rows(clashui_t *ui, clashui_row_t *rows, size_t n) {
     clashui_rows_free(ui->rows, ui->nrows);
     ui->rows = rows;
     ui->nrows = n;
+    ui->anchor[0] = ui->anchor[1] = SIZE_MAX;
     ui->dirty = true;
 }
 
@@ -129,15 +130,16 @@ void clashui_close(clashui_t *ui) {
 bool clashui_show(clashui_t *ui, proven_arena_t *arena) {
     if (ui->open) return true;
     if (ui->nrows == 0 || !arena) return false;
+    ui->anchor[0] = ui->anchor[1] = SIZE_MAX;
     /* RV-289: no owner — a job's window outlives the viewer that started it */
     rubraview_window_config_t config = { .title = T("Rubraview - names already there"), .width = 980, .height = 620,
                                          /* RV-372 (R408): in front with the keys (was RV-298: the viewer kept them) */
-                                         .stands_alone = true };   /* R401: its end is not the program's: closed in the viewer (an extraction's names
+                                         .stands_alone = true,   /* R401: its end is not the program's: closed in the viewer (an extraction's names
                                                                       answered), it took the viewer with it */
+                                         .hidden = true };
     ui->window = rubraview_pal_window_create(arena, &config);
     if (!ui->window) return false;
     if (ui->frame[2] > 0 && ui->frame[3] > 0) rubraview_pal_window_set_frame(ui->window, ui->frame[0], ui->frame[1], ui->frame[2], ui->frame[3]);
-    rubraview_pal_window_set_visible(ui->window, true);   /* RV-372: in front, with the keys */
     int32_t w = 0, h = 0;
     rubraview_pal_window_get_size(ui->window, &w, &h);
     ui->renderer = rubraview_pal_render_create(arena, rubraview_pal_window_native_handle(ui->window), w, h);
@@ -149,6 +151,8 @@ bool clashui_show(clashui_t *ui, proven_arena_t *arena) {
     ui->scroll = 0;
     ui->thumbs = rubraview_pal_thumbs_start(PROVEN_LIT(IMAGE_FILTER), PROVEN_LIT(VIDEO_FILTER), PROVEN_LIT(ARCHIVE_FILTER), clash_thumbs_wake, NULL);
     if (ui->thumbs) rubraview_pal_thumbs_generation(ui->thumbs, 1);
+    clashui_draw(ui);
+    rubraview_pal_window_set_visible(ui->window, true);   /* RV-372: in front, with the keys */
     return true;
 }
 
@@ -294,19 +298,31 @@ void clashui_draw(clashui_t *ui) {
     if (!rubraview_pal_render_end(r)) ui->dirty = true;
 }
 
-static void press(clashui_t *ui, double x, double y) {
+static void press(clashui_t *ui, double x, double y, uint32_t modifiers) {
     for (int c = 0; c < 2; ++c)
         if (ui->nrows > 0 && pal_rect_has(cw_head[c], x, y)) {   /* RV-313: the whole column ticked, or all unticked */
             bool on = rubraview_fileop_ticks_pressed(ticked_in(ui, c), ui->nrows);
             for (size_t i = 0; i < ui->nrows; ++i) { if (c == 0) ui->rows[i].keep_coming = on; else ui->rows[i].keep_there = on; }
+            ui->anchor[c] = SIZE_MAX;
             ui->dirty = true;
             return;
         }
     for (size_t k = 0; k < cw_nbox; ++k)
         for (int c = 0; c < 2; ++c)
             if (pal_rect_has(cw_box[k][c], x, y) && cw_box_row[k] < ui->nrows) {
-                clashui_row_t *row = &ui->rows[cw_box_row[k]];
-                if (c == 0) row->keep_coming = !row->keep_coming; else row->keep_there = !row->keep_there;
+                size_t r = cw_box_row[k];
+                if ((modifiers & RUBRAVIEW_MOD_SHIFT) != 0 && ui->anchor[c] < ui->nrows && ui->anchor[c] != r) {
+                    bool on = c == 0 ? ui->rows[ui->anchor[c]].keep_coming : ui->rows[ui->anchor[c]].keep_there;
+                    size_t lo = ui->anchor[c] < r ? ui->anchor[c] : r;
+                    size_t hi = ui->anchor[c] > r ? ui->anchor[c] : r;
+                    for (size_t i = lo; i <= hi; ++i) {
+                        if (c == 0) ui->rows[i].keep_coming = on; else ui->rows[i].keep_there = on;
+                    }
+                } else {
+                    clashui_row_t *row = &ui->rows[r];
+                    if (c == 0) row->keep_coming = !row->keep_coming; else row->keep_there = !row->keep_there;
+                    ui->anchor[c] = r;
+                }
                 ui->dirty = true;
                 return;
             }
@@ -369,14 +385,14 @@ size_t clashui_pump(clashui_t *ui) {
                     ui->dirty = true;
                     break;
                 }
-                press(ui, event.mouse.x, event.mouse.y);
+                press(ui, event.mouse.x, event.mouse.y, event.mouse.modifiers);
                 break;
             case RUBRAVIEW_WINDOW_EVENT_MOUSE_UP:
                 if (ui->hold.part != RUBRAVIEW_SCROLLBAR_NONE) { ui->hold.part = RUBRAVIEW_SCROLLBAR_NONE; ui->dirty = true; }
                 break;
             case RUBRAVIEW_WINDOW_EVENT_KEY_DOWN:
                 if (key_is(event.key.combo, "Escape")) { closed(ui); return handled; }
-                if (key_is(event.key.combo, "Enter")) press(ui, cw_btn[CW_BTN_APPLY].x + 1.0, cw_btn[CW_BTN_APPLY].y + 1.0);
+                if (key_is(event.key.combo, "Enter")) press(ui, cw_btn[CW_BTN_APPLY].x + 1.0, cw_btn[CW_BTN_APPLY].y + 1.0, 0);
                 if (key_is(event.key.combo, "PageDown")) { ui->scroll += 5; ui->dirty = true; }
                 if (key_is(event.key.combo, "PageUp")) { ui->scroll -= 5; ui->dirty = true; }
                 break;

@@ -239,6 +239,14 @@ bool rubraview_cursor_hide_notify_motion(rubraview_cursor_hide_t *cursor);
 /** Returns true when this call hid the cursor. */
 bool rubraview_cursor_hide_tick(rubraview_cursor_hide_t *cursor, double delta_seconds);
 
+/* ---- Startup & slow-path wait card (R427) ---- */
+
+/** Centred wait card rectangle within a work area `(work_x, work_y, work_w, work_h)`. */
+rubraview_rect_t rubraview_waitbox_rect(double work_x, double work_y, double work_w, double work_h, double dpi_scale);
+
+/** Format a compact wait label `prefix` (plus middle-ellipsized basename of `path` when non-empty) into `buf`. */
+proven_u8str_view_t rubraview_waitbox_label(proven_mem_mut_t buf, const char *prefix, proven_u8str_view_t path);
+
 #ifdef __cplusplus
 }
 #endif

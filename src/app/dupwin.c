@@ -72,7 +72,8 @@ static struct {
     char    log_path[DW_PATH + 64];
     rubraview_pal_rect_t btn[DW_BTNS];
     rubraview_pal_rect_t box[128];
-    size_t  box_row[128], nbox;
+    size_t  box_row[128], nbox, focus, anchor, span_end;
+    double  list_top, list_bottom, row_h;
 } g;
 
 static bool wide(const char *utf8, WCHAR *out) {
@@ -299,6 +300,7 @@ static void results_drop(void) {
     g.n = g.shown = g.skipped = 0;
     g.groups = 0;
     g.scroll = 0;
+    g.focus = g.anchor = g.span_end = SIZE_MAX;
 }
 
 static void search_start(app_state_t *app) {
@@ -501,7 +503,7 @@ void dupwin_show(app_state_t *app) {
     proven_arena_t *arena = window_block_take(app, &app->dup_block);
     if (!arena) return;
     rubraview_window_config_t config = { .title = T("Rubraview - duplicate files"), .width = 980, .height = 660,
-                                         .owner = app->window };
+                                         .owner = app->window, .hidden = true };
     g.window = rubraview_pal_window_create(arena, &config);
     if (!g.window) { window_block_give(app, &app->dup_block); return; }
     if (g.frame[2] > 0 && g.frame[3] > 0) rubraview_pal_window_set_frame(g.window, g.frame[0], g.frame[1], g.frame[2], g.frame[3]);
@@ -524,6 +526,9 @@ void dupwin_show(app_state_t *app) {
     g.list = true;
     g.hold.part = RUBRAVIEW_SCROLLBAR_NONE;
     search_start(app);
+    g.dirty = true;
+    draw_dupwin(app);
+    rubraview_pal_window_set_visible(g.window, true);
 }
 
 /* ---- drawn ---- */
@@ -611,6 +616,9 @@ void draw_dupwin(app_state_t *app) {
     if (g.scroll > (int32_t)g.shown - rows) g.scroll = (int32_t)g.shown - rows;
     if (g.scroll < 0) g.scroll = 0;
     g.rows_shown = rows;
+    g.list_top = top;
+    g.list_bottom = top + (double)rows * row_h;
+    g.row_h = row_h;
     g.sb = (rubraview_scrollbar_t){ .area = { w - pad * 0.5 - sbw, top, sbw, (double)rows * row_h }, .button = sbw, .total = (double)g.shown,
                                     .shown = (double)rows, .first = (double)g.scroll, .step = 1.0, .min_thumb = 24.0 * dpi };
     bool bar = rubraview_scrollbar_needed(&g.sb);
@@ -623,6 +631,7 @@ void draw_dupwin(app_state_t *app) {
         double y = top + (double)k * row_h;
         bool first = i == 0 || g.files[i - 1].group != f->group;
         if (f->group % 2 == 0) rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ pad * 0.5, y, right - pad * 0.5, row_h }, THEMED(HOVER, 0x10FFFFFFu), 0.0);
+        if (i == g.focus) rubraview_pal_render_stroke_rect(r, (rubraview_pal_rect_t){ pad * 0.5, y, right - pad * 0.5, row_h }, COLOR_TEXT, 1.0, 2.0 * dpi);
         rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ pad * 0.5, y, right - pad * 0.5, first ? 2.0 * dpi : 1.0 }, first ? THEMED(BORDER, 0xFF5A6675u) : DW_LINE, 0.0);
         rubraview_pal_rect_t b = { pad + 4.0 * dpi, y + (row_h - box) * 0.5, box, box };
         if (!f->gone) tick_box(b, f->keep, dpi);
@@ -653,6 +662,10 @@ void draw_dupwin(app_state_t *app) {
             text(line, right - 104.0 * dpi, y + 6.0 * dpi, 96.0 * dpi, 18.0 * dpi, 11.0 * dpi, DW_DIM, RUBRAVIEW_TEXT_RIGHT);
         }
     }
+    if (g.state == ST_READY && g.shown == 0) {
+        rubraview_pal_rect_t empty = { pad, top, fmax(0.0, right - pad), fmax(0.0, note_y - 4.0 * dpi - top) };
+        rubraview_pal_render_draw_text(r, TU8("no files here are the same"), empty, 14.0 * dpi, DW_DIM, RUBRAVIEW_TEXT_CENTER);
+    }
     if (bar) {
         rubraview_rect_t tr = rubraview_scrollbar_track(&g.sb), th = rubraview_scrollbar_thumb(&g.sb);
         rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ tr.x, tr.y, tr.width, tr.height }, THEMED(HOVER, 0x28FFFFFFu), sbw * 0.5);
@@ -680,8 +693,40 @@ static void stop(void) {
     g.dirty = true;
 }
 
-static void press(app_state_t *app, double x, double y) {
+static void dupwin_toggle_row(size_t row) {
+    if (row >= g.shown || g.files[row].gone) return;
+    if (!rubraview_dupes_toggle(g.files, g.shown, row))
+        say(T("one file of every set stays: tick another first"));
+}
+
+static void dupwin_range_select(size_t target, bool additive) {
+    if (g.shown == 0 || target >= g.shown) return;
+    if (g.anchor >= g.shown) {
+        g.anchor = target;
+        g.span_end = target;
+        if (!g.files[target].gone) g.files[target].keep = true;
+        return;
+    }
+    size_t nlo = g.anchor < target ? g.anchor : target;
+    size_t nhi = g.anchor > target ? g.anchor : target;
+    if (!additive && g.span_end < g.shown) {
+        size_t olo = g.anchor < g.span_end ? g.anchor : g.span_end;
+        size_t ohi = g.anchor > g.span_end ? g.anchor : g.span_end;
+        for (size_t r = olo; r <= ohi; ++r) {
+            if ((r < nlo || r > nhi) && !g.files[r].gone && g.files[r].keep)
+                (void)rubraview_dupes_toggle(g.files, g.shown, r);
+        }
+    }
+    for (size_t r = nlo; r <= nhi; ++r) {
+        if (!g.files[r].gone) g.files[r].keep = true;
+    }
+    g.span_end = target;
+}
+
+static void press(app_state_t *app, double x, double y, uint32_t modifiers) {
     g.dirty = true;
+    bool shift = (modifiers & RUBRAVIEW_MOD_SHIFT) != 0;
+    bool ctrl = (modifiers & RUBRAVIEW_MOD_CTRL) != 0;
     int hit = -1;
     for (int i = 0; i < DW_BTNS; ++i) if (pal_rect_has(g.btn[i], x, y)) hit = i;
     if (hit == DW_REMOVE && g.state != ST_READY) { stop(); return; }
@@ -698,7 +743,7 @@ static void press(app_state_t *app, double x, double y) {
         g.confirm_until = 0.0;
         if (hit == DW_SUB) { g.sub = !g.sub; search_start(app); }
         else if (hit == DW_LIST) g.list = !g.list;
-        else rubraview_dupes_keep(g.files, g.shown, hit == DW_NEWEST);
+        else { rubraview_dupes_keep(g.files, g.shown, hit == DW_NEWEST); g.span_end = SIZE_MAX; }
         return;
     }
     for (size_t k = 0; k < g.nbox; ++k) {
@@ -706,9 +751,37 @@ static void press(app_state_t *app, double x, double y) {
         double m = b.width * 0.5;   /* a finger's room round the box */
         if (!pal_rect_has((rubraview_pal_rect_t){ b.x - m, b.y - m, b.width + 2 * m, b.height + 2 * m }, x, y)) continue;
         g.confirm_until = 0.0;
-        if (g.box_row[k] < g.shown && !g.files[g.box_row[k]].gone && !rubraview_dupes_toggle(g.files, g.shown, g.box_row[k]))
-            say(T("one file of every set stays: tick another first"));
+        size_t row = g.box_row[k];
+        if (row < g.shown) {
+            if (shift) {
+                if (g.anchor >= g.shown) g.anchor = g.focus < g.shown ? g.focus : row;
+                dupwin_range_select(row, ctrl);
+                g.focus = row;
+            } else {
+                dupwin_toggle_row(row);
+                g.focus = g.anchor = row;
+                g.span_end = SIZE_MAX;
+            }
+        }
         return;
+    }
+    if (g.row_h > 0.0 && y >= g.list_top && y < g.list_bottom && g.shown > 0) {
+        size_t row = (size_t)(g.scroll + (int32_t)((y - g.list_top) / g.row_h));
+        if (row < g.shown) {
+            g.confirm_until = 0.0;
+            if (shift) {
+                if (g.anchor >= g.shown) g.anchor = g.focus < g.shown ? g.focus : row;
+                dupwin_range_select(row, ctrl);
+                g.focus = row;
+            } else if (ctrl) {
+                dupwin_toggle_row(row);
+                g.focus = g.anchor = row;
+                g.span_end = SIZE_MAX;
+            } else {
+                g.focus = g.anchor = row;
+                g.span_end = SIZE_MAX;
+            }
+        }
     }
 }
 
@@ -763,16 +836,45 @@ size_t dupwin_pump(app_state_t *app) {
                 if (rubraview_scrollbar_needed(&g.sb) && rubraview_scrollbar_hit(&g.sb, g.px, g.py) != RUBRAVIEW_SCROLLBAR_NONE) {
                     g.scroll = (int32_t)lround(rubraview_scrollbar_press(&g.sb, &g.hold, g.px, g.py, rubraview_pal_time_now_seconds()));
                     g.dirty = true;
-                } else press(app, g.px, g.py);
+                } else press(app, g.px, g.py, e.mouse.modifiers);
                 break;
-            case RUBRAVIEW_WINDOW_EVENT_KEY_DOWN:
-                if (key_is(e.key.combo, "Escape")) { if (g.state != ST_READY) stop(); else dup_window_close(app); }
-                else if (key_is(e.key.combo, "PageDown")) g.scroll += g.rows_shown;
-                else if (key_is(e.key.combo, "PageUp")) g.scroll -= g.rows_shown;
-                else if (key_is(e.key.combo, "Home")) g.scroll = 0;
-                else if (key_is(e.key.combo, "End")) g.scroll = (int32_t)g.shown;
+            case RUBRAVIEW_WINDOW_EVENT_KEY_DOWN: {
+                rubraview_key_combo_t combo = e.key.combo;
+                if (key_is(combo, "Escape")) { if (g.state != ST_READY) stop(); else dup_window_close(app); }
+                else if (!(combo.modifiers & (RUBRAVIEW_MOD_CTRL | RUBRAVIEW_MOD_ALT | RUBRAVIEW_MOD_SHIFT)) &&
+                         key_is(combo, "Space") && g.state == ST_READY && g.shown > 0) {
+                    size_t row = g.focus < g.shown ? g.focus : (g.anchor < g.shown ? g.anchor : 0);
+                    g.confirm_until = 0.0;
+                    dupwin_toggle_row(row);
+                    g.focus = g.anchor = row;
+                    g.span_end = SIZE_MAX;
+                } else if (!(combo.modifiers & (RUBRAVIEW_MOD_CTRL | RUBRAVIEW_MOD_ALT)) && g.shown > 0) {
+                    long page = g.rows_shown > 1 ? (long)g.rows_shown - 1 : 1, step = 0;
+                    if (key_is(combo, "Up")) step = -1;
+                    else if (key_is(combo, "Down")) step = +1;
+                    else if (key_is(combo, "PageUp")) step = -page;
+                    else if (key_is(combo, "PageDown")) step = +page;
+                    else if (key_is(combo, "Home")) step = -(long)g.shown;
+                    else if (key_is(combo, "End")) step = (long)g.shown;
+                    if (step != 0) {
+                        bool shift = (combo.modifiers & RUBRAVIEW_MOD_SHIFT) != 0;
+                        if (shift && g.anchor >= g.shown) g.anchor = g.focus < g.shown ? g.focus : 0;
+                        size_t next = rubraview_filewin_step(g.focus, g.focus, step, g.shown);
+                        g.focus = next;
+                        if ((int32_t)next < g.scroll) g.scroll = (int32_t)next;
+                        else if (g.rows_shown > 0 && (int32_t)next >= g.scroll + g.rows_shown) g.scroll = (int32_t)next - g.rows_shown + 1;
+                        if (shift && g.state == ST_READY) {
+                            g.confirm_until = 0.0;
+                            dupwin_range_select(next, false);
+                        } else {
+                            g.anchor = next;
+                            g.span_end = SIZE_MAX;
+                        }
+                    }
+                }
                 g.dirty = true;
                 break;
+            }
             default: break;
         }
     }
