@@ -43,24 +43,24 @@ void load_keymap(app_state_t *app) {
        built-in bindings wholesale. Before the settings window could write
        one it was read only from the working folder, so a file left there
        still counts when AppData has none. */
-    /* Settings › Keys › Use keymap.ini: off, the built-in keys, whatever the file says. */
-    bool use_file = rubraview_settings_get(&app->settings, PROVEN_LIT("keys"), PROVEN_LIT("use_keymap_file")) > 0.5;
-    proven_u8str_view_t text = use_file ? rubraview_pal_fs_read_file(app->arena, app->keymap_path, KEYMAP_MAX_BYTES) : PROVEN_LIT("");
-    if (use_file && text.size == 0 && app->config_mode != RUBRAVIEW_CONFIG_PORTABLE) {
+    /* R433.3: keymap.ini's [keymap] use = false: the built-in keys in force, the file's kept as they are. */
+    proven_u8str_view_t text = rubraview_pal_fs_read_file(app->arena, app->keymap_path, KEYMAP_MAX_BYTES);
+    if (text.size == 0 && app->config_mode != RUBRAVIEW_CONFIG_PORTABLE) {
         text = rubraview_pal_fs_read_file(app->arena, PROVEN_LIT("keymap.ini"), KEYMAP_MAX_BYTES);
     }
     bool own = text.size > 0;
     if (text.size == 0) text = cstr(rubraview_default_keymap());
-    app->keymap = rubraview_keymap_parse(app->arena, text);
+    rubraview_keymap_t file = rubraview_keymap_parse(app->arena, text);
     /* RV-184 (D-219): a file saved before the contexts were split puts each action where it is now */
     if (own) {
         rubraview_keymap_t defaults = rubraview_keymap_parse(app->arena, cstr(rubraview_default_keymap()));
-        rubraview_keymap_place_by_action(&app->keymap, &defaults);
+        rubraview_keymap_place_by_action(&file, &defaults);
         /* RV-211: the function keys given up, where the file still has them as they came */
         rubraview_keymap_t retired = rubraview_keymap_parse(app->arena, cstr(rubraview_default_keymap_retired()));
-        rubraview_keymap_retire(&app->keymap, &retired, &defaults);
-        rubraview_keymap_add_missing(app->arena, &app->keymap, &defaults);   /* RV-196: actions made after the file was saved */
+        rubraview_keymap_retire(&file, &retired, &defaults);
+        rubraview_keymap_add_missing(app->arena, &file, &defaults);   /* RV-196: actions made after the file was saved */
     }
+    keys_take_file(app, &file);
 }
 
 void build_slides(app_state_t *app) {

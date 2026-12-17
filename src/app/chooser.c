@@ -12,7 +12,7 @@
    a list of text. The keys that step through a choice (B, Shift+A ...) still step. ---- */
 
 static rubraview_window_t *chooser_window(const app_state_t *app, int where) {
-    return where == CHOOSE_IN_SETTINGS ? app->settings_window : where == CHOOSE_IN_EDIT ? app->edit_window
+    return where == CHOOSE_IN_SETTINGS ? app->settings_win.window : where == CHOOSE_IN_KEYS ? app->keys_win.window : where == CHOOSE_IN_EDIT ? app->edit_window
          : where == CHOOSE_IN_FILES ? app->files_window : where == CHOOSE_IN_BATCH ? app->batch_window
          : where == CHOOSE_IN_NAMES ? app->names_window : app->window;
 }
@@ -25,7 +25,8 @@ static void chooser_word_args(chooser_t *c, double value, const char *fmt, const
 #define chooser_word(c, value, fmt, ...) chooser_word_args(c, value, fmt, RUBRAVIEW_FMT_ARGS(__VA_ARGS__))
 
 static void chooser_dirty(app_state_t *app) {
-    if (app->chooser.where == CHOOSE_IN_SETTINGS) app->settings_dirty = true;
+    if (app->chooser.where == CHOOSE_IN_SETTINGS) app->settings_win.dirty = true;
+    else if (app->chooser.where == CHOOSE_IN_KEYS) app->keys_win.dirty = true;   /* R433 */
     else if (app->chooser.where == CHOOSE_IN_EDIT) app->edit_dirty = true;
     else if (app->chooser.where == CHOOSE_IN_FILES) app->files_dirty = true;
     else if (app->chooser.where == CHOOSE_IN_BATCH) app->batch_dirty = true;   /* RV-194 */
@@ -48,11 +49,11 @@ static void chooser_show(app_state_t *app, int where, double at_x, double at_y, 
     int32_t w = 0, h = 0;
     rubraview_pal_window_get_size(win, &w, &h);
     double row_h, width;
-    if (where == CHOOSE_IN_SETTINGS) {   /* a list of text, a line a choice */
+    if (where == CHOOSE_IN_SETTINGS || where == CHOOSE_IN_KEYS) {   /* a list of text, a line a choice */
         size_t longest = proven_cstr_len(c->title);
         for (size_t i = 0; i < c->count; ++i) { size_t n = proven_cstr_len(c->words[i]); if (n > longest) longest = n; }
-        row_h = app->settings_cell_h;
-        width = app->settings_cell_w * (double)(longest + 6);
+        row_h = app->sw->cell_h;
+        width = app->sw->cell_w * (double)(longest + 6);
     } else {                             /* for a finger */
         double dpi = rubraview_pal_window_dpi_scale(win);
         row_h = 44.0 * dpi;
@@ -310,7 +311,7 @@ void chooser_open_panel(app_state_t *app, int32_t which, int32_t row, double x, 
 
 /* A setting's choice: its words, a line each, under its row. */
 void chooser_open_setting(app_state_t *app) {
-    const rubraview_settings_view_t *v = &app->settings_view;
+    const rubraview_settings_view_t *v = &app->sw->view;
     const rubraview_setting_def_t *def = rubraview_settings_view_focused_def(v);
     if (!def || def->type != RUBRAVIEW_SETTING_CHOICE) return;
     chooser_t *c = &app->chooser;
@@ -323,9 +324,9 @@ void chooser_open_setting(app_state_t *app) {
         chooser_word(c, (double)i, "{}", PROVEN_ARG(rubraview_bytes_view(w.ptr, (int)w.size)));
     }
     int32_t row = rubraview_settings_view_screen_row(v, (size_t)v->focus_line);
-    double x = app->settings_cell_w * (double)(v->content_col + v->label_cols);
+    double x = app->sw->cell_w * (double)(v->content_col + v->label_cols);
     double ry = settings_row_y(app, row);
-    chooser_show(app, CHOOSE_IN_SETTINGS, x, ry + app->settings_cell_h, ry);
+    chooser_show(app, SW_CHOOSE(app), x, ry + app->sw->cell_h, ry);
 }
 
 /* The open-file screen's sorting: sort column chooser (direction has its own Row 2 arrow button). */
@@ -431,16 +432,16 @@ void chooser_open_lyrics(app_state_t *app, const char *const *rows, size_t count
 
 /* RV-342 (R385.3): the FFmpeg builds a release holds, in the settings window under its focused row (Find builds). */
 void chooser_open_ffbuilds(app_state_t *app, const char *title, const char *const *rows, size_t count) {
-    if (!app->settings_window || count == 0) return;
+    if (!app->sw->window || count == 0) return;
     chooser_t *c = &app->chooser;
     *c = (chooser_t){ .kind = CHOOSE_FFBUILD, .current = -1 };
     rubraview_fmt(c->title, sizeof(c->title), "{}", PROVEN_ARG(title));
     for (size_t i = 0; i < count && i < CHOOSE_MAX; ++i) chooser_word(c, (double)i, "{}", PROVEN_ARG(rows[i]));
-    const rubraview_settings_view_t *v = &app->settings_view;
+    const rubraview_settings_view_t *v = &app->sw->view;
     int32_t row = rubraview_settings_view_screen_row(v, (size_t)(v->focus_line > 0 ? v->focus_line : 0));
-    double x = app->settings_cell_w * (double)v->content_col;
+    double x = app->sw->cell_w * (double)v->content_col;
     double ry = settings_row_y(app, row);
-    chooser_show(app, CHOOSE_IN_SETTINGS, x, ry + app->settings_cell_h, ry);
+    chooser_show(app, SW_CHOOSE(app), x, ry + app->sw->cell_h, ry);
 }
 
 /* RV-332 (RFC-0011 A4): how the picture is made the wallpaper: on every monitor, filled to spanned; or filled on the
@@ -547,8 +548,8 @@ void chooser_open_editmenu_in(app_state_t *app, int where, double x, double y) {
     chooser_t *c = &app->chooser;
     *c = (chooser_t){ .kind = CHOOSE_EDITMENU, .current = -1 };
     rubraview_fmt(c->title, sizeof(c->title), "{}", PROVEN_ARG(T("Edit")));
-    bool in_settings = (where == CHOOSE_IN_SETTINGS);
-    const rubraview_editctl_t *ec = in_settings ? &app->spath_ec : &app->rename_ec;
+    bool in_settings = (where == CHOOSE_IN_SETTINGS || where == CHOOSE_IN_KEYS);
+    const rubraview_editctl_t *ec = in_settings ? &app->sw->spath_ec : &app->rename_ec;
     bool secret = !in_settings && app->rename_is_password;
     if (rubraview_editctl_can_undo(ec)) chooser_word(c, (double)EDITBOX_UNDO, "{}", PROVEN_ARG(T("Undo")));
     bool sel = rubraview_textedit_has_selection(&ec->te);
@@ -760,7 +761,7 @@ static void chooser_pick(app_state_t *app, int32_t index) {
             if (!c->def) break;
             rubraview_settings_set(&app->settings, c->def->section, c->def->key, c->values[index]);
             settings_event(app, RUBRAVIEW_SEVENT_CHANGED);
-            app->settings_dirty = true;
+            app->sw->dirty = true;
             break;
         case CHOOSE_SORT: {
             int val = (int)lround(c->values[index]);
@@ -856,12 +857,12 @@ static void chooser_pick(app_state_t *app, int32_t index) {
             break;
         }
         case CHOOSE_EDITMENU:   /* RV-293 */
-            if (c->where == CHOOSE_IN_SETTINGS && app->spath_active) {
-                editbox_menu_do(app->settings_window, &app->spath_ec, (int)lround(c->values[index]), false);
-                if (!app->spath_number && app->spath_kind == RUBRAVIEW_TEXT_SEARCH)
-                    rubraview_settings_set_text(&app->settings, app->spath_section, app->spath_key,
-                                                app_keep(app, rubraview_textedit_text(&app->spath_ec.te)));
-                app->settings_dirty = true;
+            if ((c->where == CHOOSE_IN_SETTINGS || c->where == CHOOSE_IN_KEYS) && app->sw->spath_active) {
+                editbox_menu_do(app->sw->window, &app->sw->spath_ec, (int)lround(c->values[index]), false);
+                if (!app->sw->spath_number && app->sw->spath_kind == RUBRAVIEW_TEXT_SEARCH)
+                    rubraview_settings_set_text(&app->settings, app->sw->spath_section, app->sw->spath_key,
+                                                app_keep(app, rubraview_textedit_text(&app->sw->spath_ec.te)));
+                app->sw->dirty = true;
             } else if (app->rename_active) {
                 editbox_menu_do(app->window, &app->rename_ec, (int)lround(c->values[index]), app->rename_is_password);
             }
@@ -967,8 +968,8 @@ void draw_chooser(app_state_t *app, rubraview_renderer_t *r, int where, double p
     rubraview_pal_rect_t f = { l->frame.x, l->frame.y, l->frame.width, l->frame.height };
     int32_t hover = rubraview_chooser_row_at(l, px, py);
     if (hover < 0) hover = c->focus;
-    if (where == CHOOSE_IN_SETTINGS) {   /* text, as the settings window writes it */
-        double fs = app->settings_font, ch = app->settings_cell_h, cw = app->settings_cell_w;
+    if (where == CHOOSE_IN_SETTINGS || where == CHOOSE_IN_KEYS) {   /* text, as the settings window writes it */
+        double fs = app->sw->font, ch = app->sw->cell_h, cw = app->sw->cell_w;
         rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ f.x - 2.0, f.y - 2.0, f.width + 4.0, f.height + 4.0 }, SETTINGS_ACCENT, 0.0);
         rubraview_pal_render_fill_rect(r, f, SETTINGS_PANE, 0.0);
         rubraview_pal_render_draw_text_mono(r, cstr(c->title), f.x + cw, f.y, fs, SETTINGS_ACCENT);

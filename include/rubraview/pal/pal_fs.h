@@ -273,6 +273,11 @@ bool rubraview_pal_fs_recycled_where(char *bin, size_t cap);
     for good: those are left (`done` false). */
 size_t rubraview_pal_fs_recycle_many(const char *const *paths, size_t n, bool *done);
 
+/** Several files where there is no Recycle Bin (a share, owner 2026-12-17: Windows asked of each one): one shell call,
+    so Windows asks once ("permanently delete these N items?") and deletes them for good on a yes. Plain paths only;
+    one too long or odd goes alone, asked of by itself. `done[i]` says which are gone; returns how many. */
+size_t rubraview_pal_fs_purge_many_asking(const proven_u8str_view_t *paths, size_t n, bool *done);
+
 /** RV-380: whether `path`'s drive has a Recycle Bin (a fixed drive; not a share or a removable one). */
 bool rubraview_pal_fs_has_bin(proven_u8str_view_t path);
 bool rubraview_pal_fs_bin_find(proven_u8str_view_t original, uint64_t since, char *bin, size_t cap);

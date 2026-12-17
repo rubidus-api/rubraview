@@ -132,6 +132,7 @@ enum { CARD_HOST_NONE = 0, CARD_HOST_MAIN, CARD_HOST_EDIT, CARD_HOST_BATCH, CARD
 #include "rubraview/lyricbox.h"
 #include "rubraview/noticelist.h"
 #include "rubraview/theme.h"
+#include "rvfb/rvfb.h"
 #include "rubraview/filmstrip.h"
 #include "rubraview/picker.h"
 #include "rubraview/choose.h"
@@ -461,7 +462,7 @@ enum { SHAPE_FOR_PICKER = 1, SHAPE_FOR_LIST };   /* RV-192 */
    screen sorted by length or by resolution */
 enum { FACTS_THEN_SHAPE = 0, FACTS_THEN_LIST_SORT, FACTS_THEN_PICKER_SORT,
        FACTS_THEN_AHEAD /* RV-210: read ahead, for nothing asked yet: every picture, film and song */ };
-enum { CHOOSE_IN_MAIN = 0, CHOOSE_IN_SETTINGS, CHOOSE_IN_EDIT, CHOOSE_IN_FILES, CHOOSE_IN_BATCH, CHOOSE_IN_NAMES };   /* RV-194: the last two */
+enum { CHOOSE_IN_MAIN = 0, CHOOSE_IN_SETTINGS, CHOOSE_IN_EDIT, CHOOSE_IN_FILES, CHOOSE_IN_BATCH, CHOOSE_IN_NAMES, CHOOSE_IN_KEYS };   /* RV-194: the last two */
 #define CHOOSE_MAX 48
 typedef struct chooser {
     bool    open;
@@ -480,9 +481,57 @@ typedef struct chooser {
 /* RV-170 (owner, 2026-10-25): the lists whose scroll bar moves them, each in its own window. RV-172 (owner,
    2026-10-26): the panels too — Edit's (a bar to each of its columns), its selection box and its list of edits,
    Export, Print, Batch, the steps, Classify — and the text page. */
-enum { RVSB_NONE = 0, RVSB_LIST, RVSB_RECENT, RVSB_FAVS, RVSB_FAVPOP_LEFT, RVSB_FAVPOP_RIGHT, RVSB_PICKER, RVSB_PICKER_H, RVSB_CHOOSER, RVSB_FILES, RVSB_SUBS, RVSB_SETTINGS, RVSB_FONTPICK, RVSB_INFO, RVSB_HELP,
+enum { RVSB_NONE = 0, RVSB_LIST, RVSB_RECENT, RVSB_FAVS, RVSB_FAVPOP_LEFT, RVSB_FAVPOP_RIGHT, RVSB_PICKER, RVSB_PICKER_H, RVSB_CHOOSER, RVSB_FILES, RVSB_SUBS, RVSB_SETTINGS, RVSB_KEYS, RVSB_FONTPICK, RVSB_INFO, RVSB_HELP,
        RVSB_TEXT, RVSB_CHANGES, RVSB_SEL, RVSB_STEPS, RVSB_CLASSIFY, RVSB_LOG,
        RVSB_PANEL, RVSB_PANEL_END = RVSB_PANEL + RUBRAVIEW_PANEL_MAX_COLUMNS, RVSB_COUNT = RVSB_PANEL_END };
+
+/* RV-391 3a (R433, D-441): a window laid out by the settings view — Settings, and the keys window — with its own
+   picture, layout, tips, typing box and copyable text; `app->sw` is the one being worked on (its pump, its drawing,
+   what it opened). */
+typedef struct settings_win {
+    bool                   keys;              /* R433: the keys window (the Keys page alone), not Settings */
+    bool                   spath_active;
+    bool                   spath_number;      /* 1.24.0: the box takes a number for a slider's setting */
+    double                 px, py;   /* 1.25.0: the pointer over the settings window */
+    rubraview_pal_rect_t   spath_btn[3];      /* inline right-side buttons (Browse, ✓, ✕) as last drawn */
+    int32_t                spath_btn_kind[3];
+    int32_t                spath_btn_n;
+    rubraview_card_t       spath_card;        /* movable & resizable inline container inside window */
+    editbox_view_t         spath_view;
+    bool                   spath_blink_on;
+    rubraview_editctl_t    spath_ec;      /* RV-293: the settings window's typing box, its undo */
+    char                   spath_buffer[1024];
+    char                   spath_composing[64];
+    size_t                 spath_composing_length;
+    proven_u8str_view_t                spath_section, spath_key;
+    uint8_t                            spath_kind;   /* RV-311: rubraview_text_kind_t of what is typed */
+    proven_u8str_view_t                spath_before; /* RV-311: a search's value when the box opened, for Esc */
+    int32_t                spath_list_index;   /* a folder of a list (`recent.skip_dirs`) being typed, or -1 */
+    int32_t                spath_list;         /* which of FOLDER_LISTS that list is */
+    bool                     open;
+    int32_t                  last_setting;   /* the def the settings' focus was last on, -1 none */
+    rubraview_window_t        *window;
+    rubraview_renderer_t      *renderer;
+    rubraview_settings_view_t  view;
+    double                     font, cell_w, cell_h;
+    double                     content_top;
+    int32_t                    page_scroll;
+    rubraview_pal_rect_t       btn[RUBRAVIEW_BUTTON_COUNT];
+    int32_t                    tip_row;   /* the keys table's row the pointer rests on; -1 (owner, 2026-10-14) */
+    int32_t                    tip_key;   /* RV-383: on the keyboard, the key (x8+7) or circle (x8+kind) the pointer rests on; -1 */
+    double                     tip_since, tip_x, tip_y;
+    bool                       tip_shown;
+    int32_t                    tip_help;  /* the def whose name the pointer rests on, for its help; -1 */
+    bool                       dirty;       /* its picture is out of date */
+    double                     info_seconds; /* when `info` lines were last redrawn */
+    int32_t                    frame[4];     /* x, y, width, height in screen pixels */
+    bool                       mouse_down;
+    char                       grid_text[96][400];
+    uint16_t                   grid_len[96];
+    rubraview_grid_selection_t sel;
+    bool                       selecting;
+    char                       message[512]; /* the last action's result, under the page (RV-341: a path and a question in Korean) */
+} settings_win_t;
 
 typedef struct app_state {
     proven_arena_t *arena;    /* RFC-0006: &mem->persist.arena, the region of what lasts */
@@ -497,6 +546,10 @@ typedef struct app_state {
     /* §3.22.2 / D-14: keymap.ini sits with settings.ini; what it held when
        the settings window opened is what Revert goes back to. */
     rubraview_keymap_t keymap_saved;
+    /* R433.3: keymap.ini says `use = false`: the built-in keys are in force (`keymap`), the file's are kept here, and
+       that is what is written; no key is changed until it is used again. */
+    bool               keymap_off;
+    rubraview_keymap_t keymap_file;
     proven_u8str_view_t            keymap_path;
     int32_t            key_capture;       /* a Keys row waiting for its new key (1..), or 0 */
 
@@ -1465,24 +1518,6 @@ typedef struct app_state {
     char                   rename_buffer[1024];
     /* A folder typed in the settings window (owner, 2026-09-30): the box
        over the focused path row, its setting, and an unfinished IME syllable. */
-    bool                   spath_active;
-    bool                   spath_number;      /* 1.24.0: the box takes a number for a slider's setting */
-    double                 settings_px, settings_py;   /* 1.25.0: the pointer over the settings window */
-    rubraview_pal_rect_t   spath_btn[3];      /* inline right-side buttons (Browse, ✓, ✕) as last drawn */
-    int32_t                spath_btn_kind[3];
-    int32_t                spath_btn_n;
-    rubraview_card_t       spath_card;        /* movable & resizable inline container inside settings_window */
-    editbox_view_t         spath_view;
-    bool                   spath_blink_on;
-    rubraview_editctl_t    spath_ec;      /* RV-293: the settings window's typing box, its undo */
-    char                   spath_buffer[1024];
-    char                   spath_composing[64];
-    size_t                 spath_composing_length;
-    proven_u8str_view_t                spath_section, spath_key;
-    uint8_t                            spath_kind;   /* RV-311: rubraview_text_kind_t of what is typed */
-    proven_u8str_view_t                spath_before; /* RV-311: a search's value when the box opened, for Esc */
-    int32_t                spath_list_index;   /* a folder of a list (`recent.skip_dirs`) being typed, or -1 */
-    int32_t                spath_list;         /* which of FOLDER_LISTS that list is */
     rubraview_editctl_t    rename_ec;     /* RV-293: the text in rename_buffer, its caret and selection, its undo */
     rubraview_pal_rect_t   rename_field;  /* where its text is drawn, and from where (for the pointer) */
     double                 rename_field_x0, rename_field_size, rename_scroll;
@@ -1522,7 +1557,6 @@ typedef struct app_state {
 
     /* §3.22: the settings window. It is the same panel model again,
        with a tab strip above it — one tab's settings at a time. */
-    bool                     settings_open;
     rubraview_settings_t     settings;
     rubraview_settings_t     settings_saved;   /* what settings.ini held when it was last read or written by this viewer */
     rubraview_settings_t     settings_opened;  /* D-105: as they were when the settings window opened — Revert goes back to it */
@@ -1534,7 +1568,6 @@ typedef struct app_state {
     bool                     packaged;        /* RV-113 (2): run from the Store's MSIX */
     rubraview_other_copies_t other_copies;    /* D-154: the MSI's or the Store's copy beside this one */
     bool                     copies_told;
-    int32_t                  settings_last_setting;   /* the def the settings' focus was last on, -1 none */
     char                     package_family[160];
     proven_u8str_view_t                  layout_path;      /* §3.6: where the floating boxes were left */
     /* §3.22.1 / D-13: a window of its own, laid out by the interpreter
@@ -1589,31 +1622,14 @@ typedef struct app_state {
     char                       help_message[48];
     int32_t                    help_frame[4];    /* where it was last put */
 
-    rubraview_window_t        *settings_window;
-    rubraview_renderer_t      *settings_renderer;
-    rubraview_settings_view_t  settings_view;
-    double                     settings_font, settings_cell_w, settings_cell_h;
-    double                     settings_content_top;
-    int32_t                    settings_page_scroll;
-    rubraview_pal_rect_t       settings_btn[RUBRAVIEW_BUTTON_COUNT];
-    int32_t                    settings_tip_row;   /* the keys table's row the pointer rests on; -1 (owner, 2026-10-14) */
-    int32_t                    settings_tip_key;   /* RV-383: on the keyboard, the key (x8+7) or circle (x8+kind) the pointer rests on; -1 */
-    double                     settings_tip_since, settings_tip_x, settings_tip_y;
-    bool                       settings_tip_shown;
-    int32_t                    settings_tip_help;  /* the def whose name the pointer rests on, for its help; -1 */
-    bool                       settings_dirty;       /* its picture is out of date */
-    double                     settings_info_seconds; /* when `info` lines were last redrawn */
+    settings_win_t             settings_win;   /* the Settings window (R433: the keys window is another) */
+    settings_win_t             keys_win;       /* R433: the keys window, the same machinery on the Keys page */
+    settings_win_t            *sw;             /* the one being worked on: its pump, its drawing, its actions */
+
     /* Where the window was left (layout.ini); width 0 until known. Closing
        hides the window rather than destroying it, so it is made once. */
-    int32_t                    settings_frame[4];     /* x, y, width, height in screen pixels */
-    bool                       settings_mouse_down;
     /* The window's text as last drawn, row by row from the page's first
        column, and the block marked on it (owner, 2026-09-28: copyable). */
-    char                       settings_grid_text[96][400];
-    uint16_t                   settings_grid_len[96];
-    rubraview_grid_selection_t settings_sel;
-    bool                       settings_selecting;
-    char                       settings_message[512]; /* the last action's result, under the page (RV-341: a path and a question in Korean) */
 
     /* In-app Metro file picker (§3.15.2), RV-043 */
     bool                   picker_open;
@@ -2042,6 +2058,7 @@ typedef struct text_page {
     double press_x, press_y;   /* where the last press on the text was: a click in the middle is auto-scroll */
     double autoscroll_last;
     double autoscroll_carry;
+    double autoscroll_frame;   /* the frame begun last that it moved for (smooth kind) */
     /* the selection, in the view's text: from `sel_a` to `sel_b` */
     bool selecting;
     size_t sel_a, sel_b;
@@ -2113,6 +2130,7 @@ rubraview_action_facts_t action_facts(const app_state_t *app);
 void address_begin(app_state_t *app);
 void address_typed(app_state_t *app);
 bool net_place_reach(app_state_t *app, proven_u8str_view_t path);   /* RV-326 */
+rvfb_fs_vtable_t rubraview_fb_fs(app_state_t *app);                 /* RV-390 */
 void picker_new_folder_typed(app_state_t *app);   /* RV-327 */
 proven_u8str_view_t adjust_row_text(const app_state_t *app, const rubraview_panel_row_t *row, proven_mem_mut_t buffer_view);
 int anim_end_mode(const app_state_t *app);
@@ -2540,12 +2558,21 @@ void picker_leave_archive(app_state_t *app);
 bool picker_archive_rel(const app_state_t *app, proven_u8str_view_t path, char *out, size_t cap);
 void archwork_compress_quick(app_state_t *app);
 void archwork_compress_ask(app_state_t *app);
+/* RV-391 (R432): keys of several strokes and their guide card (keycard.c) */
+bool keycard_pending(const app_state_t *app);
+void keycard_cancel(app_state_t *app);
+bool keycard_feed(app_state_t *app, rubraview_key_combo_t combo, bool picker);
+bool keycard_key(app_state_t *app, rubraview_key_combo_t combo);
+bool keycard_press(app_state_t *app, double x, double y, bool left);
+uint64_t keycard_signature(const app_state_t *app);
+void draw_keycard(app_state_t *app, double win_w, double win_h, double dpi);
 /* RV-296: the folders card (foldercard.c) */
 bool foldercard_open(const app_state_t *app);
 uint64_t foldercard_signature(const app_state_t *app);
 void foldercard_show(app_state_t *app);
 void foldercard_close(app_state_t *app);
 void foldercard_put_default(app_state_t *app, bool moving);   /* RV-299 */
+void foldercard_put_to(app_state_t *app, int row, bool moving);   /* R432 */
 proven_u8str_view_t foldercard_default_dir(const app_state_t *app);
 bool foldercard_key(app_state_t *app, rubraview_key_combo_t combo);
 bool foldercard_text(app_state_t *app, const rubraview_window_event_t *event);
@@ -3070,6 +3097,13 @@ void sel_drag_to(app_state_t *app, int32_t ix, int32_t iy);
 int32_t sel_hit(app_state_t *app, double px, double py);
 void sel_mode_set(app_state_t *app, bool on);
 void settings_close(app_state_t *app);
+/* R433: the keys window (open_keys, W K): opened, or brought forward when it is; closed (its keys written) */
+void keys_window_open(app_state_t *app);
+void keys_window_close(app_state_t *app);
+bool settings_any_open(const app_state_t *app);   /* Settings or the keys window */
+void keys_take_file(app_state_t *app, const rubraview_keymap_t *file);   /* R433.3: a keymap.ini's keys in force */
+#define SW_CHOOSE(app) ((app)->sw->keys ? CHOOSE_IN_KEYS : CHOOSE_IN_SETTINGS)
+#define SW_BAR(app)    ((app)->sw->keys ? RVSB_KEYS : RVSB_SETTINGS)
 bool settings_copy_key(app_state_t *app, rubraview_key_combo_t combo);
 void settings_follow(app_state_t *app, int what);
 void settings_number_begin(app_state_t *app);

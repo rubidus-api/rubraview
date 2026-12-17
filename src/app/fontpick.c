@@ -153,7 +153,7 @@ void fontpick_close(app_state_t *app) {
     app->fontpick_list = NULL;
     app->fontpick_drawn = NULL;
     app->fontpick_open = false;
-    app->settings_dirty = true;
+    app->sw->dirty = true;
 }
 
 static void fontpick_open_with(app_state_t *app, proven_u8str_view_t now_text, rubraview_window_t *owner);
@@ -163,7 +163,7 @@ void fontpick_show(app_state_t *app, proven_u8str_view_t section, proven_u8str_v
     app->fontpick_for_words = false;
     app->fontpick_section = section;
     app->fontpick_key = key;
-    fontpick_open_with(app, rubraview_settings_get_text(&app->settings, section, key), app->settings_window);
+    fontpick_open_with(app, rubraview_settings_get_text(&app->settings, section, key), app->sw->window);
 }
 
 /* RV-330 (R378, owner 2026-11-28: "글꼴은 사용자가 글꼴 선택기로 선택할 수 있게 해 주세요. 이탤릭, 굵기 등도"): the

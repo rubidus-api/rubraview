@@ -144,6 +144,7 @@ rubraview_settings_t rubraview_settings_load(proven_arena_t *arena, proven_u8str
 
     for (size_t i = 0; i < SCHEMA_COUNT; ++i) {
         const rubraview_setting_def_t *def = &SCHEMA[i];
+        if (def->elsewhere) continue;   /* R433.3: another file's */
         proven_u8str_view_t section = def->section;
         const proven_u8str_view_t *raw = rubraview_ini_get(&doc, section, def->key);
         /* D-13 moved the General tab's keys under [general]; a file from
@@ -223,6 +224,7 @@ proven_u8str_view_t rubraview_settings_save(proven_arena_t *arena, const rubravi
 
     for (size_t i = 0; i < SCHEMA_COUNT; ++i) {
         const rubraview_setting_def_t *def = &SCHEMA[i];
+        if (def->elsewhere) continue;   /* R433.3: left as the file has it (taken out by the carry-over alone) */
         /* D-13: each value is written with its own type, so the file is
            in the INI and TOML subset — a folder is a string even when its
            name is a number, a choice is its quoted name. */
@@ -314,6 +316,7 @@ rubraview_settings_t rubraview_settings_merge_changed(proven_arena_t *arena, con
     if (!arena || !baseline || existing_ini_text.size == 0) return *mine;
     rubraview_settings_t merged = rubraview_settings_load(arena, existing_ini_text);
     for (size_t i = 0; i < SCHEMA_COUNT; ++i) {
+        if (SCHEMA[i].elsewhere) { merged.values[i] = mine->values[i]; merged.texts[i] = mine->texts[i]; continue; }   /* R433.3: not the file's */
         if (mine->values[i] != baseline->values[i]) merged.values[i] = mine->values[i];
         if (!same(mine->texts[i], baseline->texts[i])) merged.texts[i] = mine->texts[i];
     }
@@ -323,6 +326,7 @@ rubraview_settings_t rubraview_settings_merge_changed(proven_arena_t *arena, con
 bool rubraview_settings_differs(const rubraview_settings_t *a, const rubraview_settings_t *b) {
     if (!a || !b) return false;
     for (size_t i = 0; i < SCHEMA_COUNT; ++i) {
+        if (SCHEMA[i].elsewhere) continue;   /* R433.3: nothing of settings.ini's to write */
         if (a->values[i] != b->values[i]) return true;
         if (!same(a->texts[i], b->texts[i])) return true;
     }
@@ -330,10 +334,6 @@ bool rubraview_settings_differs(const rubraview_settings_t *a, const rubraview_s
 }
 
 /* ---- §3.22.2 tab 8: conflicts ---- */
-
-static bool combo_equal(rubraview_key_combo_t a, rubraview_key_combo_t b) {
-    return a.modifiers == b.modifiers && same(a.key_name, b.key_name);
-}
 
 size_t rubraview_keymap_conflicts(const rubraview_keymap_t *keymap,
                                   rubraview_key_conflict_t *out, size_t capacity) {
@@ -351,11 +351,10 @@ size_t rubraview_keymap_conflicts(const rubraview_keymap_t *keymap,
                meaning one thing while a GIF plays and another everywhere
                else is by design (§3.20.1), `navigation` and `view` both
                claiming it is not. */
-            if (!rubraview_keymap_contexts_meet(first->context, second->context)) continue;
-
+            /* R431.3: a key that starts another's is one of the two never reached too (G and G C C) */
             for (size_t a = 0; a < first->combo_count; ++a) {
                 for (size_t b = 0; b < second->combo_count; ++b) {
-                    if (!combo_equal(first->combos[a], second->combos[b])) continue;
+                    if (!rubraview_keymap_keys_clash(first->context, first->combos[a], second->context, second->combos[b])) continue;
 
                     if (out && found < capacity) {
                         out[found] = (rubraview_key_conflict_t){

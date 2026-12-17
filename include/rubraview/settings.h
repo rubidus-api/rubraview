@@ -102,6 +102,9 @@ typedef struct rubraview_setting_def {
     proven_u8str_view_t default_text;
     /** The owner (2026-10-17): a fuller explanation, the tooltip on its name (`help` lines). */
     proven_u8str_view_t help;
+    /** R433.3 (`elsewhere` in the document): shown and changed like the others, but kept in another file by the
+        program (keys.use_keymap_file: keymap.ini's [keymap] use): settings.ini never reads, writes or merges it. */
+    bool elsewhere;
 } rubraview_setting_def_t;
 
 /** The whole schema, and how many entries it has. */

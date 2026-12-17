@@ -20,7 +20,7 @@ static bool navbox_allowed(app_state_t *app, bool pressing) {
     if (rubraview_settings_get(&app->settings, PROVEN_LIT("viewer"), PROVEN_LIT("navigator")) < 0.5) return false;
     if (app->navbox_shown && app->pagebar_dragging && !app->pagebar_detached) return true;   /* its bar being dragged */
     return app->pointer_inside && !app->cursor.hidden && page_count(app) > 0 && !app->picker_open &&
-           !app->settings_open && !app->panel.open && !titlebar_passing(app) && !app->text &&
+           !settings_any_open(app) && !app->panel.open && !titlebar_passing(app) && !app->text &&
            (pressing || (!app->view_pressed && !app->view_dragging)) && !app->pagebar_dragging && !app->ctx_open &&
            !app->tmenu_open && !window_taking_input(app) && app->zoom <= 1.001 && !strip_active(app);
 }

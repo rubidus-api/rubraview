@@ -79,6 +79,9 @@ typedef struct rubraview_settings_view {
     int32_t content_col;             /* where the page starts */
     int32_t label_cols;              /* a setting's label column */
     int32_t page;
+    /* R433 (RV-391 3a): the pages this view shows, `page_first` and `page_shown` of them (0: from there to the end);
+       one page alone has no page list. The Settings window shows the pages before Keys, the keys window Keys. */
+    int32_t page_first, page_shown;
     int32_t focus_line;              /* index into `lines`, or -1 when a button has focus */
     int32_t focus_button;            /* a button, or RUBRAVIEW_BUTTON_NONE */
     int32_t focus_part;              /* RV-120: on a row of two boxes, 0 the first, 1 the second; kept from row to row */
@@ -100,6 +103,11 @@ typedef struct rubraview_settings_view {
 
 rubraview_settings_view_t rubraview_settings_view_create(const rubraview_settings_doc_t *doc,
                                                          int32_t cols, int32_t rows);
+/** R433: a view of `shown` pages from `first` (0 shown: to the document's end), on the first of them. */
+rubraview_settings_view_t rubraview_settings_view_create_pages(const rubraview_settings_doc_t *doc, int32_t first,
+                                                               int32_t shown, int32_t cols, int32_t rows);
+/** R433: how many pages the view shows (from `page_first`); 0 without a document. */
+int32_t rubraview_settings_view_page_count(const rubraview_settings_view_t *view);
 
 /** 1.30.1: where information lines' values come from (the same as rubraview_settings_sources_t.info), so the
     layout gives a long one the rows it needs; laid out again. */

@@ -4,6 +4,25 @@
 /* RFC-0010: past the 4095 bytes a C literal may hold, so in two parts joined once */
 static const char *const KEYMAP_PARTS[] = {
 
+    /* R432 (RFC-0013, D-439, D-440): keys of one to three strokes, written "G C C". A group's strokes run together
+       ("GC" is G then C); its name heads the guide card. A repeat leaf keeps its group open: G T T T is ten pages
+       three times. Two strokes of the same letter are the group's own one (F F full screen, G G the first page). */
+    /* R432 (D-439, RFC-0013 §4.1, §4.6): the open-file screen's own keys, asked before common and file's ways to open;
+       its letters are keys as anywhere, S finding by name as the list is typed down */
+    "[browser]\n"
+    "picker_filter = \"S, Ctrl+F\"\n"
+    "\n"
+    "[groups]\n"
+    "G = \"Go and folders\"\n"
+    "GC = \"Copy to a folder\"\n"
+    "GM = \"Move to a folder\"\n"
+    "F = \"File\"\n"
+    "W = \"Window\"\n"   /* R433.4 (D-441): the program's windows, the keys window first */
+    "[repeat]\n"
+    "G = \"T, Shift+T, S, Shift+S, I, Shift+I\"\n"
+    "\n"
+    ,
+
     /* RV-184 (D-219): a section a kind of file, asked in the order rubraview_keymap_mode_chain gives — a mode's
        own (text; a film's, playing's, a picture's), then navigation, file and common. One key means one thing
        or a like one in every kind of file: ] and [ the folder or archive, Ctrl+] and Ctrl+[ faster and slower
@@ -15,8 +34,8 @@ static const char *const KEYMAP_PARTS[] = {
     "[common]\n"
     /* RV-281 (owner, 2026-11-14: "Alt+Enter가 파일의 속성 보기 ... Alt+Enter 대신에 다른 키가 전체 화면 키가 되었으면 좋겠어요.
        좀 쉬운 단축키로요"): full screen on F and Enter (Honeyview's key); Alt+Enter, the file's properties, as Explorer's. */
-    "toggle_fullscreen = \"F, Enter\"\n"
-    "file_properties = \"Alt+Enter\"\n"
+    "toggle_fullscreen = \"Enter, F F\"\n"
+    "file_properties = \"Alt+Enter, F I\"\n"
     "toggle_toolbox = \"T\"\n"
     /* RFC-0002 Q6: pin it open, or give it a window of its own. */
     "toggle_toolbox_pin = \"Shift+T\"\n"
@@ -34,6 +53,7 @@ static const char *const KEYMAP_PARTS[] = {
     /* §3.22.1. RV-211 (owner, 2026-10-31: "펑션키 F1~F12 쓰는 단축키는 다른 키로 옮겨주세요"): no function keys —
        the help on ? (Shift+/), as many programs have it; F1 too, the one function key kept (owner, 2026-11-07, RV-231). */
     "open_settings = \"Ctrl+Comma\"\n"
+    "open_keys = \"W K\"\n"   /* R433.4: the keys window, beside Settings */
     "toggle_help = \"H, Shift+Slash, F1\"\n"   /* RFC-0010 (D-367) */
     /* Owner, 2026-09-29: the file's size, pixels, codec, EXIF — in a window whose text can be copied. */
     "toggle_info = \"I, Ctrl+I\"\n"
@@ -64,51 +84,72 @@ static const char *const KEYMAP_PARTS[] = {
     "window_move_down = \"Alt+Down\"\n"
     /* RV-214 (owner, 2026-10-31: "위아래는 동영상과 이미지 둘 다 볼륨조절로"): Up and Down the volume wherever, a text's own
        lines first; with a picture it is the music behind it. */
-    "media_volume_up = \"W, Up\"\n"   /* RFC-0010 (D-367) */
-    "media_volume_down = \"S, Down\"\n"
+    "media_volume_up = \"Up\"\n"   /* D-439: W and S are no longer the arrows (W the Window group to come) */
+    "media_volume_down = \"Down\"\n"
     "\n"
 
     /* What is done to files: opening, saving, changing, keeping (RV-184: once in [ui]). */
     "[file]\n"
-    "open_picker = \"O, Ctrl+O\"\n"
-    "open_folder = \"Ctrl+Shift+O\"\n"
-    "open_recent_list = \"Ctrl+Shift+R\"\n"   /* the owner (2026-10-17): the recent files in a list window */
+    "open_picker = \"O, Ctrl+O, F O\"\n"
+    "open_folder = \"Ctrl+Shift+O, G O\"\n"
+    "open_recent_list = \"Ctrl+Shift+R, F R\"\n"   /* the owner (2026-10-17): the recent files in a list window */
     /* §3.13 / §3.10 / §3.11 */
     "open_edit = \"E\"\n"
     "pick_colour = \"Shift+K\"\n"   /* RV-331: the colour picker */
-    "quick_export = \"Ctrl+E\"\n"
-    "save_as = \"Ctrl+Shift+S\"\n"
-    "open_batch = \"Ctrl+B\"\n"
+    "quick_export = \"Ctrl+E, F E\"\n"
+    "save_as = \"Ctrl+Shift+S, F S\"\n"
+    "open_batch = \"Ctrl+B, F B\"\n"
     /* §3.18: triage. Delete is safe — it goes to the recycle bin — and
        Shift+Delete asks before it is not. */
-    "delete_file = \"Delete\"\n"
-    "purge_file = \"Shift+Delete\"\n"
+    "delete_file = \"Delete, F D\"\n"
+    "purge_file = \"Shift+Delete, F Shift+D\"\n"
     "undo = \"Z, Ctrl+Z\"\n"   /* RFC-0010 (D-367) */
     "redo = \"Ctrl+Y, Ctrl+Shift+Z\"\n"   /* RV-376 (R411.2) */
-    "undo_list = \"Ctrl+H\"\n"   /* RV-376 (R411.9): the history's panel */
-    "rename_file = \"Ctrl+M, F2\"\n"   /* RV-211: was F2; RV-293 (owner, 2026-11-15): F2 again, renaming where the name is */
+    "undo_list = \"Ctrl+H, F H\"\n"   /* RV-376 (R411.9): the history's panel */
+    "rename_file = \"Ctrl+M, F2, F N\"\n"   /* RV-211: was F2; RV-293 (owner, 2026-11-15): F2 again, renaming where the name is */
     /* Owner, 2026-10-09: an Explorer window with the file on screen picked
        out — the archive itself for a page inside one. */
-    "reveal_in_explorer = \"Ctrl+Enter\"\n"
+    "reveal_in_explorer = \"Ctrl+Enter, G R\"\n"
     /* D-86: the picture on screen through the system's print dialog. */
-    "print = \"Ctrl+P\"\n"
+    "print = \"Ctrl+P, F P\"\n"
+    "set_wallpaper = \"F W\"\n"   /* R432: the File group's Wallpaper */
+    "open_favorites = \"G F\"\n"   /* R432: the Go group's Favourites */
     /* Owner, 2026-10-08: the file on screen copied to its folder, or moved
        to its own (Settings > Files). RV-211: C and M with Ctrl+Shift (were F6 and F7). */
-    "copy_to_folder = \"Ctrl+Shift+C\"\n"
-    "move_to_folder = \"Ctrl+Shift+M\"\n"
+    "copy_to_folder = \"Ctrl+Shift+C, G C S\"\n"
+    "move_to_folder = \"Ctrl+Shift+M, G M S\"\n"
     /* Owner, 2026-10-16: any folder, typed or browsed, made when it is not there. RV-211: with Alt (were Shift+F6, F7). */
-    "copy_to_other_folder = \"Alt+C\"\n"
-    "move_to_other_folder = \"Alt+M\"\n"
+    "copy_to_other_folder = \"Alt+C, G C O\"\n"
+    "move_to_other_folder = \"Alt+M, G M O\"\n"
     "toggle_classify = \"K\"\n"   /* RV-133: set files aside for the nine folders */
     /* RV-296, RV-297 (owner, 2026-11-16: "g의 파일 정리 동작을 이미지 뿐만 아니라 다른 동영상이나 음악, 텍스트파일에도"):
        the folders card for any file on screen */
-    "folder_card = \"G\"\n"
+    "folder_card = \"G D\"\n"   /* R432 (D-440): G is the Go group now; D its folders (Directories) */
     /* RFC-0010 (D-367): the file on screen to the folders card's default folder at once, as G C C / G M M */
-    "copy_to_default = \"C\"\n"
-    "move_to_default = \"X\"\n"
+    "copy_to_default = \"C, G C C\"\n"
+    "move_to_default = \"X, G M M\"\n"
+    /* R432 (D-440): the folders card's numbered folders, as G C 1 .. G M 9 */
+    "copy_to_1 = \"G C 1\"\n"
+    "copy_to_2 = \"G C 2\"\n"
+    "copy_to_3 = \"G C 3\"\n"
+    "copy_to_4 = \"G C 4\"\n"
+    "copy_to_5 = \"G C 5\"\n"
+    "copy_to_6 = \"G C 6\"\n"
+    "copy_to_7 = \"G C 7\"\n"
+    "copy_to_8 = \"G C 8\"\n"
+    "copy_to_9 = \"G C 9\"\n"
+    "move_to_1 = \"G M 1\"\n"
+    "move_to_2 = \"G M 2\"\n"
+    "move_to_3 = \"G M 3\"\n"
+    "move_to_4 = \"G M 4\"\n"
+    "move_to_5 = \"G M 5\"\n"
+    "move_to_6 = \"G M 6\"\n"
+    "move_to_7 = \"G M 7\"\n"
+    "move_to_8 = \"G M 8\"\n"
+    "move_to_9 = \"G M 9\"\n"
     /* RV-108: the frame on screen of a film or an animation, or the picture itself; a text's selection is its own Ctrl+C. */
     "copy_frame = \"Ctrl+C\"\n"
-    "save_frame = \"Ctrl+Shift+E\"\n"
+    "save_frame = \"Ctrl+Shift+E, F Shift+E\"\n"
     "\n"
 
     ,
@@ -121,23 +162,23 @@ static const char *const KEYMAP_PARTS[] = {
        and in an animation or a film its frames ([playback]). */
     /* RV-214 (owner, 2026-10-31: "좌우키는 시간 이동이나 다음이전 페이지로 넘기는 기능으로"): Right and Left turn the page
        again; a film's own (seek) are asked first. */
-    "next_page = \"D, PageDown, Space, Period, Right\"\n"   /* RV-281: Enter is full screen */
-    "prev_page = \"A, PageUp, Backspace, Shift+Space, Comma, Left\"\n"   /* RFC-0010 (D-367): A / D as the arrows */
-    "first_page = \"Home, Ctrl+Home\"\n"
-    "last_page = \"End, Ctrl+End\"\n"
-    "skip_forward = \"Ctrl+PageDown\"\n"   /* RV-214: Shift+arrows move the picture now */
+    "next_page = \"PageDown, Space, Period, Right\"\n"   /* RV-281: Enter is full screen; D-439: D and A no longer the arrows */
+    "prev_page = \"PageUp, Backspace, Shift+Space, Comma, Left\"\n"
+    "first_page = \"Home, Ctrl+Home, G G\"\n"
+    "last_page = \"End, Ctrl+End, G E\"\n"
+    "skip_forward = \"Ctrl+PageDown, G T\"\n"   /* RV-214: Shift+arrows move the picture now */
     /* RV-224 (owner, 2026-11-06): two pages paired one page later or earlier; a film's own 30 s are asked first ([playback]) */
-    "page_over_next = \"Shift+PageDown\"\n"
-    "page_over_back = \"Shift+PageUp\"\n"
-    "skip_backward = \"Ctrl+PageUp\"\n"
+    "page_over_next = \"Shift+PageDown, G S\"\n"
+    "page_over_back = \"Shift+PageUp, G Shift+S\"\n"
+    "skip_backward = \"Ctrl+PageUp, G Shift+T\"\n"
     /* §3.7.2 gives "up to folder" Backspace and Alt+Up; Backspace turns a
        page (owner, 2026-09-09), Alt+Up moves the window and Ctrl+Up sizes
        it (D-16). Ctrl+Backspace: back, one step wider. */
-    "up_to_folder = \"Ctrl+Backspace\"\n"
+    "up_to_folder = \"Ctrl+Backspace, G U\"\n"
     /* §3.8.1 point 4; in a folder, the folder beside (RV-179). The plain brackets, the keys used more (owner,
        2026-10-29, RV-183), in a film too (RV-184). */
-    "next_archive = \"BracketRight\"\n"
-    "prev_archive = \"BracketLeft\"\n"
+    "next_archive = \"BracketRight, G N\"\n"
+    "prev_archive = \"BracketLeft, G P\"\n"
     /* Owner, 2026-10-08: the list of what the archive (or the folder) holds,
        with a preview, in a window of its own. */
     "toggle_file_list = \"L, Ctrl+L\"\n"   /* RV-211: was F3 */
@@ -153,13 +194,13 @@ static const char *const KEYMAP_PARTS[] = {
 
     "[image]\n"
     /* RV-333 (R389, D-422): the rating; the digits alone are the fit modes */
-    "rate_0 = \"Alt+0\"\n"
-    "rate_1 = \"Alt+1\"\n"
-    "rate_2 = \"Alt+2\"\n"
-    "rate_3 = \"Alt+3\"\n"
-    "rate_4 = \"Alt+4\"\n"
-    "rate_5 = \"Alt+5\"\n"
-    "rate_reject = \"Alt+Minus\"\n"
+    "rate_0 = \"Alt+0, F 0\"\n"
+    "rate_1 = \"Alt+1, F 1\"\n"
+    "rate_2 = \"Alt+2, F 2\"\n"
+    "rate_3 = \"Alt+3, F 3\"\n"
+    "rate_4 = \"Alt+4, F 4\"\n"
+    "rate_5 = \"Alt+5, F 5\"\n"
+    "rate_reject = \"Alt+Minus, F X\"\n"
     "fit_window = \"1\"\n"
     "fit_width = \"2\"\n"
     "fit_height = \"3\"\n"
@@ -194,8 +235,8 @@ static const char *const KEYMAP_PARTS[] = {
     /* §3.20.2. A multi-page TIFF or an ICO does not advance by itself,
        so its sub-pages are stepped rather than played. */
     "[multipage]\n"
-    "subpage_next = \"Period\"\n"
-    "subpage_prev = \"Comma\"\n"
+    "subpage_next = \"Period, G I\"\n"
+    "subpage_prev = \"Comma, G Shift+I\"\n"
     "\n"
 
     /* Asked first while one runs; S starts one from anywhere (asked last otherwise; F5 too until RV-211). Ctrl+] is faster —
@@ -220,8 +261,8 @@ static const char *const KEYMAP_PARTS[] = {
     /* D-16 (owner, 2026-09-15): the arrows seek 5 s and change the volume
        5 % while a video or music page is on screen. They turn no pages
        (owner, 2026-09-09), so nothing else is lost. */
-    "media_seek_forward = \"D, Right\"\n"   /* RFC-0010 (D-367) */
-    "media_seek_back = \"A, Left\"\n"
+    "media_seek_forward = \"Right\"\n"   /* D-439: D and A no longer the arrows */
+    "media_seek_back = \"Left\"\n"
     /* 30 s (owner, 2026-09-29); RV-214: on Shift+PageDown / PageUp, Shift+arrows moving the picture. */
     "media_seek_forward_long = \"Shift+PageDown\"\n"
     "media_seek_forward_fine = \"Ctrl+Shift+Right\"\n"
@@ -266,16 +307,16 @@ static const char *const KEYMAP_PARTS[] = {
     "[text]\n"
     "text_rotate_cw = \"Y\"\n"   /* RV-385 (R421): the page turned whole, as a picture on Y */
     "text_rotate_ccw = \"Shift+Y\"\n"
-    "text_autoscroll = \"Space\"\n"   /* RFC-0010 (D-367): S is a line down */
+    "text_autoscroll = \"Space\"\n"   /* RFC-0010 (D-367) */
     "text_reload = \"Ctrl+R\"\n"   /* S, akin to the slide show (owner, 2026-10-20); Space too (2026-10-18) */
     "text_faster = \"Ctrl+BracketRight, Shift+Up\"\n"
     "text_slower = \"Ctrl+BracketLeft, Shift+Down\"\n"
-    "text_line_down = \"S, Down\"\n"
-    "text_line_up = \"W, Up\"\n"
-    "text_screen_down = \"D, PageDown\"\n"
-    "text_screen_up = \"A, PageUp, Shift+Space\"\n"
-    "text_top = \"Home\"\n"
-    "text_bottom = \"End\"\n"
+    "text_line_down = \"Down\"\n"
+    "text_line_up = \"Up\"\n"
+    "text_screen_down = \"PageDown\"\n"
+    "text_screen_up = \"PageUp, Shift+Space\"\n"
+    "text_top = \"Home, G G\"\n"
+    "text_bottom = \"End, G E\"\n"
     "text_bigger = \"R, Plus, Ctrl+Plus\"\n"
     "text_smaller = \"V, Minus, Ctrl+Minus\"\n"
     "text_spacing_more = \"Alt+Plus\"\n"
@@ -396,5 +437,66 @@ const char *rubraview_default_keymap_retired(void) {
     "text_bigger = \"Plus, Ctrl+Plus\"\n"
     "text_smaller = \"Minus, Ctrl+Minus\"\n"
     "text_wrap = \"W\"\n"
-    "text_encoding = \"Shift+N\"\n";
+    "text_encoding = \"Shift+N\"\n"
+    /* R432 (D-439, D-440): 1.76's defaults before the G and F groups and the release of W, A, S and D; a row still
+       holding one of them takes the new keys, a row the user changed stays theirs */
+    "[common]\n"
+    "toggle_fullscreen = \"F, Enter\"\n"
+    "file_properties = \"Alt+Enter\"\n"
+    "media_volume_up = \"W, Up\"\n"
+    "media_volume_down = \"S, Down\"\n"
+    "[file]\n"
+    "open_picker = \"O, Ctrl+O\"\n"
+    "open_folder = \"Ctrl+Shift+O\"\n"
+    "open_recent_list = \"Ctrl+Shift+R\"\n"
+    "quick_export = \"Ctrl+E\"\n"
+    "save_as = \"Ctrl+Shift+S\"\n"
+    "open_batch = \"Ctrl+B\"\n"
+    "delete_file = \"Delete\"\n"
+    "purge_file = \"Shift+Delete\"\n"
+    "undo_list = \"Ctrl+H\"\n"
+    "rename_file = \"Ctrl+M, F2\"\n"
+    "reveal_in_explorer = \"Ctrl+Enter\"\n"
+    "print = \"Ctrl+P\"\n"
+    "copy_to_folder = \"Ctrl+Shift+C\"\n"
+    "move_to_folder = \"Ctrl+Shift+M\"\n"
+    "copy_to_other_folder = \"Alt+C\"\n"
+    "move_to_other_folder = \"Alt+M\"\n"
+    "folder_card = \"G\"\n"
+    "copy_to_default = \"C\"\n"
+    "move_to_default = \"X\"\n"
+    "save_frame = \"Ctrl+Shift+E\"\n"
+    "[navigation]\n"
+    "next_page = \"D, PageDown, Space, Period, Right\"\n"
+    "prev_page = \"A, PageUp, Backspace, Shift+Space, Comma, Left\"\n"
+    "first_page = \"Home, Ctrl+Home\"\n"
+    "last_page = \"End, Ctrl+End\"\n"
+    "skip_forward = \"Ctrl+PageDown\"\n"
+    "page_over_next = \"Shift+PageDown\"\n"
+    "page_over_back = \"Shift+PageUp\"\n"
+    "skip_backward = \"Ctrl+PageUp\"\n"
+    "up_to_folder = \"Ctrl+Backspace\"\n"
+    "next_archive = \"BracketRight\"\n"
+    "prev_archive = \"BracketLeft\"\n"
+    "[image]\n"
+    "rate_0 = \"Alt+0\"\n"
+    "rate_1 = \"Alt+1\"\n"
+    "rate_2 = \"Alt+2\"\n"
+    "rate_3 = \"Alt+3\"\n"
+    "rate_4 = \"Alt+4\"\n"
+    "rate_5 = \"Alt+5\"\n"
+    "rate_reject = \"Alt+Minus\"\n"
+    "[multipage]\n"
+    "subpage_next = \"Period\"\n"
+    "subpage_prev = \"Comma\"\n"
+    "[playback]\n"
+    "media_seek_forward = \"D, Right\"\n"
+    "media_seek_back = \"A, Left\"\n"
+    "[text]\n"
+    "text_line_down = \"S, Down\"\n"
+    "text_line_up = \"W, Up\"\n"
+    "text_screen_down = \"D, PageDown\"\n"
+    "text_screen_up = \"A, PageUp, Shift+Space\"\n"
+    "text_top = \"Home\"\n"
+    "text_bottom = \"End\"\n";
 }

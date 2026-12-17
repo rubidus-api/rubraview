@@ -93,6 +93,7 @@ struct rubraview_window {
        shortcuts work in Hangul mode. */
     HIMC      saved_imc;
     bool      text_input;      /* a text field is open: the IME is attached */
+    bool      drop_held;       /* R432: the key that opened the field is still down; its repeats are not typed */
     WCHAR     high_surrogate;  /* the first half of a character WM_CHAR split in two */
 
     /* §3.19: dropped and handed-over paths, held until the next poll.
@@ -451,6 +452,10 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM l
 
         case WM_CHAR: {
             if (!w->text_input) return 0;
+            if (w->drop_held) {   /* bit 30: the key was down already, an auto-repeat of the key that opened the field */
+                if (lparam & (1 << 30)) return 0;
+                w->drop_held = false;
+            }
             WCHAR unit = (WCHAR)wparam;
             WCHAR pair[2] = { unit, 0 };
             int units = 1;
@@ -1965,6 +1970,13 @@ void rubraview_pal_window_text_input(rubraview_window_t *window, bool on) {
         window->high_surrogate = 0;
         ImmAssociateContext(window->hwnd, NULL);   /* K5: keys are keys again */
     }
+}
+
+void rubraview_pal_window_drop_typed(rubraview_window_t *window) {
+    if (!window || !window->hwnd) return;
+    MSG msg;
+    while (PeekMessageW(&msg, window->hwnd, WM_CHAR, WM_CHAR, PM_REMOVE)) {}   /* TranslateMessage queued it with the key */
+    window->drop_held = true;   /* held down, it would go on typing itself: those go too, until another key types */
 }
 
 bool rubraview_pal_window_text_input_on(const rubraview_window_t *window) {

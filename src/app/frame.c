@@ -295,10 +295,13 @@ void frame_tick(app_state_t *app, frame_clock_t *fc, size_t handled) {
         live_second(app, now);
         info_live(app);
     }
-    if (app->settings_open && now - app->settings_info_seconds >= 1.0) {
-        /* `info` lines (cache in use, the adapter) are live data: once a second. */
-        app->settings_info_seconds = now;
-        app->settings_dirty = true;
+    for (int k = 0; k < 2; ++k) {   /* R433: Settings and the keys window */
+        settings_win_t *w = k == 0 ? &app->settings_win : &app->keys_win;
+        if (w->open && now - w->info_seconds >= 1.0) {
+            /* `info` lines (cache in use, the adapter) are live data: once a second. */
+            w->info_seconds = now;
+            w->dirty = true;
+        }
     }
     draw_settings_window(app);
     draw_help_window(app);

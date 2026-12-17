@@ -137,6 +137,13 @@ void foldercard_put_default(app_state_t *app, bool moving) {
     put(app, 0, moving);
 }
 
+/* R432 (D-440): G C 1..9 / G M 1..9: folder `row` (1..9) at once; not set, the card asks for it. */
+void foldercard_put_to(app_state_t *app, int row, bool moving) {
+    if (current_page_index(app) < 0 || row < 0 || row >= FC_ROWS) return;
+    if (row_dir(app, row).size == 0) foldercard_show(app);
+    put(app, row, moving);
+}
+
 proven_u8str_view_t foldercard_default_dir(const app_state_t *app) {
     return row_dir(app, 0);
 }

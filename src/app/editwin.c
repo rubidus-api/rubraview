@@ -1766,7 +1766,7 @@ void gmic_list_poll(app_state_t *app) {
     (void)rubraview_pal_fs_delete(made);
     rubraview_free(job);
     osd_say(app, cstr(line));
-    if (app->settings_window) { skip_dirs_table_rows(app); settings_say(app, line); }   /* RV-186: the list's rows */
+    if (app->sw->window) { skip_dirs_table_rows(app); settings_say(app, line); }   /* RV-186: the list's rows */
 }
 
 /* ---- the Edit window's rows ---- */

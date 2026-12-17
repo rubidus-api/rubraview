@@ -35,9 +35,24 @@ typedef enum rubraview_key_mod {
     RUBRAVIEW_MOD_ALT   = 1u << 2,
 } rubraview_key_mod_t;
 
+/* R431 (RFC-0013, D-439): a key is one to three strokes. */
+#define RUBRAVIEW_KEY_STROKES_MAX 3
+
+typedef struct rubraview_key_stroke {
+    uint32_t modifiers;
+    proven_u8str_view_t key_name;
+} rubraview_key_stroke_t;
+
+/**
+ * A key: its first stroke in `modifiers` / `key_name` (what a key press is), and for a key of several strokes
+ * (R431, keymap.ini "G C C") `more` further strokes in `rest`. A key press is always `more` 0, so it never
+ * matches a key of several strokes.
+ */
 typedef struct rubraview_key_combo {
     uint32_t modifiers; /* bitmask of rubraview_key_mod_t */
     proven_u8str_view_t  key_name;  /* symbolic name, e.g. "Right", "Space", "BracketLeft" */
+    uint32_t more;                  /* R431: strokes after the first, 0..RUBRAVIEW_KEY_STROKES_MAX-1 */
+    rubraview_key_stroke_t rest[RUBRAVIEW_KEY_STROKES_MAX - 1];
 } rubraview_key_combo_t;
 
 typedef struct rubraview_key_binding {
@@ -45,12 +60,52 @@ typedef struct rubraview_key_binding {
     proven_u8str_view_t action;  /* the ini key, e.g. "next_page" */
     rubraview_key_combo_t *combos;
     size_t                 combo_count;
+    bool                   lost;  /* R431.1: the line named keys and none could be read: its defaults come back */
 } rubraview_key_binding_t;
+
+/* R431.4: a group of keys (the strokes before its children), its name and the leaves after which it stays open. */
+typedef struct rubraview_key_group {
+    rubraview_key_combo_t  path;
+    proven_u8str_view_t    label;
+    rubraview_key_combo_t *repeat;        /* one-stroke leaves */
+    size_t                 repeat_count;
+} rubraview_key_group_t;
+
+typedef struct rubraview_keymap_extra { proven_u8str_view_t key, value; } rubraview_keymap_extra_t;
 
 typedef struct rubraview_keymap {
     rubraview_key_binding_t *bindings;
     size_t                    count;
+    /* R431.4: keymap.ini format 2 */
+    rubraview_key_group_t    *groups;
+    size_t                    group_count;
+    uint32_t                  format;          /* [keymap] format as read; 0 when the file had none */
+    bool                      has_use, use;    /* [keymap] use */
+    bool                      has_card_delay;
+    uint32_t                  card_delay_ms;   /* [keymap] card_delay_ms */
+    rubraview_keymap_extra_t *extra;           /* any other [keymap] key, kept as it was */
+    size_t                    extra_count;
+    size_t                    dropped;         /* R431.1: keys not read because they break the rules */
 } rubraview_keymap_t;
+
+/** R431: how many strokes `combo` has (0 for none). */
+size_t rubraview_key_combo_strokes(rubraview_key_combo_t combo);
+/** R431: stroke `i` (0 the first); an empty stroke past the last. */
+rubraview_key_stroke_t rubraview_key_combo_stroke(rubraview_key_combo_t combo, size_t i);
+/** R431: `prefix` with `stroke` after it; `prefix` unchanged when it is full. */
+rubraview_key_combo_t rubraview_key_combo_append(rubraview_key_combo_t prefix, rubraview_key_stroke_t stroke);
+/** R431: whether `prefix` is a proper start of `key` (shorter, and the same strokes as far as it goes). */
+bool rubraview_key_combo_starts(rubraview_key_combo_t key, rubraview_key_combo_t prefix);
+/**
+ * R431.1: whether `combo` may be a key. One stroke: any. Several: the first a plain letter (the root), those
+ * between plain letters or digits, the last a letter or digit alone or with Shift, Q none of those after the root.
+ */
+bool rubraview_key_combo_valid(rubraview_key_combo_t combo);
+
+/** R431.4: the group whose strokes are `path`, or NULL. */
+const rubraview_key_group_t *rubraview_keymap_group(const rubraview_keymap_t *keymap, rubraview_key_combo_t path);
+/** R431.4: whether the group at `path` stays open after the one-stroke `leaf`. */
+bool rubraview_keymap_is_repeat(const rubraview_keymap_t *keymap, rubraview_key_combo_t path, rubraview_key_combo_t leaf);
 
 rubraview_keymap_t rubraview_keymap_parse(proven_arena_t *arena, proven_u8str_view_t ini_text);
 
@@ -103,6 +158,11 @@ int rubraview_key_combo_order(rubraview_key_combo_t a, rubraview_key_combo_t b, 
  */
 bool rubraview_keymap_contexts_meet(proven_u8str_view_t a, proven_u8str_view_t b);
 
+/** R431.3: whether key `a` bound in `ca` and key `b` bound in `cb` cannot both be reached: the same key where the two
+    contexts meet (D-14), or one the start of the other where they meet or where the longer one is in common, file or
+    navigation. The rule rubraview_keymap_bind refuses by. */
+bool rubraview_keymap_keys_clash(proven_u8str_view_t ca, rubraview_key_combo_t a, proven_u8str_view_t cb, rubraview_key_combo_t b);
+
 /* ---- RV-184 (D-219): contexts by the kind of file on screen ---- */
 
 /** What is on screen, which decides the contexts a key is looked up in. */
@@ -141,6 +201,13 @@ size_t rubraview_keymap_mode_chain(rubraview_key_mode_t mode, bool slideshow_run
     empty for anything else, so nothing acts on the picture, film or file behind it. */
 proven_u8str_view_t rubraview_keymap_resolve_picker(const rubraview_keymap_t *keymap, rubraview_key_combo_t combo);
 
+/** R432 (RFC-0013 §4.1): the contexts the open-file screen asks, first to last: its own (`browser`), common, file. */
+size_t rubraview_keymap_picker_chain(proven_u8str_view_t *out, size_t cap);
+
+/** R432: whether the open-file screen may reach `action` bound in `context` (RV-251's rule: all of browser and
+    common, and of file only the ways to open and RV-263's four file keys). A rubraview_keyseq_allow_fn. */
+bool rubraview_keymap_picker_allows(proven_u8str_view_t context, proven_u8str_view_t action, void *user);
+
 /** The action `combo` means in `mode`: the first context of its chain that binds it; empty for none. */
 proven_u8str_view_t rubraview_keymap_resolve(const rubraview_keymap_t *keymap, rubraview_key_mode_t mode, bool slideshow_running,
                                              rubraview_key_combo_t combo);
@@ -178,6 +245,8 @@ typedef enum rubraview_bind_result {
     RUBRAVIEW_BIND_ALREADY,     /* the action already has this key */
     RUBRAVIEW_BIND_TAKEN,       /* another action reachable in a meeting context has it: nothing changed */
     RUBRAVIEW_BIND_FAILED,      /* no such binding, or no memory */
+    RUBRAVIEW_BIND_PREFIX_CLASH,/* R431.3: it starts another's key, or another's starts it, where one would hide the other */
+    RUBRAVIEW_BIND_INVALID,     /* R431.1: not a key a sequence may be */
 } rubraview_bind_result_t;
 
 /**
@@ -213,6 +282,15 @@ size_t rubraview_keymap_function_rows(const rubraview_keymap_t *keymap, rubravie
  * quoted comma-separated list. Parsing the result gives an equal keymap.
  */
 proven_u8str_view_t rubraview_keymap_serialize(proven_arena_t *arena, const rubraview_keymap_t *keymap);
+
+/**
+ * R433.3: settings.ini's `[keys] use_keymap_file` carried over to keymap.ini's `[keymap] use`, once. True when
+ * settings.ini names it: `*out_settings` is that text without it; `*out_keymap` what keymap.ini becomes, or empty when
+ * it stays as it is (true: the file is used, as when `use` is missing). False with no keymap.ini: the built-in keys
+ * with `use = false`. The caller writes keymap.ini first, and settings.ini only when that went.
+ */
+bool rubraview_keymap_carry_use(proven_arena_t *arena, proven_u8str_view_t settings_ini, proven_u8str_view_t keymap_ini,
+                                proven_u8str_view_t *out_settings, proven_u8str_view_t *out_keymap);
 
 #ifdef __cplusplus
 }

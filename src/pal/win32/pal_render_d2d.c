@@ -1,6 +1,7 @@
 #ifdef _WIN32
 #define COBJMACROS
 #include "rubraview/pal/pal_wide.h"
+#include "rubraview/pal/pal_time.h"
 #include "rubraview/core.h"
 #include <windows.h>
 #include <d2d1.h>
@@ -118,6 +119,7 @@ struct rubraview_renderer {
     int32_t present_model;         /* RUBRAVIEW_PRESENT_*: how the swap chain hands frames to the compositor */
     UINT swap_flags;               /* RV-215: the chain's flags, given again to ResizeBuffers as it must be */
     double wait_seconds;           /* RV-215: this frame's wait for the screen, before it was begun */
+    double began_seconds;          /* when the last frame was begun, its wait done */
     double waited_ahead;           /* RV-215 step 2: waited before the frame was chosen (rubraview_pal_render_wait_frame) */
     double ahead_seconds;          /* that wait, for the frame last begun (outside its drawing time) */
     bool frame_ready;              /* the waitable object taken and no frame begun since */
@@ -563,6 +565,7 @@ void rubraview_pal_render_begin(rubraview_renderer_t *renderer, uint32_t clear_a
     bool drop[RUBRAVIEW_SCREENCOPY_SLOTS];
     rubraview_screencopy_frame(&renderer->screencopy, drop);   /* RV-166: copies not drawn last frame go */
     free_copies(renderer, drop);
+    renderer->began_seconds = rubraview_pal_time_now_seconds();
     ID2D1RenderTarget_BeginDraw(rt);
     renderer->drawing = true;
     /* RV-153: ClearType is not promised on a float target */
@@ -625,6 +628,10 @@ double rubraview_pal_render_refresh_seconds(rubraview_renderer_t *renderer) {
 
 double rubraview_pal_render_present_seconds(const rubraview_renderer_t *renderer) {
     return renderer ? renderer->ahead_seconds + renderer->wait_seconds + renderer->present_seconds : 0.0;   /* RV-215: every wait for the screen */
+}
+
+double rubraview_pal_render_began_seconds(const rubraview_renderer_t *renderer) {
+    return renderer ? renderer->began_seconds : 0.0;
 }
 
 double rubraview_pal_render_ahead_seconds(const rubraview_renderer_t *renderer) {

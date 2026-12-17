@@ -178,7 +178,7 @@ void tick_timers(app_state_t *app, double dt) {
     if (app->slideshow_running) {
         /* §3.2.5: the pointer goes away over the slides only — not while something is open to be
            pointed at (the slide show's settings, a list, a box, the settings window). */
-        bool pointing = app->slidepop_open || app->ctx_open || app->settings_open || app->panel.open || app->listwin.open ||
+        bool pointing = app->slidepop_open || app->ctx_open || settings_any_open(app) || app->panel.open || app->listwin.open ||
                         app->sub_list_open || app->menubox.state != RUBRAVIEW_BOX_COLLAPSED ||
                         (app->toolbox.state != RUBRAVIEW_BOX_COLLAPSED && app->toolbox.state != RUBRAVIEW_BOX_DETACHED);
         if (pointing) {

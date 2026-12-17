@@ -76,6 +76,8 @@ static const char *const PARTS[] = {
 "  note \"This window's log (Ctrl+Shift+L, ☰ › Log): kept in memory apart from the rest, the oldest lines dropped past this; written only when saved from its window.\"\n"
 "  section \"Window size\"\n"   /* R403 */
 "  choice general.window_size_mode \"A window size preset sets\" both | size | place = both wired\n"
+"  section \"Keys\"\n"   /* R433.2: the keys have a window of their own */
+"  action keys.open                \"Open the keys window (W K)\"\n"
 "\n",
 "page explorer \"Explorer\"\n"
 "  section \"What Rubraview is given\"\n"
@@ -580,7 +582,7 @@ static const char *const PARTS[] = {
 "\n",
 "page keys \"Keys\"\n"
 "  section \"Bindings\"\n"
-"  toggle keys.use_keymap_file     \"Use keymap.ini\"          = true wired\n"
+"  toggle keys.use_keymap_file     \"Use keymap.ini\"          = true wired elsewhere\n"   /* R433.3: keymap.ini's [keymap] use */
 "  action keys.export              \"Export keys to a file\"\n"
 "  action keys.import              \"Import keys from a file\"\n"
 "  action keys.by_key              \"Show by key / by function\"\n"

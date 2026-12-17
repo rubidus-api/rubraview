@@ -437,7 +437,7 @@ bool edit_denies(proven_u8str_view_t action) {
         "rate_0", "rate_1", "rate_2", "rate_3", "rate_4", "rate_5", "rate_reject",
     };
     for (size_t i = 0; i < sizeof(NO) / sizeof(NO[0]); ++i) if (proven_u8str_view_eq(action, proven_u8str_view_from_cstr(NO[i]))) return true;
-    static const char *const PREFIX[] = { "media_", "anim_", "subpage_", "text_", "zoom_strip" };
+    static const char *const PREFIX[] = { "media_", "anim_", "subpage_", "text_", "zoom_strip", "copy_to_", "move_to_" };   /* R432: the numbered folders too */
     for (size_t i = 0; i < sizeof(PREFIX) / sizeof(PREFIX[0]); ++i) {
         size_t n = proven_cstr_len(PREFIX[i]);
         if (action.size >= n && proven_sys_mem_cmp(action.ptr, PREFIX[i], n) == 0) return true;
@@ -473,6 +473,30 @@ bool picker_archive_allows(proven_u8str_view_t action) {
     return proven_u8str_view_eq(action, PROVEN_LIT("picker_open_item")) || proven_u8str_view_eq(action, PROVEN_LIT("picker_deselect_all")) ||
            proven_u8str_view_eq(action, PROVEN_LIT("picker_copy_paths")) || proven_u8str_view_eq(action, PROVEN_LIT("picker_open_text")) ||
            proven_u8str_view_starts_with(action, PROVEN_LIT("picker_extract_"));
+}
+
+/* R432 (D-440): G C 1..9 / G M 1..9, the file on screen copied or moved to a numbered folder of the folders card;
+   0 for any other action */
+static int numbered_folder(proven_u8str_view_t action, bool *moving) {
+    if (proven_u8str_view_eq(action, PROVEN_LIT("copy_to_1"))) { *moving = false; return 1; }
+    if (proven_u8str_view_eq(action, PROVEN_LIT("copy_to_2"))) { *moving = false; return 2; }
+    if (proven_u8str_view_eq(action, PROVEN_LIT("copy_to_3"))) { *moving = false; return 3; }
+    if (proven_u8str_view_eq(action, PROVEN_LIT("copy_to_4"))) { *moving = false; return 4; }
+    if (proven_u8str_view_eq(action, PROVEN_LIT("copy_to_5"))) { *moving = false; return 5; }
+    if (proven_u8str_view_eq(action, PROVEN_LIT("copy_to_6"))) { *moving = false; return 6; }
+    if (proven_u8str_view_eq(action, PROVEN_LIT("copy_to_7"))) { *moving = false; return 7; }
+    if (proven_u8str_view_eq(action, PROVEN_LIT("copy_to_8"))) { *moving = false; return 8; }
+    if (proven_u8str_view_eq(action, PROVEN_LIT("copy_to_9"))) { *moving = false; return 9; }
+    if (proven_u8str_view_eq(action, PROVEN_LIT("move_to_1"))) { *moving = true; return 1; }
+    if (proven_u8str_view_eq(action, PROVEN_LIT("move_to_2"))) { *moving = true; return 2; }
+    if (proven_u8str_view_eq(action, PROVEN_LIT("move_to_3"))) { *moving = true; return 3; }
+    if (proven_u8str_view_eq(action, PROVEN_LIT("move_to_4"))) { *moving = true; return 4; }
+    if (proven_u8str_view_eq(action, PROVEN_LIT("move_to_5"))) { *moving = true; return 5; }
+    if (proven_u8str_view_eq(action, PROVEN_LIT("move_to_6"))) { *moving = true; return 6; }
+    if (proven_u8str_view_eq(action, PROVEN_LIT("move_to_7"))) { *moving = true; return 7; }
+    if (proven_u8str_view_eq(action, PROVEN_LIT("move_to_8"))) { *moving = true; return 8; }
+    if (proven_u8str_view_eq(action, PROVEN_LIT("move_to_9"))) { *moving = true; return 9; }
+    return 0;
 }
 
 void handle_action(app_state_t *app, proven_u8str_view_t action) {
@@ -521,7 +545,8 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
             osd_say(app, PROVEN_LIT("stopping..."));
             return;
         }
-        if (app->settings_open) { settings_close(app); return; }
+        if (app->keys_win.open) { keys_window_close(app); return; }   /* R433 */
+        if (app->settings_win.open) { settings_close(app); return; }
         if (app->undo_list_open) { undo_list_toggle(app); return; }   /* RV-376: the undo history's panel */
         if (app->panel.open) { panel_close(app); return; }
         if (app->recentwin.open) { app->recentwin.open = false; return; }   /* the owner's recent window (2026-10-17) */
@@ -862,6 +887,10 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("copy_to_default")) || proven_u8str_view_eq(action, PROVEN_LIT("move_to_default"))) {
         /* RFC-0010 (D-367): C / X, as G C C / G M M and the navigator's buttons; held down, once */
         if (!app->key_repeat) foldercard_put_default(app, proven_u8str_view_eq(action, PROVEN_LIT("move_to_default")));
+    } else if (numbered_folder(action, &(bool){ false }) > 0) {
+        bool moving = false;
+        int row = numbered_folder(action, &moving);
+        if (!app->key_repeat) foldercard_put_to(app, row, moving);   /* held down, once */
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("close_widget"))) {
         /* Q reaches here only from a menu or with a field open: the keys' Q is Esc (events.c) */
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("rename_file"))) {
@@ -881,6 +910,8 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
         rubraview_pal_window_toggle_maximize(app->window);   /* RV-234: the title bar's □ on a key */
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("window_sizes"))) {
         if (sizecard_open(app)) sizecard_close(app); else sizecard_show(app);   /* RV-367, R403.6 */
+    } else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_filter"))) {
+        picker_filter_begin(app);   /* R432 (D-439): S, or Ctrl+F (1.22.0), on the open-file screen */
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("folder_card"))) {
         foldercard_show(app);   /* RV-296 */
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("copy_to_folder"))) {
@@ -892,7 +923,7 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("move_to_other_folder"))) {
         target_begin(app, true, false);
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("open_settings"))) {
-        if (app->settings_open) settings_close(app);
+        if (app->settings_win.open) settings_close(app);
         else settings_open(app);
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("set_wallpaper"))) {
         chooser_open_wallpaper(app);   /* RV-332 (R381): how, then Windows' own wallpaper */
@@ -1092,13 +1123,7 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
                            fy + fh / 2, false);
         }
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("open_keys"))) {
-        settings_open(app);
-        if (app->settings_open) {
-            rubraview_settings_view_set_page(&app->settings_view, RUBRAVIEW_TAB_KEYS);
-            rubraview_settings_view_set_table_rows(&app->settings_view, (int32_t)app->keymap.count + 1);
-            skip_dirs_table_rows(app);
-            app->settings_dirty = true;
-        }
+        keys_window_open(app);   /* R433: a window of its own */
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("toggle_help"))) {
         help_show(app);
     } else if (anim_plays(app) && proven_u8str_view_eq(action, PROVEN_LIT("media_repeat_cycle"))) {
@@ -1412,7 +1437,6 @@ static bool picker_handle_key_in(app_state_t *app, rubraview_key_combo_t combo) 
         if (key_is(combo, "V")) { picker_clip_paste(app); return true; }
     }
     if ((combo.modifiers & RUBRAVIEW_MOD_CTRL) && key_is(combo, "A")) { picker_select_everything(app); return true; }   /* 1.22.0 */
-    if ((combo.modifiers & RUBRAVIEW_MOD_CTRL) && key_is(combo, "F")) { picker_filter_begin(app); return true; }        /* 1.22.0 */
     if (app->undo_list_open && combo.modifiers == 0 && key_is(combo, "Escape")) { undo_list_toggle(app); return true; }   /* RV-376: the panel first */
     if ((combo.modifiers & RUBRAVIEW_MOD_CTRL) && !(combo.modifiers & RUBRAVIEW_MOD_ALT)) {   /* 1.23.0, RV-376: back and forward */
         bool shift = (combo.modifiers & RUBRAVIEW_MOD_SHIFT) != 0;
@@ -1454,13 +1478,8 @@ static bool picker_handle_key_in(app_state_t *app, rubraview_key_combo_t combo) 
         if (app->picker_has_pending && (c == 'A' || c == 'Z')) {
             app->picker_has_pending = false;   /* any letter gives up waiting */
         }
-        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
-            if (rubraview_picker_type_ahead(&app->picker, c)) {
-                app->picker_anchor = app->picker.focus;
-                app->picker_span_end = SIZE_MAX;
-            }
-            return true;
-        }
+        /* D-439 (RFC-0013 Q4, §4.6): a letter is a key here as anywhere (S the filter, F and G their groups); the
+           first-letter jump is gone, the filter finds by name */
     }
 
     if (proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Escape"))) {
@@ -1830,6 +1849,7 @@ void audio_track_set(app_state_t *app, int32_t next) {
 void dispatch_key(app_state_t *app, rubraview_key_combo_t combo) {
     size_t reading_done = 0, reading_count = 0;
     bool reading_sizes = true;
+    if (keycard_key(app, combo)) return;   /* R432: an open key group has every key until a stroke ends it */
     if (foldercard_key(app, combo)) return;   /* RV-296: the folders card has the keys while it is open */
     if (sizecard_key(app, combo)) return;   /* RV-367: so has the window-size card */
     if (app->extract_done) {   /* RV-240: Enter opens the folder here, Esc closes the card; nothing else meanwhile */
@@ -1903,15 +1923,15 @@ void dispatch_key(app_state_t *app, rubraview_key_combo_t combo) {
     /* RV-251: the open-file screen is the window's own screen, not a sheet over the picture: what it does not take
        reaches the window's common actions and the ways to open, never the picture, film or file behind it */
     if (app->picker_open) {
-        proven_u8str_view_t action = rubraview_keymap_resolve_picker(&app->keymap, combo);
-        if (picker_file_key(app, action)) return;   /* RV-263: Delete, rename, copy / move to a folder on its picks */
-        handle_action(app, action);
+        /* R432: its chain (browser, common, file's ways to open and RV-263's file keys, which act on its picks),
+           a stroke at a time */
+        if (!keycard_feed(app, combo, true)) handle_action(app, PROVEN_LIT(""));
         return;
     }
     /* §3.7.1, RV-184 (D-219): the contexts of what is on screen, in the order rubraview_keymap_mode_chain gives —
        the slide show's while one runs, the kind of file's own, then navigation, file and common. One table, so
        what a key does here is what the Keymap page and F1 say it does. */
-    handle_action(app, rubraview_keymap_resolve(&app->keymap, key_mode(app), app->slideshow_running, combo));
+    if (!keycard_feed(app, combo, false)) handle_action(app, PROVEN_LIT(""));   /* R432: a stroke at a time */
 }
 
 /* RV-184: what is on screen, for the keys. */

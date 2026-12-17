@@ -75,6 +75,12 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
             break;
 
         case RUBRAVIEW_WINDOW_EVENT_KEY_DOWN:
+            if (keycard_pending(app)) {   /* R432: an open key group has every key, Esc and Q included */
+                app->key_repeat = event->key.repeat;
+                dispatch_key(app, event->key.combo);
+                app->key_repeat = false;
+                break;
+            }
             if (key_is(event->key.combo, "Escape") && cpick_escape(app)) break;   /* RV-331: leaves the colour picker */
             if (key_is(event->key.combo, "Escape") && app->picker_open && app->notice_history) { app->notice_history = false; break; }   /* R415.2: the list first */
             if (app->sel_mode && key_is(event->key.combo, "Escape")) {   /* stops choosing, not the program */
@@ -301,6 +307,7 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
         case RUBRAVIEW_WINDOW_EVENT_MOUSE_DOWN: {
             app->titlebar_armed = RUBRAVIEW_TITLEBAR_NONE;   /* RV-257: a new press; titlebar_click arms it again if it is X, _, [] */
             if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT) app->edge_press.on = false;   /* RV-285: a press whose release was lost */
+            if (keycard_press(app, event->mouse.x, event->mouse.y, event->mouse.button == RUBRAVIEW_MOUSE_LEFT)) break;   /* R432: drawn over the rest */
             if (cpick_press(app, event->mouse.x, event->mouse.y, event->mouse.button == RUBRAVIEW_MOUSE_LEFT)) break;   /* RV-331 */
             if (event->mouse.button == RUBRAVIEW_MOUSE_RIGHT && sizecard_titlebar_press(app, event->mouse.x, event->mouse.y)) break;   /* RV-367, R403.1 */
             if (sizecard_open(app)) { if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT) (void)sizecard_press(app, event->mouse.x, event->mouse.y); break; }   /* RV-367: nothing under the card is pressed */

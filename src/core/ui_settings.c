@@ -234,8 +234,10 @@ static void layout(rubraview_settings_view_t *view) {
     view->content_height = 0;
 
     int32_t longest_title = 0;
+    int32_t shown = rubraview_settings_view_page_count(view);
     for (size_t i = 0; i < doc->node_count; ++i) {
-        if (doc->nodes[i].kind == RUBRAVIEW_NODE_PAGE) {
+        if (doc->nodes[i].kind == RUBRAVIEW_NODE_PAGE && doc->nodes[i].page >= view->page_first &&
+            doc->nodes[i].page < view->page_first + shown) {
             int32_t c = cells_of(tr(doc->nodes[i].text));
             if (c > longest_title) longest_title = c;
         }
@@ -243,6 +245,7 @@ static void layout(rubraview_settings_view_t *view) {
     view->list_cols = longest_title + 4;
     if (view->list_cols < 12) view->list_cols = 12;
     if (view->list_cols > view->cols / 3) view->list_cols = view->cols / 3;
+    if (shown <= 1) view->list_cols = 0;   /* R433: one page, no list of them */
     view->content_col = view->list_cols + 2;
 
     /* the label column first: an information line's value wraps in what is left of the row (1.30.1) */
@@ -370,10 +373,23 @@ static int32_t last_setting(const rubraview_settings_view_t *view) {
     return -1;
 }
 
+int32_t rubraview_settings_view_page_count(const rubraview_settings_view_t *view) {
+    if (!view || !view->doc) return 0;
+    int32_t all = (int32_t)view->doc->page_count - view->page_first;
+    if (all < 0) return 0;
+    return view->page_shown > 0 && view->page_shown < all ? view->page_shown : all;
+}
+
 rubraview_settings_view_t rubraview_settings_view_create(const rubraview_settings_doc_t *doc,
                                                          int32_t cols, int32_t rows) {
+    return rubraview_settings_view_create_pages(doc, 0, 0, cols, rows);
+}
+
+rubraview_settings_view_t rubraview_settings_view_create_pages(const rubraview_settings_doc_t *doc, int32_t first,
+                                                               int32_t shown, int32_t cols, int32_t rows) {
+    if (first < 0) first = 0;
     rubraview_settings_view_t view = {
-        .doc = doc, .cols = cols, .rows = rows, .page = 0,
+        .doc = doc, .cols = cols, .rows = rows, .page = first, .page_first = first, .page_shown = shown > 0 ? shown : 0,
         .focus_line = -1, .focus_button = RUBRAVIEW_BUTTON_NONE, .dragging_line = -1,
         .table_rows = RUBRAVIEW_TABLE_ROWS,
     };
@@ -466,9 +482,10 @@ void rubraview_settings_view_set_table_rows(rubraview_settings_view_t *view, int
 }
 
 void rubraview_settings_view_set_page(rubraview_settings_view_t *view, int32_t page) {
-    if (!view || !view->doc || view->doc->page_count == 0) return;
-    int32_t count = (int32_t)view->doc->page_count;
-    view->page = ((page % count) + count) % count;
+    int32_t count = rubraview_settings_view_page_count(view);
+    if (count <= 0) return;
+    int32_t at = page - view->page_first;   /* R433: round within the pages this view shows */
+    view->page = view->page_first + ((at % count) + count) % count;
     view->scroll = 0;
     view->dragging_line = -1;
     layout(view);
@@ -728,7 +745,8 @@ rubraview_settings_event_t rubraview_settings_view_press(rubraview_settings_view
 
     if (col < view->list_cols) {
         int32_t page = row - PAGE_LIST_TOP;
-        if (page < 0 || page >= (int32_t)view->doc->page_count) return RUBRAVIEW_SEVENT_NONE;
+        if (page < 0 || page >= rubraview_settings_view_page_count(view)) return RUBRAVIEW_SEVENT_NONE;
+        page += view->page_first;
         if (page == view->page) return RUBRAVIEW_SEVENT_NONE;
         rubraview_settings_view_set_page(view, page);
         return RUBRAVIEW_SEVENT_MOVED;

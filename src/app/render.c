@@ -1304,8 +1304,8 @@ static void draw_picker(app_state_t *app, double win_w, double win_h) {
                 rubraview_pal_render_fill_rect(app->renderer, h, hl ? COLOR_TILE_CURRENT : ho ? THEMED(HOVER, 0x40FFFFFFu) : COLOR_TILE_FILL, 3.0);
                 rubraview_pal_render_stroke_rect(app->renderer, h, COLOR_BOX_BORDER, 1.0, 3.0);
                 if (k == PICKER_TOOL_FIRST)
-                    draw_sign(app->renderer, half == 0 ? RUBRAVIEW_ICON_FOLDER : RUBRAVIEW_ICON_FILE,
-                              half == 0 ? "D" : "F", h, h.height * 0.46, COLOR_TEXT);
+                    rubraview_pal_render_draw_text(app->renderer, half == 0 ? PROVEN_LIT("Dir") : PROVEN_LIT("File"),
+                                                   h, 13.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
                 else if (half == 0)
                     draw_sign(app->renderer, starred ? 0xE735u : 0xE734u, starred ? "\xE2\x98\x85" : "\xE2\x98\x86", h, h.height * 0.46,
                               !can ? THEMED(TEXT, 0x50F0F0F0u) : starred ? THEMED(WARNING, 0xFFFFC83Du) : COLOR_TEXT);
@@ -2202,6 +2202,7 @@ uint64_t scene_signature(const app_state_t *app) {
     SIG(&h, app->basket_move_ask);   /* RV-320 */
     { bool asking = arcadd_asking(); SIG(&h, asking); }   /* RV-260 */
     { uint64_t fc = foldercard_signature(app); SIG(&h, fc); }   /* RV-296 */
+    { uint64_t kc = keycard_signature(app); SIG(&h, kc); }   /* R432 */
     { uint64_t sz = sizecard_signature(app); SIG(&h, sz); }   /* RV-367 */
     { uint64_t lb = lyricbox_signature(app); SIG(&h, lb); }   /* RV-369 */
     { uint64_t nb = noticebox_signature(app); SIG(&h, nb); }   /* RV-371 */
@@ -2217,7 +2218,7 @@ uint64_t scene_signature(const app_state_t *app) {
         SIG(&h, app->ctx_confirm.until);
     }
     SIG(&h, app->pointer_inside); SIG(&h, app->cursor.hidden);
-    SIG(&h, app->picker_open); SIG(&h, app->settings_open); SIG(&h, app->panel.open);
+    SIG(&h, app->picker_open); SIG(&h, app->settings_win.open); SIG(&h, app->keys_win.open); SIG(&h, app->panel.open);
     SIG(&h, app->favpop_open);
     if (app->favpop_open) { SIG(&h, app->favpop_fav_first); SIG(&h, app->favpop_place_first); SIG(&h, app->favorites.count); SIG(&h, app->picker_places.count); }
     if (app->picker_open) {

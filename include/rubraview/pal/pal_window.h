@@ -171,6 +171,9 @@ void rubraview_pal_window_accept_drops(rubraview_window_t *window, bool accept);
  */
 void rubraview_pal_window_text_input(rubraview_window_t *window, bool on);
 bool rubraview_pal_window_text_input_on(const rubraview_window_t *window);   /* RFC-0010: Q types in a field */
+/* R432: the character of the key just pressed, already queued, thrown away: a key that opened a text field (S the
+   filter, F N the rename) is not typed into it, nor are its auto-repeats while it is held. */
+void rubraview_pal_window_drop_typed(rubraview_window_t *window);
 /* D-262: while text is taken, the IME attached (any language) or not (the keyboard's plain letters, a password's);
    text_input(true) attaches it again. */
 void rubraview_pal_window_text_ime(rubraview_window_t *window, bool ime);

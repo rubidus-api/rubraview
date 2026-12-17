@@ -1,4 +1,4 @@
-[한국어](README.ko.md) | **English** — **Rubraview v1.76.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.76.0/rubraview-v1.76.0.zip) · [MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.76.0/rubraview-v1.76.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.76.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE only](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
+[한국어](README.ko.md) | **English** — **Rubraview v1.77.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.77.0/rubraview-v1.77.0.zip) · [MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.77.0/rubraview-v1.77.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.77.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE only](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
 
 # Rubraview
 
@@ -60,8 +60,8 @@ ships with, so it cannot drift from them.
 
 | Keys | What it does |
 |---|---|
-| `F`, `Enter` | Full screen |
-| `Alt+Enter` | Rubraview's own properties window of the file (General, Digital Signatures, Security, Details, Previous Versions; Windows' own a button away) |
+| `Enter`, `F F` | Full screen |
+| `Alt+Enter`, `F I` | Rubraview's own properties window of the file (General, Digital Signatures, Security, Details, Previous Versions; Windows' own a button away) |
 | `T` | Open or close the Toolbar |
 | `Shift+T` | Pin the Toolbar open |
 | `Ctrl+T` | Give the Toolbar a window of its own, or dock it |
@@ -71,6 +71,7 @@ ships with, so it cannot drift from them.
 | `Shift+I` | Information bar |
 | `Ctrl+N` | A new window: the viewer once more, nothing open |
 | `Ctrl+,` | Settings |
+| `W K` | The keys window: every key, changed and kept in keymap.ini |
 | `H`, `Shift+/`, `F1` | This help, in a window of its own |
 | `I`, `Ctrl+I` | The file's information (size, pixels, codec, EXIF), text you can mark and copy |
 | `Ctrl+Shift+L` | This window's log: what it did, kept in memory; save it as text from its window |
@@ -88,55 +89,75 @@ ships with, so it cannot drift from them.
 | `Alt+Right` | Move the window right |
 | `Alt+Up` | Move the window up |
 | `Alt+Down` | Move the window down |
-| `W`, `Up` | Volume up 5% |
-| `S`, `Down` | Volume down 5% |
+| `Up` | Volume up 5% |
+| `Down` | Volume down 5% |
 
 **Files (always)**
 
 | Keys | What it does |
 |---|---|
-| `O`, `Ctrl+O` | Open a file |
-| `Ctrl+Shift+O` | Open a folder |
-| `Ctrl+Shift+R` | The recent files in a list widget: when each was opened, its size and folder; take files off the list |
+| `O`, `Ctrl+O`, `F O` | Open a file |
+| `Ctrl+Shift+O`, `G O` | Open a folder |
+| `Ctrl+Shift+R`, `F R` | The recent files in a list widget: when each was opened, its size and folder; take files off the list |
 | `E` | Adjust the picture |
 | `Shift+K` | Colour picker: the colour under the pointer in HEX, RGB, HSL, HSV and OKLCH, copied or dragged |
-| `Ctrl+E` | Export |
-| `Ctrl+Shift+S` | Save a copy as |
-| `Ctrl+B` | Convert many files |
-| `Delete` | To the recycle bin; inside an archive it asks: this page, or the whole archive |
-| `Shift+Delete` | Delete for good (asks first) |
+| `Ctrl+E`, `F E` | Export |
+| `Ctrl+Shift+S`, `F S` | Save a copy as |
+| `Ctrl+B`, `F B` | Convert many files |
+| `Delete`, `F D` | To the recycle bin; inside an archive it asks: this page, or the whole archive |
+| `Shift+Delete`, `F Shift+D` | Delete for good (asks first) |
 | `Z`, `Ctrl+Z` | Undo the last file operation (a delete, move, copy, rename, archive change); one that cannot be is said and passed |
 | `Ctrl+Y`, `Ctrl+Shift+Z` | Redo what was undone |
-| `Ctrl+H` | The undo history: every file operation, a click goes back or forward to it |
-| `Ctrl+M`, `F2` | Rename, keeping the extension; a page inside an archive too |
-| `Ctrl+Enter` | An Explorer window with this file picked out (the archive, for a page inside one) |
-| `Ctrl+P` | Print the picture on screen: a panel for the turn, size, scale, place, margin and pictures a sheet, then the system's dialog |
-| `Ctrl+Shift+C` | Copy the file on screen to the folder set for it (a page inside an archive too) |
-| `Ctrl+Shift+M` | Move the file on screen to the folder set for it |
-| `Alt+C` | Copy the file on screen to a folder typed or browsed; one not there yet is made |
-| `Alt+M` | Move the file on screen to a folder typed or browsed; one not there yet is made |
+| `Ctrl+H`, `F H` | The undo history: every file operation, a click goes back or forward to it |
+| `Ctrl+M`, `F2`, `F N` | Rename, keeping the extension; a page inside an archive too |
+| `Ctrl+Enter`, `G R` | An Explorer window with this file picked out (the archive, for a page inside one) |
+| `Ctrl+P`, `F P` | Print the picture on screen: a panel for the turn, size, scale, place, margin and pictures a sheet, then the system's dialog |
+| `F W` | The picture as the desktop's wallpaper: filled, fitted, stretched, centred, tiled or spanned; or only the monitor this window is on |
+| `G F` | The favourites, files and folders, in a list widget: open, reorder, remove |
+| `Ctrl+Shift+C`, `G C S` | Copy the file on screen to the folder set for it (a page inside an archive too) |
+| `Ctrl+Shift+M`, `G M S` | Move the file on screen to the folder set for it |
+| `Alt+C`, `G C O` | Copy the file on screen to a folder typed or browsed; one not there yet is made |
+| `Alt+M`, `G M O` | Move the file on screen to a folder typed or browsed; one not there yet is made |
 | `K` | Classify: the nine folders in a panel; set pictures aside for them, then copy or move them all at once |
-| `G` | Folders card: the default folder and folders 1 to 9; CC / MM copy / move the file to the default one, C1 / M1 to folder 1 |
-| `C` | Copy the file on screen to the folders card's default folder at once (G C C) |
-| `X` | Move the file on screen to the folders card's default folder at once (G M M); the next one is shown |
+| `G D` | Folders card (G D): the default folder and folders 1 to 9, their paths edited or browsed; G C / G M then C / M or a digit copy / move the file there |
+| `C`, `G C C` | Copy the file on screen to the folders card's default folder at once (G C C) |
+| `X`, `G M M` | Move the file on screen to the folders card's default folder at once (G M M); the next one is shown |
+| `G C 1` | Copy the file on screen to the folders card's folder 1 (G C 1) |
+| `G C 2` | Copy the file on screen to the folders card's folder 2 (G C 2) |
+| `G C 3` | Copy the file on screen to the folders card's folder 3 (G C 3) |
+| `G C 4` | Copy the file on screen to the folders card's folder 4 (G C 4) |
+| `G C 5` | Copy the file on screen to the folders card's folder 5 (G C 5) |
+| `G C 6` | Copy the file on screen to the folders card's folder 6 (G C 6) |
+| `G C 7` | Copy the file on screen to the folders card's folder 7 (G C 7) |
+| `G C 8` | Copy the file on screen to the folders card's folder 8 (G C 8) |
+| `G C 9` | Copy the file on screen to the folders card's folder 9 (G C 9) |
+| `G M 1` | Move the file on screen to the folders card's folder 1 (G M 1); the next one is shown |
+| `G M 2` | Move the file on screen to the folders card's folder 2 (G M 2); the next one is shown |
+| `G M 3` | Move the file on screen to the folders card's folder 3 (G M 3); the next one is shown |
+| `G M 4` | Move the file on screen to the folders card's folder 4 (G M 4); the next one is shown |
+| `G M 5` | Move the file on screen to the folders card's folder 5 (G M 5); the next one is shown |
+| `G M 6` | Move the file on screen to the folders card's folder 6 (G M 6); the next one is shown |
+| `G M 7` | Move the file on screen to the folders card's folder 7 (G M 7); the next one is shown |
+| `G M 8` | Move the file on screen to the folders card's folder 8 (G M 8); the next one is shown |
+| `G M 9` | Move the file on screen to the folders card's folder 9 (G M 9); the next one is shown |
 | `Ctrl+C` | Copy the frame on screen (a film, an animation), or the picture itself |
-| `Ctrl+Shift+E` | Save the frame on screen as a PNG beside the file |
+| `Ctrl+Shift+E`, `F Shift+E` | Save the frame on screen as a PNG beside the file |
 
 **Moving about (always)**
 
 | Keys | What it does |
 |---|---|
-| `D`, `PageDown`, `Space`, `.`, `Right` | A page turn on: the next page, or the next two in two pages (over a film or music: the next file) |
-| `A`, `PageUp`, `Backspace`, `Shift+Space`, `,`, `Left` | A page turn back: the page before, or the two before in two pages (over a film or music: the file before) |
-| `Home`, `Ctrl+Home` | First page |
-| `End`, `Ctrl+End` | Last page |
-| `Ctrl+PageDown` | Ten pages on |
-| `Shift+PageDown` | A file turn: exactly one file on, in any layout (in two pages the pairs move by one page, so the facing pages come right) |
-| `Shift+PageUp` | A file turn: exactly one file back, in any layout (in two pages the pairs move by one page) |
-| `Ctrl+PageUp` | Ten pages back |
-| `Ctrl+Backspace` | Up to the folder |
-| `]` | Next folder or archive |
-| `[` | Previous folder or archive |
+| `PageDown`, `Space`, `.`, `Right` | A page turn on: the next page, or the next two in two pages (over a film or music: the next file) |
+| `PageUp`, `Backspace`, `Shift+Space`, `,`, `Left` | A page turn back: the page before, or the two before in two pages (over a film or music: the file before) |
+| `Home`, `Ctrl+Home`, `G G` | First page |
+| `End`, `Ctrl+End`, `G E` | Last page |
+| `Ctrl+PageDown`, `G T` | Ten pages on |
+| `Shift+PageDown`, `G S` | A file turn: exactly one file on, in any layout (in two pages the pairs move by one page, so the facing pages come right) |
+| `Shift+PageUp`, `G Shift+S` | A file turn: exactly one file back, in any layout (in two pages the pairs move by one page) |
+| `Ctrl+PageUp`, `G Shift+T` | Ten pages back |
+| `Ctrl+Backspace`, `G U` | Up to the folder |
+| `]`, `G N` | Next folder or archive |
+| `[`, `G P` | Previous folder or archive |
 | `L`, `Ctrl+L` | The files in the archive (or the folder) in a window of their own, with a preview; a click or Enter goes to one |
 | `Shift+F` | Filmstrip |
 | `P` | The playlist, or this folder's files, floating over the picture |
@@ -147,13 +168,13 @@ ships with, so it cannot drift from them.
 
 | Keys | What it does |
 |---|---|
-| `Alt+0` | Rating: none |
-| `Alt+1` | Rating: 1 star, kept in a .xmp file beside the picture |
-| `Alt+2` | Rating: 2 stars, kept in a .xmp file beside the picture |
-| `Alt+3` | Rating: 3 stars, kept in a .xmp file beside the picture |
-| `Alt+4` | Rating: 4 stars, kept in a .xmp file beside the picture |
-| `Alt+5` | Rating: 5 stars, kept in a .xmp file beside the picture |
-| `Alt+-` | Rating: rejected |
+| `Alt+0`, `F 0` | Rating: none |
+| `Alt+1`, `F 1` | Rating: 1 star, kept in a .xmp file beside the picture |
+| `Alt+2`, `F 2` | Rating: 2 stars, kept in a .xmp file beside the picture |
+| `Alt+3`, `F 3` | Rating: 3 stars, kept in a .xmp file beside the picture |
+| `Alt+4`, `F 4` | Rating: 4 stars, kept in a .xmp file beside the picture |
+| `Alt+5`, `F 5` | Rating: 5 stars, kept in a .xmp file beside the picture |
+| `Alt+-`, `F X` | Rating: rejected |
 | `1` | Fit to the window |
 | `2` | Fit to the width |
 | `3` | Fit to the height |
@@ -183,8 +204,8 @@ ships with, so it cannot drift from them.
 
 | Keys | What it does |
 |---|---|
-| `.` | Next page of the file |
-| `,` | Previous page of the file |
+| `.`, `G I` | Next page of the file |
+| `,`, `G Shift+I` | Previous page of the file |
 
 **Slide show (while one runs; S starts one anywhere)**
 
@@ -206,8 +227,8 @@ ships with, so it cannot drift from them.
 | `Ctrl+]` | Faster (0.25x a step) |
 | `Ctrl+[` | Slower (0.25x a step) |
 | `Ctrl+\` | Normal speed |
-| `D`, `Right` | 5 seconds on; its Toolbar button, held, offers 5 s, 10 s, 30 s, 1 min and 5 min to drag onto |
-| `A`, `Left` | 5 seconds back; its Toolbar button, held, offers 5 s to 5 min the same way |
+| `Right` | 5 seconds on; its Toolbar button, held, offers 5 s, 10 s, 30 s, 1 min and 5 min to drag onto |
+| `Left` | 5 seconds back; its Toolbar button, held, offers 5 s to 5 min the same way |
 | `Shift+PageDown` | 30 seconds on |
 | `Ctrl+Shift+Right` | 1 second on |
 | `Ctrl+Shift+Left` | 1 second back |
@@ -243,12 +264,12 @@ ships with, so it cannot drift from them.
 | `Ctrl+R` | Text: read the file again, at the same place |
 | `Ctrl+]`, `Shift+Up` | Auto-scroll faster |
 | `Ctrl+[`, `Shift+Down` | Auto-scroll slower |
-| `S`, `Down` | Text: a line down (while auto-scrolling, faster) |
-| `W`, `Up` | Text: a line up (while auto-scrolling, slower) |
-| `D`, `PageDown` | Text: a screen down; at the end, the next file |
-| `A`, `PageUp`, `Shift+Space` | Text: a screen up; at the start, the file before |
-| `Home` | Text: to its start |
-| `End` | Text: to its end |
+| `Down` | Text: a line down (while auto-scrolling, faster) |
+| `Up` | Text: a line up (while auto-scrolling, slower) |
+| `PageDown` | Text: a screen down; at the end, the next file |
+| `PageUp`, `Shift+Space` | Text: a screen up; at the start, the file before |
+| `Home`, `G G` | Text: to its start |
+| `End`, `G E` | Text: to its end |
 | `R`, `+`, `Ctrl++` | Text: larger letters |
 | `V`, `-`, `Ctrl+-` | Text: smaller letters |
 | `Alt++` | Text: more space between lines |
@@ -262,6 +283,12 @@ ships with, so it cannot drift from them.
 | `N` | Text: read the file in the next encoding; a tap on its button lists them to choose from |
 | `Ctrl+C` | Text: copy what is selected |
 | `Ctrl+A` | Text: select all |
+
+**The open-file screen (before the keys of everywhere)**
+
+| Keys | What it does |
+|---|---|
+| `S`, `Ctrl+F` | Find by name: the list of the open-file screen narrowed as you type |
 
 **No key of its own: on the Toolbar or the right click**
 
@@ -322,9 +349,7 @@ ships with, so it cannot drift from them.
 | Right click `Show in Explorer` | A file of a list, right-clicked: shown selected in Explorer |
 | Right click `Take out of the list` | A file of a list, right-clicked: out of the list (the file stays) |
 | Right click `Delete the file...` | A file of a list, right-clicked: to the recycle bin, after a warning and a yes |
-| Right click `Favourites...` | The favourites, files and folders, in a list widget: open, reorder, remove |
 | Right click `Add to favourites` | Make the file on screen a favourite, or no longer one |
-| Right click `Set as wallpaper...` | The picture as the desktop's wallpaper: filled, fitted, stretched, centred, tiled or spanned; or only the monitor this window is on |
 | Right click `One page` | Layout: one page at a time |
 | Right click `Two pages` | Layout: two pages side by side |
 | Right click `Webtoon` | Layout: every page one under the other, one long strip |
@@ -371,7 +396,7 @@ ships with, so it cannot drift from them.
 
 ## Keys in the other windows
 
-These belong to their window and are not on the Keys page.
+These belong to their window and are not in the keys window.
 
 | Where | Keys |
 |---|---|

@@ -117,9 +117,26 @@ bool choose_mode_take(const wchar_t *hex) {
     return true;
 }
 
+static rvfb_choose_spec_t choose_spec_now(void) {
+    rvfb_choose_spec_t s = {
+        .mode = (rvfb_choose_mode_t)C.req.mode,
+        .filter_count = C.req.filter_count < RVFB_CHOOSE_MAX_FILTERS ? C.req.filter_count : RVFB_CHOOSE_MAX_FILTERS,
+        .active_filter = C.filter,
+        .default_name = C.req.name,
+    };
+    for (size_t i = 0; i < s.filter_count; ++i) {
+        s.filters[i].name = C.req.filter_name[i];
+        s.filters[i].pattern = C.req.filter_pattern[i];
+    }
+    return s;
+}
+
 bool choose_mode_on(void) { return C.on; }
 
-bool choose_lists(proven_u8str_view_t name, bool is_directory) { return rubraview_choose_shows(&C.req, C.filter, name, is_directory); }
+bool choose_lists(proven_u8str_view_t name, bool is_directory) {
+    rvfb_choose_spec_t s = choose_spec_now();
+    return rvfb_choose_allows(&s, name, is_directory);
+}
 
 static void answer(app_state_t *app, bool accepted, const proven_u8str_view_t *given, size_t count) {
     if (C.answered) return;
@@ -208,7 +225,7 @@ static void commit(app_state_t *app) {
         proven_u8str_view_t save_dir = choose_real_dir(app, dir);
         if (!real_folder(app, save_dir)) { osd_say(app, TU8("open the folder to save in first")); return; }
         char name[1024];
-        size_t k = rubraview_choose_save_name(rubraview_textedit_text(&C.name_ec.te), kind_pattern(), name, sizeof name);
+        size_t k = rvfb_choose_save_name(rubraview_textedit_text(&C.name_ec.te), kind_pattern(), name, sizeof name);
         if (k == 0) { osd_say(app, TU8("type a name a file can have")); C.name_focus = true; return; }
         proven_u8str_view_t path = rubraview_path_join(app->arena, save_dir, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)name, .size = k });
         rubraview_fs_entry_t st;
@@ -255,7 +272,7 @@ static void windows_window(app_state_t *app) {
     for (uint32_t i = 0; i < C.req.filter_count; ++i)
         filters[i] = (rubraview_file_filter_t){ .description = (const char *)C.req.filter_name[i].ptr, .pattern = (const char *)C.req.filter_pattern[i].ptr };
     char name[1024];
-    size_t k = C.req.mode == RUBRAVIEW_CHOOSE_SAVE ? rubraview_choose_save_name(rubraview_textedit_text(&C.name_ec.te), kind_pattern(), name, sizeof name) : 0;
+    size_t k = C.req.mode == RUBRAVIEW_CHOOSE_SAVE ? rvfb_choose_save_name(rubraview_textedit_text(&C.name_ec.te), kind_pattern(), name, sizeof name) : 0;
     name[k] = '\0';
     char here[2048] = "";
     proven_u8str_view_t here_dir = choose_real_dir(app, app->picker_dir);

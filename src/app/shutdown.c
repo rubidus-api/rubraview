@@ -15,6 +15,7 @@ void app_end(app_state_t *app) {
        to, Edit's window with its panel. */
     fontpick_close(app);
     settings_close(app);
+    keys_window_close(app);   /* R433: its keys written to keymap.ini */
     files_close(app);
     subs_close(app);
     batch_window_close(app);   /* RV-194: and its names window */
@@ -39,9 +40,11 @@ void app_end(app_state_t *app) {
         rubraview_pal_render_destroy(app->toolbox_renderer);
         rubraview_pal_window_destroy(app->toolbox_window);
     }
-    if (app->settings_window) {
-        rubraview_pal_render_destroy(app->settings_renderer);
-        rubraview_pal_window_destroy(app->settings_window);
+    for (int k = 0; k < 2; ++k) {   /* R433: Settings and the keys window */
+        settings_win_t *w = k == 0 ? &app->settings_win : &app->keys_win;
+        if (!w->window) continue;
+        rubraview_pal_render_destroy(w->renderer);
+        rubraview_pal_window_destroy(w->window);
     }
 
     /* §3.6 / §3.17.1: remember where the reader stopped, and where the

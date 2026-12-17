@@ -80,6 +80,10 @@ size_t rubraview_text_count(const rubraview_text_view_t *view, proven_u8str_view
 
 /** One code point at `*i` of `s`, `*i` moved past it; U+FFFD for a bad byte. */
 uint32_t rubraview_text_next_cp(proven_u8str_view_t s_view, size_t *i);
+/* Auto-scroll's step for one frame (owner, 2026-12-17: it stuttered): `px_per_second` for `seconds`, in whole pixels,
+   the rest in `*carry` for the next frame, so no speed is lost; a frame of no time, or of more than a quarter of a
+   second (the window was away), moves nothing and keeps the carry. */
+double rubraview_text_autoscroll_step(double px_per_second, double seconds, double *carry);
 
 #ifdef __cplusplus
 }

@@ -338,6 +338,7 @@ void rubraview_pal_config_unlock(void) {}
 
 bool rubraview_pal_fs_recycle(proven_u8str_view_t path) { (void)path; return false; }
 bool rubraview_pal_fs_has_bin(proven_u8str_view_t path) { (void)path; return true; }
+size_t rubraview_pal_fs_purge_many_asking(const proven_u8str_view_t *paths, size_t n, bool *done) { (void)paths; for (size_t i = 0; i < n; ++i) done[i] = false; return 0; }
 size_t rubraview_pal_fs_recycle_many(const char *const *paths, size_t n, bool *done) { (void)paths; for (size_t i = 0; i < n; ++i) done[i] = false; return 0; }
 void rubraview_pal_fs_set_owner(void *native_window) { (void)native_window; }
 bool rubraview_pal_fs_recycle_was_delete(void) { return false; }

@@ -170,12 +170,16 @@ void layout_load(app_state_t *app) {
 
     /* The settings window's frame; the PAL pulls it onto a screen when it is placed. */
     static const char *const FRAME_KEYS[4] = { "x", "y", "width", "height" };
-    int32_t frame[4];
-    for (size_t i = 0; i < 4; ++i) {
-        double v = ini_number(&doc, PROVEN_LIT("settings_window"), cstr(FRAME_KEYS[i]), 0.0);
-        frame[i] = (v > -100000.0 && v < 100000.0) ? (int32_t)v : 0;
+    for (int k = 0; k < 2; ++k) {   /* R433: and the keys window's, kept as the other windows' are (not in keymap.ini) */
+        settings_win_t *w = k == 0 ? &app->settings_win : &app->keys_win;
+        proven_u8str_view_t section = k == 0 ? PROVEN_LIT("settings_window") : PROVEN_LIT("keys_window");
+        int32_t frame[4];
+        for (size_t i = 0; i < 4; ++i) {
+            double v = ini_number(&doc, section, cstr(FRAME_KEYS[i]), 0.0);
+            frame[i] = (v > -100000.0 && v < 100000.0) ? (int32_t)v : 0;
+        }
+        if (frame[2] >= 200 && frame[3] >= 150) proven_sys_mem_copy(w->frame, frame, sizeof(frame));
     }
-    if (frame[2] >= 200 && frame[3] >= 150) proven_sys_mem_copy(app->settings_frame, frame, sizeof(frame));
 
     /* RV-265 (R296): where each kind of input card was left, as shares of the window it was in */
     for (int32_t k = 0; k < CARD_KINDS; ++k) {
@@ -243,11 +247,14 @@ void layout_save(app_state_t *app) {
         rubraview_ini_set_float(app->arena, &doc, PROVEN_LIT("notices"), PROVEN_LIT("icon_y"), app->notice_icon_y);
     }
     rubraview_ini_set_float(app->arena, &doc, PROVEN_LIT("notices"), PROVEN_LIT("minimised"), app->notices.minimised ? 1.0 : 0.0);
-    if (app->settings_frame[2] > 0 && app->settings_frame[3] > 0) {
-        rubraview_ini_set_int(app->arena, &doc, PROVEN_LIT("settings_window"), PROVEN_LIT("x"), app->settings_frame[0]);
-        rubraview_ini_set_int(app->arena, &doc, PROVEN_LIT("settings_window"), PROVEN_LIT("y"), app->settings_frame[1]);
-        rubraview_ini_set_int(app->arena, &doc, PROVEN_LIT("settings_window"), PROVEN_LIT("width"), app->settings_frame[2]);
-        rubraview_ini_set_int(app->arena, &doc, PROVEN_LIT("settings_window"), PROVEN_LIT("height"), app->settings_frame[3]);
+    for (int k = 0; k < 2; ++k) {   /* R433: Settings and the keys window */
+        const settings_win_t *w = k == 0 ? &app->settings_win : &app->keys_win;
+        proven_u8str_view_t section = k == 0 ? PROVEN_LIT("settings_window") : PROVEN_LIT("keys_window");
+        if (w->frame[2] <= 0 || w->frame[3] <= 0) continue;
+        rubraview_ini_set_int(app->arena, &doc, section, PROVEN_LIT("x"), w->frame[0]);
+        rubraview_ini_set_int(app->arena, &doc, section, PROVEN_LIT("y"), w->frame[1]);
+        rubraview_ini_set_int(app->arena, &doc, section, PROVEN_LIT("width"), w->frame[2]);
+        rubraview_ini_set_int(app->arena, &doc, section, PROVEN_LIT("height"), w->frame[3]);
     }
     if (app->card.open) card_close_keep(app);   /* an open card's place too: the program is closing */
     for (int32_t k = 0; k < CARD_KINDS; ++k) {

@@ -30,6 +30,8 @@
    It used to run only there, which meant a settings.ini on disk changed
    nothing until the reader pressed F10: every setting read while
    viewing came back 0. */
+static void keys_use_show(app_state_t *app);   /* R433.3 */
+
 void settings_read_file(app_state_t *app) {
     /* §3.17.2: a settings.ini *beside the executable* means portable mode,
        and then nothing is written to the host machine. Beside the
@@ -65,7 +67,21 @@ void settings_read_file(app_state_t *app) {
                                              beside, appdata, PROVEN_LIT("keymap.ini"));
 
     proven_u8str_view_t text = rubraview_pal_fs_read_file(app->arena, app->settings_path, 256u * 1024u);
+    if (text.size > 0 && !choose_mode_on()) {
+        /* R433.3: settings.ini's [keys] use_keymap_file goes to keymap.ini's [keymap] use, once: keymap.ini written
+           first, settings.ini without it only when that went, both under the lock another viewer writes them by */
+        proven_u8str_view_t to_settings, to_keymap;
+        bool locked = rubraview_pal_config_lock(CONFIG_LOCK_MS);
+        proven_u8str_view_t now = rubraview_pal_fs_read_file(app->arena, app->settings_path, 256u * 1024u);
+        proven_u8str_view_t keys = rubraview_pal_fs_read_file(app->arena, app->keymap_path, KEYMAP_MAX_BYTES);
+        if (rubraview_keymap_carry_use(app->arena, now, keys, &to_settings, &to_keymap)) {
+            bool kept = to_keymap.size == 0 || rubraview_pal_fs_write_file_atomic(app->keymap_path, to_keymap);
+            if (kept && rubraview_pal_fs_write_file_atomic(app->settings_path, to_settings)) text = to_settings;
+        }
+        if (locked) rubraview_pal_config_unlock();
+    }
     app->settings = rubraview_settings_load(app->arena, text);
+    if (app->keymap.count > 0) keys_use_show(app);   /* R433.3: the toggle shows keymap.ini's, not this file's */
     shell_menu_take_old(app, text);
     app->settings_saved = app->settings;
     skip_dirs_take_old(app);
@@ -98,7 +114,7 @@ static const text_way_t TEXT_WAYS[RUBRAVIEW_TEXT_KIND_COUNT] = {
 };
 
 static const text_way_t *spath_way(const app_state_t *app) {
-    return &TEXT_WAYS[app->spath_kind < RUBRAVIEW_TEXT_KIND_COUNT ? app->spath_kind : RUBRAVIEW_TEXT_PLAIN];
+    return &TEXT_WAYS[app->sw->spath_kind < RUBRAVIEW_TEXT_KIND_COUNT ? app->sw->spath_kind : RUBRAVIEW_TEXT_PLAIN];
 }
 
 /* RV-185: the folder rubraview.exe runs from, with Windows' separator. */
@@ -266,13 +282,13 @@ static size_t folder_list_count(const app_state_t *app, int32_t list) {
 /* Each table's height: its heading, a row a folder, and one to add another. */
 void skip_dirs_table_rows(app_state_t *app) {
     for (int32_t l = 0; l < FOLDER_LIST_COUNT; ++l) {
-        rubraview_settings_view_set_named_table_rows(&app->settings_view, cstr(FOLDER_LISTS[l].table), (int32_t)folder_list_count(app, l) + 2);
+        rubraview_settings_view_set_named_table_rows(&app->sw->view, cstr(FOLDER_LISTS[l].table), (int32_t)folder_list_count(app, l) + 2);
     }
     /* RFC-0007: the plug-ins' heading and one row each (or one that says why there are none) */
-    rubraview_settings_view_set_named_table_rows(&app->settings_view, PROVEN_LIT("plugins"), (int32_t)(g_plugin_count > 0 ? g_plugin_count : 1) + 1);
+    rubraview_settings_view_set_named_table_rows(&app->sw->view, PROVEN_LIT("plugins"), (int32_t)(g_plugin_count > 0 ? g_plugin_count : 1) + 1);
     /* RV-186: G'MIC's list made, a row a category */
-    rubraview_settings_view_set_named_table_rows(&app->settings_view, PROVEN_LIT("gmic_filters"), (g_gmic.category_count > 0 ? g_gmic.category_count : 1) + 1);
-    rubraview_settings_view_set_named_table_rows(&app->settings_view, PROVEN_LIT("theme_roles"), RUBRAVIEW_ROLE_COUNT + 1);   /* RV-375 */
+    rubraview_settings_view_set_named_table_rows(&app->sw->view, PROVEN_LIT("gmic_filters"), (g_gmic.category_count > 0 ? g_gmic.category_count : 1) + 1);
+    rubraview_settings_view_set_named_table_rows(&app->sw->view, PROVEN_LIT("theme_roles"), RUBRAVIEW_ROLE_COUNT + 1);   /* RV-375 */
 }
 
 /* The eight folders of before go into the list, once, and are emptied in the file. */
@@ -318,8 +334,8 @@ static size_t settings_table_row(void *user, proven_u8str_view_t source, size_t 
         proven_u8str_view_t dirs[256];
         size_t n = rubraview_folder_list_split(folder_list_text(app, folders), dirs, 256);
         /* The last row is the box every folder is typed in; the one being changed says so. */
-        bool typing = app->spath_active && app->spath_list_index >= 0 && app->spath_list == folders;
-        bool changing = typing && (size_t)app->spath_list_index == index - 1;
+        bool typing = app->sw->spath_active && app->sw->spath_list_index >= 0 && app->sw->spath_list == folders;
+        bool changing = typing && (size_t)app->sw->spath_list_index == index - 1;
         int w = index == 0 ? rubraview_fmt(buffer, capacity, T("Folder  (Enter changes it in the box below; Delete or the x at the end takes it off)"))
               : index <= n ? rubraview_fmt(buffer, capacity, "{}{}{}", PROVEN_ARG(changing ? "> " : ""), PROVEN_ARG(rubraview_bytes_view(dirs[index - 1].ptr, (int)dirs[index - 1].size)),
                                       PROVEN_ARG(changing ? T("   (being changed below)") : ""))
@@ -367,52 +383,52 @@ static size_t settings_table_row(void *user, proven_u8str_view_t source, size_t 
 }
 
 static void settings_measure(app_state_t *app) {
-    double dpi = rubraview_pal_window_dpi_scale(app->settings_window);
+    double dpi = rubraview_pal_window_dpi_scale(app->sw->window);
     /* 1.25.0 (owner, 2026-10-20): its own face, size and line spacing (Settings › General) */
     double size = rubraview_settings_get(&app->settings, PROVEN_LIT("general"), PROVEN_LIT("size_settings")) / 100.0;
     double spacing = rubraview_settings_get(&app->settings, PROVEN_LIT("general"), PROVEN_LIT("settings_spacing")) / 100.0;
     if (!(size >= 0.6)) size = 1.0;
     if (!(spacing >= 1.0)) spacing = 1.0;
     rubraview_font_spec_t face = rubraview_font_spec_parse(rubraview_settings_get_text(&app->settings, PROVEN_LIT("general"), PROVEN_LIT("font_settings")));
-    rubraview_pal_render_set_mono_family(app->settings_renderer, face.family);
-    app->settings_font = 15.0 * dpi * size;
-    if (!rubraview_pal_render_mono_cell(app->settings_renderer, app->settings_font,
-                                        &app->settings_cell_w, &app->settings_cell_h) ||
-        app->settings_cell_w <= 0.0 || app->settings_cell_h <= 0.0) {
-        app->settings_cell_w = 8.3 * dpi * size;     /* Consolas at 15 px, if measuring failed */
-        app->settings_cell_h = 17.6 * dpi * size;
+    rubraview_pal_render_set_mono_family(app->sw->renderer, face.family);
+    app->sw->font = 15.0 * dpi * size;
+    if (!rubraview_pal_render_mono_cell(app->sw->renderer, app->sw->font,
+                                        &app->sw->cell_w, &app->sw->cell_h) ||
+        app->sw->cell_w <= 0.0 || app->sw->cell_h <= 0.0) {
+        app->sw->cell_w = 8.3 * dpi * size;     /* Consolas at 15 px, if measuring failed */
+        app->sw->cell_h = 17.6 * dpi * size;
     }
-    double natural = app->settings_cell_h;
-    app->settings_cell_h = natural * spacing;
-    rubraview_pal_render_set_mono_pad(app->settings_renderer, (app->settings_cell_h - natural) * 0.5);
+    double natural = app->sw->cell_h;
+    app->sw->cell_h = natural * spacing;
+    rubraview_pal_render_set_mono_pad(app->sw->renderer, (app->sw->cell_h - natural) * 0.5);
 }
 
 static int32_t settings_sidebar_visible(const app_state_t *app, int32_t h) {
-    double avail = (double)h - app->settings_cell_h * 2.5;
-    int32_t vis = app->settings_cell_h > 0.0 && avail > 0.0 ? (int32_t)(avail / app->settings_cell_h) : 0;
+    double avail = (double)h - app->sw->cell_h * 2.5;
+    int32_t vis = app->sw->cell_h > 0.0 && avail > 0.0 ? (int32_t)(avail / app->sw->cell_h) : 0;
     return vis > 0 ? vis : 0;
 }
 
 static void settings_sidebar_clamp(app_state_t *app, int32_t h) {
-    int32_t pages = (int32_t)(app->settings_view.doc ? app->settings_view.doc->page_count : RUBRAVIEW_TAB_COUNT);
+    int32_t pages = app->sw->view.doc ? rubraview_settings_view_page_count(&app->sw->view) : RUBRAVIEW_TAB_COUNT;
     int32_t vis = settings_sidebar_visible(app, h);
     int32_t max_s = pages > vis ? pages - vis : 0;
-    if (app->settings_page_scroll > max_s) app->settings_page_scroll = max_s;
-    if (app->settings_page_scroll < 0) app->settings_page_scroll = 0;
+    if (app->sw->page_scroll > max_s) app->sw->page_scroll = max_s;
+    if (app->sw->page_scroll < 0) app->sw->page_scroll = 0;
 }
 
 static void settings_sidebar_reveal(app_state_t *app, int32_t h) {
-    int32_t p = app->settings_view.page, vis = settings_sidebar_visible(app, h);
-    if (vis <= 0) { app->settings_page_scroll = p; return; }
-    if (p < app->settings_page_scroll) app->settings_page_scroll = p;
-    if (p >= app->settings_page_scroll + vis) app->settings_page_scroll = p - vis + 1;
+    int32_t p = app->sw->view.page - app->sw->view.page_first, vis = settings_sidebar_visible(app, h);
+    if (vis <= 0) { app->sw->page_scroll = p; return; }
+    if (p < app->sw->page_scroll) app->sw->page_scroll = p;
+    if (p >= app->sw->page_scroll + vis) app->sw->page_scroll = p - vis + 1;
     settings_sidebar_clamp(app, h);
 }
 
 static void settings_layout_buttons(app_state_t *app, int32_t w, int32_t cols) {
-    const rubraview_settings_view_t *v = &app->settings_view;
-    double cw = app->settings_cell_w, ch = app->settings_cell_h;
-    if (cw <= 0.0 || ch <= 0.0) { app->settings_content_top = ch * (double)RUBRAVIEW_SETTINGS_TOP_ROWS; return; }
+    const rubraview_settings_view_t *v = &app->sw->view;
+    double cw = app->sw->cell_w, ch = app->sw->cell_h;
+    if (cw <= 0.0 || ch <= 0.0) { app->sw->content_top = ch * (double)RUBRAVIEW_SETTINGS_TOP_ROWS; return; }
     int32_t list_cols = v->doc ? v->list_cols : (cols / 3 < 16 ? cols / 3 : 16);
     if (v->doc == NULL && list_cols < 8) list_cols = 8;
     int32_t content_col = v->doc ? v->content_col : list_cols + 2;
@@ -427,120 +443,159 @@ static void settings_layout_buttons(app_state_t *app, int32_t w, int32_t cols) {
         bw[b] = cw * (double)cells;
         if (bw[b] > room) bw[b] = room;
     }
-    double dpi = rubraview_pal_window_dpi_scale(app->settings_window);
+    double dpi = rubraview_pal_window_dpi_scale(app->sw->window);
     double bh = ch, gap_x = cw * 0.7, gap_y = 2.0 * dpi;
     size_t rows = rubraview_flow_inline(bw, RUBRAVIEW_BUTTON_COUNT, gap_x, room, brow, bx);
     double by0 = rows > 1 ? ch * 0.95 : ch;
     for (int32_t b = 0; b < RUBRAVIEW_BUTTON_COUNT; ++b)
-        app->settings_btn[b] = (rubraview_pal_rect_t){ x0 + bx[b], by0 + (double)brow[b] * (bh + gap_y), bw[b], bh };
+        app->sw->btn[b] = (rubraview_pal_rect_t){ x0 + bx[b], by0 + (double)brow[b] * (bh + gap_y), bw[b], bh };
     double block = rows ? (double)rows * bh + (double)(rows - 1) * gap_y : 0.0;
     double top = by0 + block + 4.0 * dpi;
     if (top < ch * (double)RUBRAVIEW_SETTINGS_TOP_ROWS) top = ch * (double)RUBRAVIEW_SETTINGS_TOP_ROWS;
-    app->settings_content_top = top;
+    app->sw->content_top = top;
 }
 
 double settings_row_y(const app_state_t *app, int32_t row) {
-    const rubraview_settings_view_t *v = &app->settings_view;
-    double ch = app->settings_cell_h;
+    const rubraview_settings_view_t *v = &app->sw->view;
+    double ch = app->sw->cell_h;
     if (row <= 0) return 0.0;
     if (row >= v->rows - 1) {
         int32_t w = 0, h = 0;
-        rubraview_pal_window_get_size(app->settings_window, &w, &h);
+        rubraview_pal_window_get_size(app->sw->window, &w, &h);
         double my = (double)h - ch;
-        return my > app->settings_content_top ? my : app->settings_content_top;
+        return my > app->sw->content_top ? my : app->sw->content_top;
     }
     if (row < RUBRAVIEW_SETTINGS_TOP_ROWS) return ch * (double)row;
-    return app->settings_content_top + ch * (double)(row - RUBRAVIEW_SETTINGS_TOP_ROWS);
+    return app->sw->content_top + ch * (double)(row - RUBRAVIEW_SETTINGS_TOP_ROWS);
 }
 
 static int32_t settings_y_to_row(const app_state_t *app, double y) {
-    if (y < app->settings_cell_h) return 0;
-    if (y < app->settings_content_top) return RUBRAVIEW_SETTINGS_BUTTON_ROW;
-    int32_t r = RUBRAVIEW_SETTINGS_TOP_ROWS + (int32_t)((y - app->settings_content_top) / app->settings_cell_h);
-    int32_t max_r = app->settings_view.rows - 2;
+    if (y < app->sw->cell_h) return 0;
+    if (y < app->sw->content_top) return RUBRAVIEW_SETTINGS_BUTTON_ROW;
+    int32_t r = RUBRAVIEW_SETTINGS_TOP_ROWS + (int32_t)((y - app->sw->content_top) / app->sw->cell_h);
+    int32_t max_r = app->sw->view.rows - 2;
     if (r > max_r) r = max_r;
     return r;
 }
 
 static void settings_grid(app_state_t *app, int32_t *out_cols, int32_t *out_rows) {
     int32_t w = 0, h = 0;
-    rubraview_pal_window_get_size(app->settings_window, &w, &h);
-    int32_t cols = (int32_t)((double)w / app->settings_cell_w);
+    rubraview_pal_window_get_size(app->sw->window, &w, &h);
+    int32_t cols = (int32_t)((double)w / app->sw->cell_w);
     if (cols < 26) cols = 26;
     settings_layout_buttons(app, w, cols);
-    double avail_px = (double)h - app->settings_content_top - app->settings_cell_h;
-    int32_t avail_rows = app->settings_cell_h > 0.0 && avail_px > 0.0 ? (int32_t)(avail_px / app->settings_cell_h) : 1;
+    double avail_px = (double)h - app->sw->content_top - app->sw->cell_h;
+    int32_t avail_rows = app->sw->cell_h > 0.0 && avail_px > 0.0 ? (int32_t)(avail_px / app->sw->cell_h) : 1;
     if (avail_rows < 1) avail_rows = 1;
     *out_cols = cols;
     *out_rows = RUBRAVIEW_SETTINGS_TOP_ROWS + avail_rows + 1;
 }
 
-void settings_open(app_state_t *app) {
-    if (app->settings_open) return;
-    /* What changed outside the window goes to disk first, then what is on
-       disk now is read — another copy of the program may have written it. */
-    settings_write_if_changed(app, false);
-    settings_read_file(app);
-    settings_took_effect(app);
-    app->settings_opened = app->settings;
-    app->keymap_saved = rubraview_keymap_copy(app->arena, &app->keymap);
-    app->key_capture = 0;
+static void sw_draw(app_state_t *app);
+static void sw_close(app_state_t *app);
 
-    if (app->settings_window) {
+/* R433.2: the keys page's own choices (and Use keymap.ini) as they are in `now`: Settings' Revert and Defaults leave
+   them, which are the keys window's. */
+static void settings_keep_keys_page(app_state_t *app, const rubraview_settings_t *now) {
+    size_t count = 0;
+    const rubraview_setting_def_t *schema = rubraview_settings_schema(&count);
+    for (size_t i = 0; i < count && i < RUBRAVIEW_SETTINGS_MAX; ++i) {
+        if (schema[i].tab != RUBRAVIEW_TAB_KEYS) continue;
+        app->settings.values[i] = now->values[i];
+        app->settings.texts[i] = now->texts[i];
+    }
+}
+
+/* R433.3: what keymap.ini holds, as this viewer has it: the keys in force, or the file's kept while it is not used. */
+static const rubraview_keymap_t *keys_as_file(const app_state_t *app) { return app->keymap_off ? &app->keymap_file : &app->keymap; }
+
+/* The toggle shows keymap.ini's `use` (not settings.ini's: `elsewhere`). */
+static void keys_use_show(app_state_t *app) {
+    rubraview_settings_set(&app->settings, PROVEN_LIT("keys"), PROVEN_LIT("use_keymap_file"), app->keymap_off ? 0.0 : 1.0);
+}
+
+void keys_take_file(app_state_t *app, const rubraview_keymap_t *file) {
+    app->keymap_off = file->has_use && !file->use;
+    if (app->keymap_off) {
+        app->keymap_file = rubraview_keymap_copy(app->arena, file);
+        app->keymap = rubraview_keymap_parse(app->arena, cstr(rubraview_default_keymap()));
+    } else {
+        app->keymap = rubraview_keymap_copy(app->arena, file);
+    }
+    keys_use_show(app);
+}
+
+static void sw_open(app_state_t *app) {
+    if (app->sw->open) return;
+    if (!app->sw->keys) {
+        /* What changed outside the window goes to disk first, then what is on
+           disk now is read — another copy of the program may have written it. */
+        settings_write_if_changed(app, false);
+        settings_read_file(app);
+        settings_took_effect(app);
+        app->settings_opened = app->settings;
+    } else {   /* R433.1: the keys window's Revert goes back to the keys as it opened */
+        app->keymap_saved = rubraview_keymap_copy(app->arena, keys_as_file(app));
+        app->key_capture = 0;
+    }
+
+    if (app->sw->window) {
         /* Made on the first F10 and hidden on close: shown again as it was. */
         settings_measure(app);
         int32_t cols = 0, rows = 0;
         settings_grid(app, &cols, &rows);
-        rubraview_settings_view_resize(&app->settings_view, cols, rows);
-        app->settings_open = true;
-        app->settings_dirty = true;
-        app->settings_mouse_down = false;
-        app->settings_message[0] = '\0';
-        draw_settings_window(app);
-        rubraview_pal_window_set_visible(app->settings_window, true);
+        rubraview_settings_view_resize(&app->sw->view, cols, rows);
+        app->sw->open = true;
+        app->sw->dirty = true;
+        app->sw->mouse_down = false;
+        app->sw->message[0] = '\0';
+        sw_draw(app);
+        rubraview_pal_window_set_visible(app->sw->window, true);
         return;
     }
 
     rubraview_window_config_t config = {
-        .title = T("Rubraview settings"), .width = 980, .height = 680, .owner = app->window, .hidden = true,
+        .title = app->sw->keys ? T("Rubraview keys") : T("Rubraview settings"), .width = 980, .height = 680, .owner = app->window, .hidden = true,
     };
-    app->settings_window = rubraview_pal_window_create(app->arena, &config);
-    if (!app->settings_window) {
+    app->sw->window = rubraview_pal_window_create(app->arena, &config);
+    if (!app->sw->window) {
         osd_say(app, TU8("the settings window could not be opened"));
         return;
     }
-    if (app->settings_frame[2] > 0 && app->settings_frame[3] > 0) {
-        rubraview_pal_window_set_frame(app->settings_window, app->settings_frame[0], app->settings_frame[1],
-                                       app->settings_frame[2], app->settings_frame[3]);
+    if (app->sw->frame[2] > 0 && app->sw->frame[3] > 0) {
+        rubraview_pal_window_set_frame(app->sw->window, app->sw->frame[0], app->sw->frame[1],
+                                       app->sw->frame[2], app->sw->frame[3]);
     }
     int32_t w = 0, h = 0;
-    rubraview_pal_window_get_size(app->settings_window, &w, &h);
-    app->settings_renderer = rubraview_pal_render_create(app->arena,
-                                                         rubraview_pal_window_native_handle(app->settings_window), w, h);
+    rubraview_pal_window_get_size(app->sw->window, &w, &h);
+    app->sw->renderer = rubraview_pal_render_create(app->arena,
+                                                         rubraview_pal_window_native_handle(app->sw->window), w, h);
     ui_font_apply_all(app);
-    if (!app->settings_renderer) {
-        rubraview_pal_window_destroy(app->settings_window);
-        app->settings_window = NULL;
+    if (!app->sw->renderer) {
+        rubraview_pal_window_destroy(app->sw->window);
+        app->sw->window = NULL;
         osd_say(app, TU8("the settings window could not be drawn"));
         return;
     }
     settings_measure(app);
     int32_t cols = 0, rows = 0;
     settings_grid(app, &cols, &rows);
-    app->settings_view = rubraview_settings_view_create(rubraview_settings_document(), cols, rows);
+    /* R433: Settings, the pages before Keys; the keys window, Keys alone */
+    app->sw->view = app->sw->keys ? rubraview_settings_view_create_pages(rubraview_settings_document(), RUBRAVIEW_TAB_KEYS, 1, cols, rows)
+                                  : rubraview_settings_view_create_pages(rubraview_settings_document(), 0, RUBRAVIEW_TAB_KEYS, cols, rows);
     /* Converge content_top & visible row count once real content_col is known. */
     settings_grid(app, &cols, &rows);
-    rubraview_settings_view_resize(&app->settings_view, cols, rows);
-    app->settings_page_scroll = 0;
-    rubraview_settings_view_set_info(&app->settings_view, app, settings_info);   /* 1.30.1: long values wrap */
+    rubraview_settings_view_resize(&app->sw->view, cols, rows);
+    app->sw->page_scroll = 0;
+    rubraview_settings_view_set_info(&app->sw->view, app, settings_info);   /* 1.30.1: long values wrap */
     keymap_table_refresh(app);
     skip_dirs_table_rows(app);
-    app->settings_open = true;
-    app->settings_dirty = true;
-    app->settings_mouse_down = false;
-    app->settings_message[0] = '\0';
-    draw_settings_window(app);
-    rubraview_pal_window_set_visible(app->settings_window, true);
+    app->sw->open = true;
+    app->sw->dirty = true;
+    app->sw->mouse_down = false;
+    app->sw->message[0] = '\0';
+    sw_draw(app);
+    rubraview_pal_window_set_visible(app->sw->window, true);
 }
 
 /* RFC-0006: settings.ini's text as written, and the folders read from it, in
@@ -627,7 +682,7 @@ void settings_share(app_state_t *app, double now) {
         return;
     }
     if (app->share_failed || now - app->share_changed_at < SHARE_SETTLE_SECONDS) return;
-    if (app->spath_active) return;   /* a folder is being typed */
+    if (app->settings_win.spath_active || app->keys_win.spath_active) return;   /* a folder is being typed */
     settings_write_if_changed(app, false);
 }
 
@@ -644,7 +699,7 @@ void settings_follow(app_state_t *app, int what) {
         rubraview_settings_t loaded = rubraview_settings_load(app->arena, existing);
         rubraview_settings_t mine = rubraview_settings_merge_changed(app->arena, &app->settings, &app->settings_saved, existing);
         bool changed = rubraview_settings_differs(&mine, &app->settings);
-        if (app->settings_open && changed) {
+        if (app->sw->open && changed) {
             /* Revert undoes what was done in this window, not what another viewer did. */
             proven_u8str_view_t opened = rubraview_settings_save(app->arena, &app->settings_opened, existing);
             app->settings_opened = rubraview_settings_merge_changed(app->arena, &loaded, &app->settings_saved, opened);
@@ -660,38 +715,44 @@ void settings_follow(app_state_t *app, int what) {
             app->curation = rubraview_curation_parse(half, existing);
             settings_half_swap(app, half);
             settings_took_effect(app);
-            app->settings_dirty = true;
+            app->sw->dirty = true;
         }
     }
     }
-    /* The keys: written as a settings window closes. One being edited here is left alone. */
-    if ((what & 2) && !app->settings_open) load_keymap(app);
+    /* The keys: written as the keys window closes. One being edited here is left alone. */
+    if ((what & 2) && !app->keys_win.open) load_keymap(app);
 }
 
 /* 1a: the file is written as the window closes, and only when something
    in it changed. */
-void settings_close(app_state_t *app) {
-    app->spath_active = false;   /* a folder being typed is dropped with the window */
-    app->spath_view.dragging = false;
-    rubraview_card_close(&app->spath_card);
-    if (app->settings_window) rubraview_pal_window_set_cursor_shape(app->settings_window, RUBRAVIEW_CURSOR_ARROW);
-    if (!app->settings_open) return;
-    settings_write_if_changed(app, true);
-    app->key_capture = 0;
-    if (!rubraview_keymap_equal(&app->keymap, &app->keymap_saved)) {
-        proven_u8str_view_t text = rubraview_keymap_serialize(app->arena, &app->keymap);
-        if (text.size > 0 && rubraview_pal_fs_write_file_atomic(app->keymap_path, text)) {
-            app->keymap_saved = rubraview_keymap_copy(app->arena, &app->keymap);
-            rubraview_pal_instance_tell_config_changed(true);   /* D-105 */
-            osd_say(app, TU8("keys saved to keymap.ini"));
-        } else {
-            osd_say(app, TU8("could not write keymap.ini"));
+static void sw_close(app_state_t *app) {
+    app->sw->spath_active = false;   /* a folder being typed is dropped with the window */
+    app->sw->spath_view.dragging = false;
+    rubraview_card_close(&app->sw->spath_card);
+    if (app->sw->window) rubraview_pal_window_set_cursor_shape(app->sw->window, RUBRAVIEW_CURSOR_ARROW);
+    if (!app->sw->open) return;
+    settings_write_if_changed(app, !app->sw->keys);
+    if (app->sw->keys) {   /* R433.1: the keys window writes keymap.ini; Settings never does */
+        app->key_capture = 0;
+        const rubraview_keymap_t *file = keys_as_file(app);
+        if (!rubraview_keymap_equal(file, &app->keymap_saved)) {
+            proven_u8str_view_t text = rubraview_keymap_serialize(app->arena, file);
+            bool locked = rubraview_pal_config_lock(CONFIG_LOCK_MS);
+            bool written = text.size > 0 && rubraview_pal_fs_write_file_atomic(app->keymap_path, text);
+            if (locked) rubraview_pal_config_unlock();
+            if (written) {
+                app->keymap_saved = rubraview_keymap_copy(app->arena, file);
+                rubraview_pal_instance_tell_config_changed(true);   /* D-105 */
+                osd_say(app, TU8("keys saved to keymap.ini"));
+            } else {
+                osd_say(app, TU8("could not write keymap.ini"));
+            }
         }
     }
-    int32_t *f = app->settings_frame;
-    if (!rubraview_pal_window_get_frame(app->settings_window, &f[0], &f[1], &f[2], &f[3])) f[2] = f[3] = 0;
-    rubraview_pal_window_set_visible(app->settings_window, false);
-    app->settings_open = false;
+    int32_t *f = app->sw->frame;
+    if (!rubraview_pal_window_get_frame(app->sw->window, &f[0], &f[1], &f[2], &f[3])) f[2] = f[3] = 0;
+    rubraview_pal_window_set_visible(app->sw->window, false);
+    app->sw->open = false;
     layout_save(app);
 }
 
@@ -761,11 +822,11 @@ static void lang_apply(app_state_t *app) {
     }
     /* Everything that holds text made in the old language is made again. */
     menu_rebuild(app);
-    if (app->settings_window) {
+    if (app->sw->window) {
         int32_t cols = 0, rows = 0;
         settings_grid(app, &cols, &rows);
-        if (cols > 0 && rows > 0) rubraview_settings_view_resize(&app->settings_view, cols, rows);
-        app->settings_dirty = true;
+        if (cols > 0 && rows > 0) rubraview_settings_view_resize(&app->sw->view, cols, rows);
+        app->sw->dirty = true;
     }
     update_window_title(app);
     app->needs_relayout = true;
@@ -842,12 +903,18 @@ static void ap_audio_device(app_state_t *app, bool first) {   /* RV-237: a chang
 static void ap_theme(app_state_t *app, bool first) { theme_apply(app, !first); }   /* RV-368: its fonts only when chosen now */
 
 static void ap_settings_look(app_state_t *app, bool first) {   /* 1.25.0: this window's face, size or line spacing */
-    if (first || !app->settings_open || !app->settings_window) return;
-    settings_measure(app);
-    int32_t cols = 0, rows = 0;
-    settings_grid(app, &cols, &rows);
-    rubraview_settings_view_resize(&app->settings_view, cols, rows);
-    app->settings_dirty = true;
+    if (first) return;
+    settings_win_t *was = app->sw;
+    for (int k = 0; k < 2; ++k) {   /* R433: the keys window's too */
+        app->sw = k == 0 ? &app->settings_win : &app->keys_win;
+        if (!app->sw->open || !app->sw->window) continue;
+        settings_measure(app);
+        int32_t cols = 0, rows = 0;
+        settings_grid(app, &cols, &rows);
+        rubraview_settings_view_resize(&app->sw->view, cols, rows);
+        app->sw->dirty = true;
+    }
+    app->sw = was;
 }
 
 static void ap_text_on(app_state_t *app, bool first) {   /* 1.25.0: text files shown at all */
@@ -869,8 +936,26 @@ static void ap_export(app_state_t *app, bool first) {
     app->export_options.keep_details = (int32_t)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("cache"), PROVEN_LIT("keep_details")));   /* 1.17.0 */
 }
 
+/* R433.3: Use keymap.ini turned: off keeps the file's keys aside and puts the built-in ones in force; on puts them
+   back. keymap.ini gets the change (its `use` line) as the keys window closes. */
 static void ap_keymap_file(app_state_t *app, bool first) {
-    if (!first) load_keymap(app);
+    if (first) return;
+    bool want = rubraview_settings_get(&app->settings, PROVEN_LIT("keys"), PROVEN_LIT("use_keymap_file")) > 0.5;
+    if (want == !app->keymap_off) return;
+    if (!want) {
+        app->keymap_file = rubraview_keymap_copy(app->arena, &app->keymap);
+        app->keymap_file.has_use = true;
+        app->keymap_file.use = false;
+        app->keymap = rubraview_keymap_parse(app->arena, cstr(rubraview_default_keymap()));
+        app->keymap_off = true;
+    } else {
+        app->keymap = rubraview_keymap_copy(app->arena, &app->keymap_file);
+        app->keymap.has_use = true;
+        app->keymap.use = true;
+        app->keymap_off = false;
+    }
+    app->key_capture = 0;
+    keymap_table_refresh(app);
 }
 
 static void ap_decoder_retry(app_state_t *app, bool first) {
@@ -971,7 +1056,7 @@ static void settings_apply_rest(app_state_t *app) {
 void ui_font_apply_all(app_state_t *app) {
     app->ui_font_serial++;
     rubraview_font_spec_t face = rubraview_font_spec_parse(rubraview_settings_get_text(&app->settings, PROVEN_LIT("general"), PROVEN_LIT("ui_font")));
-    rubraview_renderer_t *all[] = { app->renderer, app->mini_renderer, app->toolbox_renderer, app->settings_renderer, app->info_renderer,
+    rubraview_renderer_t *all[] = { app->renderer, app->mini_renderer, app->toolbox_renderer, app->settings_win.renderer, app->keys_win.renderer, app->info_renderer,
                                     app->help_renderer, app->files_renderer, app->subs_renderer, app->fontpick_renderer,
                                     app->edit_renderer };
     for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); ++i) {
@@ -986,7 +1071,7 @@ void settings_took_effect(app_state_t *app) {
     {   /* RFC-0007: plug-ins on or off, or another folder: looked for again */
         size_t before = g_plugin_count;
         plugins_from_settings(app);
-        if (app->settings_window && g_plugin_count != before) skip_dirs_table_rows(app);
+        if (app->sw->window && g_plugin_count != before) skip_dirs_table_rows(app);
     }
     gmic_from_settings(app);   /* RFC-0009 C */
     int dec = (int)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("video"), PROVEN_LIT("decoder")));
@@ -1030,7 +1115,7 @@ static void keys_file_chosen(app_state_t *app, void *ctx, bool accepted, const p
     rubraview_file_dialog_result_t picked = { .paths = (proven_u8str_view_t *)paths, .count = count, .accepted = accepted };
     (void)filter;
     if (!picked.accepted || picked.count == 0) return;
-    if (!app->settings_open) return;   /* the window closed meanwhile */
+    if (!app->sw->open) return;   /* the window closed meanwhile */
     if (writing) {
         proven_u8str_view_t text = rubraview_keymap_serialize(app->arena, &app->keymap);
         settings_say(app, text.size > 0 && rubraview_pal_fs_write_file(picked.paths[0], text)
@@ -1043,6 +1128,7 @@ static void keys_file_chosen(app_state_t *app, void *ctx, bool accepted, const p
         settings_say(app, T("that file holds no keys; nothing changed"));
         return;
     }
+    if (app->keymap_off) { settings_say(app, T("keymap.ini is not used: turn Use keymap.ini on to change a key")); return; }   /* R433.3 */
     app->keymap = keymap;
     keymap_table_refresh(app);
     skip_dirs_table_rows(app);
@@ -1055,7 +1141,7 @@ static void keys_export_or_import(app_state_t *app, bool writing) {   /* RV-314:
     app->key_capture = 0;
     choose_opts_t o = { .mode = writing ? RUBRAVIEW_CHOOSE_SAVE : RUBRAVIEW_CHOOSE_FILE, .title = writing ? T("Export keys") : T("Import keys"),
                         .filters = f, .filter_count = 2, .name = writing ? PROVEN_LIT("keymap") : PROVEN_LIT(""),
-                        .over = rubraview_pal_window_native_handle(app->settings_window) };
+                        .over = rubraview_pal_window_native_handle(app->sw->window) };
     (void)choose_ask(app, &o, keys_file_chosen, writing ? (void *)1 : NULL);
 }
 
@@ -1096,7 +1182,7 @@ static void lang_import_chosen(app_state_t *app, void *ctx, bool accepted, const
     rubraview_file_dialog_result_t picked = { .paths = (proven_u8str_view_t *)paths, .count = n_paths, .accepted = accepted };
     (void)filter;
     if (!picked.accepted || picked.count == 0) return;
-    if (!app->settings_open) return;
+    if (!app->sw->open) return;
     proven_u8str_view_t from[16], names[16];
     size_t count = 0;
     for (size_t i = 0; i < picked.count && count < 16; i++) {
@@ -1141,18 +1227,18 @@ static void lang_import_chosen(app_state_t *app, void *ctx, bool accepted, const
     settings_say(app, where == 0 ? T("the language packs could not be copied")
                       : count < picked.count ? T("language packs imported; files that are not one were left out")
                       : T("language packs imported"));
-    app->settings_dirty = true;
+    app->sw->dirty = true;
 }
 
 static void lang_import(app_state_t *app) {   /* RV-314: the packs chosen in Rubraview's own window */
     const rubraview_file_filter_t FILTERS[] = { { T("Language pack (*.txt)"), "*.txt" } };
     choose_opts_t o = { .mode = RUBRAVIEW_CHOOSE_FILES, .title = T("Import language packs"), .filters = FILTERS, .filter_count = 1,
-                        .over = rubraview_pal_window_native_handle(app->settings_window) };
+                        .over = rubraview_pal_window_native_handle(app->sw->window) };
     (void)choose_ask(app, &o, lang_import_chosen, NULL);
 }
 
 void settings_say(app_state_t *app, const char *text) {
-    rubraview_fmt(app->settings_message, sizeof(app->settings_message), "{}", PROVEN_ARG(text));
+    rubraview_fmt(app->sw->message, sizeof(app->sw->message), "{}", PROVEN_ARG(text));
 }
 
 /* Settings › Explorer (D-86): the extensions switched on, for the file
@@ -1391,8 +1477,8 @@ static void settings_path_end(app_state_t *app);
 void settings_event(app_state_t *app, rubraview_settings_event_t event) {
     {
         /* The setting the focus was last on: "this setting" is pressed with the focus on the button. */
-        const rubraview_settings_node_t *node = rubraview_settings_view_focused_node(&app->settings_view);
-        if (node && node->kind == RUBRAVIEW_NODE_SETTING) app->settings_last_setting = node->setting;
+        const rubraview_settings_node_t *node = rubraview_settings_view_focused_node(&app->sw->view);
+        if (node && node->kind == RUBRAVIEW_NODE_SETTING) app->sw->last_setting = node->setting;
     }
     switch (event) {
         case RUBRAVIEW_SEVENT_NONE:
@@ -1407,37 +1493,58 @@ void settings_event(app_state_t *app, rubraview_settings_event_t event) {
             break;
         case RUBRAVIEW_SEVENT_CHANGED:
             settings_took_effect(app);
-            app->settings_message[0] = '\0';
+            app->sw->message[0] = '\0';
             break;
         case RUBRAVIEW_SEVENT_REVERT: {
-            if (app->spath_active) settings_path_end(app);
+            if (app->sw->spath_active) settings_path_end(app);
+            if (app->sw->keys) {   /* R433.1: the keys as they were when this window opened, nothing else */
+                keys_take_file(app, &app->keymap_saved);
+                keymap_table_refresh(app);
+                app->key_capture = 0;
+                settings_took_effect(app);
+                settings_say(app, T("back to what the keys were when this window opened"));
+                break;
+            }
             uint32_t total = app->settings.revision_total;
+            rubraview_settings_t now = app->settings;
             app->settings = app->settings_opened;
+            settings_keep_keys_page(app, &now);   /* R433.2: Settings' Revert touches nothing of the keys window's */
             app->settings.revision_total = total + 1;
-            app->keymap = rubraview_keymap_copy(app->arena, &app->keymap_saved);
-            keymap_table_refresh(app);
             skip_dirs_table_rows(app);
-            app->key_capture = 0;
             settings_took_effect(app);
             settings_say(app, T("back to what the settings were when this window opened"));
             break;
         }
         case RUBRAVIEW_SEVENT_DEFAULTS:
-            if (app->spath_active) settings_path_end(app);
-            rubraview_settings_reset(&app->settings);
-            app->keymap = rubraview_keymap_parse(app->arena, cstr(rubraview_default_keymap()));
-            keymap_table_refresh(app);
+            if (app->sw->spath_active) settings_path_end(app);
+            if (app->sw->keys) {   /* R433.1: every key and the keys page's own choices */
+                rubraview_settings_reset_page(&app->settings, RUBRAVIEW_TAB_KEYS);
+                app->keymap = rubraview_keymap_parse(app->arena, cstr(rubraview_default_keymap()));
+                app->keymap_off = false;
+                keys_use_show(app);
+                keymap_table_refresh(app);
+                app->key_capture = 0;
+                settings_took_effect(app);
+                settings_say(app, T("every key is at its default (Revert undoes this)"));
+                break;
+            }
+            {
+                rubraview_settings_t now = app->settings;
+                rubraview_settings_reset(&app->settings);
+                settings_keep_keys_page(app, &now);   /* R433.2 */
+            }
             skip_dirs_table_rows(app);
-            app->key_capture = 0;
             settings_took_effect(app);
-            settings_say(app, T("every setting and key is at its default (Revert undoes this)"));
+            settings_say(app, T("every setting is at its default (Revert undoes this)"));
             break;
         case RUBRAVIEW_SEVENT_DEFAULTS_PAGE: {
             /* The owner (2026-10-17): this page only; on Keys, the keys. */
-            if (app->spath_active) settings_path_end(app);
-            rubraview_settings_reset_page(&app->settings, (rubraview_settings_tab_t)app->settings_view.page);
-            if (app->settings_view.page == RUBRAVIEW_TAB_KEYS) {
+            if (app->sw->spath_active) settings_path_end(app);
+            rubraview_settings_reset_page(&app->settings, (rubraview_settings_tab_t)app->sw->view.page);
+            if (app->sw->view.page == RUBRAVIEW_TAB_KEYS) {
                 app->keymap = rubraview_keymap_parse(app->arena, cstr(rubraview_default_keymap()));
+                app->keymap_off = false;
+                keys_use_show(app);
                 keymap_table_refresh(app);
                 app->key_capture = 0;
             }
@@ -1447,20 +1554,20 @@ void settings_event(app_state_t *app, rubraview_settings_event_t event) {
             break;
         }
         case RUBRAVIEW_SEVENT_DEFAULTS_ONE: {
-            if (app->settings_last_setting < 0) { settings_say(app, T("put the focus on a setting first (the arrows, or a click on it)")); break; }
-            const rubraview_setting_def_t *def = &rubraview_settings_document()->defs[app->settings_last_setting];
+            if (app->sw->last_setting < 0) { settings_say(app, T("put the focus on a setting first (the arrows, or a click on it)")); break; }
+            const rubraview_setting_def_t *def = &rubraview_settings_document()->defs[app->sw->last_setting];
             rubraview_settings_reset_one(&app->settings, def->section, def->key);
             settings_took_effect(app);
             settings_say(app, T("that setting is at its default (Revert undoes this)"));
             break;
         }
         case RUBRAVIEW_SEVENT_CLOSE:
-            settings_close(app);
+            sw_close(app);
             return;
         case RUBRAVIEW_SEVENT_TABLE_EDIT:
         case RUBRAVIEW_SEVENT_TABLE_CLEAR: {
-            int32_t row = rubraview_settings_view_focused_table_row(&app->settings_view);
-            int32_t folders = folder_list_of_table(rubraview_settings_view_focused_table(&app->settings_view));
+            int32_t row = rubraview_settings_view_focused_table_row(&app->sw->view);
+            int32_t folders = folder_list_of_table(rubraview_settings_view_focused_table(&app->sw->view));
             if (folders >= 0) {
                 /* A folder of the list: Enter types or browses it (the last row adds one), Delete takes it off. */
                 size_t n = folder_list_count(app, folders);
@@ -1477,22 +1584,23 @@ void settings_event(app_state_t *app, rubraview_settings_event_t event) {
                 } else {
                     const rubraview_setting_def_t *def = rubraview_settings_find(cstr(FOLDER_LISTS[folders].section), cstr(FOLDER_LISTS[folders].key));
                     if (def) settings_path_begin(app, def);
-                    app->spath_list = folders;
-                    app->spath_list_index = row - 1;   /* the folder in place, or past the end: a new one */
+                    app->sw->spath_list = folders;
+                    app->sw->spath_list_index = row - 1;   /* the folder in place, or past the end: a new one */
                     proven_u8str_view_t dirs[256];
                     size_t have = rubraview_folder_list_split(folder_list_text(app, folders), dirs, 256);
-                    rubraview_textedit_set(&app->spath_ec.te, (size_t)(row - 1) < have ? dirs[row - 1] : PROVEN_LIT(""));
-                    rubraview_textedit_select_all(&app->spath_ec.te);
+                    rubraview_textedit_set(&app->sw->spath_ec.te, (size_t)(row - 1) < have ? dirs[row - 1] : PROVEN_LIT(""));
+                    rubraview_textedit_select_all(&app->sw->spath_ec.te);
                     /* Typed in the box that is always there, the list's last row, never over another row. */
-                    rubraview_settings_view_focus_table_row(&app->settings_view, cstr(FOLDER_LISTS[folders].table), (int32_t)n + 1);
+                    rubraview_settings_view_focus_table_row(&app->sw->view, cstr(FOLDER_LISTS[folders].table), (int32_t)n + 1);
                     if ((size_t)row <= n) settings_say(app, T("change the folder in the box; Enter keeps it, Esc leaves it, Ctrl+O browses"));
                 }
                 break;
             }
-            if (proven_u8str_view_eq(rubraview_settings_view_focused_table(&app->settings_view), PROVEN_LIT("theme_roles"))) {   /* RV-375 */
+            if (proven_u8str_view_eq(rubraview_settings_view_focused_table(&app->sw->view), PROVEN_LIT("theme_roles"))) {   /* RV-375 */
                 if (row >= 1) theme_role_edit(app, row - 1, event == RUBRAVIEW_SEVENT_TABLE_CLEAR);
                 break;
             }
+            if (app->keymap_off) { settings_say(app, T("keymap.ini is not used: turn Use keymap.ini on to change a key")); break; }   /* R433.3 */
             if (g_keys_by_key) { settings_say(app, T("the keys by key are to read: Show by function to change them")); break; }
             if (g_keys_by_row && row >= 1 && (size_t)row <= g_key_row_count && !g_key_rows[row - 1].heading) {   /* RV-303 */
                 const rubraview_keyrow_entry_t *e = &g_key_rows[row - 1];
@@ -1536,16 +1644,16 @@ void settings_event(app_state_t *app, rubraview_settings_event_t event) {
                 rubraview_fmt(text, sizeof(text), T("took {} off {} (Revert puts it back)"),
                          PROVEN_ARG(rubraview_bytes_view(named.ptr, (int)named.size)), PROVEN_ARG(rubraview_bytes_view(action.ptr, (int)action.size)));
                 keymap_table_refresh(app);
-                if (was_last) rubraview_settings_view_focus_table_row(&app->settings_view, PROVEN_LIT("keymap"), row - 1);
+                if (was_last) rubraview_settings_view_focus_table_row(&app->sw->view, PROVEN_LIT("keymap"), row - 1);
             }
             settings_say(app, text);
             break;
         }
         case RUBRAVIEW_SEVENT_EDIT_TEXT:
         case RUBRAVIEW_SEVENT_CLEAR_TEXT: {
-            const rubraview_settings_node_t *node = rubraview_settings_view_focused_node(&app->settings_view);
+            const rubraview_settings_node_t *node = rubraview_settings_view_focused_node(&app->sw->view);
             if (!node || node->kind != RUBRAVIEW_NODE_SETTING) break;
-            const rubraview_setting_def_t *def = &app->settings_view.doc->defs[node->setting];
+            const rubraview_setting_def_t *def = &app->sw->view.doc->defs[node->setting];
             if (event == RUBRAVIEW_SEVENT_CLEAR_TEXT) {
                 rubraview_settings_set_text(&app->settings, def->section, def->key, PROVEN_LIT(""));
                 settings_say(app, rubraview_tr(TEXT_WAYS[def->text_kind < RUBRAVIEW_TEXT_KIND_COUNT ? def->text_kind : 0].cleared));
@@ -1561,7 +1669,7 @@ void settings_event(app_state_t *app, rubraview_settings_event_t event) {
             break;
         }
         case RUBRAVIEW_SEVENT_ACTION: {
-            const rubraview_settings_node_t *node = rubraview_settings_view_focused_node(&app->settings_view);
+            const rubraview_settings_node_t *node = rubraview_settings_view_focused_node(&app->sw->view);
             if (!node) break;
             if (app->packaged && (proven_u8str_view_eq(node->name, PROVEN_LIT("shell.thumbs")) || proven_u8str_view_eq(node->name, PROVEN_LIT("shell.thumbs_all")))) {
                 /* RV-355 (R391.6, D-429): the package gives Explorer its thumbnails with its file types; nothing to press */
@@ -1624,7 +1732,7 @@ void settings_event(app_state_t *app, rubraview_settings_event_t event) {
                 settings_say(app, rubraview_pal_shell_open_folder(program_folder(app), false)
                                       ? T("Rubraview's folder is opening") : T("the folder could not be opened"));
             } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("app.copy_folder"))) {
-                settings_say(app, rubraview_pal_clipboard_set_text(app->settings_window, program_folder(app))
+                settings_say(app, rubraview_pal_clipboard_set_text(app->sw->window, program_folder(app))
                                       ? T("Rubraview's folder was copied") : T("the clipboard could not be written"));
             } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("ffmpeg.open_folder"))) {
                 proven_u8str_view_t chosen = rubraview_pal_fs_expand_env(app->arena,
@@ -1667,6 +1775,8 @@ void settings_event(app_state_t *app, rubraview_settings_event_t event) {
                     app->picker_thumb_count = app->picker_thumbs ? app->picker_listing.count : 0;
                 }
                 settings_say(app, T("the picker's thumbnails were let go"));
+            } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("keys.open"))) {   /* R433.2 */
+                keys_window_open(app);
             } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("cache.clear_films"))) {
                 /* RV-216: every copy not playing now */
                 uint64_t freed = rubraview_pal_filmcache_clear();
@@ -1700,7 +1810,7 @@ void settings_event(app_state_t *app, rubraview_settings_event_t event) {
             break;
         }
     }
-    app->settings_dirty = true;
+    app->sw->dirty = true;
 }
 
 static bool settings_key_of(rubraview_key_combo_t combo, rubraview_settings_key_t *out) {
@@ -1753,6 +1863,9 @@ static void settings_capture_key(app_state_t *app, rubraview_key_combo_t combo) 
             if (got == RUBRAVIEW_BIND_TAKEN && holder)
                 rubraview_fmt(text, sizeof(text), T("not changed: {} is {}'s key{}{}{}"), PROVEN_ARG(name), PROVEN_ARG(holder->action),
                               PROVEN_ARG(holder->context.size ? " (" : ""), PROVEN_ARG(holder->context), PROVEN_ARG(holder->context.size ? ")" : ""));
+            else if (got == RUBRAVIEW_BIND_PREFIX_CLASH && holder)   /* R431.3: one key the start of the other */
+                rubraview_fmt(text, sizeof(text), T("not changed: {} overlaps {}'s key{}{}{}"), PROVEN_ARG(name), PROVEN_ARG(holder->action),
+                              PROVEN_ARG(holder->context.size ? " (" : ""), PROVEN_ARG(holder->context), PROVEN_ARG(holder->context.size ? ")" : ""));
             else rubraview_fmt(text, sizeof(text), T("could not add {}"), PROVEN_ARG(name));
         }
         keymap_table_refresh(app);
@@ -1774,6 +1887,13 @@ static void settings_capture_key(app_state_t *app, rubraview_key_combo_t combo) 
                      PROVEN_ARG(holder->context.size ? " (" : ""), PROVEN_ARG(rubraview_bytes_view(holder->context.ptr, (int)holder->context.size)),
                      PROVEN_ARG(holder->context.size ? ")" : ""));
             break;
+        case RUBRAVIEW_BIND_PREFIX_CLASH:   /* R431.3: one key the start of the other, where one would hide the other */
+            rubraview_fmt(text, sizeof(text), T("not changed: {} overlaps {}'s key{}{}{}"), PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)name.size)),
+                     PROVEN_ARG(rubraview_bytes_view(holder->action.ptr, (int)holder->action.size)),
+                     PROVEN_ARG(holder->context.size ? " (" : ""), PROVEN_ARG(rubraview_bytes_view(holder->context.ptr, (int)holder->context.size)),
+                     PROVEN_ARG(holder->context.size ? ")" : ""));
+            break;
+        case RUBRAVIEW_BIND_INVALID:   /* R431.1: not a key of several strokes may be (the page takes one stroke) */
         case RUBRAVIEW_BIND_FAILED:
         default:
             rubraview_fmt(text, sizeof(text), T("could not add {}"), PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)name.size)));
@@ -1791,46 +1911,46 @@ static void settings_capture_key(app_state_t *app, rubraview_key_combo_t combo) 
 /* RFC-0010 §4.8: the keys' search is letters, no folder: no Browse, nothing looked for on the disk */
 
 void settings_path_begin(app_state_t *app, const rubraview_setting_def_t *def) {
-    editbox_begin(&app->spath_ec, app->spath_buffer, sizeof(app->spath_buffer), false);
+    editbox_begin(&app->sw->spath_ec, app->sw->spath_buffer, sizeof(app->sw->spath_buffer), false);
     proven_u8str_view_t now = rubraview_settings_get_text(&app->settings, def->section, def->key);
-    rubraview_textedit_set(&app->spath_ec.te, now.size < sizeof(app->spath_buffer) ? now : PROVEN_LIT(""));
-    rubraview_textedit_select_all(&app->spath_ec.te);
-    app->spath_view = (editbox_view_t){0};
-    rubraview_card_close(&app->spath_card);
-    app->spath_blink_on = false;
-    app->spath_number = false;
-    app->spath_section = def->section;
-    app->spath_key = def->key;
-    app->spath_kind = def->text_kind;
-    app->spath_before = app_keep(app, now);
-    app->spath_list_index = -1;
-    app->spath_composing_length = 0;
-    app->spath_active = true;
-    rubraview_pal_window_text_input(app->settings_window, true);
+    rubraview_textedit_set(&app->sw->spath_ec.te, now.size < sizeof(app->sw->spath_buffer) ? now : PROVEN_LIT(""));
+    rubraview_textedit_select_all(&app->sw->spath_ec.te);
+    app->sw->spath_view = (editbox_view_t){0};
+    rubraview_card_close(&app->sw->spath_card);
+    app->sw->spath_blink_on = false;
+    app->sw->spath_number = false;
+    app->sw->spath_section = def->section;
+    app->sw->spath_key = def->key;
+    app->sw->spath_kind = def->text_kind;
+    app->sw->spath_before = app_keep(app, now);
+    app->sw->spath_list_index = -1;
+    app->sw->spath_composing_length = 0;
+    app->sw->spath_active = true;
+    rubraview_pal_window_text_input(app->sw->window, true);
     if (spath_way(app)->hint) settings_say(app, rubraview_tr(spath_way(app)->hint));
 }
 
 /* 1.24.0 (owner, 2026-10-19: "모든 슬라이드 컨트롤은 텍스트로 직접 입력"): a slider's number typed in the same box. */
 void settings_number_begin(app_state_t *app) {
-    const rubraview_setting_def_t *def = rubraview_settings_view_focused_def(&app->settings_view);
+    const rubraview_setting_def_t *def = rubraview_settings_view_focused_def(&app->sw->view);
     if (!def || (def->type != RUBRAVIEW_SETTING_INT && def->type != RUBRAVIEW_SETTING_FLOAT)) return;
     char now[32];
     double v = rubraview_settings_get(&app->settings, def->section, def->key);
     int n = (int)proven_cstr_len(rubraview_setting_number_text(def, v, now, sizeof now));   /* RV-311: with its decimals */
-    editbox_begin(&app->spath_ec, app->spath_buffer, sizeof(app->spath_buffer), false);
-    rubraview_textedit_set(&app->spath_ec.te, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)now, .size = n > 0 ? (size_t)n : 0 });
-    rubraview_textedit_select_all(&app->spath_ec.te);
-    app->spath_view = (editbox_view_t){0};
-    rubraview_card_close(&app->spath_card);
-    app->spath_blink_on = false;
-    app->spath_section = def->section;
-    app->spath_key = def->key;
-    app->spath_kind = RUBRAVIEW_TEXT_PLAIN;
-    app->spath_list_index = -1;
-    app->spath_composing_length = 0;
-    app->spath_number = true;
-    app->spath_active = true;
-    rubraview_pal_window_text_input(app->settings_window, true);
+    editbox_begin(&app->sw->spath_ec, app->sw->spath_buffer, sizeof(app->sw->spath_buffer), false);
+    rubraview_textedit_set(&app->sw->spath_ec.te, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)now, .size = n > 0 ? (size_t)n : 0 });
+    rubraview_textedit_select_all(&app->sw->spath_ec.te);
+    app->sw->spath_view = (editbox_view_t){0};
+    rubraview_card_close(&app->sw->spath_card);
+    app->sw->spath_blink_on = false;
+    app->sw->spath_section = def->section;
+    app->sw->spath_key = def->key;
+    app->sw->spath_kind = RUBRAVIEW_TEXT_PLAIN;
+    app->sw->spath_list_index = -1;
+    app->sw->spath_composing_length = 0;
+    app->sw->spath_number = true;
+    app->sw->spath_active = true;
+    rubraview_pal_window_text_input(app->sw->window, true);
     char line[160];
     char lo[32], hi[32];
     rubraview_fmt(line, sizeof(line), T("type a number, {} to {}; Enter keeps it, Esc leaves it"), PROVEN_ARG(rubraview_setting_number_text(def, def->min_value, lo, sizeof lo)),
@@ -1839,26 +1959,26 @@ void settings_number_begin(app_state_t *app) {
 }
 
 static void settings_path_end(app_state_t *app) {
-    app->spath_number = false;
-    app->spath_btn_n = 0;
-    app->spath_active = false;
-    app->spath_view.dragging = false;
-    rubraview_card_close(&app->spath_card);
-    if (app->settings_window) rubraview_pal_window_set_cursor_shape(app->settings_window, RUBRAVIEW_CURSOR_ARROW);
-    app->spath_list_index = -1;
-    app->spath_composing_length = 0;
-    rubraview_pal_window_text_input(app->settings_window, false);
-    app->settings_dirty = true;
+    app->sw->spath_number = false;
+    app->sw->spath_btn_n = 0;
+    app->sw->spath_active = false;
+    app->sw->spath_view.dragging = false;
+    rubraview_card_close(&app->sw->spath_card);
+    if (app->sw->window) rubraview_pal_window_set_cursor_shape(app->sw->window, RUBRAVIEW_CURSOR_ARROW);
+    app->sw->spath_list_index = -1;
+    app->sw->spath_composing_length = 0;
+    rubraview_pal_window_text_input(app->sw->window, false);
+    app->sw->dirty = true;
 }
 
 static void settings_path_commit(app_state_t *app) {
-    proven_u8str_view_t text = rubraview_textedit_text(&app->spath_ec.te);
-    if (app->spath_number) {   /* 1.24.0; RV-311: an int's and a float's typed number read one way (core) */
-        const rubraview_setting_def_t *def = rubraview_settings_find(app->spath_section, app->spath_key);
+    proven_u8str_view_t text = rubraview_textedit_text(&app->sw->spath_ec.te);
+    if (app->sw->spath_number) {   /* 1.24.0; RV-311: an int's and a float's typed number read one way (core) */
+        const rubraview_setting_def_t *def = rubraview_settings_find(app->sw->spath_section, app->sw->spath_key);
         double v = 0.0;
         rubraview_number_typed_t got = rubraview_setting_number_typed(def, text, &v);
         if (got == RUBRAVIEW_NUMBER_NOT) { settings_say(app, T("that is not a number - put it right, or Esc")); return; }
-        rubraview_settings_set(&app->settings, app->spath_section, app->spath_key, v);
+        rubraview_settings_set(&app->settings, app->sw->spath_section, app->sw->spath_key, v);
         settings_path_end(app);
         settings_event(app, RUBRAVIEW_SEVENT_CHANGED);
         if (got == RUBRAVIEW_NUMBER_CLAMPED) {   /* said, not cut without a word */
@@ -1871,28 +1991,28 @@ static void settings_path_commit(app_state_t *app) {
         return;
     }
     /* RV-311: what is typed is checked as its kind says (a folder list's row is a folder) */
-    const text_way_t *way = app->spath_list_index >= 0 ? &TEXT_WAYS[RUBRAVIEW_TEXT_FOLDER] : spath_way(app);
+    const text_way_t *way = app->sw->spath_list_index >= 0 ? &TEXT_WAYS[RUBRAVIEW_TEXT_FOLDER] : spath_way(app);
     /* Explorer's "Copy as path" puts quotes round it; spaces at the ends are no part of a folder (a command keeps its own) */
     while (way->must_be_there && text.size > 0 && (text.ptr[0] == ' ' || text.ptr[0] == '"')) { text.ptr++; text.size--; }
     while (way->must_be_there && text.size > 0 && (text.ptr[text.size - 1] == ' ' || text.ptr[text.size - 1] == '"')) text.size--;
-    if (app->spath_list_index >= 0) {
+    if (app->sw->spath_list_index >= 0) {
         /* A folder of the list kept out of Recent: put in its place, or added; empty takes it off. */
         rubraview_fs_entry_t is;
         if (text.size > 0 && (!rubraview_pal_fs_stat(app->arena, text, &is) || !is.is_directory)) {
             settings_say(app, T("no such folder - put it right, or Esc"));
             return;
         }
-        int32_t folders = app->spath_list;
+        int32_t folders = app->sw->spath_list;
         proven_u8str_view_t now = folder_list_text(app, folders);
         char buffer[8192];
-        proven_u8str_view_t list = text.size == 0 ? rubraview_folder_list_remove(buffer, sizeof(buffer), now, (size_t)app->spath_list_index)
-                                     : rubraview_folder_list_put(buffer, sizeof(buffer), now, text, (size_t)app->spath_list_index);
+        proven_u8str_view_t list = text.size == 0 ? rubraview_folder_list_remove(buffer, sizeof(buffer), now, (size_t)app->sw->spath_list_index)
+                                     : rubraview_folder_list_put(buffer, sizeof(buffer), now, text, (size_t)app->sw->spath_list_index);
         if (text.size > 0 && list.size == 0) { settings_say(app, T("the list is full")); return; }
         folder_list_set(app, folders, app_keep(app, list));
-        app->spath_list_index = -1;
+        app->sw->spath_list_index = -1;
         settings_path_end(app);
         skip_dirs_table_rows(app);
-        rubraview_settings_view_focus_table_row(&app->settings_view, cstr(FOLDER_LISTS[folders].table),
+        rubraview_settings_view_focus_table_row(&app->sw->view, cstr(FOLDER_LISTS[folders].table),
                                                 (int32_t)folder_list_count(app, folders) + 1);   /* the box, for the next one */
         settings_took_effect(app);
         settings_say(app, text.size == 0 ? T("folder taken off")
@@ -1901,7 +2021,7 @@ static void settings_path_commit(app_state_t *app) {
         return;
     }
     if (text.size == 0) {
-        rubraview_settings_set_text(&app->settings, app->spath_section, app->spath_key, PROVEN_LIT(""));
+        rubraview_settings_set_text(&app->settings, app->sw->spath_section, app->sw->spath_key, PROVEN_LIT(""));
         settings_path_end(app);
         settings_took_effect(app);
         settings_say(app, rubraview_tr(way->cleared));
@@ -1917,7 +2037,7 @@ static void settings_path_commit(app_state_t *app) {
     /* The settings borrow their text: a copy, not the box's own buffer,
        which the next folder typed would write over (VM, 2026-10-01: Folder
        1 turned into Folder 2's path once Folder 2 was typed). */
-    rubraview_settings_set_text(&app->settings, app->spath_section, app->spath_key, app_keep(app, text));
+    rubraview_settings_set_text(&app->settings, app->sw->spath_section, app->sw->spath_key, app_keep(app, text));
     settings_path_end(app);
     settings_took_effect(app);
     settings_say(app, rubraview_tr(way->kept));
@@ -1928,44 +2048,44 @@ static char g_spath_for[160];   /* RV-314: the setting whose box asked, so a lat
 static void settings_path_chosen(app_state_t *app, void *ctx, bool accepted, const proven_u8str_view_t *paths, size_t count, uint32_t filter) {
     (void)ctx; (void)filter;
     char now[160];
-    (void)rubraview_fmt(now, sizeof now, "{}.{}", PROVEN_ARG(app->spath_section), PROVEN_ARG(app->spath_key));
-    if (!accepted || count == 0 || !app->spath_active || rubraview_cstr_cmp(now, g_spath_for) != 0 || paths[0].size >= sizeof(app->spath_buffer)) return;
-    rubraview_textedit_set(&app->spath_ec.te, paths[0]);   /* in the box, for Enter to keep */
-    app->settings_dirty = true;
+    (void)rubraview_fmt(now, sizeof now, "{}.{}", PROVEN_ARG(app->sw->spath_section), PROVEN_ARG(app->sw->spath_key));
+    if (!accepted || count == 0 || !app->sw->spath_active || rubraview_cstr_cmp(now, g_spath_for) != 0 || paths[0].size >= sizeof(app->sw->spath_buffer)) return;
+    rubraview_textedit_set(&app->sw->spath_ec.te, paths[0]);   /* in the box, for Enter to keep */
+    app->sw->dirty = true;
 }
 
 static void settings_path_browse(app_state_t *app) {
     bool folder = spath_way(app)->folder_only;   /* RV-311: a file's kind picks a file */
-    proven_u8str_view_t typed = rubraview_textedit_text(&app->spath_ec.te);
+    proven_u8str_view_t typed = rubraview_textedit_text(&app->sw->spath_ec.te);
     rubraview_fs_entry_t st;
     proven_u8str_view_t start = typed.size && rubraview_pal_fs_stat(app->arena, typed, &st) ? (st.is_directory ? typed : rubraview_path_dirname(typed)) : PROVEN_LIT("");
-    (void)rubraview_fmt(g_spath_for, sizeof g_spath_for, "{}.{}", PROVEN_ARG(app->spath_section), PROVEN_ARG(app->spath_key));
+    (void)rubraview_fmt(g_spath_for, sizeof g_spath_for, "{}.{}", PROVEN_ARG(app->sw->spath_section), PROVEN_ARG(app->sw->spath_key));
     choose_opts_t o = { .mode = folder ? RUBRAVIEW_CHOOSE_FOLDER : RUBRAVIEW_CHOOSE_FILE, .title = folder ? T("Choose a folder") : T("Choose a file"),
-                        .start_dir = start, .over = rubraview_pal_window_native_handle(app->settings_window) };   /* RV-314 */
+                        .start_dir = start, .over = rubraview_pal_window_native_handle(app->sw->window) };   /* RV-314 */
     (void)choose_ask(app, &o, settings_path_chosen, NULL);
 }
 
 /* Keys while the box is open: true when it took the key. */
 static bool settings_path_key(app_state_t *app, rubraview_key_combo_t combo) {
-    if (!app->spath_active) return false;
+    if (!app->sw->spath_active) return false;
     bool ctrl = (combo.modifiers & RUBRAVIEW_MOD_CTRL) != 0;
     if (key_is(combo, "Enter")) {
-        editbox_text(&app->spath_ec, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)app->spath_composing, .size = app->spath_composing_length }, true);
-        app->spath_composing_length = 0;
+        editbox_text(&app->sw->spath_ec, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)app->sw->spath_composing, .size = app->sw->spath_composing_length }, true);
+        app->sw->spath_composing_length = 0;
         settings_path_commit(app);
     } else if (key_is(combo, "Escape")) {
-        if (!app->spath_number && app->spath_kind == RUBRAVIEW_TEXT_SEARCH)   /* what it followed while typed, put back */
-            rubraview_settings_set_text(&app->settings, app->spath_section, app->spath_key, app->spath_before);
+        if (!app->sw->spath_number && app->sw->spath_kind == RUBRAVIEW_TEXT_SEARCH)   /* what it followed while typed, put back */
+            rubraview_settings_set_text(&app->settings, app->sw->spath_section, app->sw->spath_key, app->sw->spath_before);
         settings_path_end(app);
         settings_say(app, rubraview_tr(spath_way(app)->left));
     } else if (ctrl && key_is(combo, "O") && spath_way(app)->browse) {
         settings_path_browse(app);
     } else {
-        (void)editbox_key(app->settings_window, &app->spath_ec, combo, false);   /* RV-293 */
-        if (!app->spath_number && app->spath_kind == RUBRAVIEW_TEXT_SEARCH)   /* RV-311: a search follows the letters as they are typed */
-            rubraview_settings_set_text(&app->settings, app->spath_section, app->spath_key, app_keep(app, rubraview_textedit_text(&app->spath_ec.te)));
+        (void)editbox_key(app->sw->window, &app->sw->spath_ec, combo, false);   /* RV-293 */
+        if (!app->sw->spath_number && app->sw->spath_kind == RUBRAVIEW_TEXT_SEARCH)   /* RV-311: a search follows the letters as they are typed */
+            rubraview_settings_set_text(&app->settings, app->sw->spath_section, app->sw->spath_key, app_keep(app, rubraview_textedit_text(&app->sw->spath_ec.te)));
     }
-    app->settings_dirty = true;
+    app->sw->dirty = true;
     return true;   /* nothing else happens while typing */
 }
 
@@ -1973,7 +2093,7 @@ static bool settings_path_key(app_state_t *app, rubraview_key_combo_t combo) {
    Recent (drawn there all the time), else over the focused path setting's
    value. Grid row, first column and width; false when out of sight. */
 static bool settings_path_box(const app_state_t *app, int32_t list, int32_t *row, int32_t *col0, int32_t *cols) {
-    const rubraview_settings_view_t *v = &app->settings_view;
+    const rubraview_settings_view_t *v = &app->sw->view;
     if (list >= 0) {
         *row = rubraview_settings_view_table_screen_row(v, cstr(FOLDER_LISTS[list].table), (int32_t)folder_list_count(app, list) + 1);
         *col0 = v->content_col;
@@ -1990,19 +2110,19 @@ static bool settings_path_box(const app_state_t *app, int32_t list, int32_t *row
 /* A press in the inline settings edit bar: buttons, field caret/drag/editmenu, move grip & resize edges.
    Returns true when handled inside the bar; clicks outside unfocus the bar modelessly and return false. */
 static bool settings_path_press(app_state_t *app, double x, double y, int button, uint32_t modifiers) {
-    if (!app->spath_active) return false;
+    if (!app->sw->spath_active) return false;
     if (button == RUBRAVIEW_MOUSE_LEFT) {
-        for (int32_t i = 0; i < app->spath_btn_n; ++i) {
-            if (!pal_rect_has(app->spath_btn[i], x, y)) continue;
-            switch (app->spath_btn_kind[i]) {
+        for (int32_t i = 0; i < app->sw->spath_btn_n; ++i) {
+            if (!pal_rect_has(app->sw->spath_btn[i], x, y)) continue;
+            switch (app->sw->spath_btn_kind[i]) {
                 case RENAME_BTN_OK:
-                    editbox_text(&app->spath_ec, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)app->spath_composing, .size = app->spath_composing_length }, true);
-                    app->spath_composing_length = 0;
+                    editbox_text(&app->sw->spath_ec, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)app->sw->spath_composing, .size = app->sw->spath_composing_length }, true);
+                    app->sw->spath_composing_length = 0;
                     settings_path_commit(app);
                     break;
                 case RENAME_BTN_CANCEL:
-                    if (!app->spath_number && app->spath_kind == RUBRAVIEW_TEXT_SEARCH)
-                        rubraview_settings_set_text(&app->settings, app->spath_section, app->spath_key, app->spath_before);
+                    if (!app->sw->spath_number && app->sw->spath_kind == RUBRAVIEW_TEXT_SEARCH)
+                        rubraview_settings_set_text(&app->settings, app->sw->spath_section, app->sw->spath_key, app->sw->spath_before);
                     settings_path_end(app);
                     settings_say(app, rubraview_tr(spath_way(app)->left));
                     break;
@@ -2011,31 +2131,31 @@ static bool settings_path_press(app_state_t *app, double x, double y, int button
                     break;
                 default: break;
             }
-            app->settings_dirty = true;
+            app->sw->dirty = true;
             return true;
         }
     }
-    if (app->spath_view.box.width > 0.0 && pal_rect_has(app->spath_view.box, x, y)) {
-        app->spath_card.focused = true;
-        rubraview_pal_window_text_input(app->settings_window, true);
-        app->spath_composing_length = 0;
+    if (app->sw->spath_view.box.width > 0.0 && pal_rect_has(app->sw->spath_view.box, x, y)) {
+        app->sw->spath_card.focused = true;
+        rubraview_pal_window_text_input(app->sw->window, true);
+        app->sw->spath_composing_length = 0;
         if (button == RUBRAVIEW_MOUSE_RIGHT) {
-            chooser_open_editmenu_in(app, CHOOSE_IN_SETTINGS, x, y);
-            app->settings_dirty = true;
+            chooser_open_editmenu_in(app, SW_CHOOSE(app), x, y);
+            app->sw->dirty = true;
             return true;
         }
         if (button == RUBRAVIEW_MOUSE_LEFT) {
-            (void)editbox_pointer_down(app->settings_renderer, &app->spath_ec, &app->spath_view,
+            (void)editbox_pointer_down(app->sw->renderer, &app->sw->spath_ec, &app->sw->spath_view,
                                        x, y, (modifiers & RUBRAVIEW_MOD_SHIFT) != 0);
-            app->settings_dirty = true;
+            app->sw->dirty = true;
             return true;
         }
     }
-    if (app->spath_card.open && button == RUBRAVIEW_MOUSE_LEFT) {
-        bool was = app->spath_card.focused;
-        bool on = rubraview_card_press(&app->spath_card, x, y);
-        if (app->spath_card.focused != was) rubraview_pal_window_text_input(app->settings_window, app->spath_card.focused);
-        app->settings_dirty = true;
+    if (app->sw->spath_card.open && button == RUBRAVIEW_MOUSE_LEFT) {
+        bool was = app->sw->spath_card.focused;
+        bool on = rubraview_card_press(&app->sw->spath_card, x, y);
+        if (app->sw->spath_card.focused != was) rubraview_pal_window_text_input(app->sw->window, app->sw->spath_card.focused);
+        app->sw->dirty = true;
         return on;
     }
     return false;
@@ -2043,15 +2163,15 @@ static bool settings_path_press(app_state_t *app, double x, double y, int button
 
 /* The column of a folder row's X, which takes the folder off (owner, 2026-10-16). */
 static int32_t skip_dirs_x_col(const app_state_t *app) {
-    return app->settings_view.cols - 4;
+    return app->sw->view.cols - 4;
 }
 
 /* An X at the end of each folder kept out, for the mouse. */
 static void skip_dirs_draw_x(app_state_t *app) {
-    const rubraview_settings_view_t *v = &app->settings_view;
-    rubraview_renderer_t *r = app->settings_renderer;
-    const double cw = app->settings_cell_w, ch = app->settings_cell_h;
-    int32_t mc = (int32_t)(app->settings_tip_x / cw), mr = settings_y_to_row(app, app->settings_tip_y);
+    const rubraview_settings_view_t *v = &app->sw->view;
+    rubraview_renderer_t *r = app->sw->renderer;
+    const double cw = app->sw->cell_w, ch = app->sw->cell_h;
+    int32_t mc = (int32_t)(app->sw->tip_x / cw), mr = settings_y_to_row(app, app->sw->tip_y);
     for (int32_t l = 0; l < FOLDER_LIST_COUNT; ++l)
     for (size_t k = 1, n = folder_list_count(app, l); k <= n; ++k) {
         int32_t row = rubraview_settings_view_table_screen_row(v, cstr(FOLDER_LISTS[l].table), (int32_t)k);
@@ -2060,29 +2180,29 @@ static void skip_dirs_draw_x(app_state_t *app) {
         rubraview_pal_rect_t cell = { cw * skip_dirs_x_col(app), ry, cw * 3, ch };
         bool over = mr == row && mc >= skip_dirs_x_col(app) && mc < skip_dirs_x_col(app) + 3;
         rubraview_pal_render_fill_rect(r, cell, over ? COLOR_CLOSE_HOVER : SETTINGS_PANE, 2.0);
-        rubraview_pal_render_draw_text(r, PROVEN_LIT("X"), cell, app->settings_font, SETTINGS_TEXT, RUBRAVIEW_TEXT_CENTER);
+        rubraview_pal_render_draw_text(r, PROVEN_LIT("X"), cell, app->sw->font, SETTINGS_TEXT, RUBRAVIEW_TEXT_CENTER);
     }
 }
 
 /* RV-375: each role's colour as a swatch at the end of its row. */
 static void theme_roles_draw(app_state_t *app) {
-    const rubraview_settings_view_t *v = &app->settings_view;
-    const double cw = app->settings_cell_w, ch = app->settings_cell_h;
+    const rubraview_settings_view_t *v = &app->sw->view;
+    const double cw = app->sw->cell_w, ch = app->sw->cell_h;
     for (int32_t k = 1; k <= RUBRAVIEW_ROLE_COUNT; ++k) {
         int32_t row = rubraview_settings_view_table_screen_row(v, PROVEN_LIT("theme_roles"), k);
         if (row < 0) continue;
         rubraview_pal_rect_t cell = { cw * (v->cols - 8), settings_row_y(app, row) + ch * 0.15, cw * 6, ch * 0.7 };
-        rubraview_pal_render_fill_rect(app->settings_renderer, cell, 0xFF000000u | theme_role_rgb(k - 1), 2.0);   /* check-colours: the role's own colour, shown */
-        rubraview_pal_render_stroke_rect(app->settings_renderer, cell, THEMED(BORDER, 0xFF505050u), 1.0, 2.0);
+        rubraview_pal_render_fill_rect(app->sw->renderer, cell, 0xFF000000u | theme_role_rgb(k - 1), 2.0);   /* check-colours: the role's own colour, shown */
+        rubraview_pal_render_stroke_rect(app->sw->renderer, cell, THEMED(BORDER, 0xFF505050u), 1.0, 2.0);
     }
 }
 
 /* Waiting frames under folder lists awaiting a typed folder. */
 static void skip_dirs_draw_frames(app_state_t *app) {
-    rubraview_renderer_t *r = app->settings_renderer;
-    const double cw = app->settings_cell_w, ch = app->settings_cell_h;
+    rubraview_renderer_t *r = app->sw->renderer;
+    const double cw = app->sw->cell_w, ch = app->sw->cell_h;
     int32_t row = 0, col0 = 0, cols = 0;
-    int32_t typing = app->spath_active ? (app->spath_list_index >= 0 ? app->spath_list : -1) : -2;
+    int32_t typing = app->sw->spath_active ? (app->sw->spath_list_index >= 0 ? app->sw->spath_list : -1) : -2;
     for (int32_t l = 0; l < FOLDER_LIST_COUNT; ++l) {   /* waiting: each field's frame round its hint */
         if (l == typing || !settings_path_box(app, l, &row, &col0, &cols)) continue;
         rubraview_pal_render_stroke_rect(r, (rubraview_pal_rect_t){ cw * col0, settings_row_y(app, row), cw * cols, ch }, THEMED(TEXT_DIM, 0xFF707070u), 1.0, 0.0);
@@ -2091,20 +2211,20 @@ static void skip_dirs_draw_frames(app_state_t *app) {
 
 /* Movable & resizable inline rectangular edit bar over the settings window. */
 static void settings_path_draw(app_state_t *app) {
-    if (!app->spath_active) return;
-    rubraview_renderer_t *r = app->settings_renderer;
-    const rubraview_settings_view_t *v = &app->settings_view;
-    const double cw = app->settings_cell_w, ch = app->settings_cell_h, fs = app->settings_font;
-    double dpi = rubraview_pal_window_dpi_scale(app->settings_window);
+    if (!app->sw->spath_active) return;
+    rubraview_renderer_t *r = app->sw->renderer;
+    const rubraview_settings_view_t *v = &app->sw->view;
+    const double cw = app->sw->cell_w, ch = app->sw->cell_h, fs = app->sw->font;
+    double dpi = rubraview_pal_window_dpi_scale(app->sw->window);
     int32_t ww = 0, wh = 0;
-    rubraview_pal_window_get_size(app->settings_window, &ww, &wh);
+    rubraview_pal_window_get_size(app->sw->window, &ww, &wh);
     if (ww <= 0 || wh <= 0) return;
 
     double pad = 5.0 * dpi, grip_w = 14.0 * dpi, grip_gap = 4.0 * dpi, btn_gap = 4.0 * dpi;
     double min_w = 220.0 * dpi, min_h = fmax(34.0 * dpi, ch + 10.0 * dpi);
-    if (!app->spath_card.open) {
+    if (!app->sw->spath_card.open) {
         int32_t row = 0, col0 = 0, cols = 0;
-        int32_t typing = app->spath_list_index >= 0 ? app->spath_list : -1;
+        int32_t typing = app->sw->spath_list_index >= 0 ? app->sw->spath_list : -1;
         rubraview_rect_t want;
         if (settings_path_box(app, typing, &row, &col0, &cols)) {
             double ry = settings_row_y(app, row);
@@ -2114,17 +2234,17 @@ static void settings_path_draw(app_state_t *app) {
                                        fmax(min_w, cw * (double)cols + pad + grip_w + grip_gap + 92.0 * dpi), want_h };
         } else {
             double avail_w = fmax(min_w, (double)ww - cw * (double)v->content_col - cw);
-            want = (rubraview_rect_t){ cw * (double)v->content_col, app->settings_content_top + ch, fmin(avail_w, 520.0 * dpi), min_h };
+            want = (rubraview_rect_t){ cw * (double)v->content_col, app->sw->content_top + ch, fmin(avail_w, 520.0 * dpi), min_h };
         }
-        app->spath_card.margin = 4.0 * dpi;
-        app->spath_card.edge = 5.0 * dpi;
-        app->spath_card.title_height = 0.0;
-        app->spath_card.grip_width = grip_w;
-        rubraview_card_open_at(&app->spath_card, (double)ww, (double)wh, want, min_w, min_h);
+        app->sw->spath_card.margin = 4.0 * dpi;
+        app->sw->spath_card.edge = 5.0 * dpi;
+        app->sw->spath_card.title_height = 0.0;
+        app->sw->spath_card.grip_width = grip_w;
+        rubraview_card_open_at(&app->sw->spath_card, (double)ww, (double)wh, want, min_w, min_h);
     }
-    rubraview_card_fit(&app->spath_card, (double)ww, (double)wh, min_w, min_h);
-    bool focused = app->spath_card.focused;
-    rubraview_pal_rect_t card = { app->spath_card.rect.x, app->spath_card.rect.y, app->spath_card.rect.width, app->spath_card.rect.height };
+    rubraview_card_fit(&app->sw->spath_card, (double)ww, (double)wh, min_w, min_h);
+    bool focused = app->sw->spath_card.focused;
+    rubraview_pal_rect_t card = { app->sw->spath_card.rect.x, app->sw->spath_card.rect.y, app->sw->spath_card.rect.width, app->sw->spath_card.rect.height };
     double round = 2.0 * dpi;
     rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ card.x + 3.0 * dpi, card.y + 5.0 * dpi, card.width, card.height }, THEMED(SHADE, 0x60000000u), round);
     rubraview_pal_render_fill_rect(r, card, THEMED(SURFACE_RAISED, 0xFA242424u), round);
@@ -2138,7 +2258,7 @@ static void settings_path_draw(app_state_t *app) {
     double btn_w[3] = {0};
     int32_t n = 0;
     double bw = fmin(fmax(row_r.height, 26.0 * dpi), 40.0 * dpi);
-    if (!app->spath_number && (app->spath_list_index >= 0 || spath_way(app)->browse)) {
+    if (!app->sw->spath_number && (app->sw->spath_list_index >= 0 || spath_way(app)->browse)) {
         kinds[n] = RENAME_BTN_BROWSE; icons[n] = RUBRAVIEW_ICON_BROWSE; fbs[n] = "..."; styles[n] = 0; btn_w[n] = bw; n++;
     }
     kinds[n] = RENAME_BTN_OK; icons[n] = RUBRAVIEW_ICON_CHECK; fbs[n] = "\xE2\x9C\x93"; styles[n] = 1; btn_w[n] = bw; n++;
@@ -2146,62 +2266,62 @@ static void settings_path_draw(app_state_t *app) {
 
     rubraview_editbar_layout_t lo = rubraview_editbar_layout(row_r, grip_w, grip_gap, btn_w, n, btn_gap, 80.0 * dpi);
     rubraview_pal_rect_t grip = { lo.grip.x, lo.grip.y, lo.grip.width, lo.grip.height };
-    draw_editbar_grip(r, grip, pal_rect_has(grip, app->settings_px, app->settings_py), app->spath_card.drag == RUBRAVIEW_CARD_TITLE, dpi);
+    draw_editbar_grip(r, grip, pal_rect_has(grip, app->sw->px, app->sw->py), app->sw->spath_card.drag == RUBRAVIEW_CARD_TITLE, dpi);
 
     rubraview_pal_rect_t field = { lo.field.x, lo.field.y, lo.field.width, lo.field.height };
     rubraview_pal_render_fill_rect(r, field, THEMED(SURFACE_SUNKEN, 0xFF101010u), round);
     rubraview_pal_render_stroke_rect(r, field, focused ? THEMED(SELECTION, 0xFF5B9BD5u) : COLOR_BOX_BORDER, 1.0, round);
 
-    app->spath_view.box = field;
-    app->spath_view.size = fs;
-    editbox_draw(r, &app->spath_ec, &app->spath_view,
-                 (proven_u8str_view_t){ .ptr = (const proven_byte_t *)app->spath_composing, .size = app->spath_composing_length },
+    app->sw->spath_view.box = field;
+    app->sw->spath_view.size = fs;
+    editbox_draw(r, &app->sw->spath_ec, &app->sw->spath_view,
+                 (proven_u8str_view_t){ .ptr = (const proven_byte_t *)app->sw->spath_composing, .size = app->sw->spath_composing_length },
                  focused, SETTINGS_TEXT, dpi);
 
-    app->spath_btn_n = lo.btn_count;
+    app->sw->spath_btn_n = lo.btn_count;
     for (int32_t i = 0; i < lo.btn_count; ++i) {
         rubraview_pal_rect_t b = { lo.btns[i].x, lo.btns[i].y, lo.btns[i].width, lo.btns[i].height };
-        app->spath_btn[i] = b;
-        app->spath_btn_kind[i] = kinds[i];
-        bool over = pal_rect_has(b, app->settings_px, app->settings_py);
+        app->sw->spath_btn[i] = b;
+        app->sw->spath_btn_kind[i] = kinds[i];
+        bool over = pal_rect_has(b, app->sw->px, app->sw->py);
         draw_editbar_button(r, b, styles[i], icons[i], fbs[i], NULL, over, false, dpi);
     }
 }
 
-size_t settings_pump(app_state_t *app) {
+static size_t sw_pump(app_state_t *app) {
     size_t handled = 0;
     rubraview_window_event_t event;
-    if (app->spath_active && app->spath_card.open && app->spath_card.focused) {
+    if (app->sw->spath_active && app->sw->spath_card.open && app->sw->spath_card.focused) {
         bool blink = fmod(rubraview_pal_time_now_seconds(), 1.0) < 0.5;
-        if (blink != app->spath_blink_on) { app->spath_blink_on = blink; app->settings_dirty = true; }
+        if (blink != app->sw->spath_blink_on) { app->sw->spath_blink_on = blink; app->sw->dirty = true; }
     }
     /* the keys page: a row rested on says what its action does */
-    if (app->settings_open && (app->settings_tip_row > 0 || app->settings_tip_help >= 0 || app->settings_tip_key >= 0) && !app->settings_tip_shown &&
-        rubraview_pal_time_now_seconds() - app->settings_tip_since >= 0.6) {
-        app->settings_tip_shown = true;
-        app->settings_dirty = true;
+    if (app->sw->open && (app->sw->tip_row > 0 || app->sw->tip_help >= 0 || app->sw->tip_key >= 0) && !app->sw->tip_shown &&
+        rubraview_pal_time_now_seconds() - app->sw->tip_since >= 0.6) {
+        app->sw->tip_shown = true;
+        app->sw->dirty = true;
     }
-    while (app->settings_open && rubraview_pal_window_poll_event(app->settings_window, &event)) {
+    while (app->sw->open && rubraview_pal_window_poll_event(app->sw->window, &event)) {
         handled++;
-        rubraview_settings_view_t *view = &app->settings_view;
+        rubraview_settings_view_t *view = &app->sw->view;
         switch (event.kind) {
             case RUBRAVIEW_WINDOW_EVENT_CLOSE:
-                settings_close(app);
+                sw_close(app);
                 return handled;
             case RUBRAVIEW_WINDOW_EVENT_RESIZE: {
-                rubraview_pal_render_resize(app->settings_renderer, event.resize.width, event.resize.height);
-                app->settings_tip_shown = false;
-                double prev_top = app->settings_content_top;
+                rubraview_pal_render_resize(app->sw->renderer, event.resize.width, event.resize.height);
+                app->sw->tip_shown = false;
+                double prev_top = app->sw->content_top;
                 int32_t prev_col = view->content_col;
                 int32_t cols = 0, rows = 0;
                 settings_grid(app, &cols, &rows);
                 rubraview_settings_view_resize(view, cols, rows);
-                if (view->content_col != prev_col || fabs(app->settings_content_top - prev_top) > 0.5) {
+                if (view->content_col != prev_col || fabs(app->sw->content_top - prev_top) > 0.5) {
                     settings_grid(app, &cols, &rows);
                     rubraview_settings_view_resize(view, cols, rows);
                 }
                 settings_sidebar_reveal(app, event.resize.height);
-                app->settings_dirty = true;
+                app->sw->dirty = true;
                 break;
             }
             case RUBRAVIEW_WINDOW_EVENT_DPI_CHANGED: {
@@ -2211,26 +2331,26 @@ size_t settings_pump(app_state_t *app) {
                 rubraview_settings_view_resize(view, cols, rows);
                 settings_grid(app, &cols, &rows);
                 rubraview_settings_view_resize(view, cols, rows);
-                rubraview_pal_window_get_size(app->settings_window, &sw, &sh);
+                rubraview_pal_window_get_size(app->sw->window, &sw, &sh);
                 settings_sidebar_reveal(app, sh);
-                app->settings_dirty = true;
+                app->sw->dirty = true;
                 break;
             }
             case RUBRAVIEW_WINDOW_EVENT_PAINT:
-                app->settings_dirty = true;
+                app->sw->dirty = true;
                 break;
             case RUBRAVIEW_WINDOW_EVENT_KEY_DOWN: {
-                if (chooser_key(app, CHOOSE_IN_SETTINGS, event.key.combo)) break;   /* 1.24.0 */
+                if (chooser_key(app, SW_CHOOSE(app), event.key.combo)) break;   /* 1.24.0 */
                 if (app->key_capture > 0) {
                     settings_capture_key(app, event.key.combo);
-                    app->settings_dirty = true;
+                    app->sw->dirty = true;
                     break;
                 }
-                if (app->spath_active) {
-                    if (app->spath_card.open && !app->spath_card.focused) {
+                if (app->sw->spath_active) {
+                    if (app->sw->spath_card.open && !app->sw->spath_card.focused) {
                         if (key_is(event.key.combo, "Escape")) {
-                            if (!app->spath_number && app->spath_kind == RUBRAVIEW_TEXT_SEARCH)
-                                rubraview_settings_set_text(&app->settings, app->spath_section, app->spath_key, app->spath_before);
+                            if (!app->sw->spath_number && app->sw->spath_kind == RUBRAVIEW_TEXT_SEARCH)
+                                rubraview_settings_set_text(&app->settings, app->sw->spath_section, app->sw->spath_key, app->sw->spath_before);
                             settings_path_end(app);
                             settings_say(app, rubraview_tr(spath_way(app)->left));
                             break;
@@ -2244,21 +2364,21 @@ size_t settings_pump(app_state_t *app) {
                 if (settings_key_of(event.key.combo, &key)) {
                     int32_t sw = 0, sh = 0;
                     int32_t before_page = view->page;
-                    rubraview_pal_window_get_size(app->settings_window, &sw, &sh);
+                    rubraview_pal_window_get_size(app->sw->window, &sw, &sh);
                     settings_event(app, rubraview_settings_view_key(view, &app->settings, key));
-                    if (app->spath_active && view->page != before_page) settings_path_end(app);
+                    if (app->sw->spath_active && view->page != before_page) settings_path_end(app);
                     settings_sidebar_reveal(app, sh);
                 }
                 break;
             }
             case RUBRAVIEW_WINDOW_EVENT_MOUSE_DOWN: {
                 int32_t sw = 0, sh = 0;
-                rubraview_pal_window_get_size(app->settings_window, &sw, &sh);
-                if (chooser_press(app, CHOOSE_IN_SETTINGS, event.mouse.x, event.mouse.y)) break;   /* 1.24.0 */
+                rubraview_pal_window_get_size(app->sw->window, &sw, &sh);
+                if (chooser_press(app, SW_CHOOSE(app), event.mouse.x, event.mouse.y)) break;   /* 1.24.0 */
                 if (settings_path_press(app, event.mouse.x, event.mouse.y, event.mouse.button, event.mouse.modifiers)) break;
                 /* RV-170: the scroll bar: its thumb dragged, its track a page, its buttons a row */
-                if (event.mouse.button == RUBRAVIEW_MOUSE_LEFT && scrollbar_press(app, RVSB_SETTINGS, event.mouse.x, event.mouse.y)) {
-                    app->settings_dirty = true;
+                if (event.mouse.button == RUBRAVIEW_MOUSE_LEFT && scrollbar_press(app, SW_BAR(app), event.mouse.x, event.mouse.y)) {
+                    app->sw->dirty = true;
                     break;
                 }
                 if (event.mouse.button != RUBRAVIEW_MOUSE_LEFT) break;
@@ -2267,7 +2387,7 @@ size_t settings_pump(app_state_t *app) {
                     settings_say(app, T("no key added"));
                 }
                 /* Top action buttons laid out in wrapping rows. */
-                if (event.mouse.x >= app->settings_cell_w * view->list_cols) {
+                if (event.mouse.x >= app->sw->cell_w * view->list_cols) {
                     bool hit_top = false;
                     static const rubraview_settings_event_t EV[RUBRAVIEW_BUTTON_COUNT] = {
                         RUBRAVIEW_SEVENT_REVERT, RUBRAVIEW_SEVENT_DEFAULTS,
@@ -2275,7 +2395,7 @@ size_t settings_pump(app_state_t *app) {
                         RUBRAVIEW_SEVENT_CLOSE,
                     };
                     for (int32_t b = 0; b < RUBRAVIEW_BUTTON_COUNT; ++b) {
-                        if (!pal_rect_has(app->settings_btn[b], event.mouse.x, event.mouse.y)) continue;
+                        if (!pal_rect_has(app->sw->btn[b], event.mouse.x, event.mouse.y)) continue;
                         view->focus_line = -1;
                         view->focus_button = b;
                         settings_event(app, EV[b]);
@@ -2285,32 +2405,33 @@ size_t settings_pump(app_state_t *app) {
                     if (hit_top) break;
                 }
                 /* Left page sidebar (scrolled when window is short). */
-                if (event.mouse.x < app->settings_cell_w * view->list_cols) {
-                    int32_t p = app->settings_page_scroll + (int32_t)(event.mouse.y / app->settings_cell_h) - 2;
+                if (event.mouse.x < app->sw->cell_w * view->list_cols) {
+                    int32_t p = app->sw->page_scroll + (int32_t)(event.mouse.y / app->sw->cell_h) - 2;
                     int32_t vis = settings_sidebar_visible(app, sh);
-                    if (p >= app->settings_page_scroll && p < app->settings_page_scroll + vis &&
-                        view->doc && p >= 0 && p < (int32_t)view->doc->page_count) {
-                        if (app->spath_active && p != view->page) settings_path_end(app);
+                    if (p >= app->sw->page_scroll && p < app->sw->page_scroll + vis &&
+                        view->doc && p >= 0 && p < rubraview_settings_view_page_count(view)) {
+                        p += view->page_first;
+                        if (app->sw->spath_active && p != view->page) settings_path_end(app);
                         rubraview_settings_view_set_page(view, p);
                         settings_sidebar_reveal(app, sh);
-                        app->settings_dirty = true;
+                        app->sw->dirty = true;
                     }
                     break;
                 }
-                if (event.mouse.y < app->settings_content_top || event.mouse.y >= (double)sh - app->settings_cell_h) break;
+                if (event.mouse.y < app->sw->content_top || event.mouse.y >= (double)sh - app->sw->cell_h) break;
                 /* A drag marks text: on a line that is only text, or with
                    Shift anywhere on the page — a plain click on a setting
                    still changes it. */
-                int32_t col = (int32_t)(event.mouse.x / app->settings_cell_w);
+                int32_t col = (int32_t)(event.mouse.x / app->sw->cell_w);
                 int32_t row = settings_y_to_row(app, event.mouse.y);
-                if (app->settings_sel.active) { app->settings_sel.active = false; app->settings_dirty = true; }
-                if (keys_layout_click(app, event.mouse.x, event.mouse.y)) { app->settings_dirty = true; break; }   /* RV-217 */
+                if (app->sw->sel.active) { app->sw->sel.active = false; app->sw->dirty = true; }
+                if (keys_layout_click(app, event.mouse.x, event.mouse.y)) { app->sw->dirty = true; break; }   /* RV-217 */
                 if (col >= view->content_col && row != RUBRAVIEW_SETTINGS_BUTTON_ROW &&
                     ((event.mouse.modifiers & RUBRAVIEW_MOD_SHIFT) || settings_row_is_text(app, row))) {
                     int32_t c = col - view->content_col;
-                    app->settings_sel = (rubraview_grid_selection_t){ true, row, c, row, c };
-                    app->settings_selecting = true;
-                    app->settings_dirty = true;
+                    app->sw->sel = (rubraview_grid_selection_t){ true, row, c, row, c };
+                    app->sw->selecting = true;
+                    app->sw->dirty = true;
                     break;
                 }
                 {
@@ -2323,11 +2444,11 @@ size_t settings_pump(app_state_t *app) {
                     if (hit >= 0) {
                         rubraview_settings_view_focus_table_row(view, cstr(FOLDER_LISTS[hit].table), k);
                         settings_event(app, RUBRAVIEW_SEVENT_TABLE_CLEAR);
-                        app->settings_dirty = true;
+                        app->sw->dirty = true;
                         break;
                     }
                 }
-                app->settings_mouse_down = true;
+                app->sw->mouse_down = true;
                 {
                     /* One click on the folder box starts typing in it. */
                     int32_t box = -1;
@@ -2343,44 +2464,44 @@ size_t settings_pump(app_state_t *app) {
                 break;
             }
             case RUBRAVIEW_WINDOW_EVENT_MOUSE_MOVE: {
-                app->settings_px = event.mouse.x;
-                app->settings_py = event.mouse.y;
-                if (app->spath_active && app->spath_view.dragging) {
-                    if (editbox_pointer_move(app->settings_renderer, &app->spath_ec, &app->spath_view, event.mouse.x)) app->settings_dirty = true;
+                app->sw->px = event.mouse.x;
+                app->sw->py = event.mouse.y;
+                if (app->sw->spath_active && app->sw->spath_view.dragging) {
+                    if (editbox_pointer_move(app->sw->renderer, &app->sw->spath_ec, &app->sw->spath_view, event.mouse.x)) app->sw->dirty = true;
                     break;
                 }
-                if (app->spath_active && app->spath_card.open && app->spath_card.drag != 0) {
+                if (app->sw->spath_active && app->sw->spath_card.open && app->sw->spath_card.drag != 0) {
                     int32_t sw = 0, sh = 0;
-                    rubraview_pal_window_get_size(app->settings_window, &sw, &sh);
-                    if (rubraview_card_motion(&app->spath_card, event.mouse.x, event.mouse.y, (double)sw, (double)sh)) app->settings_dirty = true;
-                    rubraview_pal_window_set_cursor_shape(app->settings_window, card_cursor_for_part(app->spath_card.drag));
+                    rubraview_pal_window_get_size(app->sw->window, &sw, &sh);
+                    if (rubraview_card_motion(&app->sw->spath_card, event.mouse.x, event.mouse.y, (double)sw, (double)sh)) app->sw->dirty = true;
+                    rubraview_pal_window_set_cursor_shape(app->sw->window, card_cursor_for_part(app->sw->spath_card.drag));
                     break;
                 }
-                if (app->spath_active && app->spath_card.open) {
-                    int32_t part = rubraview_card_hit(&app->spath_card, event.mouse.x, event.mouse.y);
-                    rubraview_pal_window_set_cursor_shape(app->settings_window, card_cursor_for_part(part));
+                if (app->sw->spath_active && app->sw->spath_card.open) {
+                    int32_t part = rubraview_card_hit(&app->sw->spath_card, event.mouse.x, event.mouse.y);
+                    rubraview_pal_window_set_cursor_shape(app->sw->window, card_cursor_for_part(part));
                 } else {
-                    rubraview_pal_window_set_cursor_shape(app->settings_window, RUBRAVIEW_CURSOR_ARROW);
+                    rubraview_pal_window_set_cursor_shape(app->sw->window, RUBRAVIEW_CURSOR_ARROW);
                 }
                 int32_t key_tip = -1;
                 {   /* RV-252: the circle under the pointer lights; RV-383: the key or circle is what the tip is for */
                     key_tip = keys_hover_under(app, event.mouse.x, event.mouse.y);
                     int32_t dot = key_tip >= 0 && key_tip % 8 < RUBRAVIEW_KEYMARK_KINDS ? key_tip : -1;
-                    if (dot != g_keys_dot_hover || key_tip != g_keys_tip_hover) { g_keys_dot_hover = dot; g_keys_tip_hover = key_tip; app->settings_dirty = true; }
+                    if (dot != g_keys_dot_hover || key_tip != g_keys_tip_hover) { g_keys_dot_hover = dot; g_keys_tip_hover = key_tip; app->sw->dirty = true; }
                 }
-                if (scrollbar_motion(app, app->settings_window, event.mouse.x, event.mouse.y)) { app->settings_dirty = true; break; }   /* RV-170 */
-                if (scrollbar_hover(app, RVSB_SETTINGS, event.mouse.x, event.mouse.y)) app->settings_dirty = true;   /* its parts light */
-                if (app->spath_active || event.mouse.y < app->settings_content_top) app->settings_dirty = true;
+                if (scrollbar_motion(app, app->sw->window, event.mouse.x, event.mouse.y)) { app->sw->dirty = true; break; }   /* RV-170 */
+                if (scrollbar_hover(app, SW_BAR(app), event.mouse.x, event.mouse.y)) app->sw->dirty = true;   /* its parts light */
+                if (app->sw->spath_active || event.mouse.y < app->sw->content_top) app->sw->dirty = true;
                 int32_t rr = settings_y_to_row(app, event.mouse.y);
-                int32_t tip = event.mouse.y >= app->settings_content_top ? rubraview_settings_view_table_row_at(view, (int32_t)(event.mouse.x / app->settings_cell_w), rr) : -1;
+                int32_t tip = event.mouse.y >= app->sw->content_top ? rubraview_settings_view_table_row_at(view, (int32_t)(event.mouse.x / app->sw->cell_w), rr) : -1;
                 /* Only the keys' rows say what an action does; the folders' rows are not actions. */
                 for (int32_t l = 0; l < FOLDER_LIST_COUNT; ++l) {
                     if (tip > 0 && rubraview_settings_view_table_screen_row(view, cstr(FOLDER_LISTS[l].table), tip) == rr) tip = -1;
                 }
                 /* The owner (2026-10-17): resting on a setting's name shows its fuller explanation. */
                 int32_t help = -1;
-                if (tip <= 0 && event.mouse.y >= app->settings_content_top) {
-                    int32_t c = (int32_t)(event.mouse.x / app->settings_cell_w);
+                if (tip <= 0 && event.mouse.y >= app->sw->content_top) {
+                    int32_t c = (int32_t)(event.mouse.x / app->sw->cell_w);
                     if (c >= view->content_col && c < view->content_col + view->label_cols) {
                         for (size_t i = 0; i < view->line_count; ++i) {
                             if (view->lines[i].kind != RUBRAVIEW_LINE_SETTING || rubraview_settings_view_screen_row(view, i) != rr) continue;
@@ -2391,103 +2512,103 @@ size_t settings_pump(app_state_t *app) {
                     }
                 }
                 if (g_keys_layout) tip = -1;   /* RV-383 (R416.1): on the keyboard the tip is the key's, never a table row's */
-                if (tip != app->settings_tip_row || help != app->settings_tip_help || key_tip != app->settings_tip_key) {
-                    if (app->settings_tip_shown) app->settings_dirty = true;
-                    app->settings_tip_help = help;
-                    app->settings_tip_row = tip;
-                    app->settings_tip_key = key_tip;
-                    app->settings_tip_since = rubraview_pal_time_now_seconds();
-                    app->settings_tip_shown = false;
+                if (tip != app->sw->tip_row || help != app->sw->tip_help || key_tip != app->sw->tip_key) {
+                    if (app->sw->tip_shown) app->sw->dirty = true;
+                    app->sw->tip_help = help;
+                    app->sw->tip_row = tip;
+                    app->sw->tip_key = key_tip;
+                    app->sw->tip_since = rubraview_pal_time_now_seconds();
+                    app->sw->tip_shown = false;
                 }
                 /* the folders' X lights under the pointer */
-                if ((int32_t)(event.mouse.x / app->settings_cell_w) >= skip_dirs_x_col(app) - 1 ||
-                    (int32_t)(app->settings_tip_x / app->settings_cell_w) >= skip_dirs_x_col(app) - 1) app->settings_dirty = true;
-                app->settings_tip_x = event.mouse.x;
-                app->settings_tip_y = event.mouse.y;
+                if ((int32_t)(event.mouse.x / app->sw->cell_w) >= skip_dirs_x_col(app) - 1 ||
+                    (int32_t)(app->sw->tip_x / app->sw->cell_w) >= skip_dirs_x_col(app) - 1) app->sw->dirty = true;
+                app->sw->tip_x = event.mouse.x;
+                app->sw->tip_y = event.mouse.y;
             }
-                if (app->settings_selecting) {
-                    int32_t c = (int32_t)(event.mouse.x / app->settings_cell_w) - view->content_col;
+                if (app->sw->selecting) {
+                    int32_t c = (int32_t)(event.mouse.x / app->sw->cell_w) - view->content_col;
                     int32_t rr = settings_y_to_row(app, event.mouse.y);
-                    app->settings_sel.end_col = c < 0 ? 0 : c;
-                    app->settings_sel.end_row = rr < 0 ? 0 : rr > view->rows - 1 ? view->rows - 1 : rr;
-                    app->settings_dirty = true;
+                    app->sw->sel.end_col = c < 0 ? 0 : c;
+                    app->sw->sel.end_row = rr < 0 ? 0 : rr > view->rows - 1 ? view->rows - 1 : rr;
+                    app->sw->dirty = true;
                     break;
                 }
-                if (app->settings_mouse_down) {
+                if (app->sw->mouse_down) {
                     settings_event(app, rubraview_settings_view_drag(view, &app->settings,
-                                       (int32_t)(event.mouse.x / app->settings_cell_w)));
+                                       (int32_t)(event.mouse.x / app->sw->cell_w)));
                 }
                 break;
             case RUBRAVIEW_WINDOW_EVENT_MOUSE_UP:
-                app->spath_view.dragging = false;   /* RV-293 */
-                if (app->spath_active && app->spath_card.open && rubraview_card_release(&app->spath_card)) {
-                    int32_t part = rubraview_card_hit(&app->spath_card, event.mouse.x, event.mouse.y);
-                    rubraview_pal_window_set_cursor_shape(app->settings_window, card_cursor_for_part(part));
-                    app->settings_dirty = true;
+                app->sw->spath_view.dragging = false;   /* RV-293 */
+                if (app->sw->spath_active && app->sw->spath_card.open && rubraview_card_release(&app->sw->spath_card)) {
+                    int32_t part = rubraview_card_hit(&app->sw->spath_card, event.mouse.x, event.mouse.y);
+                    rubraview_pal_window_set_cursor_shape(app->sw->window, card_cursor_for_part(part));
+                    app->sw->dirty = true;
                     break;
                 }
-                if (scrollbar_release(app, app->settings_window)) { app->settings_dirty = true; break; }   /* RV-170 */
-                if (app->settings_selecting) {
-                    app->settings_selecting = false;
+                if (scrollbar_release(app, app->sw->window)) { app->sw->dirty = true; break; }   /* RV-170 */
+                if (app->sw->selecting) {
+                    app->sw->selecting = false;
                     /* A click that did not move marks nothing. */
-                    if (app->settings_sel.anchor_row == app->settings_sel.end_row &&
-                        app->settings_sel.anchor_col == app->settings_sel.end_col) app->settings_sel.active = false;
-                    app->settings_dirty = true;
+                    if (app->sw->sel.anchor_row == app->sw->sel.end_row &&
+                        app->sw->sel.anchor_col == app->sw->sel.end_col) app->sw->sel.active = false;
+                    app->sw->dirty = true;
                     break;
                 }
-                app->settings_mouse_down = false;
+                app->sw->mouse_down = false;
                 rubraview_settings_view_release(view);
                 break;
             case RUBRAVIEW_WINDOW_EVENT_TEXT:
             case RUBRAVIEW_WINDOW_EVENT_COMPOSITION:
-                if (app->spath_active && (!app->spath_card.open || app->spath_card.focused)) {
+                if (app->sw->spath_active && (!app->sw->spath_card.open || app->sw->spath_card.focused)) {
                     proven_u8str_view_t typed = { .ptr = (const proven_byte_t *)event.text.utf8, .size = event.text.length };
                     if (event.kind == RUBRAVIEW_WINDOW_EVENT_TEXT) {
-                        editbox_text(&app->spath_ec, typed, true);
-                        app->spath_composing_length = 0;
-                        if (!app->spath_number && app->spath_kind == RUBRAVIEW_TEXT_SEARCH)   /* RV-311: a search follows what is typed */
-                            rubraview_settings_set_text(&app->settings, app->spath_section, app->spath_key, app_keep(app, rubraview_textedit_text(&app->spath_ec.te)));
+                        editbox_text(&app->sw->spath_ec, typed, true);
+                        app->sw->spath_composing_length = 0;
+                        if (!app->sw->spath_number && app->sw->spath_kind == RUBRAVIEW_TEXT_SEARCH)   /* RV-311: a search follows what is typed */
+                            rubraview_settings_set_text(&app->settings, app->sw->spath_section, app->sw->spath_key, app_keep(app, rubraview_textedit_text(&app->sw->spath_ec.te)));
                     } else {
-                        size_t n = typed.size < sizeof(app->spath_composing) ? typed.size : sizeof(app->spath_composing) - 1;
-                        proven_sys_mem_copy(app->spath_composing, typed.ptr, n);
-                        app->spath_composing_length = n;
+                        size_t n = typed.size < sizeof(app->sw->spath_composing) ? typed.size : sizeof(app->sw->spath_composing) - 1;
+                        proven_sys_mem_copy(app->sw->spath_composing, typed.ptr, n);
+                        app->sw->spath_composing_length = n;
                     }
-                    app->settings_dirty = true;
+                    app->sw->dirty = true;
                 }
                 break;
             case RUBRAVIEW_WINDOW_EVENT_MOUSE_WHEEL: {
-                if (chooser_wheel(app, CHOOSE_IN_SETTINGS, event.mouse.wheel_delta)) break;
-                if (event.mouse.x < app->settings_cell_w * view->list_cols) {
+                if (chooser_wheel(app, SW_CHOOSE(app), event.mouse.wheel_delta)) break;
+                if (event.mouse.x < app->sw->cell_w * view->list_cols) {
                     int32_t sw = 0, sh = 0;
-                    rubraview_pal_window_get_size(app->settings_window, &sw, &sh);
-                    int32_t pages = (int32_t)(view->doc ? view->doc->page_count : RUBRAVIEW_TAB_COUNT);
+                    rubraview_pal_window_get_size(app->sw->window, &sw, &sh);
+                    int32_t pages = view->doc ? rubraview_settings_view_page_count(view) : RUBRAVIEW_TAB_COUNT;
                     if (settings_sidebar_visible(app, sh) < pages) {
-                        app->settings_page_scroll += event.mouse.wheel_delta > 0 ? -2 : 2;
+                        app->sw->page_scroll += event.mouse.wheel_delta > 0 ? -2 : 2;
                         settings_sidebar_clamp(app, sh);
-                        app->settings_dirty = true;
+                        app->sw->dirty = true;
                         break;
                     }
                 }
-                app->settings_sel.active = false;   /* the text under it has moved */
+                app->sw->sel.active = false;   /* the text under it has moved */
                 settings_event(app, rubraview_settings_view_scroll(view, event.mouse.wheel_delta > 0 ? -3 : 3));
                 {   /* RV-383: the page moved under a still pointer: what it rests on now, the tip begun again */
                     int32_t key_tip = keys_hover_under(app, event.mouse.x, event.mouse.y);
                     g_keys_tip_hover = key_tip;
                     g_keys_dot_hover = key_tip >= 0 && key_tip % 8 < RUBRAVIEW_KEYMARK_KINDS ? key_tip : -1;
-                    if (key_tip != app->settings_tip_key || app->settings_tip_row > 0) {
-                        app->settings_tip_key = key_tip;
-                        app->settings_tip_row = -1;
-                        app->settings_tip_since = rubraview_pal_time_now_seconds();
-                        app->settings_tip_shown = false;
+                    if (key_tip != app->sw->tip_key || app->sw->tip_row > 0) {
+                        app->sw->tip_key = key_tip;
+                        app->sw->tip_row = -1;
+                        app->sw->tip_since = rubraview_pal_time_now_seconds();
+                        app->sw->tip_shown = false;
                     }
-                    app->settings_dirty = true;
+                    app->sw->dirty = true;
                 }
                 break;
             }
             default:
                 break;
         }
-        if (!app->settings_open) break;
+        if (!app->sw->open) break;
     }
     keys_layout_update(app);   /* RV-383: the keyboard laid out for the window before it is drawn */
     return handled;
@@ -2496,7 +2617,7 @@ size_t settings_pump(app_state_t *app) {
 /* The title, the message line, a heading, a note, live information, or
    nothing: a row the pointer can mark from without changing anything. */
 bool settings_row_is_text(const app_state_t *app, int32_t row) {
-    const rubraview_settings_view_t *v = &app->settings_view;
+    const rubraview_settings_view_t *v = &app->sw->view;
     if (row < RUBRAVIEW_SETTINGS_TOP_ROWS || row == v->rows - 1) return row != RUBRAVIEW_SETTINGS_BUTTON_ROW;
     int32_t content = row - RUBRAVIEW_SETTINGS_TOP_ROWS + v->scroll;
     for (size_t i = 0; i < v->line_count; ++i) {
@@ -2511,30 +2632,30 @@ bool settings_row_is_text(const app_state_t *app, int32_t row) {
    line when nothing is. */
 bool settings_copy_key(app_state_t *app, rubraview_key_combo_t combo) {
     if (!(combo.modifiers & RUBRAVIEW_MOD_CTRL)) return false;
-    const rubraview_settings_view_t *v = &app->settings_view;
+    const rubraview_settings_view_t *v = &app->sw->view;
     if (key_is(combo, "A")) {
-        app->settings_sel = (rubraview_grid_selection_t){ true, 0, 0, v->rows - 1, INT32_MAX / 2 };
-        app->settings_dirty = true;
+        app->sw->sel = (rubraview_grid_selection_t){ true, 0, 0, v->rows - 1, INT32_MAX / 2 };
+        app->sw->dirty = true;
         return true;
     }
     if (!key_is(combo, "C")) return false;
     char text[16384];
     size_t n = 0;
-    if (app->settings_sel.active) {
+    if (app->sw->sel.active) {
         proven_u8str_view_t rows[96];
         int32_t count = (int32_t)(sizeof(rows) / sizeof(rows[0]));
-        for (int32_t i = 0; i < count; ++i) rows[i] = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)app->settings_grid_text[i], .size = app->settings_grid_len[i] };
-        n = rubraview_grid_selection_copy(&app->settings_sel, rows, count, text, sizeof(text));
+        for (int32_t i = 0; i < count; ++i) rows[i] = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)app->sw->grid_text[i], .size = app->sw->grid_len[i] };
+        n = rubraview_grid_selection_copy(&app->sw->sel, rows, count, text, sizeof(text));
     } else if (v->focus_line >= 0) {
         int32_t row = rubraview_settings_view_screen_row(v, (size_t)v->focus_line);
         if (v->lines[v->focus_line].kind == RUBRAVIEW_LINE_TABLE) row += v->focus_row;
         if (row >= 0 && row < 96) {   /* already a window row, the title's two included */
-            proven_u8str_view_t line = { .ptr = (const proven_byte_t *)app->settings_grid_text[row], .size = app->settings_grid_len[row] };
+            proven_u8str_view_t line = { .ptr = (const proven_byte_t *)app->sw->grid_text[row], .size = app->sw->grid_len[row] };
             rubraview_grid_selection_t whole = { true, 0, 0, 0, INT32_MAX / 2 };
             n = rubraview_grid_selection_copy(&whole, &line, 1, text, sizeof(text));
         }
     }
-    const char *said = n > 0 && rubraview_pal_clipboard_set_text(app->settings_window, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)text, .size = n })
+    const char *said = n > 0 && rubraview_pal_clipboard_set_text(app->sw->window, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)text, .size = n })
                            ? T("copied") : T("nothing to copy");
     settings_say(app, said);
     return true;
@@ -2543,10 +2664,10 @@ bool settings_copy_key(app_state_t *app, rubraview_key_combo_t combo) {
 /* A `preview subtitle` line: the sample drawn the way the video will
    draw it, at the size and outline on the page right now. */
 static void settings_preview(app_state_t *app, proven_u8str_view_t name, rubraview_pal_rect_t rect) {
-    rubraview_renderer_t *r = app->settings_renderer;
+    rubraview_renderer_t *r = app->sw->renderer;
     rubraview_pal_render_fill_rect(r, rect, THEMED(SURFACE_RAISED, 0xFF303A44u), 0.0);
     if (!proven_u8str_view_eq(name, PROVEN_LIT("subtitle"))) return;
-    double dpi = rubraview_pal_window_dpi_scale(app->settings_window);
+    double dpi = rubraview_pal_window_dpi_scale(app->sw->window);
     double size = rubraview_settings_get(&app->settings, PROVEN_LIT("video"), PROVEN_LIT("subtitle_size")) * dpi;
     double off = rubraview_settings_get(&app->settings, PROVEN_LIT("video"), PROVEN_LIT("subtitle_outline")) * dpi;
     proven_u8str_view_t sample = TU8("Subtitle sample  \xEC\x9E\x90\xEB\xA7\x89 \xEB\xAF\xB8\xEB\xA6\xAC\xEB\xB3\xB4\xEA\xB8\xB0");
@@ -2565,8 +2686,8 @@ static void settings_text(app_state_t *app, proven_u8str_view_t text, double x, 
     for (size_t i = 0; i < n; ++i) {
         proven_u8str_view_t piece = { .ptr = text.ptr + runs[i].offset, .size = runs[i].length };
         if (piece.size == 1 && piece.ptr[0] == ' ') continue;
-        rubraview_pal_render_draw_text_mono(app->settings_renderer, piece, x + app->settings_cell_w * runs[i].col,
-                                            y, app->settings_font, color);
+        rubraview_pal_render_draw_text_mono(app->sw->renderer, piece, x + app->sw->cell_w * runs[i].col,
+                                            y, app->sw->font, color);
     }
 }
 
@@ -2580,18 +2701,18 @@ static void settings_text_link(app_state_t *app, proven_u8str_view_t text, doubl
         while (b > a && text.ptr[b - 1] == ' ') --b;
         if (a >= b) { settings_text(app, text, x, y, base); return; }
         proven_u8str_view_t before = { text.ptr, a }, link = { text.ptr + a, b - a };
-        double lx = x + app->settings_cell_w * (double)rubraview_text_columns(before);
+        double lx = x + app->sw->cell_w * (double)rubraview_text_columns(before);
         settings_text(app, before, x, y, base);
         settings_text(app, link, lx, y, SETTINGS_LINK);
-        double line = app->settings_cell_h > 16.0 ? app->settings_cell_h / 16.0 : 1.0;
-        rubraview_pal_render_fill_rect(app->settings_renderer, (rubraview_pal_rect_t){ lx, y + app->settings_cell_h - line * 1.5,
-                                       app->settings_cell_w * (double)rubraview_text_columns(link), line }, SETTINGS_LINK, 0.0);
+        double line = app->sw->cell_h > 16.0 ? app->sw->cell_h / 16.0 : 1.0;
+        rubraview_pal_render_fill_rect(app->sw->renderer, (rubraview_pal_rect_t){ lx, y + app->sw->cell_h - line * 1.5,
+                                       app->sw->cell_w * (double)rubraview_text_columns(link), line }, SETTINGS_LINK, 0.0);
         return;
     }
     while (b > a && text.ptr[b - 1] != close) --b;
     if (a >= text.size || b <= a + 1) { settings_text(app, text, x, y, base); return; }
     proven_u8str_view_t before = { text.ptr, a }, link = { text.ptr + a, b - a }, after = { text.ptr + b, text.size - b };
-    double cw = app->settings_cell_w, ch = app->settings_cell_h;
+    double cw = app->sw->cell_w, ch = app->sw->cell_h;
     double lx = x + cw * (double)rubraview_text_columns(before);
     settings_text(app, before, x, y, base);
     settings_text(app, link, lx, y, SETTINGS_LINK);
@@ -2604,16 +2725,16 @@ static void settings_text_link(app_state_t *app, proven_u8str_view_t text, doubl
     double ux = lx + cw * (double)rubraview_text_columns((proven_u8str_view_t){ link.ptr, i });
     double uw = cw * (double)rubraview_text_columns((proven_u8str_view_t){ link.ptr + i, j - i });
     double line = ch > 16.0 ? ch / 16.0 : 1.0;
-    rubraview_pal_render_fill_rect(app->settings_renderer, (rubraview_pal_rect_t){ ux, y + ch - line * 1.5, uw, line }, SETTINGS_LINK, 0.0);
+    rubraview_pal_render_fill_rect(app->sw->renderer, (rubraview_pal_rect_t){ ux, y + ch - line * 1.5, uw, line }, SETTINGS_LINK, 0.0);
 }
 
 static void settings_grid_keep(app_state_t *app, int32_t row, proven_u8str_view_t text) {
-    if (row < 0 || row >= (int32_t)(sizeof(app->settings_grid_len) / sizeof(app->settings_grid_len[0]))) return;
-    size_t n = text.size < sizeof(app->settings_grid_text[0]) ? text.size : sizeof(app->settings_grid_text[0]) - 1;
+    if (row < 0 || row >= (int32_t)(sizeof(app->sw->grid_len) / sizeof(app->sw->grid_len[0]))) return;
+    size_t n = text.size < sizeof(app->sw->grid_text[0]) ? text.size : sizeof(app->sw->grid_text[0]) - 1;
     /* Cut on a character, never inside one. */
     while (n > 0 && n < text.size && ((unsigned char)text.ptr[n] & 0xC0u) == 0x80u) --n;
-    proven_sys_mem_copy(app->settings_grid_text[row], text.ptr, n);
-    app->settings_grid_len[row] = (uint16_t)n;
+    proven_sys_mem_copy(app->sw->grid_text[row], text.ptr, n);
+    app->sw->grid_len[row] = (uint16_t)n;
 }
 
 /* A table row with a box to tick in it (an extension's): "[x]" or "[ ]". */
@@ -2625,36 +2746,36 @@ static bool settings_row_has_box(proven_u8str_view_t text) {
 
 /* 1.25.0: the settings page's scroll bar, at the window's right edge; RV-170: it moves the page. */
 bool settings_sb(app_state_t *app, rubraview_scrollbar_t *sb, double bw, double dpi) {
-    if (!app->settings_open) return false;
-    const rubraview_settings_view_t *v = &app->settings_view;
+    if (!app->sw->open) return false;
+    const rubraview_settings_view_t *v = &app->sw->view;
     int32_t visible = rubraview_settings_view_visible_rows(v);
     int32_t w = 0, h = 0;
-    rubraview_pal_window_get_size(app->settings_window, &w, &h);
-    double ch = app->settings_cell_h;
-    double area_h = (double)h - ch - app->settings_content_top - 2.0 * dpi;
+    rubraview_pal_window_get_size(app->sw->window, &w, &h);
+    double ch = app->sw->cell_h;
+    double area_h = (double)h - ch - app->sw->content_top - 2.0 * dpi;
     if (visible <= 0 || area_h <= 2.0 * bw) return false;
-    *sb = (rubraview_scrollbar_t){ .area = { (double)w - bw - 2.0 * dpi, app->settings_content_top, bw, area_h },
+    *sb = (rubraview_scrollbar_t){ .area = { (double)w - bw - 2.0 * dpi, app->sw->content_top, bw, area_h },
                                    .button = bw, .total = (double)v->content_height, .shown = (double)visible,
                                    .first = (double)v->scroll, .step = 1.0, .min_thumb = ch };
     return true;
 }
 
 void settings_sb_to(app_state_t *app, size_t first) {
-    rubraview_settings_view_t *view = &app->settings_view;
+    rubraview_settings_view_t *view = &app->sw->view;
     settings_event(app, rubraview_settings_view_scroll(view, (int32_t)first - view->scroll));
-    app->settings_dirty = true;
+    app->sw->dirty = true;
 }
 
 
-void draw_settings_window(app_state_t *app) {
-    if (!app->settings_open || !app->settings_dirty) return;
-    app->settings_dirty = false;
-    rubraview_renderer_t *r = app->settings_renderer;
-    const rubraview_settings_view_t *v = &app->settings_view;
-    const double cw = app->settings_cell_w, ch = app->settings_cell_h, fs = app->settings_font;
+static void sw_draw(app_state_t *app) {
+    if (!app->sw->open || !app->sw->dirty) return;
+    app->sw->dirty = false;
+    rubraview_renderer_t *r = app->sw->renderer;
+    const rubraview_settings_view_t *v = &app->sw->view;
+    const double cw = app->sw->cell_w, ch = app->sw->cell_h, fs = app->sw->font;
     int32_t w = 0, h = 0;
-    rubraview_pal_window_get_size(app->settings_window, &w, &h);
-    double dpi = rubraview_pal_window_dpi_scale(app->settings_window);
+    rubraview_pal_window_get_size(app->sw->window, &w, &h);
+    double dpi = rubraview_pal_window_dpi_scale(app->sw->window);
     settings_layout_buttons(app, w, v->cols);
     settings_sidebar_clamp(app, h);
     rubraview_settings_sources_t sources = { .user = app, .info = settings_info, .table_row = settings_table_row };
@@ -2663,13 +2784,13 @@ void draw_settings_window(app_state_t *app) {
     rubraview_pal_render_begin(r, SETTINGS_BACKGROUND);
 
     /* The page list (scrolls vertically when window is short). */
-    int32_t pages = (int32_t)v->doc->page_count, vis_pages = settings_sidebar_visible(app, h);
+    int32_t pages = v->list_cols > 0 ? rubraview_settings_view_page_count(v) : 0, vis_pages = settings_sidebar_visible(app, h);
     rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ 0, 0, cw * v->list_cols, (double)h }, SETTINGS_PANE, 0.0);
-    rubraview_pal_render_draw_text_mono(r, TU8(" Settings"), 0.0, 0.0, fs, SETTINGS_ACCENT);
-    if (app->settings_page_scroll > 0)
+    if (v->list_cols > 0) rubraview_pal_render_draw_text_mono(r, TU8(" Settings"), 0.0, 0.0, fs, SETTINGS_ACCENT);
+    if (app->sw->page_scroll > 0)
         rubraview_pal_render_draw_text(r, PROVEN_LIT("\xE2\x96\xB2"), (rubraview_pal_rect_t){ 0.0, ch, cw * v->list_cols, ch }, fs * 0.75, SETTINGS_DIM, RUBRAVIEW_TEXT_CENTER);
-    for (int32_t k = 0; k < vis_pages && app->settings_page_scroll + k < pages; ++k) {
-        int32_t p = app->settings_page_scroll + k;
+    for (int32_t k = 0; k < vis_pages && app->sw->page_scroll + k < pages; ++k) {
+        int32_t p = v->page_first + app->sw->page_scroll + k;
         double y = ch * (double)(2 + k);
         if (p == v->page) {
             rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ 0, y, cw * v->list_cols, ch }, SETTINGS_FOCUS, 0.0);
@@ -2679,14 +2800,14 @@ void draw_settings_window(app_state_t *app) {
         else {   /* another page, a click away: a link (owner, 2026-10-18) */
             size_t a = 0;
             while (a < page.size && page.ptr[a] == ' ') ++a;
-            settings_text_link(app, (proven_u8str_view_t){ page.ptr + a, page.size - a }, app->settings_cell_w * (double)a, y, SETTINGS_TEXT, page.ptr[a], 0);
+            settings_text_link(app, (proven_u8str_view_t){ page.ptr + a, page.size - a }, app->sw->cell_w * (double)a, y, SETTINGS_TEXT, page.ptr[a], 0);
         }
     }
-    if (app->settings_page_scroll + vis_pages < pages && (double)h >= ch * 3.0)
+    if (app->sw->page_scroll + vis_pages < pages && (double)h >= ch * 3.0)
         rubraview_pal_render_draw_text(r, PROVEN_LIT("\xE2\x96\xBC"), (rubraview_pal_rect_t){ 0.0, (double)h - ch, cw * v->list_cols, ch }, fs * 0.75, SETTINGS_DIM, RUBRAVIEW_TEXT_CENTER);
 
     /* The page. Each row's text is kept as drawn, for a marked block to copy. */
-    proven_sys_mem_set(app->settings_grid_len, 0, sizeof(app->settings_grid_len));
+    proven_sys_mem_set(app->sw->grid_len, 0, sizeof(app->sw->grid_len));
     double x0 = cw * v->content_col;
     settings_grid_keep(app, 0, rubraview_tr_u8(rubraview_settings_page_title((size_t)v->page)));
     settings_text(app, rubraview_tr_u8(rubraview_settings_page_title((size_t)v->page)), x0, 0.0, SETTINGS_ACCENT);
@@ -2753,7 +2874,7 @@ void draw_settings_window(app_state_t *app) {
     /* The marked block, shaded over the text it covers. */
     for (int32_t row = 0; row < v->rows; ++row) {
         int32_t c0 = 0, c1 = 0;
-        if (!rubraview_grid_selection_row(&app->settings_sel, row, &c0, &c1)) continue;
+        if (!rubraview_grid_selection_row(&app->sw->sel, row, &c0, &c1)) continue;
         int32_t last_col = v->cols - v->content_col - 1;
         if (c1 > last_col) c1 = last_col;
         if (c1 < c0) continue;
@@ -2764,10 +2885,10 @@ void draw_settings_window(app_state_t *app) {
     }
     /* Wrapping top action buttons. */
     for (int32_t b = 0; b < RUBRAVIEW_BUTTON_COUNT; ++b) {
-        rubraview_pal_rect_t br = app->settings_btn[b];
+        rubraview_pal_rect_t br = app->sw->btn[b];
         if (b == v->focus_button) {
             rubraview_pal_render_fill_rect(r, br, SETTINGS_FOCUS, 0.0);
-        } else if (pal_rect_has(br, app->settings_px, app->settings_py)) {
+        } else if (pal_rect_has(br, app->sw->px, app->sw->py)) {
             rubraview_pal_render_fill_rect(r, br, THEMED(SURFACE_RAISED, 0xFF282D34u), 2.0);
         }
         proven_u8str_view_t btxt = rubraview_settings_button_text((rubraview_settings_button_t)b);
@@ -2783,16 +2904,16 @@ void draw_settings_window(app_state_t *app) {
     /* Mask right scrollbar strip so monospace lines never bleed through, then draw footer message bar. */
     {
         rubraview_scrollbar_t sb;
-        if (scrollbar_of(app, RVSB_SETTINGS, &sb)) {
-            rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ sb.area.x - 4.0 * dpi, app->settings_content_top, (double)w - sb.area.x + 4.0 * dpi, msg_y - app->settings_content_top }, SETTINGS_BACKGROUND, 0.0);
-            draw_scrollbar(app, r, RVSB_SETTINGS, app->settings_px, app->settings_py);
+        if (scrollbar_of(app, SW_BAR(app), &sb)) {
+            rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ sb.area.x - 4.0 * dpi, app->sw->content_top, (double)w - sb.area.x + 4.0 * dpi, msg_y - app->sw->content_top }, SETTINGS_BACKGROUND, 0.0);
+            draw_scrollbar(app, r, SW_BAR(app), app->sw->px, app->sw->py);
         }
     }
     rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ x0 - cw * 0.5, msg_y, (double)w - x0 + cw * 0.5, ch }, SETTINGS_BACKGROUND, 0.0);
-    if (app->settings_message[0] && (double)w > x0 + 8.0 * dpi) {
+    if (app->sw->message[0] && (double)w > x0 + 8.0 * dpi) {
         char mfit[240];
-        settings_grid_keep(app, v->rows - 1, cstr(app->settings_message));
-        rubraview_pal_render_draw_text(r, fit_text_measured(r, mfit, sizeof(mfit), cstr(app->settings_message), (double)w - x0 - 8.0 * dpi, fs * 0.92),
+        settings_grid_keep(app, v->rows - 1, cstr(app->sw->message));
+        rubraview_pal_render_draw_text(r, fit_text_measured(r, mfit, sizeof(mfit), cstr(app->sw->message), (double)w - x0 - 8.0 * dpi, fs * 0.92),
                                        (rubraview_pal_rect_t){ x0, msg_y, (double)w - x0 - 8.0 * dpi, ch }, fs * 0.92, SETTINGS_DIM, RUBRAVIEW_TEXT_LEFT);
     }
 
@@ -2801,29 +2922,29 @@ void draw_settings_window(app_state_t *app) {
            and on the keyboard what the key or the circle it rests on does, a line each */
         char tip[1200];
         size_t n = 0;
-        int32_t bi = app->settings_tip_shown ? keys_tip_binding(app, app->settings_tip_row) : -1;
+        int32_t bi = app->sw->tip_shown ? keys_tip_binding(app, app->sw->tip_row) : -1;
         if (bi >= 0) {
             const rubraview_key_binding_t *b = &app->keymap.bindings[bi];
             const char *words = rubraview_action_words(b->action);
             if (words) words = rubraview_tr(words);
             int k = rubraview_fmt(tip, sizeof(tip), "{}: {}", PROVEN_ARG(rubraview_bytes_view(b->action.ptr, (int)b->action.size)), PROVEN_ARG(words ? words : T("(no words for it)")));
             n = k > 0 ? (size_t)k : 0;
-        } else if (app->settings_tip_shown && app->settings_tip_key >= 0 && g_keys_layout) {
-            n = keys_hover_text(app, app->settings_tip_key, "\n", app->settings_tip_key % 8 != 7, tip, sizeof tip);   /* a circle: its key named */
+        } else if (app->sw->tip_shown && app->sw->tip_key >= 0 && g_keys_layout) {
+            n = keys_hover_text(app, app->sw->tip_key, "\n", app->sw->tip_key % 8 != 7, tip, sizeof tip);   /* a circle: its key named */
         }
         if (n > 0) {
             if (n >= sizeof tip) n = sizeof tip - 1;
             proven_u8str_view_t said = { .ptr = (const proven_byte_t *)tip, .size = n };
             int32_t ww = 0, wh = 0;
-            rubraview_pal_window_get_size(app->settings_window, &ww, &wh);
+            rubraview_pal_window_get_size(app->sw->window, &ww, &wh);
             double most = (double)ww * 0.7 > cw * 30.0 ? (double)ww * 0.7 : cw * 30.0, tw = 0.0, th = 0.0;
             if (!rubraview_pal_render_measure_text_wrapped(r, said, fs, most, &tw, &th)) { tw = (double)n * cw * 0.95; th = ch; }
             tw += cw * 2.0;
             th += ch * 0.6;
             if (tw > (double)ww - 4.0) tw = (double)ww - 4.0;
-            double x = app->settings_tip_x + cw, y = app->settings_tip_y + ch * 1.2;
+            double x = app->sw->tip_x + cw, y = app->sw->tip_y + ch * 1.2;
             if (x + tw > (double)ww) x = (double)ww - tw - 2.0;
-            if (y + th > (double)wh) y = app->settings_tip_y - th - ch * 0.4;
+            if (y + th > (double)wh) y = app->sw->tip_y - th - ch * 0.4;
             if (x < 0.0) x = 0.0;
             if (y < 0.0) y = 0.0;
             rubraview_pal_rect_t box = { x, y, tw, th };
@@ -2835,20 +2956,20 @@ void draw_settings_window(app_state_t *app) {
             rubraview_pal_render_draw_text(r, said, inner, fs, COLOR_TEXT, lines ? RUBRAVIEW_TEXT_LEFT : RUBRAVIEW_TEXT_CENTER);
         }
     }
-    if (app->settings_tip_shown && app->settings_tip_row <= 0 && app->settings_tip_help >= 0 &&
-        (size_t)app->settings_tip_help < rubraview_settings_document()->def_count) {
+    if (app->sw->tip_shown && app->sw->tip_row <= 0 && app->sw->tip_help >= 0 &&
+        (size_t)app->sw->tip_help < rubraview_settings_document()->def_count) {
         /* A setting's fuller explanation, wrapped, under the pointer. */
-        proven_u8str_view_t help = rubraview_tr_u8(rubraview_settings_document()->defs[app->settings_tip_help].help);
+        proven_u8str_view_t help = rubraview_tr_u8(rubraview_settings_document()->defs[app->sw->tip_help].help);
         int32_t ww = 0, wh = 0;
-        rubraview_pal_window_get_size(app->settings_window, &ww, &wh);
+        rubraview_pal_window_get_size(app->sw->window, &ww, &wh);
         double tw = cw * 56.0;
         if (tw > (double)ww - 8.0) tw = (double)ww - 8.0;
         double mw = 0.0, mh = 0.0;
         if (!rubraview_pal_render_measure_text_wrapped(r, help, fs, tw - cw * 2.0, &mw, &mh)) mh = ch * 3.0;
         double th = mh + ch;
-        double x = app->settings_tip_x + cw, y = app->settings_tip_y + ch * 1.2;
+        double x = app->sw->tip_x + cw, y = app->sw->tip_y + ch * 1.2;
         if (x + tw > (double)ww) x = (double)ww - tw - 2.0;
-        if (y + th > (double)wh) y = app->settings_tip_y - th - ch * 0.4;
+        if (y + th > (double)wh) y = app->sw->tip_y - th - ch * 0.4;
         if (x < 0.0) x = 0.0;
         if (y < 0.0) y = 0.0;
         rubraview_pal_rect_t box = { x, y, tw, th };
@@ -2858,6 +2979,51 @@ void draw_settings_window(app_state_t *app) {
     }
     /* 1.25.0 (owner, 2026-10-20: "가로 세로 스크롤바가 생기거나"): a bar at the right while the page is taller; RV-170 */
     settings_path_draw(app);
-    draw_chooser(app, r, CHOOSE_IN_SETTINGS, -1.0, -1.0);   /* 1.24.0 */
-    if (!rubraview_pal_render_end(r)) app->settings_dirty = true;
+    draw_chooser(app, r, SW_CHOOSE(app), -1.0, -1.0);   /* 1.24.0 */
+    if (!rubraview_pal_render_end(r)) app->sw->dirty = true;
+}
+
+/* ---- R433 (RV-391 3a): two windows of the settings view, Settings and the keys window. `app->sw` is Settings' at
+   rest; each entry below works on its own window and puts it back. ---- */
+
+static void sw_with(app_state_t *app, settings_win_t *w, void (*fn)(app_state_t *)) {
+    settings_win_t *was = app->sw;
+    app->sw = w;
+    fn(app);
+    app->sw = was;
+}
+
+void settings_open(app_state_t *app)  { sw_with(app, &app->settings_win, sw_open); }
+void settings_close(app_state_t *app) { sw_with(app, &app->settings_win, sw_close); }
+void keys_window_close(app_state_t *app) { sw_with(app, &app->keys_win, sw_close); }
+
+void keys_window_open(app_state_t *app) {
+    if (app->keys_win.open && app->keys_win.window) {   /* open: brought forward */
+        rubraview_pal_window_set_visible(app->keys_win.window, true);   /* shown and brought forward */
+        return;
+    }
+    sw_with(app, &app->keys_win, sw_open);
+    if (!app->keys_win.open) return;
+    settings_win_t *was = app->sw;
+    app->sw = &app->keys_win;
+    rubraview_settings_view_set_table_rows(&app->sw->view, (int32_t)app->keymap.count + 1);
+    app->sw->dirty = true;
+    app->sw = was;
+}
+
+bool settings_any_open(const app_state_t *app) { return app->settings_win.open || app->keys_win.open; }
+
+size_t settings_pump(app_state_t *app) {
+    settings_win_t *was = app->sw;
+    app->sw = &app->settings_win;
+    size_t handled = sw_pump(app);
+    app->sw = &app->keys_win;
+    handled += sw_pump(app);
+    app->sw = was;
+    return handled;
+}
+
+void draw_settings_window(app_state_t *app) {
+    sw_with(app, &app->settings_win, sw_draw);
+    sw_with(app, &app->keys_win, sw_draw);
 }

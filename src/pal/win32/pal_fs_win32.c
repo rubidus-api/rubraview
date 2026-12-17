@@ -1161,6 +1161,43 @@ size_t rubraview_pal_fs_recycle_many(const char *const *paths, size_t n, bool *d
     return went;
 }
 
+size_t rubraview_pal_fs_purge_many_asking(const proven_u8str_view_t *paths, size_t n, bool *done) {
+    enum { LIST_UNITS = 1 << 18 };   /* 512 KB of UTF-16: thousands of names, one question */
+    for (size_t i = 0; i < n; ++i) done[i] = false;
+    if (n == 0) return 0;
+    WCHAR *list = (WCHAR *)rubraview_alloc(LIST_UNITS * sizeof(WCHAR));
+    bool *listed = (bool *)rubraview_alloc(n * sizeof(bool));
+    size_t at = 0, went = 0;
+    for (size_t i = 0; i < n; ++i) {
+        if (listed) listed[i] = false;
+        WCHAR w[MAX_PATH + 2];
+        if (!list || !listed || rubraview_path_win_wants_literal(paths[i]) || !to_wide_double_null(paths[i], w, MAX_PATH)) continue;
+        size_t k = rubraview_wlen(w);
+        if (at + k + 2 > LIST_UNITS) continue;
+        proven_sys_mem_copy(list + at, w, (k + 1) * sizeof(WCHAR));
+        at += k + 1;
+        listed[i] = true;
+    }
+    if (at > 0) {
+        list[at] = L'\0';
+        SHFILEOPSTRUCTW op = { 0 };
+        op.hwnd = shell_owner();   /* the question in front of the viewer */
+        op.wFunc = FO_DELETE;
+        op.pFrom = list;
+        op.fFlags = FOF_ALLOWUNDO | FOF_NOERRORUI | FOF_SILENT | FOF_WANTNUKEWARNING;   /* asked: never deleted for good unasked (RV-329) */
+        (void)SHFileOperationW(&op);
+    }
+    /* what went is what is no longer there; one not in the list (too long, an odd name, past its room) alone, asked of */
+    for (size_t i = 0; i < n; ++i) {
+        if (listed && listed[i]) { if (!rubraview_pal_fs_exists(paths[i])) { done[i] = true; went++; } }
+        else if (rubraview_pal_fs_recycle(paths[i])) { done[i] = true; went++; }
+    }
+    rubraview_free(listed);
+    rubraview_free(list);
+    g_last_for_good = went > 0;
+    return went;
+}
+
 bool rubraview_pal_fs_recycled_where(char *bin, size_t cap) {
     if (!bin || cap == 0 || g_last_for_good || !g_last_as[0]) return false;
     bin[0] = '\0';

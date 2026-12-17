@@ -179,7 +179,7 @@ void theme_apply(app_state_t *app, bool chosen_now) {
     skin_icons_load(app, why == NULL);   /* R405.12: a skin refused brings no icons either */
     if (chosen_now && t.fonts) { fonts_take(app, &t); settings_write_if_changed(app, false); }
     if (why) { osd_say(app, cstr(why)); app_log(app, "theme", cstr(why)); }
-    app->settings_dirty = true;
+    app->settings_win.dirty = app->keys_win.dirty = true;   /* R433: both windows of the settings view */
 }
 
 /* RV-368: a job's process, which has no settings window: the same choice read from the settings file. */
@@ -240,13 +240,13 @@ static void export_chosen(app_state_t *app, void *ctx, bool accepted, const prov
     bool ok = theme_write_to(&t, path);
     settings_say(app, ok ? T("the theme was written, its fonts with it") : T("the theme could not be written"));
     app_log(app, "theme", path);
-    app->settings_dirty = true;
+    app->settings_win.dirty = app->keys_win.dirty = true;   /* R433: both windows of the settings view */
 }
 
 void theme_export(app_state_t *app) {
     const rubraview_file_filter_t FILTERS[] = { { T("Rubraview theme (*.rvtheme)"), "*.rvtheme" } };
     choose_opts_t o = { .mode = RUBRAVIEW_CHOOSE_SAVE, .title = T("Export this theme"), .name = cstr(g_theme.builtin_dark ? "Dark.rvtheme" : "My theme.rvtheme"),
-                        .filters = FILTERS, .filter_count = 1, .over = app->settings_window ? rubraview_pal_window_native_handle(app->settings_window) : NULL };
+                        .filters = FILTERS, .filter_count = 1, .over = app->sw->window ? rubraview_pal_window_native_handle(app->sw->window) : NULL };
     (void)choose_ask(app, &o, export_chosen, NULL);
 }
 
@@ -278,7 +278,7 @@ static void import_chosen(app_state_t *app, void *ctx, bool accepted, const prov
 void theme_import(app_state_t *app) {
     const rubraview_file_filter_t FILTERS[] = { { T("Rubraview theme or skin (*.rvtheme, *.rvskin)"), "*.rvtheme;*.rvskin" } };
     choose_opts_t o = { .mode = RUBRAVIEW_CHOOSE_FILE, .title = T("Import a theme"), .filters = FILTERS, .filter_count = 1,
-                        .over = app->settings_window ? rubraview_pal_window_native_handle(app->settings_window) : NULL };
+                        .over = app->sw->window ? rubraview_pal_window_native_handle(app->sw->window) : NULL };
     (void)choose_ask(app, &o, import_chosen, NULL);
 }
 
@@ -323,7 +323,7 @@ void theme_duplicate(app_state_t *app) {
     rubraview_fmt(name, sizeof name, T("{} copy.rvtheme"), PROVEN_ARG(g_theme.name));
     const rubraview_file_filter_t FILTERS[] = { { T("Rubraview theme (*.rvtheme)"), "*.rvtheme" } };
     choose_opts_t o = { .mode = RUBRAVIEW_CHOOSE_SAVE, .title = T("Duplicate this theme"), .start_dir = dir, .name = app_keep(app, cstr(name)),
-                        .filters = FILTERS, .filter_count = 1, .over = app->settings_window ? rubraview_pal_window_native_handle(app->settings_window) : NULL };
+                        .filters = FILTERS, .filter_count = 1, .over = app->sw->window ? rubraview_pal_window_native_handle(app->sw->window) : NULL };
     (void)choose_ask(app, &o, duplicate_chosen, NULL);
 }
 
@@ -359,7 +359,7 @@ void theme_rename(app_state_t *app) {
     bool skin = rubraview_path_has_ext(file, ".rvskin");
     const rubraview_file_filter_t FILTERS[] = { { skin ? T("Rubraview skin (*.rvskin)") : T("Rubraview theme (*.rvtheme)"), skin ? "*.rvskin" : "*.rvtheme" } };
     choose_opts_t o = { .mode = RUBRAVIEW_CHOOSE_SAVE, .title = T("Rename this theme"), .start_dir = themes_dir(app), .name = rubraview_path_basename(file),
-                        .filters = FILTERS, .filter_count = 1, .over = app->settings_window ? rubraview_pal_window_native_handle(app->settings_window) : NULL };
+                        .filters = FILTERS, .filter_count = 1, .over = app->sw->window ? rubraview_pal_window_native_handle(app->sw->window) : NULL };
     (void)choose_ask(app, &o, rename_chosen, NULL);
 }
 
@@ -453,9 +453,9 @@ void theme_role_edit(app_state_t *app, int role, bool reset) {
     size_t n = 0;
     if (app->cpick.held) custom[n++] = app->cpick.rgb & 0x00FFFFFFu;   /* the colour picker's last colour, first among the box's own */
     char clip[32];
-    size_t len = rubraview_pal_clipboard_get_text(app->settings_window, clip, sizeof clip);
+    size_t len = rubraview_pal_clipboard_get_text(app->sw->window, clip, sizeof clip);
     uint32_t pasted = 0;
     if (len > 0 && rubraview_theme_parse_rgb(rubraview_bytes_view(clip, (int)len), &pasted)) custom[n++] = pasted;   /* a #RRGGBB copied */
-    if (!rubraview_pal_choose_colour(app->settings_window ? rubraview_pal_window_native_handle(app->settings_window) : NULL, &rgb, custom, n)) return;
+    if (!rubraview_pal_choose_colour(app->sw->window ? rubraview_pal_window_native_handle(app->sw->window) : NULL, &rgb, custom, n)) return;
     theme_role_put(app, role, rgb, false);
 }

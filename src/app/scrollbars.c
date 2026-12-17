@@ -54,7 +54,8 @@ static rubraview_window_t *scrollbar_window(app_state_t *app, int which) {
         case RVSB_CHOOSER:  return chooser_sb_window(app);
         case RVSB_FILES:    return app->files_window;
         case RVSB_SUBS:     return app->subs_window;
-        case RVSB_SETTINGS: return app->settings_window;
+        case RVSB_SETTINGS: return app->settings_win.window;
+        case RVSB_KEYS:     return app->keys_win.window;   /* R433 */
         case RVSB_FONTPICK: return app->fontpick_window;
         case RVSB_INFO:     return app->info_window;
         case RVSB_HELP:     return app->help_open ? app->help_window : NULL;
@@ -125,7 +126,15 @@ bool scrollbar_of(app_state_t *app, int which, rubraview_scrollbar_t *sb) {
             break;
         }
         case RVSB_CHOOSER:  if (!chooser_sb(app, sb, bar_width(dpi), dpi)) return false; break;
-        case RVSB_SETTINGS: if (!settings_sb(app, sb, bar_width(dpi), dpi)) return false; break;
+        case RVSB_SETTINGS:
+        case RVSB_KEYS: {   /* R433: the window's own, whichever is being worked on */
+            settings_win_t *was = app->sw;
+            app->sw = which == RVSB_KEYS ? &app->keys_win : &app->settings_win;
+            bool ok = settings_sb(app, sb, bar_width(dpi), dpi);
+            app->sw = was;
+            if (!ok) return false;
+            break;
+        }
         case RVSB_FONTPICK: if (!fontpick_sb(app, sb, bar_width(dpi), dpi)) return false; break;
         case RVSB_INFO:     if (!info_sb(app, sb, bar_width(dpi), dpi)) return false; break;
         case RVSB_HELP:     if (!help_sb(app, sb, bar_width(dpi), dpi)) return false; break;
@@ -182,7 +191,14 @@ static void scrollbar_to(app_state_t *app, int which, double first) {
             break;
         case RVSB_PICKER_H: picker_hscroll_to(app, first); break;
         case RVSB_CHOOSER:  chooser_sb_to(app, whole(first)); break;
-        case RVSB_SETTINGS: settings_sb_to(app, whole(first)); break;
+        case RVSB_SETTINGS:
+        case RVSB_KEYS: {
+            settings_win_t *was = app->sw;
+            app->sw = which == RVSB_KEYS ? &app->keys_win : &app->settings_win;
+            settings_sb_to(app, whole(first));
+            app->sw = was;
+            break;
+        }
         case RVSB_FONTPICK: fontpick_sb_to(app, whole(first)); break;
         case RVSB_INFO:     info_sb_to(app, whole(first)); break;
         case RVSB_HELP:     help_sb_to(app, whole(first)); break;

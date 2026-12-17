@@ -225,13 +225,13 @@ void keymap_table_refresh(app_state_t *app) {
         int mods = (int)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("keys"), PROVEN_LIT("row_mods")));
         proven_u8str_view_t find = rubraview_settings_get_text(&app->settings, PROVEN_LIT("keys"), PROVEN_LIT("row_find"));
         g_key_row_count = rubraview_keyrows_filter(g_key_rows, g_key_row_count, mods, find.size > 0 ? keys_row_found : NULL, app);
-        rubraview_settings_view_set_table_rows(&app->settings_view, (int32_t)g_key_row_count + 1);
+        rubraview_settings_view_set_table_rows(&app->sw->view, (int32_t)g_key_row_count + 1);
         return;
     }
     if (g_keys_layout) {   /* RV-217; RV-383: the screen's lines, laid out again before the next drawing */
         keys_layout_rows_refresh(app);
         g_key_row_count = (size_t)g_keys_layout_rows;
-        rubraview_settings_view_set_table_rows(&app->settings_view, g_keys_layout_rows + 1);
+        rubraview_settings_view_set_table_rows(&app->sw->view, g_keys_layout_rows + 1);
         return;
     }
     if (g_keys_by_key) {
@@ -247,7 +247,7 @@ void keymap_table_refresh(app_state_t *app) {
     } else {
         g_key_row_count = rubraview_keymap_function_rows(&app->keymap, g_key_fn, KEY_ROWS_MAX);   /* RV-388: a row a key */
     }
-    rubraview_settings_view_set_table_rows(&app->settings_view, (int32_t)g_key_row_count + 1);   /* heading + rows */
+    rubraview_settings_view_set_table_rows(&app->sw->view, (int32_t)g_key_row_count + 1);   /* heading + rows */
 }
 
 /* The binding a Keys row is, or -1 for a heading or a row of the by-key list. */
@@ -302,10 +302,13 @@ static size_t kl_words(app_state_t *app, const rubraview_keyrow_entry_t *e, char
     const rubraview_key_binding_t *b = &app->keymap.bindings[e->binding];
     const char *words = rubraview_action_words(b->action);
     int n = 0;
-    if (rubraview_keyboard_mark_of(e->combo) == RUBRAVIEW_KEYMARK_MANY) {
+    if (rubraview_key_combo_strokes(e->combo) > 1) {   /* R432: a group's key under its root, said whole ("G C C") */
+        char all[64];
+        n = rubraview_fmt(out, cap, "{}  ", PROVEN_ARG(rubraview_key_combo_format(all, sizeof all, e->combo)));
+    } else if (rubraview_keyboard_mark_of(e->combo) == RUBRAVIEW_KEYMARK_MANY) {
         char all[64], key[48];
         proven_u8str_view_t full = rubraview_key_combo_format(all, sizeof all, e->combo);
-        proven_u8str_view_t alone = rubraview_key_combo_format(key, sizeof key, (rubraview_key_combo_t){ 0, e->combo.key_name });
+        proven_u8str_view_t alone = rubraview_key_combo_format(key, sizeof key, (rubraview_key_combo_t){ .modifiers = 0, .key_name = e->combo.key_name });
         size_t mods = full.size > alone.size ? full.size - alone.size : 0;   /* "Ctrl+Shift+" */
         if (mods > 0 && full.ptr[mods - 1] == '+') mods--;
         n = rubraview_fmt(out, cap, "{} ", PROVEN_ARG(rubraview_bytes_view((const char *)full.ptr, (int)mods)));
@@ -356,8 +359,8 @@ static size_t kl_wrap(rubraview_renderer_t *r, const char *text, size_t n, doubl
 /* The keyboard's room on the page, a key unit across, each key's lines, and the lines of keys' places: done again
    when the window, the cell, the language or the lines change (keys_layout_update), never while drawing */
 static void keys_layout_compute(app_state_t *app) {
-    const rubraview_settings_view_t *v = &app->settings_view;
-    double cw = app->settings_cell_w, ch = app->settings_cell_h, w = 0, h = 0;
+    const rubraview_settings_view_t *v = &app->sw->view;
+    double cw = app->sw->cell_w, ch = app->sw->cell_h, w = 0, h = 0;
     double room = cw * (double)(v->cols - v->content_col - 2);
     if (room < cw * 20.0) room = cw * 20.0;
     rubraview_keyboard_extent(&w, &h);
@@ -368,7 +371,7 @@ static void keys_layout_compute(app_state_t *app) {
     g_kl_lines_n = rubraview_keyboard_lines(split);
     g_kl_key_h = g_kl_unit < ch * 2.3 ? g_kl_unit : ch * 2.3;
     if (g_kl_key_h < ch * 1.4) g_kl_key_h = ch * 1.4;
-    g_kl_text = app->settings_font * 0.82;
+    g_kl_text = app->sw->font * 0.82;
     g_kl_line_h = ch * 0.9;
     size_t count = 0;
     const rubraview_keycap_t *caps = rubraview_keyboard_caps(&count);
@@ -390,7 +393,7 @@ static void keys_layout_compute(app_state_t *app) {
         for (size_t j = 0; j < k; ++j) {
             char words[160], wrapped[KL_WRAP][96];
             size_t n = kl_words(app, &g_key_rows[idx[j]], words, sizeof words);
-            size_t lines = kl_wrap(app->settings_renderer, words, n, width * 0.9, g_kl_text, wrapped);   /* a margin: the drawing never wraps a line again */
+            size_t lines = kl_wrap(app->sw->renderer, words, n, width * 0.9, g_kl_text, wrapped);   /* a margin: the drawing never wraps a line again */
             for (size_t l = 0; l < lines && g_kl_line_count < KL_LINES_MAX; ++l) {
                 kl_line_t *line = &g_kl_lines[g_kl_line_count++];
                 line->kind = (uint8_t)kl_kind_index(rubraview_keyboard_mark_of(g_key_rows[idx[j]].combo));
@@ -418,20 +421,20 @@ static void keys_layout_compute(app_state_t *app) {
 /* Before the settings window is drawn: the keyboard laid out again when something it depends on changed, and the
    page's rows made as many as it now takes (the dots' key two rows, what is not on it one more) */
 void keys_layout_update(app_state_t *app) {
-    const rubraview_settings_view_t *v = &app->settings_view;
-    if (!g_keys_layout || v->page != RUBRAVIEW_TAB_KEYS || app->settings_cell_h <= 0.0) return;
-    double room = app->settings_cell_w * (double)(v->cols - v->content_col - 2);
-    if (room < app->settings_cell_w * 20.0) room = app->settings_cell_w * 20.0;
-    if (!g_kl_stale && g_kl_sig.room == room && g_kl_sig.cw == app->settings_cell_w && g_kl_sig.ch == app->settings_cell_h &&
+    const rubraview_settings_view_t *v = &app->sw->view;
+    if (!g_keys_layout || v->page != RUBRAVIEW_TAB_KEYS || app->sw->cell_h <= 0.0) return;
+    double room = app->sw->cell_w * (double)(v->cols - v->content_col - 2);
+    if (room < app->sw->cell_w * 20.0) room = app->sw->cell_w * 20.0;
+    if (!g_kl_stale && g_kl_sig.room == room && g_kl_sig.cw == app->sw->cell_w && g_kl_sig.ch == app->sw->cell_h &&
         g_kl_sig.lang == T("alone")) return;
     keys_layout_compute(app);
-    int32_t rows = (int32_t)ceil((g_kl_top[g_kl_lines_n] + app->settings_cell_h * 2.4) / app->settings_cell_h) + 1;
+    int32_t rows = (int32_t)ceil((g_kl_top[g_kl_lines_n] + app->sw->cell_h * 2.4) / app->sw->cell_h) + 1;
     if (rows != g_keys_layout_rows) {
         g_keys_layout_rows = rows;
         g_key_row_count = (size_t)rows;
-        rubraview_settings_view_set_table_rows(&app->settings_view, rows + 1);
+        rubraview_settings_view_set_table_rows(&app->sw->view, rows + 1);
     }
-    app->settings_dirty = true;
+    app->sw->dirty = true;
 }
 
 /* The keyboard's lines for the screen chosen, the combinations shown (Keys › Keyboard and rows) */
@@ -446,7 +449,7 @@ void keys_layout_rows_refresh(app_state_t *app) {
    by key the binding of that key's line; a heading, a key with nothing, another page or the keyboard: -1 (the
    keyboard's tip is for what the pointer rests on, keys_hover_text) */
 int32_t keys_tip_binding(app_state_t *app, int32_t row) {
-    if (app->settings_view.page != RUBRAVIEW_TAB_KEYS || g_keys_layout || row < 1 || (size_t)row > g_key_row_count) return -1;
+    if (app->sw->view.page != RUBRAVIEW_TAB_KEYS || g_keys_layout || row < 1 || (size_t)row > g_key_row_count) return -1;
     if (g_keys_by_key) return (int32_t)g_key_combo[row - 1].binding;
     int32_t b = keymap_row_binding(row);
     return b >= 0 && (size_t)b < app->keymap.count ? b : -1;
@@ -456,7 +459,7 @@ typedef struct { double x, y; bool ok; } keys_layout_box_t;
 
 /* Where the keyboard is on the window: its left top, wherever the page is scrolled */
 static keys_layout_box_t keys_layout_box(app_state_t *app) {
-    const rubraview_settings_view_t *v = &app->settings_view;
+    const rubraview_settings_view_t *v = &app->sw->view;
     keys_layout_box_t b = { 0 };
     if (!g_keys_layout || v->page != RUBRAVIEW_TAB_KEYS || g_kl_stale || g_kl_unit <= 4.0) return b;
     int32_t first = -1, at = -1;
@@ -465,8 +468,8 @@ static keys_layout_box_t keys_layout_box(app_state_t *app) {
         if (r >= 0) { at = r; first = k; }
     }
     if (at < 0) return b;
-    b.x = app->settings_cell_w * v->content_col;
-    b.y = settings_row_y(app, at) - app->settings_cell_h * (double)(first - 1);   /* table row 1's top */
+    b.x = app->sw->cell_w * v->content_col;
+    b.y = settings_row_y(app, at) - app->sw->cell_h * (double)(first - 1);   /* table row 1's top */
     b.ok = true;
     return b;
 }
@@ -545,10 +548,10 @@ size_t keys_hover_text(app_state_t *app, int32_t hover, const char *sep, bool wi
 void keys_layout_draw(app_state_t *app) {
     keys_layout_box_t b = keys_layout_box(app);
     if (!b.ok) return;
-    rubraview_renderer_t *r = app->settings_renderer;
-    const rubraview_settings_view_t *v = &app->settings_view;
-    double cw = app->settings_cell_w, ch = app->settings_cell_h;
-    double top = app->settings_content_top, bottom = top + ch * (double)rubraview_settings_view_visible_rows(v);
+    rubraview_renderer_t *r = app->sw->renderer;
+    const rubraview_settings_view_t *v = &app->sw->view;
+    double cw = app->sw->cell_w, ch = app->sw->cell_h;
+    double top = app->sw->content_top, bottom = top + ch * (double)rubraview_settings_view_visible_rows(v);
     size_t count = 0;
     const rubraview_keycap_t *caps = rubraview_keyboard_caps(&count);
     if (count > KL_CAPS_MAX) count = KL_CAPS_MAX;
@@ -607,7 +610,7 @@ void keys_layout_draw(app_state_t *app) {
         if (ly + ch > bottom) continue;
         double ix = b.x + lx[m];
         rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ ix, ly + ch * 0.3, ch * 0.4, ch * 0.4 }, KEYMARK_COLOR[m], ch * 0.2);
-        rubraview_pal_render_draw_text_mono(r, proven_u8str_view_from_cstr(WORDS[m]), ix + ch * 0.6, ly, app->settings_font, SETTINGS_TEXT);
+        rubraview_pal_render_draw_text_mono(r, proven_u8str_view_from_cstr(WORDS[m]), ix + ch * 0.6, ly, app->sw->font, SETTINGS_TEXT);
     }
 }
 
@@ -626,7 +629,7 @@ bool keys_layout_click(app_state_t *app, double px, double py) {
         }
         if (h < 0) return false;
     }
-    char said[sizeof(app->settings_message)];
+    char said[sizeof(app->sw->message)];
     (void)keys_hover_text(app, h, "; ", true, said, sizeof said);
     settings_say(app, said);
     return true;

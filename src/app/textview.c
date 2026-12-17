@@ -170,6 +170,12 @@ static void draw_text_page_on(app_state_t *app, int32_t win_w, int32_t win_h) {
     text_tops(t);
     /* Lay out what is just above too, so scrolling up does not jump. */
     for (size_t i = first, k = 0; i > 0 && k < 8; --i, ++k) (void)text_block(app, t, i - 1);
+    /* And what is coming below, one paragraph a frame: auto-scroll halted for a long one laid out as it came in. */
+    for (size_t i = first, k = 0; i < t->view.count && k < 24; ++i, ++k) {
+        if (t->blocks[i]) continue;
+        (void)text_block(app, t, i);
+        break;
+    }
     /* Far ones go. */
     if (t->laid_out > TEXT_KEEP_BLOCKS) {
         for (size_t i = 0; i < t->view.count; ++i) {
@@ -255,11 +261,22 @@ void text_tick(app_state_t *app, double now) {
         if (text_at_end(t)) { t->autoscroll = false; osd_say(app, TU8("auto-scroll: the end")); }
         return;
     }
+    /* Smooth (owner, 2026-12-17: it stuttered): moved once a frame drawn, by the time between the last two frames'
+       beginnings rather than between passes. A pass's clock is read before the wait for the screen, and how long that
+       wait is varies, so the steps did; frames begun a refresh apart give even steps. Whole pixels: the text's lines
+       fall on the pixel grid, and a quarter pixel carried made them jump one frame and stand the next unevenly. */
+    double began = rubraview_pal_render_began_seconds(app->renderer);
+    if (began > 0.0) {
+        double fdt = began - t->autoscroll_frame;
+        bool first = t->autoscroll_frame <= 0.0;
+        if (began == t->autoscroll_frame) return;   /* no frame since: nothing shown moved */
+        t->autoscroll_frame = began;
+        if (first || fdt <= 0.0 || fdt > 0.25) return;
+        dt = fdt;
+    }
     double lpm = rubraview_settings_get(&app->settings, PROVEN_LIT("text"), PROVEN_LIT("autoscroll_speed"));
-    double px = (lpm > 0.0 ? lpm : 30.0) / 60.0 * text_line_h(app) * dt + t->autoscroll_carry;
-    double whole = floor(px * 4.0) / 4.0;   /* quarter pixels: smooth, and no drift */
-    t->autoscroll_carry = px - whole;
-    text_scroll_by(app, whole);
+    double whole = rubraview_text_autoscroll_step((lpm > 0.0 ? lpm : 30.0) / 60.0 * text_line_h(app), dt, &t->autoscroll_carry);
+    if (whole > 0.0) text_scroll_by(app, whole);
     if (text_at_end(t)) {
         t->autoscroll = false;
         osd_say(app, TU8("auto-scroll: the end"));
@@ -387,6 +404,7 @@ bool text_action(app_state_t *app, proven_u8str_view_t action) {
         t->autoscroll = !t->autoscroll;
         t->autoscroll_last = rubraview_pal_time_now_seconds();
         t->autoscroll_carry = 0.0;
+        t->autoscroll_frame = 0.0;
         if (t->autoscroll) text_speed(app, 1.0); else osd_say(app, TU8("auto-scroll stopped"));
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("text_faster"))) {
         text_speed(app, 1.1);

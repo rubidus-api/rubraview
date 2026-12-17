@@ -147,7 +147,8 @@ static double tool_chip_width(const app_state_t *app, int which, double dpi) {
     char buf[160];
     double w = picker_chip_width(picker_tool_label(app, which, buf, sizeof(buf)), dpi);
     if (which == PICKER_TOOL_ALL || which == PICKER_TOOL_FIT) return 44.0 * dpi;            /* R387: the box alone */
-    if (which == PICKER_TOOL_FAVS || which == PICKER_TOOL_FIRST) return 2.0 * 44.0 * dpi;     /* R387/R423: two icon halves */
+    if (which == PICKER_TOOL_FAVS) return 2.0 * 44.0 * dpi;                                  /* R387: two icon halves */
+    if (which == PICKER_TOOL_FIRST) return 2.0 * 44.0 * dpi;                                 /* R387/R423: two compact halves ("Dir" | "File") */
     if (which == PICKER_TOOL_FILTER && app->picker_filter[0]) w += 18.0 * dpi;
     return w;
 }

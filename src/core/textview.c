@@ -2,8 +2,17 @@
 #include "rubraview/textview.h"
 #include "rubraview/lang.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
+
+double rubraview_text_autoscroll_step(double px_per_second, double seconds, double *carry) {
+    if (!carry || !(seconds > 0.0) || seconds > 0.25 || !(px_per_second > 0.0)) return 0.0;
+    double px = px_per_second * seconds + *carry;
+    double whole = floor(px);
+    *carry = px - whole;
+    return whole;
+}
 
 uint32_t rubraview_text_next_cp(proven_u8str_view_t s_view, size_t *i) {
     const char *s = (const char *)s_view.ptr;

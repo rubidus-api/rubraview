@@ -738,17 +738,19 @@ void picker_new_folder_typed(app_state_t *app) {
     proven_u8str_view_t typed = rubraview_textedit_text(&app->rename_ec.te);
     while (typed.size && (typed.ptr[0] == ' ' || typed.ptr[0] == '\t')) { typed.ptr++; typed.size--; }
     while (typed.size && (typed.ptr[typed.size - 1] == ' ' || typed.ptr[typed.size - 1] == '\t')) typed.size--;
-    if (!rubraview_path_name_ok(typed)) {   /* the box stays to be corrected */
+    if (!rvfb_path_name_ok(typed)) {   /* the box stays to be corrected */
         osd_say(app, TU8("not a name a folder can have (none of \\ / : * ? \" < > |, no dot or space at its end)"));
         return;
     }
     proven_u8str_view_t dir = proven_u8str_view_from_cstr(app->newfolder_dir);
-    proven_u8str_view_t path = rubraview_path_join(app->arena, dir, typed);
-    if (path.size == 0) { rename_end(app); return; }
-    if (rubraview_pal_fs_exists(path)) { osd_say(app, TU8("a file or folder of that name is there already")); return; }
-    if (!net_place_reach(app, dir)) return;   /* RV-326: a share that wants its sign-in first */
-    if (!rubraview_pal_fs_make_dirs(path)) {
-        osd_say(app, TU8("could not make the folder (no right to write there, or it is read-only)"));
+    proven_u8str_view_t path = PROVEN_LIT("");
+    rvfb_fs_vtable_t fb_fs = rubraview_fb_fs(app);
+    rvfb_err_t err = rvfb_ops_mkdir(&fb_fs, app->arena, dir, typed, &path);
+    if (err == RVFB_ERR_EXISTS) { osd_say(app, TU8("a file or folder of that name is there already")); return; }
+    if (err == RVFB_ERR_DENIED) return;   /* net_place_reach already displayed its reason/cancel message */
+    if (err != RVFB_OK) {
+        if (err == RVFB_ERR_NOMEM) rename_end(app);
+        else osd_say(app, TU8("could not make the folder (no right to write there, or it is read-only)"));
         return;
     }
     app_undo_job_step(app, ++app->undo_batch, RUBRAVIEW_FHIST_NEW_FOLDER, PROVEN_LIT(""), path, 0, false);   /* RV-376 (R411.6) */
@@ -784,9 +786,32 @@ void picker_recycle(app_state_t *app) {
 
     size_t done = 0, for_good = 0;
     uint32_t batch = ++app->undo_batch;
+    /* Where there is no Recycle Bin (a share), Windows asks before it deletes for good: of the lot at once, not of
+       each file (owner, 2026-12-17). `purged[i]`: 1 gone that way, 2 left (a no, or it could not go). */
+    size_t unbinned = 0;
+    for (size_t i = 0; i < n; ++i) unbinned += rubraview_pal_fs_has_bin(entries[i].path) ? 0u : 1u;
+    uint8_t *purged = NULL;
+    if (unbinned > 1) {
+        proven_u8str_view_t *paths = (proven_u8str_view_t *)rubraview_alloc(unbinned * sizeof(*paths));
+        bool *went = (bool *)rubraview_alloc(unbinned * sizeof(bool));
+        purged = (uint8_t *)rubraview_alloc(n);
+        if (paths && went && purged) {
+            size_t k = 0;
+            for (size_t i = 0; i < n; ++i) { purged[i] = 0; if (!rubraview_pal_fs_has_bin(entries[i].path)) paths[k++] = entries[i].path; }
+            (void)rubraview_pal_fs_purge_many_asking(paths, k, went);
+            k = 0;
+            for (size_t i = 0; i < n; ++i) if (!rubraview_pal_fs_has_bin(entries[i].path)) purged[i] = went[k++] ? 1u : 2u;
+        } else {
+            rubraview_free(purged);
+            purged = NULL;
+        }
+        rubraview_free(paths);
+        rubraview_free(went);
+    }
     for (size_t i = 0; i < n; ++i) {
-        if (!rubraview_pal_fs_recycle(entries[i].path)) continue;
-        bool gone = rubraview_pal_fs_recycle_was_delete();   /* RV-329: no bin there; Windows asked */
+        if (purged && purged[i] == 2) continue;
+        if (!(purged && purged[i] == 1) && !rubraview_pal_fs_recycle(entries[i].path)) continue;
+        bool gone = (purged && purged[i] == 1) || rubraview_pal_fs_recycle_was_delete();   /* RV-329: no bin there; Windows asked */
         for_good += gone ? 1u : 0u;
         app_undo_push(app, (rubraview_file_action_t){
             .op = gone ? RUBRAVIEW_FILE_OP_PURGE : RUBRAVIEW_FILE_OP_RECYCLE,
@@ -797,8 +822,10 @@ void picker_recycle(app_state_t *app) {
         sidecar_removed(app, entries[i].path, false, batch);   /* RV-333 */
         done++;
     }
+    rubraview_free(purged);
     char line[96];
-    int written = for_good ? rubraview_fmt(line, sizeof(line), T("{} file(s) deleted for good: there is no Recycle Bin there"), PROVEN_ARG(for_good))
+    int written = done == 0 ? rubraview_fmt(line, sizeof(line), "{}", PROVEN_ARG(T("nothing was deleted")))   /* a no to Windows' question */
+                : for_good ? rubraview_fmt(line, sizeof(line), T("{} file(s) deleted for good: there is no Recycle Bin there"), PROVEN_ARG(for_good))
                            : rubraview_fmt(line, sizeof(line), T("{} file(s) in the recycle bin"), PROVEN_ARG((size_t)done));
     if (written > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)written });
     picker_navigate(app, app->picker_dir);

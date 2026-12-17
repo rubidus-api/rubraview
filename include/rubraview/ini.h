@@ -84,6 +84,8 @@ void rubraview_ini_set(proven_arena_t *arena, rubraview_ini_doc_t *doc, proven_u
 void rubraview_ini_set_string(proven_arena_t *arena, rubraview_ini_doc_t *doc, proven_u8str_view_t section, proven_u8str_view_t key, proven_u8str_view_t value);
 void rubraview_ini_set_bool(proven_arena_t *arena, rubraview_ini_doc_t *doc, proven_u8str_view_t section, proven_u8str_view_t key, bool value);
 void rubraview_ini_set_int(proven_arena_t *arena, rubraview_ini_doc_t *doc, proven_u8str_view_t section, proven_u8str_view_t key, long long value);
+/** R433.3: every `key` of `section` taken out; how many were. */
+size_t rubraview_ini_remove(rubraview_ini_doc_t *doc, proven_u8str_view_t section, proven_u8str_view_t key);
 void rubraview_ini_set_float(proven_arena_t *arena, rubraview_ini_doc_t *doc, proven_u8str_view_t section, proven_u8str_view_t key, double value);
 
 /** A name the subset allows for a section or a key: `[a-z0-9_-]+`. */

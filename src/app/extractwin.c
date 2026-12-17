@@ -265,7 +265,7 @@ static void box_toggle(app_state_t *app) {
     rubraview_extract_after_t next = rubraview_extract_after_box(now, tick, after_setting(app, "after_extract_open"));
     rubraview_settings_set(&app->settings, PROVEN_LIT("archive"), PROVEN_LIT("after_extract"), (double)next);
     settings_write_if_changed(app, false);
-    app->settings_dirty = true;
+    app->sw->dirty = true;
     app->xw_dirty = true;
 }
 

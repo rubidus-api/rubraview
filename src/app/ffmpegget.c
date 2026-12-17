@@ -521,7 +521,7 @@ void ffmpegget_archive(app_state_t *app) {
     if (busy(app, false)) return;
     const rubraview_file_filter_t FILTERS[] = { { T("FFmpeg build (*.zip, *.7z)"), "*.zip;*.7z" } };
     choose_opts_t o = { .mode = RUBRAVIEW_CHOOSE_FILE, .title = T("Install FFmpeg from an archive"), .filters = FILTERS, .filter_count = 1,
-                        .over = rubraview_pal_window_native_handle(app->settings_window) };
+                        .over = rubraview_pal_window_native_handle(app->sw->window) };
     (void)choose_ask(app, &o, archive_chosen, NULL);
 }
 

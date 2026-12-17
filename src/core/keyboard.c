@@ -233,13 +233,17 @@ size_t rubraview_keymap_rows(const rubraview_keymap_t *keymap, rubraview_key_mod
             if (!CAPS[k].name || rubraview_keyboard_row_of(k) != row) continue;
             proven_u8str_view_t name = proven_u8str_view_from_cstr(CAPS[k].name);
             uint32_t mods = 0;   /* bit m: the key with modifiers m is bound in the chain */
+            bool root = false;   /* R432: the first stroke of a longer key (a group's root) */
             for (size_t i = 0; i < keymap->count; ++i) {
                 const rubraview_key_binding_t *b = &keymap->bindings[i];
                 if (!rows_in_chain(b->context, chain, links)) continue;
-                for (size_t c = 0; c < b->combo_count; ++c)
-                    if (same_name(b->combos[c].key_name, CAPS[k].name)) mods |= 1u << (b->combos[c].modifiers & 7u);
+                for (size_t c = 0; c < b->combo_count; ++c) {
+                    if (!same_name(b->combos[c].key_name, CAPS[k].name)) continue;
+                    if (rubraview_key_combo_strokes(b->combos[c]) > 1) root = true;
+                    else mods |= 1u << (b->combos[c].modifiers & 7u);
+                }
             }
-            if (mods == 0) { ROWS_PUSH(.row = (uint8_t)row, .combo = { .modifiers = 0, .key_name = name }, .binding = -1, .hidden = -1); continue; }
+            if (mods == 0 && !root) { ROWS_PUSH(.row = (uint8_t)row, .combo = { .modifiers = 0, .key_name = name }, .binding = -1, .hidden = -1); continue; }
             for (uint32_t m = 0; m < 8; ++m) {
                 if (!(mods & (1u << m))) continue;
                 rubraview_key_combo_t combo = { .modifiers = m, .key_name = name };
@@ -247,6 +251,23 @@ size_t rubraview_keymap_rows(const rubraview_keymap_t *keymap, rubraview_key_mod
                 rows_resolve(keymap, chain, links, combo, &acts, &hidden);
                 ROWS_PUSH(.row = (uint8_t)row, .combo = combo, .binding = acts, .hidden = hidden);
             }
+            /* R432: the group's keys under its root, each once, in the chain's order */
+            size_t group_from = n;
+            for (size_t l = 0; root && l < links; ++l)
+                for (size_t i = 0; i < keymap->count; ++i) {
+                    const rubraview_key_binding_t *b = &keymap->bindings[i];
+                    if (!proven_u8str_view_eq(b->context, chain[l])) continue;
+                    for (size_t c = 0; c < b->combo_count; ++c) {
+                        rubraview_key_combo_t combo = b->combos[c];
+                        if (rubraview_key_combo_strokes(combo) < 2 || !same_name(combo.key_name, CAPS[k].name)) continue;
+                        bool seen = false;
+                        for (size_t e = group_from; e < n && !seen; ++e) seen = rubraview_key_combo_equal(out[e].combo, combo);
+                        if (seen) continue;
+                        int32_t acts = -1, hidden = -1;
+                        rows_resolve(keymap, chain, links, combo, &acts, &hidden);
+                        ROWS_PUSH(.row = (uint8_t)row, .combo = combo, .binding = acts, .hidden = hidden);
+                    }
+                }
         }
     }
     size_t other = n;

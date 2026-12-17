@@ -226,6 +226,17 @@ static void set_kind(proven_arena_t *arena, rubraview_ini_doc_t *doc, proven_u8s
     };
 }
 
+size_t rubraview_ini_remove(rubraview_ini_doc_t *doc, proven_u8str_view_t section, proven_u8str_view_t key) {
+    if (!doc) return 0;
+    size_t kept = 0, gone = 0;
+    for (size_t i = 0; i < doc->count; ++i) {
+        if (proven_u8str_view_eq(doc->entries[i].section, section) && proven_u8str_view_eq(doc->entries[i].key, key)) { gone++; continue; }
+        doc->entries[kept++] = doc->entries[i];
+    }
+    doc->count = kept;
+    return gone;
+}
+
 void rubraview_ini_set(proven_arena_t *arena, rubraview_ini_doc_t *doc, proven_u8str_view_t section, proven_u8str_view_t key, proven_u8str_view_t value) {
     set_kind(arena, doc, section, key, value, kind_of_bare(value));
 }

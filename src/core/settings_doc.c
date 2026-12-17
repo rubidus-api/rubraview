@@ -193,6 +193,9 @@ static bool setting(parser_t *p, const token_t *t, int n, rubraview_setting_type
         } else if (word_is(t[i], "wired")) {
             def.wired = true;
             ++i;
+        } else if (word_is(t[i], "elsewhere")) {
+            def.elsewhere = true;
+            ++i;
         } else if (word_is(t[i], "hidden")) {
             def.hidden = true;
             ++i;

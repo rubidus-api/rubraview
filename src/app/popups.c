@@ -667,9 +667,9 @@ bool subbox_press(app_state_t *app, double x, double y, bool buttons_only) {
             return true;
         case RUBRAVIEW_SUBBOX_SETTINGS:
             settings_open(app);
-            if (app->settings_open) {
-                rubraview_settings_view_set_page(&app->settings_view, RUBRAVIEW_TAB_VIDEO);
-                app->settings_dirty = true;
+            if (app->sw->open) {
+                rubraview_settings_view_set_page(&app->sw->view, RUBRAVIEW_TAB_VIDEO);
+                app->sw->dirty = true;
             }
             return true;
         case RUBRAVIEW_SUBBOX_MOVE:
@@ -772,6 +772,7 @@ void draw_notice(app_state_t *app, double win_w, double win_h, double chrome_dpi
     draw_arcadd_card(app, win_w, win_h, chrome_dpi);    /* RV-260 */
     draw_foldercard(app, win_w, win_h, chrome_dpi);     /* RV-296 */
     draw_sizecard(app, win_w, win_h, chrome_dpi);       /* RV-367 */
+    draw_keycard(app, win_w, win_h, chrome_dpi);        /* R432: the key group's card, over the rest */
     draw_lyricbox_bar(app, (int32_t)win_w, (int32_t)win_h);   /* RV-369: over the page and its cover */
     draw_cpick(app);                                    /* RV-331 */
     draw_undo_list(app, win_w, win_h, chrome_dpi);   /* RV-376 */

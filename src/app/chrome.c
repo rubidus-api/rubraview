@@ -25,6 +25,7 @@ static const struct { const char *words, *action; int32_t group; } TMENU[] = {
     { N_("Classify..."), "toggle_classify", 1 },
     { N_("Playlist"), "toggle_playlist", 2 },
     { N_("Settings"), "open_settings", 2 },
+    { N_("Keys"), "open_keys", 2 },   /* R433.1: the keys window */
     { N_("Log"), "open_log", 2 },   /* RV-256 */
     { N_("Help"), "toggle_help", 2 },
 };

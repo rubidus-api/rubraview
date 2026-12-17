@@ -38,6 +38,7 @@ static void app_finish_startup_reveal(app_state_t *app) {
 bool app_start(app_state_t *app, rubraview_mem_t *mem) {
     proven_arena_t *const arena = &mem->persist.arena;
 
+    app->sw = &app->settings_win;   /* R433: the Settings window's state until another is worked on */
     app->arena = arena;
     app->mem = mem;
     app->fit_mode = RUBRAVIEW_FIT_WINDOW;
@@ -144,9 +145,13 @@ bool app_start(app_state_t *app, rubraview_mem_t *mem) {
     menu_rebuild(app);   /* §3.6.2, RFC-0002 §5: the tree from the boxes' document */
     g_caption_app = app;
     app->transition = rubraview_transition_create(RUBRAVIEW_TRANSITION_CROSSFADE, 0.25);
-    app->settings_last_setting = -1;
-    app->settings_tip_help = -1;
-    app->settings_tip_key = -1;   /* RV-383 */
+    for (int k = 0; k < 2; ++k) {   /* R433: Settings and the keys window */
+        settings_win_t *w = k == 0 ? &app->settings_win : &app->keys_win;
+        w->last_setting = -1;
+        w->tip_help = -1;
+        w->tip_key = -1;   /* RV-383 */
+    }
+    app->keys_win.keys = true;
     app->cursor = rubraview_cursor_hide_create(1.5);      /* §3.2.5 */
     app->filmstrip = rubraview_filmstrip_create(0, FILMSTRIP_THUMB * dpi, (double)win_w);
 
