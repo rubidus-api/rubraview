@@ -332,6 +332,9 @@ void animation_prepare(app_state_t *app) {
     if (page_index < 0 || (size_t)page_index >= page_count(app)) return;
 
     if (app->pages[page_index].skipped) return;   /* D-98 */
+    /* RV-393: a still image whose single decode already confirmed frame_count <= 1 needs ZERO extra disk reads. */
+    if (app->pages[page_index].meta_known && !app->pages[page_index].animated &&
+        app->pages[page_index].frame_count <= 1u) return;
     proven_u8str_view_t path = app->source.pages[page_index].path;
     /* A film or a track is no picture to look for frames in. Looking read
        the whole file, twice, before it played — minutes over a network
@@ -470,9 +473,13 @@ double play_duration(const app_state_t *app) {
          : anim_plays(app) ? rubraview_animation_cycle_seconds(&app->animation) : 0.0;
 }
 void play_seek(app_state_t *app, double seconds) {
+    play_seek_scrub(app, seconds, false);
+}
+
+void play_seek_scrub(app_state_t *app, double seconds, bool dragging) {
     if (app->media) {
-        media_seek_to(app, seconds);
-        app->media_position = seconds;
+        if (app->media_info.has_video) iogov_rt_note_media_busy(0.8);
+        media_seek_to_mode(app, seconds, dragging ? RUBRAVIEW_SEEK_KEY_BACK : RUBRAVIEW_SEEK_EXACT);
         return;
     }
     if (!anim_plays(app)) return;

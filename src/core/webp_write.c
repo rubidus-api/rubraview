@@ -2,6 +2,7 @@
 #include "rubraview/webp_write.h"
 
 #include "src/webp/encode.h"
+#include "src/webp/decode.h"
 #include "src/webp/mux.h"
 
 #include <stdlib.h>
@@ -170,4 +171,98 @@ void rubraview_webp_anim_abort(rubraview_webp_anim_t *anim) {
 
 void rubraview_webp_free(uint8_t *bytes) {
     if (bytes) WebPFree(bytes);
+}
+
+static uint32_t webp_le32(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static bool webp_has_iccp(const uint8_t *data, size_t size) {
+    if (size < 12 || proven_sys_mem_cmp(data, "RIFF", 4) != 0 || proven_sys_mem_cmp(data + 8, "WEBP", 4) != 0) {
+        return false;
+    }
+    for (size_t at = 12; at + 8 <= size;) {
+        uint32_t chunk_len = webp_le32(data + at + 4);
+        if (proven_sys_mem_cmp(data + at, "ICCP", 4) == 0) return true;
+        if (proven_sys_mem_cmp(data + at, "VP8X", 4) == 0 && chunk_len >= 1u && at + 9 <= size) {
+            if ((data[at + 8] & 0x20u) != 0) return true; /* ICC profile flag */
+        }
+        size_t step = 8u + (size_t)chunk_len + (size_t)(chunk_len & 1u);
+        if (step > size - at) break;
+        at += step;
+    }
+    return false;
+}
+
+bool rubraview_webp_decode_pbgra(const uint8_t *data, size_t size, int32_t max_side,
+                                 bool skip_if_iccp,
+                                 uint8_t **out_bgra, int32_t *out_w, int32_t *out_h,
+                                 int32_t *out_full_w, int32_t *out_full_h,
+                                 bool *out_animated) {
+    if (out_bgra) *out_bgra = NULL;
+    if (out_w) *out_w = 0;
+    if (out_h) *out_h = 0;
+    if (out_full_w) *out_full_w = 0;
+    if (out_full_h) *out_full_h = 0;
+    if (out_animated) *out_animated = false;
+    if (!data || size < 12 || !out_bgra || !out_w || !out_h) return false;
+
+    WebPBitstreamFeatures features;
+    if (WebPGetFeatures(data, size, &features) != VP8_STATUS_OK) return false;
+    if (features.width <= 0 || features.height <= 0 ||
+        features.width > 16384 || features.height > 16384) return false;
+
+    if (out_full_w) *out_full_w = (int32_t)features.width;
+    if (out_full_h) *out_full_h = (int32_t)features.height;
+    if (features.has_animation) {
+        if (out_animated) *out_animated = true;
+        return false; /* handled by animation reader */
+    }
+    if (skip_if_iccp && webp_has_iccp(data, size)) return false;
+
+    int32_t tw = (int32_t)features.width;
+    int32_t th = (int32_t)features.height;
+    bool scaled = false;
+    if (max_side > 0 && (tw > max_side || th > max_side)) {
+        double k = (double)max_side / (double)(tw > th ? tw : th);
+        tw = (int32_t)((double)tw * k + 0.5);
+        th = (int32_t)((double)th * k + 0.5);
+        if (tw < 1) tw = 1;
+        if (th < 1) th = 1;
+        scaled = true;
+    }
+
+    size_t row = (size_t)tw * 4u;
+    size_t bytes = row * (size_t)th;
+    uint8_t *buf = (uint8_t*)rubraview_malloc_product((size_t)tw, (size_t)th, 4u);
+    if (!buf) return false;
+
+    WebPDecoderConfig config;
+    if (!WebPInitDecoderConfig(&config)) {
+        rubraview_free(buf);
+        return false;
+    }
+    config.output.colorspace = MODE_bgrA; /* premultiplied BGRA32, top row first */
+    config.output.u.RGBA.rgba = buf;
+    config.output.u.RGBA.stride = (int)row;
+    config.output.u.RGBA.size = bytes;
+    config.output.is_external_memory = 1;
+    config.options.use_threads = 0; /* pool handles parallelism across pages */
+    if (scaled) {
+        config.options.use_scaling = 1;
+        config.options.scaled_width = tw;
+        config.options.scaled_height = th;
+    }
+
+    VP8StatusCode st = WebPDecode(data, size, &config);
+    WebPFreeDecBuffer(&config.output);
+    if (st != VP8_STATUS_OK) {
+        rubraview_free(buf);
+        return false;
+    }
+
+    *out_bgra = buf;
+    *out_w = tw;
+    *out_h = th;
+    return true;
 }

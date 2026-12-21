@@ -126,7 +126,11 @@ proven_u8str_view_t rubraview_path_join(proven_arena_t *arena, proven_u8str_view
     proven_sys_mem_copy(dst, dir.ptr, dir.size);
     proven_size_t offset = dir.size;
     if (needs_sep) {
-        dst[offset++] = '/';
+        bool use_backslash = false;
+        for (proven_size_t i = 0; i < dir.size; ++i) {
+            if (dir.ptr[i] == '\\') { use_backslash = true; break; }
+        }
+        dst[offset++] = use_backslash ? '\\' : '/';
     }
     proven_sys_mem_copy(dst + offset, filename.ptr, filename.size);
     offset += filename.size;
@@ -444,4 +448,69 @@ size_t rubraview_path_win_literal(proven_u8str_view_t path, char *out, size_t ca
     else if (root > 7 && w == root) w--;   /* "\\?\UNC\server\share" itself */
     out[w] = '\0';
     return w;
+}
+
+static bool path_is_url_or_virtual(proven_u8str_view_t path) {
+    if (path.size >= 2 && path.ptr[0] == ':' && path.ptr[1] == ':') return true;
+    for (size_t i = 0; i + 2 < path.size; ++i) {
+        if (path.ptr[i] == ':' && path.ptr[i + 1] == '/' && path.ptr[i + 2] == '/') return true;
+        if (path.ptr[i] == '/' || path.ptr[i] == '\\') break;
+    }
+    return false;
+}
+
+size_t rubraview_path_normalize_win_inplace(char *buf, size_t len) {
+    if (!buf || len == 0) return len;
+    proven_u8str_view_t v = { .ptr = (const proven_byte_t *)buf, .size = len };
+    if (path_is_url_or_virtual(v)) return len;
+    size_t r = 0, w = 0;
+    /* Preserve leading UNC ("\\server\share" or "//server/share") or device ("\\?\","\\.\") prefix as "\\". */
+    if (len >= 2 && rubraview_path_is_sep(buf[0]) && rubraview_path_is_sep(buf[1])) {
+        buf[w++] = '\\';
+        buf[w++] = '\\';
+        r = 2;
+        while (r < len && rubraview_path_is_sep(buf[r])) r++;
+    }
+    bool prev_sep = false;
+    for (; r < len; ++r) {
+        char c = buf[r];
+        if (rubraview_path_is_sep(c)) {
+            if (!prev_sep) buf[w++] = '\\';
+            prev_sep = true;
+        } else {
+            buf[w++] = c;
+            prev_sep = false;
+        }
+    }
+    buf[w] = '\0';
+    return w;
+}
+
+proven_u8str_view_t rubraview_path_normalize_win(proven_arena_t *arena, proven_u8str_view_t path) {
+    if (!arena || path.size == 0 || path_is_url_or_virtual(path)) return path;
+    bool dirty = false;
+    bool prev_sep = false;
+    size_t start = 0;
+    if (path.size >= 2 && rubraview_path_is_sep((char)path.ptr[0]) && rubraview_path_is_sep((char)path.ptr[1])) {
+        if (path.ptr[0] != '\\' || path.ptr[1] != '\\') dirty = true;
+        start = 2;
+        if (path.size > 2 && rubraview_path_is_sep((char)path.ptr[2])) dirty = true;
+    }
+    for (size_t i = start; i < path.size && !dirty; ++i) {
+        char c = (char)path.ptr[i];
+        if (c == '/') dirty = true;
+        else if (c == '\\') {
+            if (prev_sep) dirty = true;
+            prev_sep = true;
+        } else {
+            prev_sep = false;
+        }
+    }
+    if (!dirty) return path;
+    proven_result_mem_mut_t res = proven_arena_alloc(arena, path.size + 1);
+    if (!proven_is_ok(res.err)) return path;
+    char *dst = (char *)res.value.ptr;
+    proven_sys_mem_copy(dst, path.ptr, path.size);
+    size_t new_len = rubraview_path_normalize_win_inplace(dst, path.size);
+    return (proven_u8str_view_t){ .ptr = (const proven_byte_t *)dst, .size = new_len };
 }

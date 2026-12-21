@@ -77,3 +77,13 @@ rubraview_rect_t rubraview_noticelist_browser_rect(double bar_top, double right,
     double w = want_w < room_w ? want_w : room_w;
     return (rubraview_rect_t){ right - w, bar_top - pad - h, w, h };
 }
+
+rubraview_rect_t rubraview_noticelist_browser_top_rect(double bar_bottom, double right, double win_h, size_t rows,
+                                                       double row_h, double head_h, double pad, double want_w) {
+    double room_h = win_h - bar_bottom - 2.0 * pad, room_w = right - pad;
+    double h = head_h + (double)rows * row_h + 2.0 * pad;
+    if (room_h < head_h + 2.0 * pad || room_w <= 0.0) return (rubraview_rect_t){ 0 };
+    if (h > room_h) h = room_h;
+    double w = want_w < room_w ? want_w : room_w;
+    return (rubraview_rect_t){ right - w, bar_bottom + pad, w, h };
+}

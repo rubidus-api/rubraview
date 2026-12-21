@@ -4,6 +4,7 @@
  * (RV-163, D-197: moved from main.c as it was).
  */
 #include "app.h"
+#include "rubraview/utf8.h"
 
 /* RV-324 (R372): Edit's TEXT steps drawn by the platform's text mask (the one Batch's watermark uses); RV-330 (R378):
    in the step's weight, italic or not, smoothed or not */
@@ -354,20 +355,32 @@ static DWORD WINAPI apply_all_run(LPVOID param) {
                     if (rubraview_pixbuf_is_valid(&next)) px = next; else ok = false;
                 }
                 if (ok && job->over) {
-                    /* RV-137: written beside it first, then the original to the Recycle Bin and this in its place */
+                    /* RV-137 / RV-SAVE-01: written beside it under a unique name, swapped keeping a backup,
+                       recycled only after success; recovery files preserved on failure. */
                     rubraview_export_options_t options = job->options;
                     rubraview_export_format_t f = rubraview_export_format_for_name(path);
                     options.format = f;
                     proven_u8str_view_t ext = rubraview_export_extension(f);
-                    proven_u8str_view_t stem = rubraview_path_stem(rubraview_path_basename(path));
-                    proven_u8str_view_t dir = rubraview_path_dirname(path);
+                    rubraview_safesave_fs_t sfs = pagesave_fs();
                     char tmp[2048];
-                    int n = rubraview_fmt(tmp, sizeof(tmp), "{}\\{}.rvsaving.{}", PROVEN_ARG(rubraview_bytes_view(dir.ptr, (int)dir.size)), PROVEN_ARG(rubraview_bytes_view(stem.ptr, (int)stem.size)), PROVEN_ARG(rubraview_bytes_view(ext.ptr, (int)ext.size)));
-                    proven_u8str_view_t out = { .ptr = (const proven_byte_t *)tmp, .size = n > 0 && (size_t)n < sizeof(tmp) ? (size_t)n : 0 };
-                    ok = f != RUBRAVIEW_EXPORT_SAME_AS_SOURCE && out.size > 0 && rubraview_pal_image_save(out, &px, &options);
-                    if (ok) (void)details_keep(path, out, path, f, &options);   /* 1.17.0: read from the original before it goes */
-                    ok = ok && rubraview_pal_fs_recycle(path) && rubraview_pal_fs_replace(out, path);
-                    if (!ok && out.size > 0 && rubraview_pal_fs_exists(out) && rubraview_pal_fs_exists(path)) (void)rubraview_pal_fs_recycle(out);
+                    ok = f != RUBRAVIEW_EXPORT_SAME_AS_SOURCE &&
+                         rubraview_safesave_pick_staging(&sfs, path, ".rvsaving", ext, tmp, sizeof(tmp));
+                    proven_u8str_view_t out = ok ? cstr(tmp) : PROVEN_LIT("");
+                    if (ok && !rubraview_pal_image_save(out, &px, &options)) {
+                        (void)rubraview_pal_fs_delete(out);
+                        ok = false;
+                    }
+                    if (ok) {
+                        (void)details_keep(path, out, path, f, &options);   /* 1.17.0: read from the original before it goes */
+                        rubraview_safesave_opts_t sopts = {
+                            .mode = RUBRAVIEW_SAFESAVE_OVERWRITE_RECYCLE,
+                            .backup_tag = ".rvbak.",
+                            .start_serial = 1,
+                        };
+                        rubraview_safesave_result_t sres;
+                        rubraview_safesave_replace(&sfs, path, out, &sopts, &sres);
+                        ok = sres.replaced;
+                    }
                 } else if (ok) {
                     /* in its own format when it can be written, else PNG (RV-139: AVIF and JPEG XL when FFmpeg can) */
                     rubraview_export_options_t options = job->options;
@@ -1203,9 +1216,7 @@ static void edit_rows_mark(app_state_t *app) {
         rubraview_panel_add_slider(p, PANEL_MARK_OPACITY, TU8("Opacity"), app->mark_opacity, 10.0, 100.0, 1.0);
     } else if (app->mark_tool == 1) {
         char words[96];
-        size_t n = 0;
-        while (app->mark_text[n] && n < 40) n++;
-        while (n > 0 && n < 40 && ((uint8_t)app->mark_text[n] & 0xC0) == 0x80) n--;   /* never half a character */
+        size_t n = rubraview_utf8_floor(proven_u8str_view_from_cstr(app->mark_text), 40);
         int k = app->mark_text[0] ? rubraview_fmt(words, sizeof words, T("Words: {}{}"), PROVEN_ARG(rubraview_bytes_view(app->mark_text, (int)n)),
                                                   PROVEN_ARG(app->mark_text[n] ? "..." : ""))
                                   : rubraview_fmt(words, sizeof words, "{}", PROVEN_ARG(T("Type the words...")));

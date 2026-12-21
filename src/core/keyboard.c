@@ -197,14 +197,20 @@ size_t rubraview_keyboard_row_of(size_t cap) {
 }
 
 /* The bindings of `chain` that hold `combo`, in the chain's order: the first acts, the second is the one it hides. */
-static void rows_resolve(const rubraview_keymap_t *keymap, const proven_u8str_view_t *chain, size_t links, rubraview_key_combo_t combo,
-                         int32_t *acts, int32_t *hidden) {
+/* R434: `allow` (the browser's few file keys, RV-251) as rubraview_keyseq_feed takes it: a binding it refuses is not
+   in the chain at all */
+static bool rows_allowed(rubraview_keyrows_allow_fn allow, const rubraview_key_binding_t *b) {
+    return !allow || allow(b->context, b->action, NULL);
+}
+
+static void rows_resolve(const rubraview_keymap_t *keymap, const proven_u8str_view_t *chain, size_t links, rubraview_keyrows_allow_fn allow,
+                         rubraview_key_combo_t combo, int32_t *acts, int32_t *hidden) {
     *acts = -1;
     *hidden = -1;
     for (size_t l = 0; l < links && *hidden < 0; ++l)
         for (size_t i = 0; i < keymap->count && *hidden < 0; ++i) {
             const rubraview_key_binding_t *b = &keymap->bindings[i];
-            if (!proven_u8str_view_eq(b->context, chain[l])) continue;
+            if (!proven_u8str_view_eq(b->context, chain[l]) || !rows_allowed(allow, b)) continue;
             for (size_t c = 0; c < b->combo_count; ++c) {
                 if (!rubraview_key_combo_equal(b->combos[c], combo)) continue;
                 if (*acts < 0) *acts = (int32_t)i;
@@ -214,17 +220,22 @@ static void rows_resolve(const rubraview_keymap_t *keymap, const proven_u8str_vi
         }
 }
 
-static bool rows_in_chain(proven_u8str_view_t context, const proven_u8str_view_t *chain, size_t links) {
-    for (size_t l = 0; l < links; ++l) if (proven_u8str_view_eq(context, chain[l])) return true;
+static bool rows_in_chain(const rubraview_key_binding_t *b, const proven_u8str_view_t *chain, size_t links, rubraview_keyrows_allow_fn allow) {
+    for (size_t l = 0; l < links; ++l) if (proven_u8str_view_eq(b->context, chain[l])) return rows_allowed(allow, b);
     return false;
 }
 
 size_t rubraview_keymap_rows(const rubraview_keymap_t *keymap, rubraview_key_mode_t mode, rubraview_keyrow_entry_t *out, size_t cap) {
-    if (!keymap || !out || cap == 0) return 0;
     proven_u8str_view_t chain[8];
     size_t links = 0;
     if (mode == RUBRAVIEW_KEY_MODE_COUNT) chain[links++] = PROVEN_LIT("");
     else links = rubraview_keymap_mode_chain(mode, false, chain, 8);
+    return rubraview_keymap_rows_chain(keymap, chain, links, NULL, out, cap);
+}
+
+size_t rubraview_keymap_rows_chain(const rubraview_keymap_t *keymap, const proven_u8str_view_t *chain, size_t links, rubraview_keyrows_allow_fn allow,
+                                   rubraview_keyrow_entry_t *out, size_t cap) {
+    if (!keymap || !out || cap == 0) return 0;
     size_t n = 0;
 #define ROWS_PUSH(...) do { if (n < cap) out[n++] = (rubraview_keyrow_entry_t){ __VA_ARGS__ }; } while (0)
     for (size_t row = 0; row < RUBRAVIEW_KEYROW_OTHER; ++row) {
@@ -236,7 +247,7 @@ size_t rubraview_keymap_rows(const rubraview_keymap_t *keymap, rubraview_key_mod
             bool root = false;   /* R432: the first stroke of a longer key (a group's root) */
             for (size_t i = 0; i < keymap->count; ++i) {
                 const rubraview_key_binding_t *b = &keymap->bindings[i];
-                if (!rows_in_chain(b->context, chain, links)) continue;
+                if (!rows_in_chain(b, chain, links, allow)) continue;
                 for (size_t c = 0; c < b->combo_count; ++c) {
                     if (!same_name(b->combos[c].key_name, CAPS[k].name)) continue;
                     if (rubraview_key_combo_strokes(b->combos[c]) > 1) root = true;
@@ -248,7 +259,7 @@ size_t rubraview_keymap_rows(const rubraview_keymap_t *keymap, rubraview_key_mod
                 if (!(mods & (1u << m))) continue;
                 rubraview_key_combo_t combo = { .modifiers = m, .key_name = name };
                 int32_t acts = -1, hidden = -1;
-                rows_resolve(keymap, chain, links, combo, &acts, &hidden);
+                rows_resolve(keymap, chain, links, allow, combo, &acts, &hidden);
                 ROWS_PUSH(.row = (uint8_t)row, .combo = combo, .binding = acts, .hidden = hidden);
             }
             /* R432: the group's keys under its root, each once, in the chain's order */
@@ -256,7 +267,7 @@ size_t rubraview_keymap_rows(const rubraview_keymap_t *keymap, rubraview_key_mod
             for (size_t l = 0; root && l < links; ++l)
                 for (size_t i = 0; i < keymap->count; ++i) {
                     const rubraview_key_binding_t *b = &keymap->bindings[i];
-                    if (!proven_u8str_view_eq(b->context, chain[l])) continue;
+                    if (!proven_u8str_view_eq(b->context, chain[l]) || !rows_allowed(allow, b)) continue;
                     for (size_t c = 0; c < b->combo_count; ++c) {
                         rubraview_key_combo_t combo = b->combos[c];
                         if (rubraview_key_combo_strokes(combo) < 2 || !same_name(combo.key_name, CAPS[k].name)) continue;
@@ -264,7 +275,7 @@ size_t rubraview_keymap_rows(const rubraview_keymap_t *keymap, rubraview_key_mod
                         for (size_t e = group_from; e < n && !seen; ++e) seen = rubraview_key_combo_equal(out[e].combo, combo);
                         if (seen) continue;
                         int32_t acts = -1, hidden = -1;
-                        rows_resolve(keymap, chain, links, combo, &acts, &hidden);
+                        rows_resolve(keymap, chain, links, allow, combo, &acts, &hidden);
                         ROWS_PUSH(.row = (uint8_t)row, .combo = combo, .binding = acts, .hidden = hidden);
                     }
                 }
@@ -274,7 +285,7 @@ size_t rubraview_keymap_rows(const rubraview_keymap_t *keymap, rubraview_key_mod
     for (size_t l = 0; l < links; ++l)
         for (size_t i = 0; i < keymap->count; ++i) {
             const rubraview_key_binding_t *b = &keymap->bindings[i];
-            if (!proven_u8str_view_eq(b->context, chain[l])) continue;
+            if (!proven_u8str_view_eq(b->context, chain[l]) || !rows_allowed(allow, b)) continue;
             for (size_t c = 0; c < b->combo_count; ++c) {
                 rubraview_key_combo_t combo = b->combos[c];
                 if (combo.key_name.size == 0 || on_layout(combo.key_name)) continue;
@@ -283,7 +294,7 @@ size_t rubraview_keymap_rows(const rubraview_keymap_t *keymap, rubraview_key_mod
                 if (seen) continue;
                 if (n == other) ROWS_PUSH(.row = RUBRAVIEW_KEYROW_OTHER, .heading = true, .binding = -1, .hidden = -1);
                 int32_t acts = -1, hidden = -1;
-                rows_resolve(keymap, chain, links, combo, &acts, &hidden);
+                rows_resolve(keymap, chain, links, allow, combo, &acts, &hidden);
                 ROWS_PUSH(.row = RUBRAVIEW_KEYROW_OTHER, .combo = combo, .binding = acts, .hidden = hidden);
             }
         }

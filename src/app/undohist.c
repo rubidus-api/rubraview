@@ -226,19 +226,26 @@ static uint64_t keep_mb(app_state_t *app) {
     return mb > 0.0 ? (uint64_t)llround(mb) : 0;
 }
 
-/* An archive written again, its file before left as `kept` (name.rvold): renamed to a name of its own
-   (name.rvold.<n>) and kept for undo, within the budget. */
-void app_undo_archive(app_state_t *app, proven_u8str_view_t archive, proven_u8str_view_t kept, uint32_t batch) {
+/* An archive written again, its file before left as `kept` (name.rvold.<n> or legacy name.rvold):
+   registered directly when already named `.rvold.<n>`, else renamed to a name of its own, and kept for undo
+   within the budget. Never deletes `kept` on failure. Returns true iff the undo step is active after trim. */
+bool app_undo_archive(app_state_t *app, proven_u8str_view_t archive, proven_u8str_view_t kept, uint32_t batch) {
     char a[UH_PATH], own[UH_PATH];
     zstr(a, sizeof a, archive);
-    if (kept.size == 0 || !rubraview_pal_fs_exists(kept)) return;
+    if (kept.size == 0 || !rubraview_pal_fs_exists(kept)) return false;
     bool named = false;
-    for (uint32_t n = app->fhist.next_serial + 1; !named && n < app->fhist.next_serial + 10000; ++n) {
-        int w = rubraview_fmt(own, sizeof own, "{}.rvold.{}", PROVEN_ARG(archive), PROVEN_ARG(n));
-        if (w <= 0 || (size_t)w >= sizeof own) break;
-        named = !rubraview_pal_fs_exists(cstr(own)) && rubraview_pal_fs_move(kept, cstr(own));
+    if (rubraview_fhist_kept_name_ok(kept) && kept.size < sizeof own) {
+        proven_sys_mem_copy(own, kept.ptr, kept.size);
+        own[kept.size] = '\0';
+        named = true;
+    } else {
+        for (uint32_t n = app->fhist.next_serial + 1; !named && n < app->fhist.next_serial + 10000; ++n) {
+            int w = rubraview_fmt(own, sizeof own, "{}.rvold.{}", PROVEN_ARG(archive), PROVEN_ARG(n));
+            if (w <= 0 || (size_t)w >= sizeof own) break;
+            named = !rubraview_pal_fs_exists(cstr(own)) && rubraview_pal_fs_move(kept, cstr(own));
+        }
     }
-    if (!named) { (void)rubraview_pal_fs_delete(kept); return; }
+    if (!named) return false;
     rubraview_fhist_id_t was = { 0 };
     (void)rubraview_pal_fs_identity(cstr(own), &was);
     rubraview_fhist_step_t s = { .op = RUBRAVIEW_FHIST_ARCHIVE, .from = a, .to = own, .bytes = was.size };
@@ -252,6 +259,15 @@ void app_undo_archive(app_state_t *app, proven_u8str_view_t archive, proven_u8st
     if (app->fhist.kept_bytes < before && app->fhist.kept_bytes < was.size)   /* even this one did not fit */
         app_log(app, "file", TU8("an archive's earlier file was let go: it was more than the space kept for undo"));
     kept_record(app, false);
+    if (app->fhist.count > 0) {
+        const rubraview_fhist_entry_t *e = &app->fhist.entries[app->fhist.count - 1];
+        if (e->count > 0) {
+            const rubraview_fhist_step_t *st = &e->steps[e->count - 1];
+            return st->op == RUBRAVIEW_FHIST_ARCHIVE && st->bytes > 0 && st->to &&
+                   rubraview_path_same(cstr(st->to), cstr(own));
+        }
+    }
+    return false;
 }
 
 /* The end of the program: the archives' earlier files removed (D-89's .rvold went at the end too). */

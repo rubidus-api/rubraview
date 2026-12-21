@@ -162,6 +162,28 @@ app_page_t *ensure_page_loaded_how(app_state_t *app, int32_t index, bool on_scre
         return page;
     }
 
+    /* RV-393: folder images decode off the UI thread with quick-preview for oversized photos. */
+    if (app->source.kind == RUBRAVIEW_PAGE_SOURCE_FOLDER && app->source.pages[index].path.size > 0) {
+        int32_t w = 0, h = 0;
+        rubraview_pal_window_get_size(app->window, &w, &h);
+        int32_t pside = w > h ? w : h;
+        if (pside < 1280) pside = 1280;
+        if (pside > 1920) pside = 1920;
+        if (!on_screen) {
+            (void)decodepool_submit_one(app, (size_t)index, pside, 4u, false);
+            return page;
+        }
+        if (decodepool_submit_one(app, (size_t)index, pside, 0u, false)) {
+            int32_t tier = 0;
+            iogov_rt_limits(NULL, NULL, NULL, &tier, NULL);
+            if (!iogov_rt_rapid_nav() && tier == 0) {
+                (void)decodepool_wait_brief(app, (size_t)index, 25u);
+            }
+            (void)decodepool_take(app, 2u);
+            return page;
+        }
+    }
+
     void *mem = NULL;
     rubraview_page_bytes_t bytes = page_read_owned(&app->source, &app->source_lock, (size_t)index, &mem);
     if (!bytes.ok) {
@@ -215,15 +237,23 @@ static void page_take_bytes(app_state_t *app, app_page_t *page, size_t index, ru
     page->full_width = loaded.full_width;
     page->full_height = loaded.full_height;
     page->reduced = loaded.reduced;
+    page->frame_count = loaded.frame_count;
+    page->animated = loaded.animated;
+    page->preview = loaded.preview;
+    page->meta_known = (loaded.frame_count > 0u) || loaded.animated;
     page->loaded = true;
     /* 1.25.0 (VM, 2026-10-20: a wide page read ahead stayed paired with the one before): a page whose shape
        is new to the layout — read for the first time, or not as it was taken — lays the pages out again */
     if (app->layout_opts.mode != RUBRAVIEW_PAGE_LAYOUT_SINGLE &&
         (page->seen_w != picture_w(page) || page->seen_h != picture_h(page))) app->needs_relayout = true;
 
-    /* D-98: a picture that moves is no page of a book: found, the layouts for pictures leave it out. */
-    if (page_moves(app, index, &bytes) && !page->animated) {
+    /* D-98: skip the second disk mmap when frame metadata was already determined during decode. */
+    if (!page->meta_known && page_moves(app, index, &bytes) && !page->animated) {
         page->animated = true;
         if (app->layout_opts.mode != RUBRAVIEW_PAGE_LAYOUT_SINGLE) app->needs_relayout = true;
+    } else if (page->animated && app->layout_opts.mode != RUBRAVIEW_PAGE_LAYOUT_SINGLE) {
+        app->needs_relayout = true;
     }
+    page->seen_w = picture_w(page);
+    page->seen_h = picture_h(page);
 }

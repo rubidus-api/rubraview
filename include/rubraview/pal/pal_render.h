@@ -178,6 +178,14 @@ rubraview_texture_t *rubraview_pal_texture_create_bgra(rubraview_renderer_t *ren
 bool rubraview_pal_texture_upload_bgra(rubraview_texture_t *texture,
                                        const uint8_t *pixels, int32_t stride);
 
+/**
+ * RV-393: single-shot premultiplied BGRA32 texture creation with initial pixel
+ * data (used by async image decode workers so the UI thread uploads in one call).
+ */
+rubraview_texture_t *rubraview_pal_texture_create_pbgra(rubraview_renderer_t *renderer,
+                                                        int32_t width, int32_t height,
+                                                        const uint8_t *pixels, int32_t stride);
+
 /*
  * RV-062, a film decoded on the graphics card. The renderer lends its
  * device to the decoder (an opaque pointer here; D-1 keeps Win32 types out

@@ -3,6 +3,7 @@
  * and the file list of an archive (RV-163, D-197: moved from main.c as it was).
  */
 #include "app.h"
+#include "rubraview/utf8.h"
 
 /* ---- The playlist window (owner, 2026-09-29) ---- */
 
@@ -424,9 +425,12 @@ static void list_move(app_state_t *app, const bool *moving, size_t to) {
 /* Files from outside go into the list before what is row `to`: those
    the viewer opens, that are not in it already. */
 void list_insert_paths(app_state_t *app, const proven_u8str_view_t *paths, size_t count, size_t to) {
-    proven_u8str_view_t *walked = NULL;   /* RV-276: a folder brings what is under it */
-    count = list_walk_paths(app, paths, count, &walked);
-    paths = walked;
+    /* RV-276: a folder brings what is under it; RV-392 (R438): walked on a thread, then list_insert_entries */
+    list_walk_then(app, paths, count, &(list_then_t){ .what = LIST_THEN_INSERT, .to = to });
+}
+
+/* The files walked (their facts known: the disk is not asked again), into the list before row `to`. */
+void list_insert_entries(app_state_t *app, const rubraview_fs_entry_t *got, size_t count, size_t to) {
     size_t have = list_item_count(app);
     if (to > have) to = have;
     proven_result_mem_mut_t res = rubraview_arena_alloc_array(app->arena, count ? count : 1, sizeof(rubraview_fs_entry_t));
@@ -435,9 +439,9 @@ void list_insert_paths(app_state_t *app, const proven_u8str_view_t *paths, size_
     rubraview_fs_entry_t *added = (rubraview_fs_entry_t*)(void*)res.value.ptr;
     size_t n = 0, skipped = 0;
     for (size_t i = 0; i < count; ++i) {
-        rubraview_fs_entry_t entry;
-        if (is_station_path(paths[i])) { skipped++; continue; }
-        if (!rubraview_pal_fs_stat(app->arena, paths[i], &entry) || entry.is_directory || !path_is_list_row_kind(entry.path)) {
+        rubraview_fs_entry_t entry = got[i];
+        if (is_station_path(entry.path)) { skipped++; continue; }
+        if (entry.is_directory || !path_is_list_row_kind(entry.path)) {
             skipped++;
             continue;
         }
@@ -546,7 +550,8 @@ static void list_save_to(app_state_t *app, proven_u8str_view_t target) {
     }
     char line[160];
     proven_u8str_view_t name = rubraview_path_basename(target);
-    rubraview_fmt(line, sizeof(line), T("{} files in {}, {} paths"), PROVEN_ARG((size_t)count), PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)(name.size < 80 ? name.size : 80))),
+    size_t name_keep = rubraview_utf8_floor(name, 80);
+    rubraview_fmt(line, sizeof(line), T("{} files in {}, {} paths"), PROVEN_ARG((size_t)count), PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)name_keep)),
              PROVEN_ARG(whole ? T("whole") : T("relative")));
     osd_say(app, cstr(line));
 }
@@ -592,11 +597,8 @@ static void list_add_picked(app_state_t *app, rubraview_window_t *owner) {
     if (app->source.archive_path.size > 0) dir = rubraview_path_dirname(app->source.archive_path);
     if (dir.size > 0) app->picker_dir = app_keep(app, dir);
     if (app->picker_open) app->picker_open = false;
+    app->picker_open_adding = true;   /* RV-392: a tap picks once it is listed (picker_after_apply) */
     picker_open(app);
-    if (!app->picker_open) return;
-    app->picker_add_mode = true;
-    rubraview_picker_set_mode(&app->picker, RUBRAVIEW_PICK_INDIVIDUAL);   /* a tap picks */
-    osd_say(app, TU8("pick what to add, then Add to the list"));
 }
 
 /* RV-117: a file of the list to the recycle bin — warned and asked first. RV-256 (D-308): asked on a card of the
@@ -1079,8 +1081,16 @@ static void recent_range_select(app_state_t *app, size_t target, bool additive) 
 
 static void recentwin_activate_row(app_state_t *app, size_t index) {
     if (index >= app->recent_row_count) return;
-    proven_u8str_view_t path = app->recent_rows[index].path;
-    if (!favorite_reach(app, path)) return;   /* R402.1: a network file signed into first */
+    proven_u8str_view_t path = rubraview_path_normalize_win(app->arena, app_keep(app, app->recent_rows[index].path));
+    if (rubraview_pal_net_is_remote(path)) {
+        picker_open_target_async(app, path, &(picker_after_t){
+            .focus = PICKER_FOCUS_TOP,
+            .show = PICKER_SHOW_KEEP,
+            .target_mode = PICKER_TARGET_OPEN_VIEWER,
+            .close_recentwin_on_ok = true,
+        });
+        return;
+    }
     if (!rubraview_pal_fs_exists(path)) { osd_say(app, TU8("that file is no longer there")); return; }
     app->recentwin.open = false;
     open_path_or_tree(app, path);
@@ -1276,8 +1286,12 @@ void favorites_reload(app_state_t *app) {
     rubraview_fs_entry_t st;
     if (text.size > 0) app->favorites = rubraview_favorites_parse(app->arena, text);
     else if (rubraview_pal_fs_stat(app->arena, app->favorites_path, &st) && st.size_bytes == 0) app->favorites = (rubraview_favorites_t){ 0 };   /* emptied there, not a failed read */
+    for (size_t i = 0; i < app->favorites.count; ++i)
+        app->favorites.paths[i] = rubraview_path_normalize_win(app->arena, app->favorites.paths[i]);
     app->favorites_learned = false;
-    (void)favorites_grouped(app);
+    /* Keep user-chosen order across folders and files (no forced regrouping). */
+    for (size_t i = 0; i < app->favorites.count && i < RUBRAVIEW_FAVORITES_MAX; ++i)
+        (void)favorite_is_folder(app, app->favorites.paths[i]);
     if (app->favorites_learned) favorites_save(app);   /* R402.2: a local one's kind, read once, kept */
 }
 
@@ -1288,14 +1302,15 @@ bool favorite_toggle_path(app_state_t *app, proven_u8str_view_t path) {
         proven_u8str_view_t text = rubraview_pal_fs_read_file(app->arena, app->favorites_path, 64u * 1024u);
         if (text.size > 0) app->favorites = rubraview_favorites_parse(app->arena, text);
     }
+    path = rubraview_path_normalize_win(app->arena, app_keep(app, path));
     bool was = rubraview_favorites_contains(&app->favorites, path);
-    bool now = rubraview_favorites_toggle(app->arena, &app->favorites, app_keep(app, path));
+    bool now = rubraview_favorites_toggle(app->arena, &app->favorites, path);
     if (now && !was) {   /* R402.2: what it is, kept from now on; the place is open, so reading it costs nothing */
         rubraview_fs_entry_t st;
         if (rubraview_pal_fs_stat(app->arena, path, &st))
             (void)rubraview_favorites_set_kind(&app->favorites, path, st.is_directory ? RUBRAVIEW_FAVORITE_KIND_FOLDER : RUBRAVIEW_FAVORITE_KIND_FILE);
     }
-    (void)favorites_grouped(app);   /* R359: a new folder goes up among the folders */
+    /* Keep user-chosen order across folders and files (no forced regrouping). */
     bool written = (!was && !now) || app->favorites_path.size == 0 ||
         rubraview_pal_fs_write_file_atomic(app->favorites_path, rubraview_favorites_serialize(app->arena, &app->favorites));
     if (locked) rubraview_pal_config_unlock();
@@ -1361,6 +1376,11 @@ void draw_favwin(app_state_t *app, double win_w, double win_h) {
     place_font_end(app, before);
 }
 
+static rubraview_rect_t favwin_edit_btn_rect(const rubraview_listwin_t *lw, size_t i, size_t count) {
+    rubraview_rect_t dn = rubraview_listwin_row_part_rect(lw, i, count, RUBRAVIEW_LISTWIN_ROW_DOWN);
+    return (rubraview_rect_t){ dn.x + dn.width + lw->row_height * 0.12, dn.y, dn.width, dn.height };
+}
+
 static void draw_favwin_in(app_state_t *app, double win_w, double win_h) {
     rubraview_listwin_t *lw = &app->favwin;
     if (!lw->open) return;
@@ -1398,9 +1418,9 @@ static void draw_favwin_in(app_state_t *app, double win_w, double win_h) {
     size_t hovered = SIZE_MAX, index = 0;
     if (rubraview_listwin_hit(lw, app->pointer_x, app->pointer_y, count, &index) == RUBRAVIEW_LISTWIN_ROW) hovered = index;
     size_t rows = rubraview_listwin_rows_visible(lw);
-    double text_x = lw->x + lw->row_height * 4.3;   /* after the box, the X, ▲ and ▼ */
+    double text_x = lw->x + lw->row_height * 5.2;   /* after the box, the X, ▲, ▼ and ✎ */
     double avail = lw->x + lw->width - text_x - lw->row_height * 0.6;
-    double c_name = avail * 0.38, c_kind = avail * 0.12, c_dir = avail - c_name - c_kind;
+    double c_name = avail * 0.34, c_kind = avail * 0.11, c_dir = avail - c_name - c_kind;
     for (size_t i = lw->first; i < count && i < lw->first + rows; ++i) {
         rubraview_rect_t r0 = rubraview_listwin_row_rect(lw, i, count);
         rubraview_pal_rect_t rect = { r0.x + 2.0, r0.y, r0.width - 4.0, r0.height };
@@ -1413,10 +1433,18 @@ static void draw_favwin_in(app_state_t *app, double win_w, double win_h) {
                     i > 0 ? COLOR_TEXT : COLOR_BOX_BORDER);
         list_button(rr, app->pointer_x, app->pointer_y, rubraview_listwin_row_part_rect(lw, i, count, RUBRAVIEW_LISTWIN_ROW_DOWN), "\xE2\x96\xBC", small, false,
                     i + 1 < count ? COLOR_TEXT : COLOR_BOX_BORDER);
+        {
+            rubraview_rect_t er = favwin_edit_btn_rect(lw, i, count);
+            rubraview_pal_rect_t ep = { er.x, er.y, er.width, er.height };
+            if (rubraview_rect_contains(er, app->pointer_x, app->pointer_y))
+                rubraview_pal_render_fill_rect(rr, ep, THEMED(HOVER, 0x38FFFFFFu), 2.0);
+            draw_sign(rr, 0xE70Fu, "\xE2\x9C\x8E", ep, small * 0.9, COLOR_TEXT);
+        }
         int kind = app->fav_kind[i];
         uint32_t ink = kind ? COLOR_TEXT : COLOR_BOX_BORDER;   /* gone from the disk: dimmed */
         char fit[512];
-        proven_u8str_view_t name = rubraview_favorites_title(&app->favorites, i), dir = rubraview_path_dirname(app->favorites.paths[i]);
+        proven_u8str_view_t name = rubraview_favorites_title(&app->favorites, i);
+        proven_u8str_view_t full_path = rubraview_path_normalize_win(app->arena, app->favorites.paths[i]);
         double x = text_x;
         rubraview_pal_rect_t c1 = { x, rect.y, c_name - small, rect.height };
         rubraview_pal_render_draw_text(rr, files_fit_text(fit, sizeof(fit), name, c1.width, small), c1, small, kind == 1 ? THEMED(ACCENT, 0xFFB8D8FFu) : ink, RUBRAVIEW_TEXT_LEFT);
@@ -1425,7 +1453,7 @@ static void draw_favwin_in(app_state_t *app, double win_w, double win_h) {
                                        (rubraview_pal_rect_t){ x, rect.y, c_kind - small, rect.height }, small, ink, RUBRAVIEW_TEXT_LEFT);
         x += c_kind;
         rubraview_pal_rect_t c3 = { x, rect.y, c_dir - small, rect.height };
-        rubraview_pal_render_draw_text(rr, files_fit_text(fit, sizeof(fit), dir, c3.width, small), c3, small,
+        rubraview_pal_render_draw_text(rr, files_fit_text(fit, sizeof(fit), full_path, c3.width, small), c3, small,
                                        (ink & 0x00FFFFFFu) | 0xB0000000u, RUBRAVIEW_TEXT_LEFT);
     }
     if (count == 0) {
@@ -1438,22 +1466,29 @@ static void draw_favwin_in(app_state_t *app, double win_w, double win_h) {
 
 static void favwin_activate_row(app_state_t *app, size_t index) {
     if (index >= app->favorites.count) return;
-    proven_u8str_view_t path = app_keep(app, app->favorites.paths[index]);
+    proven_u8str_view_t path = rubraview_path_normalize_win(app->arena, app_keep(app, app->favorites.paths[index]));
+    bool remote = rubraview_pal_net_is_remote(path);
     int kind = app->fav_kind[index];
-    if (rubraview_pal_net_is_remote(path) || app->favorites.kinds[index] != RUBRAVIEW_FAVORITE_KIND_UNKNOWN) {
-        /* R402: signed into first, then asked what it is; R402.2: a kept kind checked now too */
-        if (!favorite_reach(app, path)) return;
+    if (remote) {
+        /* RV-392 P1e / B5: reach, sign in, stat, and list off the UI thread; keep Manage open if cancelled or unreachable. */
+        picker_open_target_async(app, path, &(picker_after_t){
+            .focus = PICKER_FOCUS_FIRST,
+            .show = PICKER_SHOW_ON,
+            .target_mode = PICKER_TARGET_OPEN_FILE,
+            .learn_fav_kind = true,
+            .close_favwin_on_ok = true,
+        });
+        return;
+    } else if (app->favorites.kinds[index] != RUBRAVIEW_FAVORITE_KIND_UNKNOWN) {
         rubraview_fs_entry_t st;
         kind = rubraview_pal_fs_stat(app->arena, path, &st) ? (st.is_directory ? 1 : 2) : 0;
         if (kind) favorite_learn_kind(app, path, kind == 1);
     }
     if (!kind) { osd_say(app, TU8("that is no longer there")); return; }
     app->favwin.open = false;
-    if (kind == 1) {   /* a folder: the open-file screen there */
-        if (!app->picker_open) picker_open(app);
-        picker_navigate(app, path);
-        app->picker.focus = 0;
-        app->picker_open = app->picker_listing.count > 0;
+    if (kind == 1) {   /* a folder, drive, or SMB share: open browser directly there */
+        if (app->picker_places.count == 0) app->picker_places = rubraview_pal_fs_list_places(app->arena);
+        picker_navigate_then(app, path, &(picker_after_t){ .focus = PICKER_FOCUS_FIRST, .show = PICKER_SHOW_ON });
     } else {
         app->picker_open = false;
         open_path_or_tree(app, path);
@@ -1507,10 +1542,6 @@ bool favwin_press(app_state_t *app, double x, double y, uint32_t modifiers) {
             bool up = rubraview_listwin_hit(lw, x, y, count, &index) == RUBRAVIEW_LISTWIN_ROW_UP;
             if (index >= count || (up && index == 0) || (!up && index + 1 >= count)) break;
             size_t to = up ? index - 1 : index + 1;
-            if (favorite_is_folder(app, app->favorites.paths[index]) != favorite_is_folder(app, app->favorites.paths[to])) {
-                osd_say(app, TU8("folders stay above files"));   /* R359 */
-                break;
-            }
             if (rubraview_favorites_move(&app->favorites, index, to)) {
                 bool c = app->fav_checked[index];
                 app->fav_checked[index] = app->fav_checked[to];
@@ -1532,6 +1563,10 @@ bool favwin_press(app_state_t *app, double x, double y, uint32_t modifiers) {
         }
         case RUBRAVIEW_LISTWIN_ROW:
             if (index < count) {
+                if (rubraview_rect_contains(favwin_edit_btn_rect(lw, index, count), x, y)) {
+                    favedit_begin(app, index);
+                    break;
+                }
                 if (shift) {
                     rubraview_list_range_select(app->fav_checked, RUBRAVIEW_FAVORITES_MAX, NULL, count, &app->fav_anchor, &app->fav_span_end, index, ctrl);
                     app->fav_focus = index;
@@ -1576,6 +1611,48 @@ bool favwin_key(app_state_t *app, rubraview_key_combo_t combo) {
         favwin_activate_row(app, app->fav_focus);
         return true;
     }
+    if (combo.modifiers == 0 && key_is(combo, "F2") && app->fav_focus < count) {
+        favedit_begin(app, app->fav_focus);
+        return true;
+    }
+    if (combo.modifiers == 0 && key_is(combo, "Delete") && count > 0) {
+        if (favwin_checked(app) > 0) {
+            proven_u8str_view_t gone[RUBRAVIEW_FAVORITES_MAX];
+            size_t n = 0;
+            for (size_t i = 0; i < count; ++i) if (app->fav_checked[i]) gone[n++] = app->favorites.paths[i];
+            for (size_t i = 0; i < n; ++i) favorite_toggle_path(app, gone[i]);
+            for (size_t i = 0; i < RUBRAVIEW_FAVORITES_MAX; ++i) app->fav_checked[i] = false;
+            favwin_build(app);
+        } else if (app->fav_focus < count) {
+            size_t f = app->fav_focus;
+            if (rubraview_favorites_remove(&app->favorites, f)) {
+                (void)favorites_save(app);
+                favwin_build(app);
+                app->fav_focus = app->favorites.count > 0 ? (f < app->favorites.count ? f : app->favorites.count - 1) : SIZE_MAX;
+                osd_say(app, TU8("removed from favourites"));
+            }
+        }
+        return true;
+    }
+    if (((combo.modifiers & RUBRAVIEW_MOD_ALT) || (combo.modifiers & RUBRAVIEW_MOD_CTRL)) &&
+        !(combo.modifiers & RUBRAVIEW_MOD_SHIFT) && app->fav_focus < count &&
+        (key_is(combo, "Up") || key_is(combo, "Down"))) {
+        bool up = key_is(combo, "Up");
+        size_t from = app->fav_focus;
+        if ((up && from > 0) || (!up && from + 1 < count)) {
+            size_t to = up ? from - 1 : from + 1;
+            if (rubraview_favorites_move(&app->favorites, from, to)) {
+                bool c = app->fav_checked[from];
+                app->fav_checked[from] = app->fav_checked[to];
+                app->fav_checked[to] = c;
+                (void)favorites_save(app);
+                favwin_build(app);
+                app->fav_focus = to;
+                rubraview_listwin_reveal(&app->favwin, to, app->favorites.count);
+            }
+        }
+        return true;
+    }
     long step = listwin_nav_step(&app->favwin, combo, count);
     if (step == 0) return false;
     size_t start_row = app->fav_focus < count ? app->fav_focus : 0;
@@ -1607,6 +1684,212 @@ bool favwin_release(app_state_t *app) {
     app->favwin.dragging = false;
     app->favwin.resizing = false;
     return held;
+}
+
+/* ---- Two-field Favourite Editor card (Name + Full Path) ---- */
+
+static struct {
+    bool open;
+    size_t index;
+    int field;                  /* 0 = name, 1 = path */
+    bool dragging;
+    rubraview_card_t card;
+    rubraview_editctl_t ec[2];
+    char buf[2][1024];
+    char comp[64];
+    editbox_view_t view[2];
+    rubraview_pal_rect_t field_box[2];
+    rubraview_pal_rect_t btn[2]; /* 0 = Save, 1 = Cancel */
+} FE;
+
+bool favedit_open(const app_state_t *app) { (void)app; return FE.open; }
+
+static void favedit_close(app_state_t *app) {
+    FE.open = false;
+    FE.dragging = false;
+    FE.comp[0] = '\0';
+    rubraview_card_close(&FE.card);
+    if (!app->rename_active) rubraview_pal_window_text_input(app->window, false);
+}
+
+void favedit_begin(app_state_t *app, size_t index) {
+    if (index >= app->favorites.count) return;
+    if (app->rename_active) rename_end(app);
+    FE.open = true;
+    FE.index = index;
+    FE.field = 0;
+    FE.dragging = false;
+    FE.comp[0] = '\0';
+    editbox_begin(&FE.ec[0], FE.buf[0], sizeof FE.buf[0], false);
+    editbox_begin(&FE.ec[1], FE.buf[1], sizeof FE.buf[1], false);
+    proven_u8str_view_t title = rubraview_favorites_title(&app->favorites, index);
+    proven_u8str_view_t path = rubraview_path_normalize_win(app->arena, app->favorites.paths[index]);
+    rubraview_textedit_set(&FE.ec[0].te, title.size < sizeof FE.buf[0] ? title : PROVEN_LIT(""));
+    rubraview_textedit_select_all(&FE.ec[0].te);
+    rubraview_textedit_set(&FE.ec[1].te, path.size < sizeof FE.buf[1] ? path : PROVEN_LIT(""));
+    int32_t w = 0, h = 0;
+    rubraview_pal_window_get_size(app->window, &w, &h);
+    double dpi = rubraview_pal_window_dpi_scale(app->window);
+    FE.card.margin = 8.0 * dpi;
+    FE.card.edge = 6.0 * dpi;
+    FE.card.title_height = 46.0 * dpi;
+    FE.card.grip_width = 0.0;
+    rubraview_card_open(&FE.card, (double)w, (double)h, fmin((double)w - 24.0 * dpi, 600.0 * dpi), 292.0 * dpi, 0.42, NULL);
+    rubraview_pal_window_focus(app->window);
+    rubraview_pal_window_text_input(app->window, true);
+}
+
+static void favedit_commit(app_state_t *app) {
+    if (!FE.open) return;
+    if (FE.comp[0]) {
+        editbox_text(&FE.ec[FE.field], proven_u8str_view_from_cstr(FE.comp), true);
+        FE.comp[0] = '\0';
+    }
+    if (FE.index >= app->favorites.count) { favedit_close(app); return; }
+    proven_u8str_view_t name = app_keep(app, rubraview_textedit_text(&FE.ec[0].te));
+    proven_u8str_view_t raw_path = rubraview_textedit_text(&FE.ec[1].te);
+    while (raw_path.size > 0 && (raw_path.ptr[0] == ' ' || raw_path.ptr[0] == '\t')) { raw_path.ptr++; raw_path.size--; }
+    while (raw_path.size > 0 && (raw_path.ptr[raw_path.size - 1] == ' ' || raw_path.ptr[raw_path.size - 1] == '\t')) raw_path.size--;
+    if (raw_path.size == 0) { osd_say(app, TU8("enter a path")); FE.field = 1; return; }
+    proven_u8str_view_t path = rubraview_path_normalize_win(app->arena, app_keep(app, raw_path));
+    if (!rubraview_favorites_edit(&app->favorites, FE.index, name, path)) {
+        osd_say(app, TU8("that path is already a favourite"));
+        FE.field = 1;
+        return;
+    }
+    if (!favorites_save(app)) {
+        if (app->favwin.open) favwin_build(app);
+        return;
+    }
+    if (app->favwin.open) favwin_build(app);
+    favedit_close(app);
+    osd_say(app, TU8("favourite updated"));
+}
+
+void draw_favedit(app_state_t *app, double win_w, double win_h, double dpi) {
+    if (!FE.open) return;
+    rubraview_card_fit(&FE.card, win_w, win_h, 360.0 * dpi, 292.0 * dpi);
+    rubraview_pal_rect_t c = { FE.card.rect.x, FE.card.rect.y, FE.card.rect.width, FE.card.rect.height };
+    double y = draw_card_frame(app, c, T("Edit favourite"),
+                               T("Tab switches field  ·  Enter saves  ·  Esc cancels"), FE.card.focused, dpi);
+    double pad = 20.0 * dpi;
+    double lbl_h = 20.0 * dpi, fld_h = 34.0 * dpi, gap = 8.0 * dpi;
+    const char *labels[2] = { T("Name"), T("Path") };
+    for (int f = 0; f < 2; ++f) {
+        rubraview_pal_render_draw_text(app->renderer, cstr(labels[f]),
+                                       (rubraview_pal_rect_t){ c.x + pad, y, c.width - 2.0 * pad, lbl_h },
+                                       13.0 * dpi, THEMED(TEXT_DIM, 0xFFB8B8B8u), RUBRAVIEW_TEXT_LEFT);
+        y += lbl_h + 2.0 * dpi;
+        rubraview_pal_rect_t box = { c.x + pad, y, c.width - 2.0 * pad, fld_h };
+        FE.field_box[f] = box;
+        bool on = (FE.field == f) && FE.card.focused;
+        rubraview_pal_render_fill_rect(app->renderer, box, THEMED(SURFACE_SUNKEN, 0xFF141414u), 3.0);
+        rubraview_pal_render_stroke_rect(app->renderer, box, on ? COLOR_TILE_CURRENT : COLOR_BOX_BORDER, on ? 1.5 * dpi : 1.0, 3.0);
+        FE.view[f].box = (rubraview_pal_rect_t){ box.x + 8.0 * dpi, box.y + 2.0 * dpi, fmax(1.0, box.width - 16.0 * dpi), fmax(1.0, box.height - 4.0 * dpi) };
+        FE.view[f].size = 14.0 * dpi;
+        editbox_draw(app->renderer, &FE.ec[f], &FE.view[f],
+                     f == FE.field ? proven_u8str_view_from_cstr(FE.comp) : PROVEN_LIT(""),
+                     on, COLOR_TEXT, dpi);
+        y += fld_h + gap;
+    }
+    const char *words[2] = { T("Save"), T("Cancel") };
+    draw_card_buttons(app, c, words, 2, FE.btn, dpi);
+}
+
+bool favedit_press(app_state_t *app, double x, double y, int button, uint32_t modifiers) {
+    if (!FE.open) return false;
+    if (button == RUBRAVIEW_MOUSE_LEFT) {
+        if (pal_rect_has(FE.btn[0], x, y)) { favedit_commit(app); return true; }
+        if (pal_rect_has(FE.btn[1], x, y)) { favedit_close(app); return true; }
+        for (int f = 0; f < 2; ++f) {
+            if (pal_rect_has(FE.field_box[f], x, y)) {
+                if (FE.field != f && FE.comp[0]) {
+                    editbox_text(&FE.ec[FE.field], proven_u8str_view_from_cstr(FE.comp), true);
+                    FE.comp[0] = '\0';
+                }
+                FE.field = f;
+                FE.card.focused = true;
+                rubraview_pal_window_text_input(app->window, true);
+                (void)editbox_pointer_down(app->renderer, &FE.ec[f], &FE.view[f], x, y, (modifiers & RUBRAVIEW_MOD_SHIFT) != 0);
+                FE.dragging = true;
+                return true;
+            }
+        }
+    }
+    bool on = rubraview_card_press(&FE.card, x, y);
+    if (!on) { favedit_close(app); return true; }
+    return true;
+}
+
+bool favedit_motion(app_state_t *app, double x, double y) {
+    if (!FE.open) return false;
+    if (FE.dragging) {
+        (void)editbox_pointer_move(app->renderer, &FE.ec[FE.field], &FE.view[FE.field], x);
+        return true;
+    }
+    if (FE.card.drag != 0) {
+        int32_t w = 0, h = 0;
+        rubraview_pal_window_get_size(app->window, &w, &h);
+        (void)rubraview_card_motion(&FE.card, x, y, (double)w, (double)h);
+        return true;
+    }
+    return false;
+}
+
+bool favedit_release(app_state_t *app) {
+    (void)app;
+    if (!FE.open) return false;
+    bool had = FE.dragging || rubraview_card_release(&FE.card);
+    FE.dragging = false;
+    return had;
+}
+
+bool favedit_key(app_state_t *app, rubraview_key_combo_t combo) {
+    if (!FE.open) return false;
+    if (key_is(combo, "Escape")) { favedit_close(app); return true; }
+    if (key_is(combo, "Enter")) { favedit_commit(app); return true; }
+    if (key_is(combo, "Tab")) {
+        if (FE.comp[0]) {
+            editbox_text(&FE.ec[FE.field], proven_u8str_view_from_cstr(FE.comp), true);
+            FE.comp[0] = '\0';
+        }
+        FE.field ^= 1;
+        rubraview_textedit_select_all(&FE.ec[FE.field].te);
+        return true;
+    }
+    (void)editbox_key(app->window, &FE.ec[FE.field], combo, false);
+    return true;
+}
+
+bool favedit_text(app_state_t *app, const rubraview_window_event_t *event) {
+    (void)app;
+    if (!FE.open) return false;
+    proven_u8str_view_t typed = { .ptr = (const proven_byte_t *)event->text.utf8, .size = event->text.length };
+    if (event->kind == RUBRAVIEW_WINDOW_EVENT_TEXT) {
+        editbox_text(&FE.ec[FE.field], typed, true);
+        FE.comp[0] = '\0';
+    } else {
+        (void)rubraview_fmt(FE.comp, sizeof FE.comp, "{}", PROVEN_ARG(typed));
+    }
+    return true;
+}
+
+uint64_t favedit_signature(const app_state_t *app) {
+    (void)app;
+    if (!FE.open) return 0;
+    uint64_t h = 1469598103934665603ull;
+    h = (h ^ (uint64_t)FE.field) * 1099511628211ull;
+    h = (h ^ (uint64_t)FE.index) * 1099511628211ull;
+    h = (h ^ (uint64_t)(int64_t)FE.card.rect.x) * 1099511628211ull;
+    h = (h ^ (uint64_t)(int64_t)FE.card.rect.y) * 1099511628211ull;
+    for (int f = 0; f < 2; ++f) {
+        const rubraview_textedit_t *te = &FE.ec[f].te;
+        for (size_t i = 0; i < te->len; ++i) h = (h ^ (uint8_t)te->buf[i]) * 1099511628211ull;
+        h = (h ^ (uint64_t)te->caret) * 1099511628211ull;
+        h = (h ^ (uint64_t)te->anchor) * 1099511628211ull;
+    }
+    for (size_t i = 0; FE.comp[i]; ++i) h = (h ^ (uint8_t)FE.comp[i]) * 1099511628211ull;
+    return h;
 }
 
 /* ---- The file list window (owner, 2026-10-08) ----
@@ -1921,72 +2204,31 @@ int files_size_text(char *buf, size_t cap, uint64_t bytes) {
     return rubraview_fmt(buf, cap, T("{:.2} GB"), PROVEN_ARG((double)bytes / (1024.0 * 1024.0 * 1024.0)));
 }
 
+typedef struct {
+    rubraview_renderer_t *renderer;
+    double                size;
+} fit_measure_ctx_t;
+
+static bool fit_measure_renderer_cb(void *ctx, proven_u8str_view_t text, double *out_width) {
+    fit_measure_ctx_t *m = (fit_measure_ctx_t *)ctx;
+    return rubraview_pal_render_measure_text(m->renderer, text, m->size, out_width);
+}
+
 /* As much of `text` as about fits `width` at `size`, cut at a whole
-   character with "..." (there is no clipping to lean on). */
+   UTF-8 cluster with "..." (there is no clipping to lean on). */
 proven_u8str_view_t files_fit_text(char *buf, size_t cap, proven_u8str_view_t text, double width, double size) {
-    if (width <= 0.0 || size <= 0.0) return PROVEN_LIT("");
-    size_t room = (size_t)(width / (size * 0.56));
-    size_t chars = 0, at = 0;
-    while (at < text.size) {
-        size_t next = at + 1;
-        while (next < text.size && ((unsigned char)text.ptr[next] & 0xC0) == 0x80) next++;
-        /* a CJK character is about twice a Latin one wide */
-        chars += (unsigned char)text.ptr[at] >= 0xE0 ? 2 : 1;
-        if (chars > room) break;
-        at = next;
-    }
-    if (at >= text.size) return text;
-    while (at > 0 && chars + 3 > room) {         /* make room for the dots */
-        size_t prev = at - 1;
-        while (prev > 0 && ((unsigned char)text.ptr[prev] & 0xC0) == 0x80) prev--;
-        chars -= (unsigned char)text.ptr[prev] >= 0xE0 ? 2 : 1;
-        at = prev;
-    }
-    if (at + 4 > cap) at = cap > 4 ? cap - 4 : 0;
-    proven_sys_mem_copy(buf, text.ptr, at);
-    proven_sys_mem_copy(buf + at, "...", 3);
-    return (proven_u8str_view_t){ .ptr = (const proven_byte_t *)buf, .size = at + 3 };
+    return rubraview_utf8_fit_estimate(rubraview_mem_mut(buf, cap), text, width, size);
 }
 
 /* Fit proportional text using exact renderer measurement; falls back to files_fit_text without a renderer. */
 proven_u8str_view_t fit_text_measured(rubraview_renderer_t *r, char *buf, size_t cap, proven_u8str_view_t text, double width, double size) {
-    if (width <= 0.0 || size <= 0.0 || text.size == 0) return PROVEN_LIT("");
+    if (width <= 0.0 || size <= 0.0 || text.size == 0) {
+        if (buf && cap > 0) buf[0] = '\0';
+        return PROVEN_LIT("");
+    }
     if (!r) return files_fit_text(buf, cap, text, width, size);
-    double tw = 0.0;
-    if (!rubraview_pal_render_measure_text(r, text, size, &tw))
-        return files_fit_text(buf, cap, text, width, size);
-    if (tw <= width + 0.5) return text;
-    if (cap < 4) return PROVEN_LIT("");
-    size_t max_bytes = text.size + 4 <= cap ? text.size : cap - 4;
-    size_t lo = 0, hi = max_bytes, best = 0;
-    while (lo <= hi) {
-        size_t mid = lo + (hi - lo) / 2;
-        while (mid > lo && (((unsigned char)text.ptr[mid] & 0xC0) == 0x80)) mid--;
-        if (mid == lo && mid < hi) {
-            size_t next = lo + 1;
-            while (next < hi && (((unsigned char)text.ptr[next] & 0xC0) == 0x80)) next++;
-            mid = next;
-            if (mid > hi) break;
-        }
-        proven_sys_mem_copy(buf, text.ptr, mid);
-        proven_sys_mem_copy(buf + mid, "...", 3);
-        double mw = 0.0;
-        if (rubraview_pal_render_measure_text(r, (proven_u8str_view_t){ (const proven_byte_t *)buf, mid + 3 }, size, &mw) && mw <= width + 0.5) {
-            best = mid;
-            if (mid == hi) break;
-            lo = mid + 1;
-            while (lo < hi && (((unsigned char)text.ptr[lo] & 0xC0) == 0x80)) lo++;
-        } else {
-            if (mid == 0) break;
-            hi = mid - 1;
-        }
-    }
-    if (best == 0) {
-        double mw = 0.0;
-        if (!rubraview_pal_render_measure_text(r, PROVEN_LIT("..."), size, &mw) || mw > width + 0.5)
-            return PROVEN_LIT("");
-    }
-    proven_sys_mem_copy(buf, text.ptr, best);
-    proven_sys_mem_copy(buf + best, "...", 3);
-    return (proven_u8str_view_t){ .ptr = (const proven_byte_t *)buf, .size = best + 3 };
+    fit_measure_ctx_t m = { .renderer = r, .size = size };
+    proven_u8str_view_t got = rubraview_utf8_fit_ellipsis(rubraview_mem_mut(buf, cap), text, width, fit_measure_renderer_cb, &m);
+    if (!got.ptr) return files_fit_text(buf, cap, text, width, size);
+    return got;
 }

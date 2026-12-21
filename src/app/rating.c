@@ -83,11 +83,26 @@ static DWORD WINAPI job_main(void *arg) {
     rt_job_t *j = arg;
     wchar_t w[RT_PATH], f[RT_PATH + 300];
     if (rubraview_pal_path_wide(cstr(j->dir), w, RT_PATH)) {
+        bool remote = rubraview_pal_net_is_remote(cstr(j->dir));
+        bool dir_paced = false;
+        double dir_t0 = 0.0;
+        if (remote) {
+            if (!iogov_rt_pace_bg_atomic(&j->stop, 3)) {
+                atomic_store(&j->done, true);
+                rubraview_pal_window_wake(j->wake);
+                return 0;
+            }
+            dir_paced = true;
+            dir_t0 = rubraview_pal_time_now_seconds();
+        }
         size_t n = rubraview_wlen(w);
         while (n && (w[n - 1] == L'\\' || w[n - 1] == L'/')) w[--n] = 0;
         rubraview_wfmt(f, RT_PATH + 300, "{}\\*.xmp", PROVEN_ARG(rubraview_wide_view(w)));
         WIN32_FIND_DATAW d;
         HANDLE h = FindFirstFileExW(f, FindExInfoBasic, &d, FindExSearchNameMatch, NULL, FIND_FIRST_EX_LARGE_FETCH);
+        if (dir_paced) {
+            iogov_rt_release(3, (rubraview_pal_time_now_seconds() - dir_t0) * 1000.0, 0, h != INVALID_HANDLE_VALUE);
+        }
         if (h != INVALID_HANDLE_VALUE) {
             do {
                 /* a folder, a link, or one that is only online (reading it would fetch it) */
@@ -96,10 +111,13 @@ static DWORD WINAPI job_main(void *arg) {
                 if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, d.cFileName, -1, name, sizeof name, NULL, NULL) <= 0) continue;
                 proven_u8str_view_t v = cstr(name);
                 if (!rubraview_xmpside_is(v)) continue;   /* "a.xmpx" answers to *.xmp by its short name */
+                if (!iogov_rt_pace_bg_atomic(&j->stop, 3)) break;
                 rubraview_wfmt(f, RT_PATH + 300, "{}\\{}", PROVEN_ARG(rubraview_wide_view(w)), PROVEN_ARG(rubraview_wide_view(d.cFileName)));
                 size_t size = 0;
                 bool missing;
+                double t0 = rubraview_pal_time_now_seconds();
                 char *text = text_read(f, &size, &missing);
+                iogov_rt_release(3, (rubraview_pal_time_now_seconds() - t0) * 1000.0, (uint64_t)size, text != NULL);
                 int32_t r;
                 bool ok = text && rubraview_xmpside_read(rubraview_bytes_view(text, size), &r) && r != RUBRAVIEW_RATING_NONE;
                 rubraview_free(text);

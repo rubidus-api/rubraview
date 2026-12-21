@@ -51,6 +51,11 @@ uint64_t rubraview_noticelist_add_at(rubraview_noticelist_t *n, proven_u8str_vie
 rubraview_rect_t rubraview_noticelist_browser_rect(double bar_top, double right, size_t rows, double row_h,
                                          double head_h, double pad, double want_w);
 
+/** File browser notice dropdown anchored below Row 1's right-end `i` button: top at `bar_bottom + pad`, right edge
+    at `right`, clamped to `win_h - bar_bottom - 2*pad`. */
+rubraview_rect_t rubraview_noticelist_browser_top_rect(double bar_bottom, double right, double win_h, size_t rows,
+                                             double row_h, double head_h, double pad, double want_w);
+
 /** Notice `i`, 0 the oldest; NULL past the end. */
 const rubraview_notice_t *rubraview_noticelist_at(const rubraview_noticelist_t *n, size_t i);
 

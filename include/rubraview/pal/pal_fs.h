@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "rubraview/core.h"
+#include <stdatomic.h>
 #include "rubraview/fhistory.h"
 #include "rubraview/sort.h"
 
@@ -29,6 +30,7 @@ typedef struct rubraview_fs_entry {
     int64_t  mtime;        /* modification time, seconds since the Unix epoch */
     int64_t  ctime;        /* creation time on Windows; status-change time on POSIX (the closest available) */
     bool     is_directory;
+    bool     is_offline;   /* RV-393: cloud/offline placeholder; background scans must not recall it */
 } rubraview_fs_entry_t;
 
 typedef struct rubraview_fs_listing {
@@ -43,6 +45,21 @@ typedef struct rubraview_fs_listing {
  * Returns an empty listing if the directory cannot be opened.
  */
 rubraview_fs_listing_t rubraview_pal_fs_list_dir(proven_arena_t *arena, proven_u8str_view_t dir_path);
+
+/**
+ * RV-392 (R437): rubraview_pal_fs_list_dir for a reading off the UI thread. Once `*stop` is non-zero it ends with
+ * what it has listed; each entry listed adds one to `*found`, for the reader to watch. Either may be NULL.
+ */
+rubraview_fs_listing_t rubraview_pal_fs_list_dir_watched(proven_arena_t *arena, proven_u8str_view_t dir_path,
+                                                         atomic_int *stop, atomic_int *found);
+
+/**
+ * RV-393: list only immediate non-directory children whose name begins with
+ * `stem_prefix` (case-insensitive ASCII match on Windows wildcard). Used for
+ * fast subtitle discovery without enumerating an entire directory.
+ */
+rubraview_fs_listing_t rubraview_pal_fs_list_prefix(proven_arena_t *arena, proven_u8str_view_t dir_path,
+                                                    proven_u8str_view_t stem_prefix);
 
 /**
  * The PC page's entries (owner, 2026-09-28): the usual folders (home,
@@ -87,6 +104,10 @@ rubraview_fs_listing_t rubraview_fs_merge_listings(proven_arena_t *arena,
  * resolved is given back as it was. NUL-terminated, in `arena`.
  */
 proven_u8str_view_t rubraview_pal_fs_absolute(proven_arena_t *arena, proven_u8str_view_t path);
+/* RV-392 (R437.6): the full path by its letters alone (Windows' GetFullPathName), nothing asked of the disk or the
+   network ("C:" is the drive's root): for a folder about to be read on a thread, where asking a host that is not there
+   or a sleeping disk would hold the window. */
+proven_u8str_view_t rubraview_pal_fs_full_path(proven_arena_t *arena, proven_u8str_view_t path);
 
 /**
  * `path` with Windows' %VARIABLES% put in (%LOCALAPPDATA%\ffmpeg), for a
@@ -309,7 +330,8 @@ bool rubraview_pal_fs_replace(proven_u8str_view_t from, proven_u8str_view_t to);
 
 /**
  * RV-292: `replacement` takes `target`'s name and `target` is kept as `backup`, in one call (ReplaceFileW), so the
- * name is never without a file; with no `target` there, a plain rename. Both on one volume.
+ * name is never without a file; with no `target` there, a plain rename. Both on one volume. `backup` must not
+ * already exist (returns false rather than deleting an existing backup).
  */
 bool rubraview_pal_fs_replace_keeping(proven_u8str_view_t target, proven_u8str_view_t replacement, proven_u8str_view_t backup);
 

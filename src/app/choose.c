@@ -321,22 +321,33 @@ int32_t choose_bottom_list(picker_button_t *out) {
 
 void choose_draw_foot(app_state_t *app, double win_w, double win_h, double dpi) {
     if (!C.on) return;
-    rubraview_pal_rect_t a = picker_button_rect(win_w, win_h, dpi, 0), b = picker_button_rect(win_w, win_h, dpi, 1);
-    C.kind_rect = C.req.filter_count > 1 ? (rubraview_pal_rect_t){ a.x, a.y, b.x + b.width - a.x, a.height } : (rubraview_pal_rect_t){ 0 };
-    if (C.kind_rect.width > 0) {   /* the kind of file: a press goes to the next */
+    picker_button_t shown[PICKER_BOTTOM_COUNT];
+    int32_t shown_n = choose_bottom_list(shown);
+    rubraview_pal_rect_t btns[PICKER_BOTTOM_COUNT];
+    picker_bottom_layout(app, win_w, win_h, dpi, shown, shown_n, btns);
+    double gap = 6.0 * dpi;
+    double row_top = win_h - PICKER_ACTION_HEIGHT * dpi + 3.0 * dpi;
+    double bh = PICKER_BUTTON_ROW * dpi - 6.0 * dpi;
+    double right_limit = shown_n > 0 ? btns[0].x - gap : win_w - gap;
+    double left_x = gap;
+    double left_room = fmax(0.0, right_limit - left_x);
+
+    C.kind_rect = (rubraview_pal_rect_t){ 0 };
+    if (C.req.filter_count > 1 && left_room > 80.0 * dpi) {
+        double kw = C.req.mode == RUBRAVIEW_CHOOSE_SAVE ? fmin(180.0 * dpi, left_room * 0.35) : fmin(260.0 * dpi, left_room);
+        C.kind_rect = (rubraview_pal_rect_t){ left_x, row_top, kw, bh };
         bool over = pal_rect_has(C.kind_rect, app->pointer_x, app->pointer_y);
         rubraview_pal_render_fill_rect(app->renderer, C.kind_rect, over ? THEMED(HOVER, 0x40FFFFFFu) : COLOR_TILE_FILL, 3.0);
         rubraview_pal_render_stroke_rect(app->renderer, C.kind_rect, COLOR_BOX_BORDER, 1.0, 3.0);
         char line[300];
         int k = rubraview_fmt(line, sizeof line, "{} \xE2\x96\xBE", PROVEN_ARG(C.req.filter_name[C.filter]));
         if (k > 0) rubraview_pal_render_draw_text(app->renderer, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)k < sizeof line ? (size_t)k : sizeof line - 1 },
-                                                  C.kind_rect, a.height * 0.30, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
+                                                  C.kind_rect, 13.5 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
+        left_x += kw + gap;
     }
     C.name_rect = (rubraview_pal_rect_t){ 0 };
-    if (C.req.mode == RUBRAVIEW_CHOOSE_SAVE) {   /* the name, in the slots up to Windows' window */
-        rubraview_pal_rect_t from = picker_button_rect(win_w, win_h, dpi, 2), to = picker_button_rect(win_w, win_h, dpi, PICKER_BOTTOM_COUNT - 4);
-        if (C.kind_rect.width == 0) from = a;
-        C.name_rect = (rubraview_pal_rect_t){ from.x, from.y, to.x + to.width - from.x, from.height };
+    if (C.req.mode == RUBRAVIEW_CHOOSE_SAVE && right_limit > left_x + 40.0 * dpi) {
+        C.name_rect = (rubraview_pal_rect_t){ left_x, row_top, right_limit - left_x, bh };
         rubraview_pal_render_fill_rect(app->renderer, C.name_rect, THEMED(SURFACE_SUNKEN, 0xFF101215u), 3.0);
         rubraview_pal_render_stroke_rect(app->renderer, C.name_rect, C.name_focus ? COLOR_TILE_CURRENT : COLOR_BOX_BORDER, 1.0, 3.0);
         C.name_view.box = (rubraview_pal_rect_t){ C.name_rect.x + 8.0 * dpi, C.name_rect.y + 4.0 * dpi, C.name_rect.width - 16.0 * dpi, C.name_rect.height - 8.0 * dpi };

@@ -229,6 +229,32 @@ rubraview_favpop_hit_t rubraview_favpop_hit(const rubraview_favpop_layout_t *lo,
                                             size_t place_first, size_t place_count,
                                             size_t *out_index);
 
+typedef enum rubraview_favchip_part {
+    RUBRAVIEW_FAVCHIP_NONE = 0,
+    RUBRAVIEW_FAVCHIP_OPEN,
+    RUBRAVIEW_FAVCHIP_EDIT,
+    RUBRAVIEW_FAVCHIP_DELETE,
+} rubraview_favchip_part_t;
+
+typedef struct rubraview_favchip_rect {
+    rubraview_rect_t chip;
+    rubraview_rect_t open_btn;   /* label portion: activates / drags */
+    rubraview_rect_t edit_btn;   /* pen icon */
+    rubraview_rect_t del_btn;    /* X icon */
+    uint32_t         row;
+} rubraview_favchip_rect_t;
+
+/** Inline wrapped chip layout for `favpop` left pane. Populates `out[i]` in un-scrolled coordinates relative to `list.y`;
+    subtract `first_row * row_step` to draw. Returns total wrapped row count, writes visible row count to `out_vis_rows`. */
+size_t rubraview_favpop_chips_layout(rubraview_rect_t list, const double *text_widths, size_t count, double dpi,
+                                     rubraview_favchip_rect_t *out, size_t *out_vis_rows);
+double rubraview_favpop_chip_row_step(double dpi);
+rubraview_favchip_part_t rubraview_favpop_chips_hit(rubraview_rect_t list, const rubraview_favchip_rect_t *chips, size_t count,
+                                                    size_t first_row, double row_step, double px, double py, size_t *out_index);
+size_t rubraview_favpop_chips_drop_index(rubraview_rect_t list, const rubraview_favchip_rect_t *chips, size_t count,
+                                         size_t first_row, double row_step, double px, double py);
+size_t rubraview_favpop_chips_nav(const rubraview_favchip_rect_t *chips, size_t count, size_t current, int dx, int dy);
+
 /** RV-248: items laid left to right as a line of inline words wraps: one that does not fit what is left of its line
     starts the next (one wider than the whole room stands alone on its own). row_of[i] gets each item's line, x_of[i]
     its left within the room; either may be NULL. The number of lines, 0 for no items. */
@@ -557,6 +583,12 @@ typedef struct rubraview_picker_place {
     size_t picked, picked_archives, picked_viewer;   /* the up entry never counted */
 } rubraview_picker_place_t;
 uint32_t rubraview_picker_bottom_shows(const rubraview_picker_place_t *place);
+/** True when the bottom bar should offer a single-item Rename button. */
+bool rubraview_picker_can_rename(const rubraview_picker_place_t *place, bool virtual_list);
+/** Non-overlapping bottom bar button rects: action buttons left, `right_count` anchored right. */
+void rubraview_picker_bottom_rects(double win_w, double win_h, double dpi,
+                                   const double *pref_widths, int32_t count, int32_t right_count,
+                                   rubraview_rect_t *out_rects);
 
 /* R364 (D-410): what the open-file screen's actions act on. The check boxes and the focus are apart: a click moves
    the focus only. `one` is SIZE_MAX when the ticked ones are meant (`ticked` true), or when there is nothing. */

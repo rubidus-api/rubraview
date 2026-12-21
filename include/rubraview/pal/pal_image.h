@@ -28,12 +28,48 @@ extern "C" {
 
 typedef struct rubraview_image_load_result {
     rubraview_texture_t *texture;  /* NULL when ok == false */
-    int32_t width, height;         /* after any EXIF orientation transform */
-    int32_t exif_orientation;      /* the tag value found (1-8); 1 when absent */
-    int32_t full_width, full_height; /* the picture's own size; width/height are smaller when reduced */
-    bool    reduced;               /* held smaller than the picture: too big for the device (the fall-back) */
-    bool    ok;
+    int32_t  width, height;        /* after any EXIF orientation transform */
+    int32_t  exif_orientation;     /* the tag value found (1-8); 1 when absent */
+    int32_t  full_width, full_height; /* the picture's own size; width/height are smaller when reduced */
+    uint32_t frame_count;          /* RV-393: frames reported by the decoder (0 when unknown) */
+    bool     animated;             /* RV-393: true for animated GIF/WebP/APNG/AVIF/JXL */
+    bool     reduced;              /* held smaller than the picture: too big for the device (the fall-back) */
+    bool     preview;              /* RV-393: intentionally downscaled for fast preview */
+    bool     ok;
 } rubraview_image_load_result_t;
+
+/**
+ * RV-393: decoded premultiplied BGRA32 image produced off the UI thread with a
+ * single disk read and single decoder open. Call `rubraview_pal_image_decoded_free`
+ * when done.
+ */
+typedef struct rubraview_decoded_image {
+    uint8_t *bgra;                 /* premultiplied 32bpp BGRA, top row first */
+    int32_t  width, height;        /* buffer size after orientation & scaling */
+    int32_t  full_width, full_height; /* full upright picture size */
+    int32_t  exif_orientation;     /* 1..8 */
+    uint32_t frame_count;          /* >= 2 for animations / multi-page TIFF / ICO */
+    bool     animated;             /* animated container (> 1 frame) */
+    bool     reduced;              /* smaller than full_width x full_height */
+    bool     preview;              /* scaled down for quick preview (max_side) */
+    bool     ok;
+    double   io_ms;                /* measured disk read latency for iogov */
+    uint64_t io_bytes;             /* bytes read from disk for iogov */
+} rubraview_decoded_image_t;
+
+/**
+ * RV-393: decode a file or in-memory buffer into premultiplied BGRA32 on any
+ * thread (COM must be initialized on that thread). Uses direct libwebp/AVIF/QOI/JXL
+ * fast paths without TIFF round-trips, skips redundant sRGB color transforms, and
+ * scales before rotating for reduced/preview JPEGs.
+ */
+rubraview_decoded_image_t rubraview_pal_image_decode_bgra(proven_u8str_view_t path,
+                                                          proven_mem_view_t data_view,
+                                                          bool apply_exif_orientation,
+                                                          int32_t max_side,
+                                                          int32_t max_gpu_side);
+
+void rubraview_pal_image_decoded_free(rubraview_decoded_image_t *img);
 
 /**
  * Decode a file into a GPU texture. When `apply_exif_orientation` is

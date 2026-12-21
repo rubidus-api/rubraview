@@ -81,8 +81,13 @@ void media_close(app_state_t *app) {
     app->media_position = 0.0;
     app->media_title_tenth = -1;
     app->media_ended = false;
+    app->subtitle_user_chose = false;
+    rubraview_seek_coalescer_init(&app->seek_coalescer, 0.16);
+    app->media_seek_started_at = 0.0;
+    app->media_seek_preview_logged = false;
     app->media_progress_pos = -1.0;   /* 1.25.2: counted from now, not from the film before */
     app->media_progress_at = rubraview_pal_time_now_seconds();
+    subtitle_job_drop(app);
     /* Otherwise the still page after a film would keep drawing its last
        line of dialogue. */
     vobsub_clear(app);
@@ -337,7 +342,13 @@ static void music_load(app_state_t *app, proven_u8str_view_t path) {
             app->cue_scan_count = 0;
             app->cue_scan_paths = NULL;
             app->cue_scan_dir_len = 0;
-            rubraview_fs_listing_t beside = rubraview_pal_fs_list_dir(app->arena, dir);
+            rubraview_fs_listing_t beside = {0};
+            if (!app->picker_in_book && !picker_in_archive(app) && !app->picker_filter[0] &&
+                app->picker_listing.count > 0 && rubraview_path_same(app->picker_dir, dir)) {
+                beside = app->picker_listing;
+            } else if (!rubraview_pal_net_is_remote(dir)) {
+                beside = rubraview_pal_fs_list_dir(app->arena, dir);
+            }
             size_t sheets = 0;
             for (size_t i = 0; i < beside.count; ++i) {
                 if (!beside.entries[i].is_directory && rubraview_glob_match_list(beside.entries[i].name, PROVEN_LIT("*.cue"))) sheets++;
@@ -504,13 +515,28 @@ static proven_u8str_view_t map_subtitle_file(proven_u8str_view_t path, rubraview
 /* §3.16.1 / R135: the subtitle files that share the film's name. The
    folder is listed rather than reused from the page list, because a
    .srt is not a page — the page source never saw it. */
+static proven_u8str_view_t video_stem_prefix(proven_u8str_view_t path) {
+    proven_u8str_view_t base = rubraview_path_basename(path);
+    size_t dot = base.size;
+    for (size_t i = base.size; i > 0; --i) {
+        if (base.ptr[i - 1u] == '.') { dot = i - 1u; break; }
+    }
+    return (dot > 0 && dot < base.size) ? (proven_u8str_view_t){ base.ptr, dot } : base;
+}
+
 static size_t subtitle_candidates(proven_arena_t *arena, proven_u8str_view_t video_path,
+                                  const rubraview_fs_listing_t *cached,
                                   rubraview_subtitle_candidate_t *out, size_t capacity,
                                   const char **out_why) {
     if (out_why) *out_why = T("no subtitle file beside the video");
-    rubraview_fs_listing_t listing =
-        rubraview_pal_fs_list_dir(arena, rubraview_path_dirname(video_path));
-    if (listing.count == 0) { if (out_why) *out_why = T("the folder could not be listed"); return 0; }
+    /* RV-393: reuse matching in-memory picker listing if available, else prefix wildcard lookup. */
+    proven_u8str_view_t dir = rubraview_path_dirname(video_path);
+    proven_u8str_view_t stem = video_stem_prefix(video_path);
+    rubraview_fs_listing_t listing = (cached && cached->count > 0)
+        ? *cached
+        : (stem.size > 0 ? rubraview_pal_fs_list_prefix(arena, dir, stem)
+                         : rubraview_pal_fs_list_dir(arena, dir));
+    if (listing.count == 0) { if (out_why) *out_why = T("no subtitle file beside the video"); return 0; }
 
     proven_result_mem_mut_t res = rubraview_arena_alloc_array(arena, listing.count, sizeof(proven_u8str_view_t));
     if (!proven_is_ok(res.err)) { if (out_why) *out_why = T("out of memory"); return 0; }
@@ -569,7 +595,7 @@ rubraview_subtitle_track_t subtitle_find(proven_arena_t *arena, proven_u8str_vie
     rubraview_subtitle_track_t empty = {0};
     if (out_name) *out_name = PROVEN_LIT("");
     rubraview_subtitle_candidate_t found[SUBTITLE_MAX_CANDIDATES];
-    size_t count = subtitle_candidates(arena, video_path, found, SUBTITLE_MAX_CANDIDATES, out_why);
+    size_t count = subtitle_candidates(arena, video_path, NULL, found, SUBTITLE_MAX_CANDIDATES, out_why);
     if (count == 0) return empty;
     rubraview_subtitle_track_t track = subtitle_read(arena, found[0], out_why);
     if (track.count > 0 && out_name) *out_name = rubraview_path_basename(found[0].path);
@@ -590,7 +616,13 @@ void tracks_prepare(app_state_t *app, proven_u8str_view_t video_path) {
     rubraview_scratch_t sc;
     proven_arena_t *sa = scratch_begin(app, &sc, 4u << 20);
     rubraview_subtitle_candidate_t found[SUBTITLE_MAX_CANDIDATES];
-    size_t found_count = subtitle_candidates(sa, video_path, found, SUBTITLE_MAX_CANDIDATES, NULL);
+    const rubraview_fs_listing_t *cached = NULL;
+    proven_u8str_view_t vdir = rubraview_path_dirname(video_path);
+    if (!app->picker_in_book && !picker_in_archive(app) && !app->picker_filter[0] &&
+        app->picker_listing.count > 0 && rubraview_path_same(app->picker_dir, vdir)) {
+        cached = &app->picker_listing;
+    }
+    size_t found_count = subtitle_candidates(sa, video_path, cached, found, SUBTITLE_MAX_CANDIDATES, NULL);
     if (app->media && !app->media_info.has_video) {   /* RV-369: a song's .lrc is its lyrics, not a subtitle track */
         size_t kept = 0;
         for (size_t i = 0; i < found_count; ++i) if (found[i].format != RUBRAVIEW_SUBTITLE_LRC) found[kept++] = found[i];
@@ -799,7 +831,136 @@ void subtitle_select(app_state_t *app, int32_t index) {
     subtitle_restore_offset(app);
 }
 
+typedef struct sub_job {
+    atomic_bool stop;
+    atomic_int  done;
+    atomic_int refs;
+    uint32_t   serial;
+    int32_t    page;
+    char       path[2048];
+    size_t     path_len;
+    HWND       hwnd;
+    HANDLE     thread;
+    void      *mem;
+    proven_arena_t arena;
+    rubraview_subtitle_candidate_t cands[SUBTITLE_MAX_CANDIDATES];
+    size_t     cand_count;
+} sub_job_t;
+
+static void sub_job_free(sub_job_t *j) {
+    if (!j) return;
+    if (j->thread) CloseHandle(j->thread);
+    rubraview_free(j->mem);
+    rubraview_free(j);
+}
+
+static void sub_job_release(sub_job_t *j) {
+    if (j && atomic_fetch_sub(&j->refs, 1) == 1) sub_job_free(j);
+}
+
+static DWORD WINAPI sub_job_run(LPVOID arg) {
+    sub_job_t *j = (sub_job_t*)arg;
+    proven_u8str_view_t vp = rubraview_bytes_view(j->path, j->path_len);
+    if (!atomic_load(&j->stop) && iogov_rt_pace_bg_atomic(&j->stop, 2)) {
+        double t0 = rubraview_pal_time_now_seconds();
+        j->cand_count = subtitle_candidates(&j->arena, vp, NULL, j->cands, SUBTITLE_MAX_CANDIDATES, NULL);
+        double ms = (rubraview_pal_time_now_seconds() - t0) * 1000.0;
+        iogov_rt_release(2, ms, 0, true);
+    }
+    atomic_store(&j->done, 1);
+    if (j->hwnd) PostMessageW(j->hwnd, WM_NULL, 0, 0);
+    sub_job_release(j);
+    return 0;
+}
+
+void subtitle_job_drop(app_state_t *app) {
+    sub_job_t *j = (sub_job_t*)app->subtitle_job;
+    if (!j) return;
+    app->subtitle_job = NULL;
+    atomic_store(&j->stop, 1);
+    if (!atomic_load(&j->done) && j->thread) CancelSynchronousIo(j->thread);
+    sub_job_release(j);
+}
+
+void subtitle_job_remap_page(app_state_t *app, int32_t old_page, int32_t new_page) {
+    sub_job_t *j = (sub_job_t*)app->subtitle_job;
+    if (j && j->page == old_page) j->page = new_page;
+}
+
+void subtitle_job_poll(app_state_t *app) {
+    sub_job_t *j = (sub_job_t*)app->subtitle_job;
+    if (!j || !atomic_load(&j->done)) return;
+    app->subtitle_job = NULL;
+    proven_u8str_view_t video_path = rubraview_bytes_view(j->path, j->path_len);
+    bool same_page = app->media && app->media_page >= 0 && (size_t)app->media_page < page_count(app) &&
+                     (j->page == app->media_page || rubraview_path_same(app->source.pages[app->media_page].path, video_path));
+    if (j->serial == app->source_serial && same_page && j->cand_count > 0) {
+        static const char *const FORMAT_NAME[] = { "?", "srt", "smi", "vtt", "ass", "idx", "sup" };
+        for (size_t i = 0; i < j->cand_count && app->subtitle_count < SUBTITLE_MAX_CANDIDATES; ++i) {
+            size_t sub_idx = app->subtitle_count++;
+            rubraview_subtitle_candidate_t c = j->cands[i];
+            c.path = app_keep(app, c.path);
+            app->subtitle_files[sub_idx] = c;
+            app->subtitle_vobsub_stream[sub_idx] = 0;
+            proven_u8str_view_t language = app_keep(app, rubraview_subtitle_language_tag(video_path, c.path));
+            proven_u8str_view_t title = rubraview_path_basename(c.path);
+            size_t fmt_idx = (size_t)c.format < 7 ? (size_t)c.format : 0;
+            rubraview_track_t t = {
+                .kind = RUBRAVIEW_TRACK_SUBTITLE,
+                .stream_index = (int32_t)sub_idx,
+                .language = language,
+                .title = title,
+                .codec = cstr(FORMAT_NAME[fmt_idx]),
+                .is_external = true,
+            };
+            (void)rubraview_tracks_add(&app->tracks, t);
+        }
+        /* Never override a manual subtitle pick or explicit off state with late discovery. */
+        if (!app->subtitle_user_chose && app->tracks.current_subtitle < 0) {
+            subtitle_select(app, rubraview_tracks_choose(&app->tracks, RUBRAVIEW_TRACK_SUBTITLE,
+                                                         rubraview_settings_get_text(&app->settings, PROVEN_LIT("video"), PROVEN_LIT("subtitle_language"))));
+            if (app->subtitle.count > 0) {
+                char line[256];
+                int n = rubraview_fmt(line, sizeof(line), T("subtitles: {}"),
+                                 PROVEN_ARG(rubraview_bytes_view(app->subtitle_name.ptr, (int)app->subtitle_name.size)));
+                if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
+            }
+        }
+    }
+    sub_job_release(j);
+}
+
 static void subtitle_load(app_state_t *app, proven_u8str_view_t video_path) {
+    subtitle_job_drop(app);
+    if (rubraview_pal_net_is_remote(video_path) && video_path.size < 2048) {
+        /* RV-393: keep remote video startup instant — discover beside-file subtitles off-thread. */
+        rubraview_pal_media_tracks(app->media, &app->tracks);
+        proven_u8str_view_t sound = rubraview_settings_get_text(&app->settings, PROVEN_LIT("video"), PROVEN_LIT("audio_language"));
+        if (sound.size > 0 && app->media) {
+            int32_t want = rubraview_tracks_choose(&app->tracks, RUBRAVIEW_TRACK_AUDIO, sound);
+            if (want >= 0 && want != app->tracks.current_audio && (size_t)want < app->tracks.count &&
+                rubraview_pal_media_select_audio_track(app->media, app->tracks.tracks[want].stream_index)) {
+                app->tracks.current_audio = want;
+            }
+        }
+        sub_job_t *j = (sub_job_t*)rubraview_alloc_zero(1, sizeof(*j));
+        void *mem = j ? rubraview_alloc(64u * 1024u) : NULL;
+        if (j && mem) {
+            j->mem = mem;
+            j->arena = proven_arena_create((proven_mem_mut_t){ .ptr = (proven_byte_t*)mem, .size = 64u * 1024u });
+            proven_sys_mem_copy(j->path, video_path.ptr, video_path.size);
+            j->path[video_path.size] = '\0';
+            j->path_len = video_path.size;
+            j->serial = app->source_serial;
+            j->page = app->media_page;
+            j->hwnd = (HWND)rubraview_pal_window_native_handle(app->window);
+            atomic_init(&j->refs, 2);
+            j->thread = CreateThread(NULL, 0, sub_job_run, j, 0, NULL);
+            if (j->thread) { app->subtitle_job = j; return; }
+        }
+        sub_job_free(j);
+        return;
+    }
     tracks_prepare(app, video_path);
     /* §3.16.2: the preferred language decides; with none set, the first
        file wins. Parsing happens now, and only for the one chosen. */
@@ -1368,6 +1529,13 @@ void film_ahead_poll(app_state_t *app) {
     if (!(app->media_settled_at > 0.0) || now - app->media_settled_at < 3.0) return;
     if (now - app->film_ahead_asked_at < 0.5) return;   /* the memory asked twice a second */
     app->film_ahead_asked_at = now;
+    /* RV-393: do not pre-open the next film on congested or slow SMB links or during rapid navigation. */
+    {
+        int32_t tier = 0;
+        double lat_ms = 0.0;
+        iogov_rt_limits(NULL, NULL, NULL, &tier, &lat_ms);
+        if (tier >= 3 || (tier == 2 && lat_ms > 20.0) || iogov_rt_rapid_nav()) return;
+    }
     if (!film_ahead_memory_ready(app)) return;
     int32_t next = app->media_page + 1;
     if (next <= 0 || (size_t)next >= page_count(app) || app->pages[next].skipped || app->pages[next].failed) return;
@@ -1410,6 +1578,7 @@ void media_prepare(app_state_t *app) {
         bgm_do(app, rubraview_bgm_event(&app->bgm, RUBRAVIEW_BGM_PAGE_QUIET, bgm_pause_for_sound(app)));
         return;
     }
+    iogov_rt_note_media_busy(1.5);   /* keep background metadata quiet until video reaches smooth playback */
 
     /* RV-157: a station is FFmpeg's alone, connected to in the background */
     if (is_station_path(path)) {
@@ -1506,6 +1675,10 @@ static void media_adopt(app_state_t *app, int32_t index, proven_u8str_view_t pat
     app->media_position = 0.0;
     app->media_title_tenth = -1;
     app->media_ended = false;
+    app->subtitle_user_chose = false;
+    rubraview_seek_coalescer_init(&app->seek_coalescer, 0.16);
+    app->media_seek_started_at = 0.0;
+    app->media_seek_preview_logged = false;
     app->media_progress_pos = -1.0;   /* 1.25.2: counted from now, not from the film before */
     app->media_progress_at = rubraview_pal_time_now_seconds();
     /* §5.3: the sound is the master clock when it reaches a device;
@@ -1732,6 +1905,21 @@ void media_tick(app_state_t *app) {
        heard, the pictures after it never came due and the film never
        ended, so To Next did not go on (owner, 2026-10-16). */
     bool dry = !app->media_paused && rubraview_pal_media_sound_over(m);
+    if (!app->media_paused) {
+        if (dry) iogov_rt_note_media_stalled(1.0);
+        rubraview_filmcache_stats_t cs = {0};
+        rubraview_pal_filmcache_stats(&cs);
+        if (cs.memory_room > 0 && cs.memory_ahead != UINT64_MAX && cs.memory_ahead < cs.memory_room / 16u) {
+            iogov_rt_note_media_stalled(1.0);
+        }
+    }
+    {
+        double settle_target = 0.0;
+        bool dragging = app->navbox_seek_drag || app->toolbox_seek_drag || app->toolbox_win_seek_drag;
+        if (rubraview_seek_coalescer_poll(&app->seek_coalescer, now, dragging, &settle_target)) {
+            media_seek_to_mode(app, settle_target, RUBRAVIEW_SEEK_EXACT);
+        }
+    }
     if (!dry) app->sound_dry_since = 0.0;
     else if (app->sound_dry_since == 0.0) app->sound_dry_since = now;
     bool sound_runs = !dry || now - app->sound_dry_since < 0.25;   /* a moment's gap is not the end */
@@ -1781,6 +1969,11 @@ void media_tick(app_state_t *app) {
         }
         while (rubraview_pal_media_peek_frame(m, &frame)) {
             if (frame.preview) {   /* RV-261: drawn at once; the exact frame still to come */
+                if (!app->media_seek_preview_logged && app->media_seek_started_at > 0.0) {
+                    app->media_seek_preview_logged = true;
+                    rubraview_pal_media_log("app: seek preview in {:.1} ms at {:.3} s",
+                                            PROVEN_ARG((now - app->media_seek_started_at) * 1000.0), PROVEN_ARG(frame.pts));
+                }
                 rubraview_pal_media_log("app: keyframe shown at {:.3} s while the exact frame is decoded", PROVEN_ARG(frame.pts));
                 media_show(app, page, &frame);
                 rubraview_pal_media_pop_frame(m);
@@ -1794,9 +1987,15 @@ void media_tick(app_state_t *app) {
             if (decision == RUBRAVIEW_FRAME_DROP && rubraview_pal_media_frames_ready(m) > 1) {
                 rubraview_pal_media_pop_frame(m);
                 app->stats_dropped++;   /* RV-215 */
+                iogov_rt_note_media_stalled(1.0);
                 continue;
             }
             bool first = !app->media_has_frame;
+            if (first && app->media_sought && app->media_seek_started_at > 0.0) {
+                rubraview_pal_media_log("app: seek landed in {:.1} ms at {:.3} s",
+                                        PROVEN_ARG((now - app->media_seek_started_at) * 1000.0), PROVEN_ARG(frame.pts));
+                app->media_seek_started_at = 0.0;
+            }
             if (first) rubraview_pal_media_log("app: first picture shown at {:.3} s{}", PROVEN_ARG(frame.pts), PROVEN_ARG(app->media_sought ? " (after a seek)" : ""));
             if (first) app->media_settled_at = now;   /* RV-261: the steady moment counts from here */
             if (app->info_open && !first) { app->stats_shown++; app->stats_late += clock - frame.pts; }   /* RV-215 (D-248) */
@@ -1949,6 +2148,18 @@ static bool shuffle_ready(app_state_t *app) {
     app->shuffle_hist_slots = slots;
     app->shuffle_hist = hist;
     return true;
+}
+
+void shuffle_reset_after_splice(app_state_t *app) {
+    rubraview_free(app->shuffle_flags);
+    rubraview_free(app->shuffle_hist_slots);
+    app->shuffle_flags = NULL;
+    app->shuffle_flags_count = 0;
+    app->shuffle_hist_slots = NULL;
+    app->shuffle_seen = -1;
+    app->shuffle_removed = -1;
+    app->shuffle_picked = -1;
+    shuffle_note_screen(app);
 }
 
 /* Each pass while the shuffle is on: the page on screen, however it came, is noted in the history (the one
@@ -2191,14 +2402,21 @@ void media_ab_check(app_state_t *app) {
 }
 
 void media_seek_to(app_state_t *app, double seconds) {
+    rubraview_seek_coalescer_reset(&app->seek_coalescer);
     media_seek_to_mode(app, seconds, RUBRAVIEW_SEEK_EXACT);
 }
 
-/* RV-261: Left / Right and the long seeks: to the keyframe when Settings › Video says so, else exact. */
+/* RV-261, RV-393: Left / Right and the long seeks: keyframe seek when Settings › Video says so,
+   when holding the key, or on rapid consecutive taps (< 0.35 s). Exact mode settles after preview. */
 void media_seek_arrow(app_state_t *app, double delta) {
-    bool keyframes = rubraview_settings_get(&app->settings, PROVEN_LIT("video"), PROVEN_LIT("arrow_seek_keyframes")) > 0.5;
-    media_seek_to_mode(app, app->media_position + delta,
-                       !keyframes ? RUBRAVIEW_SEEK_EXACT : delta > 0.0 ? RUBRAVIEW_SEEK_KEY_FORWARD : RUBRAVIEW_SEEK_KEY_BACK);
+    bool keyframe_only = rubraview_settings_get(&app->settings, PROVEN_LIT("video"), PROVEN_LIT("arrow_seek_keyframes")) > 0.5;
+    bool rapid = app->key_repeat || iogov_rt_rapid_nav();
+    bool use_kf = false;
+    double now = rubraview_pal_time_now_seconds();
+    double target = rubraview_seek_coalescer_arrow(&app->seek_coalescer, app->media_position, app->media_info.duration_seconds,
+                                                   delta, now, keyframe_only, rapid, &use_kf);
+    media_seek_to_mode(app, target,
+                       !use_kf ? RUBRAVIEW_SEEK_EXACT : delta > 0.0 ? RUBRAVIEW_SEEK_KEY_FORWARD : RUBRAVIEW_SEEK_KEY_BACK);
 }
 
 void media_seek_to_mode(app_state_t *app, double seconds, rubraview_seek_mode_t mode) {
@@ -2208,9 +2426,16 @@ void media_seek_to_mode(app_state_t *app, double seconds, rubraview_seek_mode_t 
     if (duration > 0.0 && seconds > duration) seconds = duration;
     if (seconds < 0.0) seconds = 0.0;
     rubraview_pal_media_log("app: seek to {:.3} s", PROVEN_ARG(seconds));
+    /* RV-393: pause background I/O immediately and accumulate rapid arrow seeks from target position. */
+    iogov_rt_note_nav();
+    double now = rubraview_pal_time_now_seconds();
+    app->nav_last_at = now;
+    app->media_seek_started_at = now;
+    app->media_seek_preview_logged = false;
+    app->media_position = seconds;
     app->media_settled_at = 0.0;
     rubraview_pal_media_seek_mode(app->media, seconds, mode);
-    rubraview_media_clock_seek(&app->media_clock, seconds, rubraview_pal_time_now_seconds());
+    rubraview_media_clock_seek(&app->media_clock, seconds, now);
     /* The landing frame shows at once, even while paused; a sound-only
        page keeps its picture. */
     app->media_has_frame = !app->media_info.has_video;

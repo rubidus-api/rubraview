@@ -358,6 +358,134 @@ size_t rubraview_flow_inline(const double *widths, size_t n, double gap, double 
     return (size_t)row + 1u;
 }
 
+double rubraview_favpop_chip_row_step(double dpi) {
+    if (dpi <= 0.0) dpi = 1.0;
+    return (34.0 + 6.0) * dpi;
+}
+
+size_t rubraview_favpop_chips_layout(rubraview_rect_t list, const double *text_widths, size_t count, double dpi,
+                                     rubraview_favchip_rect_t *out, size_t *out_vis_rows) {
+    if (dpi <= 0.0) dpi = 1.0;
+    double chip_h = 34.0 * dpi;
+    double gap = 6.0 * dpi;
+    double step = chip_h + gap;
+    if (out_vis_rows) {
+        size_t vis = list.height >= chip_h * 0.5 ? (size_t)((list.height + gap) / step) : 0;
+        *out_vis_rows = vis > 0 ? vis : 1;
+    }
+    if (!text_widths || count == 0 || list.width <= 0.0) return 0;
+
+    double pad_l = 10.0 * dpi;
+    double btn_w = 26.0 * dpi;
+    double inner_gap = 4.0 * dpi;
+    double min_w = 84.0 * dpi;
+    double widths[128];
+    uint32_t rows[128];
+    double xs[128];
+    size_t n = count <= 128 ? count : 128;
+    for (size_t i = 0; i < n; ++i) {
+        double tw = text_widths[i] > 0.0 ? text_widths[i] : 0.0;
+        double cw = pad_l + tw + inner_gap + 2.0 * btn_w + inner_gap;
+        if (cw < min_w) cw = min_w;
+        if (cw > list.width) cw = list.width;
+        widths[i] = cw;
+    }
+    size_t total_rows = rubraview_flow_inline(widths, n, gap, list.width, rows, xs);
+    if (out) {
+        for (size_t i = 0; i < n; ++i) {
+            double cx = list.x + xs[i];
+            double cy = list.y + (double)rows[i] * step;
+            double cw = widths[i];
+            double bw = cw >= 2.0 * btn_w + 24.0 * dpi ? btn_w : fmax(16.0 * dpi, cw * 0.25);
+            double del_x = cx + cw - bw - 2.0 * dpi;
+            double edit_x = del_x - bw - 1.0 * dpi;
+            double open_w = fmax(0.0, edit_x - cx);
+            out[i] = (rubraview_favchip_rect_t){
+                .chip     = { cx, cy, cw, chip_h },
+                .open_btn = { cx, cy, open_w, chip_h },
+                .edit_btn = { edit_x, cy + 2.0 * dpi, bw, chip_h - 4.0 * dpi },
+                .del_btn  = { del_x, cy + 2.0 * dpi, bw, chip_h - 4.0 * dpi },
+                .row      = rows[i],
+            };
+        }
+    }
+    return total_rows;
+}
+
+rubraview_favchip_part_t rubraview_favpop_chips_hit(rubraview_rect_t list, const rubraview_favchip_rect_t *chips, size_t count,
+                                                    size_t first_row, double row_step, double px, double py, size_t *out_index) {
+    if (out_index) *out_index = 0;
+    if (!chips || count == 0 || !rubraview_rect_contains(list, px, py)) return RUBRAVIEW_FAVCHIP_NONE;
+    double dy = (double)first_row * row_step;
+    for (size_t i = 0; i < count; ++i) {
+        rubraview_rect_t c = chips[i].chip;
+        c.y -= dy;
+        if (!rubraview_rect_contains(c, px, py)) continue;
+        if (out_index) *out_index = i;
+        rubraview_rect_t db = chips[i].del_btn; db.y -= dy;
+        if (rubraview_rect_contains(db, px, py)) return RUBRAVIEW_FAVCHIP_DELETE;
+        rubraview_rect_t eb = chips[i].edit_btn; eb.y -= dy;
+        if (rubraview_rect_contains(eb, px, py)) return RUBRAVIEW_FAVCHIP_EDIT;
+        return RUBRAVIEW_FAVCHIP_OPEN;
+    }
+    return RUBRAVIEW_FAVCHIP_NONE;
+}
+
+size_t rubraview_favpop_chips_drop_index(rubraview_rect_t list, const rubraview_favchip_rect_t *chips, size_t count,
+                                         size_t first_row, double row_step, double px, double py) {
+    (void)list;
+    if (!chips || count == 0) return 0;
+    double dy = (double)first_row * row_step;
+    double adj_y = py + dy;
+    /* Find the chip whose row matches adj_y; pick before/after by its horizontal midpoint. */
+    size_t best_row_idx = SIZE_MAX;
+    double best_row_dist = 1e30;
+    for (size_t i = 0; i < count; ++i) {
+        double mid_y = chips[i].chip.y + chips[i].chip.height * 0.5;
+        double dist = fabs(adj_y - mid_y);
+        if (dist < best_row_dist) { best_row_dist = dist; best_row_idx = i; }
+    }
+    if (best_row_idx == SIZE_MAX) return count - 1;
+    uint32_t target_row = chips[best_row_idx].row;
+    size_t last_in_row = best_row_idx;
+    for (size_t i = 0; i < count; ++i) {
+        if (chips[i].row != target_row) continue;
+        last_in_row = i;
+        double mid_x = chips[i].chip.x + chips[i].chip.width * 0.5;
+        if (px < mid_x) return i;
+    }
+    return last_in_row;
+}
+
+size_t rubraview_favpop_chips_nav(const rubraview_favchip_rect_t *chips, size_t count, size_t current, int dx, int dy) {
+    if (!chips || count == 0) return SIZE_MAX;
+    if (current >= count) return 0;
+    if (dx < 0) return current > 0 ? current - 1 : 0;
+    if (dx > 0) return current + 1 < count ? current + 1 : count - 1;
+    if (dy == 0) return current;
+    uint32_t row = chips[current].row;
+    double cx = chips[current].chip.x + chips[current].chip.width * 0.5;
+    int target_row = -1;
+    for (size_t i = 0; i < count; ++i) {
+        int r = (int)chips[i].row;
+        if (dy < 0) {
+            if (r < (int)row && r > target_row) target_row = r;
+        } else {
+            if (r > (int)row && (target_row < 0 || r < target_row)) target_row = r;
+        }
+    }
+    if (target_row < 0) return current;
+    size_t best = current;
+    double best_dist = 1e30;
+    for (size_t i = 0; i < count; ++i) {
+        if ((int)chips[i].row != target_row) continue;
+        double mx = chips[i].chip.x + chips[i].chip.width * 0.5;
+        double d = fabs(mx - cx);
+        if (d < best_dist) { best_dist = d; best = i; }
+    }
+    return best;
+}
+
 rubraview_breadcrumbs_t rubraview_picker_breadcrumbs(proven_u8str_view_t path) {
     rubraview_breadcrumbs_t crumbs = {0};
     if (!path.ptr || path.size == 0) return crumbs;
@@ -570,6 +698,45 @@ uint32_t rubraview_picker_bottom_shows(const rubraview_picker_place_t *place) {
     if (place->picked_archives > 0) shows |= RUBRAVIEW_PICKER_SHOW_EXTRACT;
     if (place->picked > 0) shows |= RUBRAVIEW_PICKER_SHOW_COMPRESS | RUBRAVIEW_PICKER_SHOW_FILES;
     return shows;
+}
+
+bool rubraview_picker_can_rename(const rubraview_picker_place_t *place, bool virtual_list) {
+    return place && !virtual_list && !place->in_book && !place->in_archive && !place->add_mode && place->picked == 1u;
+}
+
+void rubraview_picker_bottom_rects(double win_w, double win_h, double dpi,
+                                   const double *pref_widths, int32_t count, int32_t right_count,
+                                   rubraview_rect_t *out_rects) {
+    if (!out_rects || !pref_widths || count <= 0) return;
+    if (dpi <= 0.0) dpi = 1.0;
+    double row_h = 42.0 * dpi;
+    double footer_h = 64.0 * dpi;
+    double top = win_h - footer_h + 3.0 * dpi;
+    double bh = row_h - 6.0 * dpi;
+    double gap = 6.0 * dpi;
+    double avail = win_w - 2.0 * gap - (double)(count - 1) * gap;
+    if (avail < 0.0) avail = 0.0;
+    double sum = 0.0;
+    for (int32_t i = 0; i < count; ++i) {
+        sum += pref_widths[i] > 0.0 ? pref_widths[i] : 0.0;
+    }
+    double scale = (sum > avail && sum > 0.0) ? (avail / sum) : 1.0;
+    if (right_count < 0) right_count = 0;
+    if (right_count > count) right_count = count;
+    int32_t left_count = count - right_count;
+    double lx = gap;
+    for (int32_t i = 0; i < left_count; ++i) {
+        double w = (pref_widths[i] > 0.0 ? pref_widths[i] : 0.0) * scale;
+        out_rects[i] = (rubraview_rect_t){ lx, top, w, bh };
+        lx += w + gap;
+    }
+    double rx = win_w - gap;
+    for (int32_t i = count - 1; i >= left_count; --i) {
+        double w = (pref_widths[i] > 0.0 ? pref_widths[i] : 0.0) * scale;
+        rx -= w;
+        out_rects[i] = (rubraview_rect_t){ rx, top, w, bh };
+        rx -= gap;
+    }
 }
 
 void rubraview_picker_selection_metrics(const rubraview_picker_t *picker,

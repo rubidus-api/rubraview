@@ -90,7 +90,13 @@ static bool remote_drive(proven_u8str_view_t path, WCHAR root[4]) {
     proven_u8str_view_t r = rubraview_path_net_root(path);
     if (r.size != 2) return false;
     root[0] = (WCHAR)r.ptr[0]; root[1] = L':'; root[2] = L'\\'; root[3] = 0;
-    return GetDriveTypeW(root) == DRIVE_REMOTE;   /* the drive table only: no network asked */
+    if (GetDriveTypeW(root) == DRIVE_REMOTE) return true;
+    /* Disconnected or unauthenticated mapped SMB drives can fail GetDriveTypeW check; ask WNet directly. */
+    WCHAR device[3] = { root[0], L':', 0 };
+    WCHAR remote[1100];
+    DWORD n = 1100;
+    DWORD g = WNetGetConnectionW(device, remote, &n);
+    return g == NO_ERROR || g == ERROR_CONNECTION_UNAVAIL;
 }
 
 bool rubraview_pal_net_is_remote(proven_u8str_view_t path) {
@@ -98,12 +104,53 @@ bool rubraview_pal_net_is_remote(proven_u8str_view_t path) {
     return rubraview_path_unc(path, NULL, NULL) != RUBRAVIEW_UNC_NONE || remote_drive(path, root);
 }
 
-/* R402: a network drive: open as it is, or connected again as Explorer does (the sign-in when it asks), else the
-   share it names asked as a typed one is. */
-static rubraview_net_reach_t drive_reach(void *owner, WCHAR root[4], char *why, size_t why_cap) {
-    if (GetFileAttributesW(root) != INVALID_FILE_ATTRIBUTES) return RUBRAVIEW_NET_OPEN;
-    DWORD err = GetLastError();
+/* "\\server\share" (a share) or "\\server\IPC$" (a server alone) and "\\server", as UTF-16 */
+static bool unc_names(proven_u8str_view_t path, rubraview_unc_kind_t *kind, WCHAR remote[1100], WCHAR server_w[1100]) {
+    proven_u8str_view_t server, share;
+    *kind = rubraview_path_unc(path, &server, &share);
+    if (*kind == RUBRAVIEW_UNC_NONE) return false;
+    char rest[600];
+    size_t rn = 0;
+    if (*kind == RUBRAVIEW_UNC_SHARE) {
+        if (share.size + 2 > sizeof rest) return false;
+        rest[rn++] = '\\';
+        proven_sys_mem_copy(rest + rn, share.ptr, share.size); rn += share.size;
+    } else {
+        proven_sys_mem_copy(rest, "\\IPC$", 5); rn = 5;   /* the server's own: signed into, its shares listed */
+    }
+    return remote_name(server, rest, rn, remote, 1100) && remote_name(server, "", 0, server_w, 1100);
+}
+
+/* RV-392 (R437.6): the network asked, no window and no sign-in: safe on a reading's thread */
+rubraview_net_reach_t rubraview_pal_net_probe(proven_u8str_view_t path, char *why, size_t why_cap) {
+    if (why && why_cap) why[0] = 0;
+    WCHAR droot[4], remote[1100], server_w[1100];
+    rubraview_unc_kind_t kind;
+    DWORD err;
+    if (rubraview_path_unc(path, NULL, NULL) == RUBRAVIEW_UNC_NONE) {
+        if (!remote_drive(path, droot)) return RUBRAVIEW_NET_NOT_UNC;
+        if (GetFileAttributesW(droot) != INVALID_FILE_ATTRIBUTES) return RUBRAVIEW_NET_OPEN;
+        err = GetLastError();
+    } else {
+        if (!unc_names(path, &kind, remote, server_w)) return RUBRAVIEW_NET_FAILED;
+        if (kind == RUBRAVIEW_UNC_SHARE) {
+            if (GetFileAttributesW(remote) != INVALID_FILE_ATTRIBUTES) return RUBRAVIEW_NET_OPEN;
+            err = GetLastError();
+        } else {
+            SHARE_INFO_1 *info = NULL;
+            DWORD read = 0, total = 0, resume = 0;
+            err = NetShareEnum(server_w, 1, (LPBYTE *)&info, MAX_PREFERRED_LENGTH, &read, &total, &resume);
+            if (info) NetApiBufferFree(info);
+            if (err == NERR_Success || err == ERROR_MORE_DATA) return RUBRAVIEW_NET_OPEN;
+        }
+    }
     if (not_there(err)) { say_why(err, why, why_cap); return RUBRAVIEW_NET_NOT_FOUND; }
+    return RUBRAVIEW_NET_ASK;
+}
+
+/* R402: a network drive connected again as Explorer does (the sign-in when it asks), else the share it names asked
+   as a typed one is */
+static rubraview_net_reach_t drive_sign_in(void *owner, WCHAR root[4], char *why, size_t why_cap) {
     WCHAR device[3] = { root[0], L':', 0 };
     DWORD r = WNetRestoreSingleConnectionW((HWND)owner, device, TRUE);
     if (r == NO_ERROR && GetFileAttributesW(root) != INVALID_FILE_ATTRIBUTES) return RUBRAVIEW_NET_LOGGED_IN;
@@ -123,35 +170,13 @@ static rubraview_net_reach_t drive_reach(void *owner, WCHAR root[4], char *why, 
     return RUBRAVIEW_NET_FAILED;
 }
 
-rubraview_net_reach_t rubraview_pal_net_reach(void *owner, proven_u8str_view_t path, char *why, size_t why_cap) {
+rubraview_net_reach_t rubraview_pal_net_sign_in(void *owner, proven_u8str_view_t path, char *why, size_t why_cap) {
     if (why && why_cap) why[0] = 0;
-    proven_u8str_view_t server, share;
-    rubraview_unc_kind_t kind = rubraview_path_unc(path, &server, &share);
-    WCHAR droot[4];
-    if (kind == RUBRAVIEW_UNC_NONE) return remote_drive(path, droot) ? drive_reach(owner, droot, why, why_cap) : RUBRAVIEW_NET_NOT_UNC;
-    char rest[600];
-    size_t rn = 0;
-    if (kind == RUBRAVIEW_UNC_SHARE) {
-        if (share.size + 2 > sizeof rest) return RUBRAVIEW_NET_FAILED;
-        rest[rn++] = '\\';
-        proven_sys_mem_copy(rest + rn, share.ptr, share.size); rn += share.size;
-    } else {
-        proven_sys_mem_copy(rest, "\\IPC$", 5); rn = 5;   /* the server's own: signed into, its shares listed */
-    }
-    WCHAR remote[1100], server_w[1100];
-    if (!remote_name(server, rest, rn, remote, 1100) || !remote_name(server, "", 0, server_w, 1100)) return RUBRAVIEW_NET_FAILED;
-    DWORD err;
-    if (kind == RUBRAVIEW_UNC_SHARE) {
-        if (GetFileAttributesW(remote) != INVALID_FILE_ATTRIBUTES) return RUBRAVIEW_NET_OPEN;
-        err = GetLastError();
-    } else {
-        SHARE_INFO_1 *info = NULL;
-        DWORD read = 0, total = 0, resume = 0;
-        err = NetShareEnum(server_w, 1, (LPBYTE *)&info, MAX_PREFERRED_LENGTH, &read, &total, &resume);
-        if (info) NetApiBufferFree(info);
-        if (err == NERR_Success || err == ERROR_MORE_DATA) return RUBRAVIEW_NET_OPEN;
-    }
-    if (not_there(err)) { say_why(err, why, why_cap); return RUBRAVIEW_NET_NOT_FOUND; }
+    WCHAR droot[4], remote[1100], server_w[1100];
+    rubraview_unc_kind_t kind;
+    if (rubraview_path_unc(path, NULL, NULL) == RUBRAVIEW_UNC_NONE)
+        return remote_drive(path, droot) ? drive_sign_in(owner, droot, why, why_cap) : RUBRAVIEW_NET_NOT_UNC;
+    if (!unc_names(path, &kind, remote, server_w)) return RUBRAVIEW_NET_FAILED;
     NETRESOURCEW nr = { .dwType = kind == RUBRAVIEW_UNC_SHARE ? RESOURCETYPE_DISK : RESOURCETYPE_ANY, .lpRemoteName = remote };
     DWORD r = WNetAddConnection3W((HWND)owner, &nr, NULL, NULL, CONNECT_INTERACTIVE | CONNECT_PROMPT);
     if (r == NO_ERROR) return RUBRAVIEW_NET_LOGGED_IN;
@@ -159,4 +184,9 @@ rubraview_net_reach_t rubraview_pal_net_reach(void *owner, proven_u8str_view_t p
     if (not_there(r)) { say_why(r, why, why_cap); return RUBRAVIEW_NET_NOT_FOUND; }
     say_why(r, why, why_cap);
     return RUBRAVIEW_NET_FAILED;
+}
+
+rubraview_net_reach_t rubraview_pal_net_reach(void *owner, proven_u8str_view_t path, char *why, size_t why_cap) {
+    rubraview_net_reach_t probed = rubraview_pal_net_probe(path, why, why_cap);
+    return probed == RUBRAVIEW_NET_ASK ? rubraview_pal_net_sign_in(owner, path, why, why_cap) : probed;
 }

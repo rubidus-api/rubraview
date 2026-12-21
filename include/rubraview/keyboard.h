@@ -124,6 +124,11 @@ struct rubraview_keyrow_entry {
    many entries (at most `cap` are written; the count is of what was written). */
 size_t rubraview_keymap_rows(const rubraview_keymap_t *keymap, rubraview_key_mode_t mode, rubraview_keyrow_entry_t *out, size_t cap);
 
+/* R434: the same for any chain (a screen of the keys window, rubraview_keyscreen_chain's), with its filter (NULL: none). */
+typedef bool (*rubraview_keyrows_allow_fn)(proven_u8str_view_t context, proven_u8str_view_t action, void *user);
+size_t rubraview_keymap_rows_chain(const rubraview_keymap_t *keymap, const proven_u8str_view_t *chain, size_t links, rubraview_keyrows_allow_fn allow,
+                                   rubraview_keyrow_entry_t *out, size_t cap);
+
 /* RFC-0010 §4.8: which combinations the rows show — all, a key alone, with Shift, Ctrl or Alt alone, or with two
    or more of them. */
 enum {

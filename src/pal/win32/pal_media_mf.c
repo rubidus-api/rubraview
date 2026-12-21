@@ -1546,13 +1546,19 @@ static void decode_loop(mf_media_t *m, IMFSourceReader *reader) {
         bool audio_can = want_audio && !audio_done &&
                          rubraview_pcm_ring_space(&m->pcm) >= AUDIO_ROOM_SAMPLES;
         if (!video_can && !audio_can) { rubraview_pal_time_wait_room(m->room, 50, 2); continue; }   /* RV-274: until room is made */
-        DWORD which = (video_can && audio_can) ? (DWORD)MF_SOURCE_READER_ANY_STREAM
+        /* RV-393: during exact video seek catch-up, read only video until target frame lands. */
+        DWORD which = (skip_video >= 0.0 && video_can) ? m->video_stream
+                    : (video_can && audio_can) ? (DWORD)MF_SOURCE_READER_ANY_STREAM
                     : video_can ? m->video_stream : m->audio_stream;
 
         DWORD actual = 0, flags = 0;
         LONGLONG timestamp = 0;
         IMFSample *sample = NULL;
         HRESULT hr = IMFSourceReader_ReadSample(reader, which, 0, &actual, &flags, &timestamp, &sample);
+        if (atomic_load_explicit(&m->seek_generation, memory_order_acquire) != generation) {
+            if (sample) IMFSample_Release(sample);
+            continue;
+        }
         if (FAILED(hr) || (flags & MF_SOURCE_READERF_ERROR)) {
             if (sample) IMFSample_Release(sample);
             video_done = audio_done = true;

@@ -72,6 +72,21 @@ bool rubraview_pal_process_read_bytes(uint64_t *bytes);
 /** R428: bytes written by this process so far. False when unavailable. */
 bool rubraview_pal_process_write_bytes(uint64_t *bytes);
 
+/**
+ * RV-393: sample cumulative system idle/total and process CPU times (100 ns units).
+ * Windows `sys_total` is kernel + user (kernel already includes idle).
+ */
+bool rubraview_pal_process_cpu_times(uint64_t *sys_idle, uint64_t *sys_total, uint64_t *proc_total);
+
+/** RV-393: logical CPU count (>= 1). */
+uint32_t rubraview_pal_process_cpu_count(void);
+
+/**
+ * RV-393: probe base storage tier for `path` (0 = FAST_SSD, 1 = SLOW_DISK, 2 = REMOTE_SMB).
+ * Fixed-drive seek-penalty queries are cached per drive letter so hot paths never hit IOCTL repeatedly.
+ */
+int32_t rubraview_pal_storage_tier(proven_u8str_view_t path);
+
 #ifdef __cplusplus
 }
 #endif

@@ -32,8 +32,7 @@ void startup_without_file(app_state_t *app, bool no_file) {
     } else {
         proven_u8str_view_t folder = entry.is_directory ? last->path : rubraview_path_dirname(last->path);
         picker_open(app);
-        picker_navigate(app, folder);
-        app->picker.focus = 0;
+        picker_navigate_then(app, folder, &(picker_after_t){ .focus = PICKER_FOCUS_FIRST });
     }
 }
 
@@ -129,15 +128,36 @@ static void precache_decode(void *ctx, size_t page_index) {
     }
 }
 
-/* Decodes the oldest queued page. Returns whether there was one. */
+/* RV-393: trigger a full-res upgrade once a quick-preview page settles or is zoomed in,
+   and keep non-folder (archive) fallback decoding. Ready folder decodes are uploaded
+   before render_frame in frame_tick so they show on the exact same frame. */
 bool drain_one_pending_decode(app_state_t *app) {
-    if (app->pending_decode_count == 0) return false;
-    size_t index = app->pending_decode[0];
-    app->pending_decode_count--;
-    proven_sys_mem_move(app->pending_decode, app->pending_decode + 1,
-            app->pending_decode_count * sizeof(app->pending_decode[0]));
-    ensure_page_loaded_how(app, (int32_t)index, false);
-    return true;
+    bool did = false;
+
+    /* Upgrade current quick-preview page once settled or zoomed. */
+    int32_t cur = current_page_index(app);
+    if (cur >= 0 && (size_t)cur < page_count(app) && app->source.kind == RUBRAVIEW_PAGE_SOURCE_FOLDER) {
+        app_page_t *pg = &app->pages[cur];
+        if (pg->loaded && pg->preview && !pg->preview_upgrading) {
+            double now = rubraview_pal_time_now_seconds();
+            if (app->zoom > 1.05 || (now - app->nav_last_at) >= 0.18) {
+                uint8_t up_prio = app->zoom > 1.05 ? 0u : 3u;
+                pg->preview_upgrading = decodepool_submit_one(app, (size_t)cur, 0, up_prio, true);
+                did = true;
+            }
+        }
+    }
+
+    /* Non-folder (archive) sources keep the old fallback path for queued pages. */
+    if (app->source.kind != RUBRAVIEW_PAGE_SOURCE_FOLDER && app->pending_decode_count > 0) {
+        size_t index = app->pending_decode[0];
+        app->pending_decode_count--;
+        proven_sys_mem_move(app->pending_decode, app->pending_decode + 1,
+                app->pending_decode_count * sizeof(app->pending_decode[0]));
+        ensure_page_loaded_how(app, (int32_t)index, false);
+        return true;
+    }
+    return did || decodepool_has_pending();
 }
 
 static void release_evicted(app_state_t *app, const uint64_t *evicted, size_t count) {
@@ -166,6 +186,16 @@ void update_precache(app_state_t *app) {
 
     uint64_t evicted[32];
     size_t evicted_count = 0;
+    if (app->source.kind == RUBRAVIEW_PAGE_SOURCE_FOLDER) {
+        /* Eviction bookkeeping via LRU without queueing synchronous UI decodes. */
+        rubraview_precache_update(&app->precache, (size_t)current, NULL, NULL,
+                                  evicted, sizeof(evicted) / sizeof(evicted[0]), &evicted_count);
+        release_evicted(app, evicted, evicted_count);
+        decodepool_plan(app, (size_t)current, app->decode_direction ? app->decode_direction : 1,
+                        app->precache.lookahead, app->precache.lookbehind);
+        return;
+    }
+
     rubraview_precache_update(&app->precache, (size_t)current, precache_decode, app,
                               evicted, sizeof(evicted) / sizeof(evicted[0]), &evicted_count);
     /* §7.4: give back the textures the budget decided it could not keep. */

@@ -210,6 +210,22 @@ static IWICBitmapSource *apply_color_management(IWICImagingFactory *factory,
         return source;
     }
 
+    /* RV-393: skip redundant sRGB -> sRGB or uninitialized colour transforms. */
+    WICColorContextType ctx_type = WICColorContextUninitialized;
+    if (SUCCEEDED(IWICColorContext_GetType(embedded, &ctx_type))) {
+        if (ctx_type == WICColorContextUninitialized) {
+            IWICColorContext_Release(embedded);
+            return source;
+        }
+        if (ctx_type == WICColorContextExifColorSpace) {
+            UINT exif_cs = 0;
+            if (SUCCEEDED(IWICColorContext_GetExifColorSpace(embedded, &exif_cs)) && exif_cs == 1u) {
+                IWICColorContext_Release(embedded);
+                return source;
+            }
+        }
+    }
+
     IWICColorContext *destination = NULL;
     if (FAILED(IWICImagingFactory_CreateColorContext(factory, &destination)) || !destination) {
         IWICColorContext_Release(embedded);
@@ -289,6 +305,40 @@ static rubraview_image_load_result_t finish_decode_frame(rubraview_renderer_t *r
 
     IWICColorTransform *color_transform = NULL;
     source = apply_color_management(factory, frame, source, &color_transform);
+
+    if (color_transform) {
+        /* apply_color_management already produces 32bppPBGRA; keep converter only when needed. */
+        IWICBitmapSource *base_feed = (IWICBitmapSource*)color_transform;
+        UINT decoded_w = 0, decoded_h = 0;
+        if (SUCCEEDED(IWICBitmapSource_GetSize(base_feed, &decoded_w, &decoded_h)) &&
+            decoded_w > 0 && decoded_h > 0 && decoded_w <= INT32_MAX && decoded_h <= INT32_MAX) {
+            result.full_width = (int32_t)decoded_w;
+            result.full_height = (int32_t)decoded_h;
+            int32_t tw = 0, th = 0;
+            UINT32 max_side = ID2D1RenderTarget_GetMaximumBitmapSize(rt);
+            rubraview_fit_within_limits(result.full_width, result.full_height,
+                                        max_side > 0 && max_side <= INT32_MAX ? (int32_t)max_side : 16384,
+                                        PAGE_MAX_PIXELS, &tw, &th);
+            if (tw == result.full_width && th == result.full_height && !refused_for_test(tw, th)) {
+                ID2D1Bitmap *bitmap = NULL;
+                HRESULT bhr = ID2D1RenderTarget_CreateBitmapFromWicBitmap(rt, base_feed, NULL, &bitmap);
+                if (SUCCEEDED(bhr) && bitmap) {
+                    rubraview_texture_t *texture = rubraview_d2d_texture_wrap(renderer, bitmap, tw, th);
+                    if (texture) {
+                        rubraview_pal_texture_size(texture, &result.width, &result.height);
+                        result.texture = texture;
+                        result.ok = true;
+                        IWICColorTransform_Release(color_transform);
+                        if (rotator) IWICBitmapFlipRotator_Release(rotator);
+                        if (cached) IWICBitmap_Release(cached);
+                        IWICBitmapFrameDecode_Release(frame);
+                        return result;
+                    }
+                    ID2D1Bitmap_Release(bitmap);
+                }
+            }
+        }
+    }
 
     IWICFormatConverter *converter = NULL;
     if (FAILED(IWICImagingFactory_CreateFormatConverter(factory, &converter)) || !converter) {
@@ -387,7 +437,20 @@ static rubraview_image_load_result_t finish_decode_frame(rubraview_renderer_t *r
 static rubraview_image_load_result_t finish_decode(rubraview_renderer_t *renderer,
                                                    IWICBitmapDecoder *decoder,
                                                    bool apply_exif_orientation) {
-    return finish_decode_frame(renderer, decoder, 0, apply_exif_orientation);
+    rubraview_image_load_result_t r = finish_decode_frame(renderer, decoder, 0, apply_exif_orientation);
+    UINT count = 0;
+    if (r.ok && SUCCEEDED(IWICBitmapDecoder_GetFrameCount(decoder, &count))) {
+        r.frame_count = (uint32_t)count;
+        if (count > 1) {
+            GUID container = {0};
+            static const GUID WEBP_GUID = { 0xe094b0e2, 0x67f2, 0x45b3, { 0xb0, 0xea, 0x11, 0x53, 0x37, 0xca, 0x7c, 0xf3 } };
+            if (SUCCEEDED(IWICBitmapDecoder_GetContainerFormat(decoder, &container)) &&
+                (IsEqualGUID(&container, &GUID_ContainerFormatGif) || IsEqualGUID(&container, &WEBP_GUID))) {
+                r.animated = true;
+            }
+        }
+    }
+    return r;
 }
 
 /* The largest file a page may be. Reading a file whole is what keeps it
@@ -1236,6 +1299,459 @@ rubraview_image_load_result_t rubraview_pal_image_load_texture_from_memory(rubra
     IWICBitmapDecoder_Release(decoder);
     if (stream) IWICStream_Release(stream);
     return result;
+}
+
+/* ---- RV-393: single-read off-thread decode to premultiplied BGRA32 ---- */
+
+static uint8_t *file_read_timed(proven_u8str_view_t path, size_t *out_size, double *out_ms, uint64_t *out_bytes) {
+    *out_size = 0;
+    if (out_ms) *out_ms = 0.0;
+    if (out_bytes) *out_bytes = 0;
+    if (path.size == 0) return NULL;
+    WCHAR wide[4096];
+    if (!rubraview_pal_path_wide(path, wide, 4096)) return NULL;
+
+    LARGE_INTEGER freq, t0, t1;
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&t0);
+
+    HANDLE file = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                              NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+    if (file == INVALID_HANDLE_VALUE) {
+        QueryPerformanceCounter(&t1);
+        if (out_ms && freq.QuadPart > 0) *out_ms = (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)freq.QuadPart;
+        return NULL;
+    }
+    LARGE_INTEGER file_size;
+    if (!GetFileSizeEx(file, &file_size) || file_size.QuadPart <= 0 ||
+        file_size.QuadPart > (LONGLONG)MAX_IMAGE_FILE_BYTES) {
+        CloseHandle(file);
+        QueryPerformanceCounter(&t1);
+        if (out_ms && freq.QuadPart > 0) *out_ms = (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)freq.QuadPart;
+        return NULL;
+    }
+    DWORD size = (DWORD)file_size.QuadPart;
+    uint8_t *bytes = (uint8_t*)rubraview_alloc(size);
+    DWORD total = 0;
+    while (bytes && total < size) {
+        DWORD got = 0;
+        if (!ReadFile(file, bytes + total, size - total, &got, NULL) || got == 0) break;
+        total += got;
+    }
+    CloseHandle(file);
+    QueryPerformanceCounter(&t1);
+    if (out_ms && freq.QuadPart > 0) *out_ms = (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)freq.QuadPart;
+    if (!bytes || total != size) {
+        rubraview_free(bytes);
+        return NULL;
+    }
+    *out_size = size;
+    if (out_bytes) *out_bytes = (uint64_t)size;
+    return bytes;
+}
+
+static void rgba_to_pbgra_inplace(uint8_t *px, size_t pixels) {
+    for (size_t i = 0; i < pixels; ++i, px += 4) {
+        uint32_t r = px[0], g = px[1], b = px[2], a = px[3];
+        if (a == 255u) {
+            px[0] = (uint8_t)b;
+            px[2] = (uint8_t)r;
+        } else if (a == 0u) {
+            px[0] = px[1] = px[2] = 0u;
+        } else {
+            px[0] = (uint8_t)((b * a + 127u) / 255u);
+            px[1] = (uint8_t)((g * a + 127u) / 255u);
+            px[2] = (uint8_t)((r * a + 127u) / 255u);
+        }
+    }
+}
+
+static uint8_t *bgra_apply_orientation(uint8_t *src, int32_t w, int32_t h, int32_t orientation,
+                                       int32_t *out_w, int32_t *out_h) {
+    if (orientation <= 1 || orientation > 8) { *out_w = w; *out_h = h; return src; }
+    bool swap = (orientation >= 5 && orientation <= 8);
+    int32_t dw = swap ? h : w;
+    int32_t dh = swap ? w : h;
+    uint8_t *dst = (uint8_t*)rubraview_malloc_product((size_t)dw, (size_t)dh, 4u);
+    if (!dst) { *out_w = w; *out_h = h; return src; }
+    for (int32_t y = 0; y < h; ++y) {
+        for (int32_t x = 0; x < w; ++x) {
+            int32_t dx = x, dy = y;
+            switch (orientation) {
+                case 2: dx = w - 1 - x; dy = y; break;
+                case 3: dx = w - 1 - x; dy = h - 1 - y; break;
+                case 4: dx = x; dy = h - 1 - y; break;
+                case 5: dx = y; dy = x; break;
+                case 6: dx = h - 1 - y; dy = x; break;
+                case 7: dx = h - 1 - y; dy = w - 1 - x; break;
+                case 8: dx = y; dy = w - 1 - x; break;
+                default: break;
+            }
+            proven_sys_mem_copy(dst + ((size_t)dy * (size_t)dw + (size_t)dx) * 4u,
+                                src + ((size_t)y * (size_t)w + (size_t)x) * 4u, 4u);
+        }
+    }
+    rubraview_free(src);
+    *out_w = dw;
+    *out_h = dh;
+    return dst;
+}
+
+static uint8_t *bgra_downsample_nearest(uint8_t *src, int32_t sw, int32_t sh, int32_t tw, int32_t th) {
+    if (tw <= 0 || th <= 0 || (tw == sw && th == sh)) return src;
+    uint8_t *dst = (uint8_t*)rubraview_malloc_product((size_t)tw, (size_t)th, 4u);
+    if (!dst) return src;
+    for (int32_t y = 0; y < th; ++y) {
+        int32_t sy = (int32_t)(((int64_t)y * sh) / th);
+        const uint8_t *srow = src + (size_t)sy * (size_t)sw * 4u;
+        uint8_t *drow = dst + (size_t)y * (size_t)tw * 4u;
+        for (int32_t x = 0; x < tw; ++x) {
+            int32_t sx = (int32_t)(((int64_t)x * sw) / tw);
+            proven_sys_mem_copy(drow + (size_t)x * 4u, srow + (size_t)sx * 4u, 4u);
+        }
+    }
+    rubraview_free(src);
+    return dst;
+}
+
+static uint8_t *jxl_direct_room(void *ctx, int32_t width, int32_t height) {
+    uint8_t **out = (uint8_t**)ctx;
+    if (*out || width <= 0 || height <= 0) return NULL;
+    *out = (uint8_t*)rubraview_malloc_product((size_t)width, (size_t)height, 4u);
+    return *out;
+}
+
+static void target_fit(int32_t fw, int32_t fh, int32_t max_side, int32_t max_gpu_side,
+                       int32_t *out_w, int32_t *out_h, bool *out_preview, bool *out_reduced) {
+    int32_t gpu = max_gpu_side > 0 ? max_gpu_side : 16384;
+    rubraview_fit_within_limits(fw, fh, gpu, PAGE_MAX_PIXELS, out_w, out_h);
+    bool preview = false;
+    if (max_side > 0 && (fw > max_side || fh > max_side) &&
+        (uint64_t)fw * (uint64_t)fh > (uint64_t)max_side * (uint64_t)max_side) {
+        double k = (double)max_side / (double)(fw > fh ? fw : fh);
+        int32_t pw = (int32_t)((double)fw * k + 0.5);
+        int32_t ph = (int32_t)((double)fh * k + 0.5);
+        if (pw < 1) pw = 1;
+        if (ph < 1) ph = 1;
+        if (pw < *out_w || ph < *out_h) {
+            *out_w = pw;
+            *out_h = ph;
+            preview = true;
+        }
+    }
+    *out_preview = preview;
+    *out_reduced = (*out_w != fw || *out_h != fh);
+}
+
+static bool is_webp_bytes(const uint8_t *d, size_t n) {
+    return n >= 12 && proven_sys_mem_cmp(d, "RIFF", 4) == 0 && proven_sys_mem_cmp(d + 8, "WEBP", 4) == 0;
+}
+
+void rubraview_pal_image_decoded_free(rubraview_decoded_image_t *img) {
+    if (!img) return;
+    rubraview_free(img->bgra);
+    proven_sys_mem_set(img, 0, sizeof(*img));
+}
+
+rubraview_decoded_image_t rubraview_pal_image_decode_bgra(proven_u8str_view_t path,
+                                                          proven_mem_view_t data_view,
+                                                          bool apply_exif_orientation,
+                                                          int32_t max_side,
+                                                          int32_t max_gpu_side) {
+    rubraview_decoded_image_t out = { .exif_orientation = 1 };
+    uint8_t *owned = NULL;
+    const uint8_t *data = (const uint8_t *)data_view.ptr;
+    size_t size = (size_t)data_view.size;
+
+    if (path.size > 0) {
+        owned = file_read_timed(path, &size, &out.io_ms, &out.io_bytes);
+        if (!owned || size == 0 || size > UINT32_MAX) {
+            rubraview_free(owned);
+            return out;
+        }
+        data = owned;
+    } else if (!data || size == 0 || size > UINT32_MAX) {
+        return out;
+    }
+
+    proven_mem_view_t mv = rubraview_mem_view(data, size);
+
+    /* Fast path 1: direct libwebp SSE2 PBGRA32 (non-animated, no ICCP when colour-managed). */
+    if (is_webp_bytes(data, size)) {
+        uint8_t *px = NULL;
+        int32_t w = 0, h = 0, fw = 0, fh = 0;
+        bool anim = false;
+        if (rubraview_webp_decode_pbgra(data, size, max_side, g_color_management != 0,
+                                        &px, &w, &h, &fw, &fh, &anim)) {
+            int32_t tw = w, th = h;
+            if (max_gpu_side > 0 && (tw > max_gpu_side || th > max_gpu_side)) {
+                bool prev = false, red = false;
+                target_fit(w, h, 0, max_gpu_side, &tw, &th, &prev, &red);
+                if (red) px = bgra_downsample_nearest(px, w, h, tw, th);
+            }
+            out.bgra = px;
+            out.width = tw;
+            out.height = th;
+            out.full_width = fw;
+            out.full_height = fh;
+            out.frame_count = 1u;
+            out.animated = false;
+            out.preview = (max_side > 0 && (fw > max_side || fh > max_side) && (tw < fw || th < fh));
+            out.reduced = (tw != fw || th != fh);
+            out.ok = (px != NULL);
+            rubraview_free(owned);
+            return out;
+        }
+        if (anim) {
+            out.animated = true;
+            out.frame_count = 2u;
+        }
+    }
+
+    /* Fast path 2: direct AVIF -> premultiplied BGRA32 (no TIFF round-trip). */
+    if (rubraview_avif_is(mv) && avif_own_first()) {
+        int32_t aw = 0, ah = 0;
+        size_t frames = 0;
+        rubraview_avif_t *avif = rubraview_avif_open(mv, AVIF_MAX_SIDE, &aw, &ah, &frames);
+        if (avif && aw > 0 && ah > 0) {
+            int32_t ori = rubraview_avif_orientation(avif);
+            uint8_t *px = (uint8_t*)rubraview_malloc_product((size_t)aw, (size_t)ah, 4u);
+            bool ok = px && rubraview_avif_frame(avif, 0, px, (size_t)aw * 4u, true, NULL);
+            rubraview_avif_close(avif);
+            if (ok) {
+                int32_t fw = aw, fh = ah;
+                if (apply_exif_orientation && ori > 1) {
+                    px = bgra_apply_orientation(px, aw, ah, ori, &fw, &fh);
+                }
+                int32_t tw = fw, th = fh;
+                bool preview = false, reduced = false;
+                target_fit(fw, fh, max_side, max_gpu_side, &tw, &th, &preview, &reduced);
+                if (reduced) px = bgra_downsample_nearest(px, fw, fh, tw, th);
+                out.bgra = px;
+                out.width = tw;
+                out.height = th;
+                out.full_width = fw;
+                out.full_height = fh;
+                out.exif_orientation = ori;
+                out.frame_count = frames > 0 ? (uint32_t)frames : 1u;
+                out.animated = frames > 1u;
+                out.preview = preview;
+                out.reduced = reduced;
+                out.ok = true;
+                rubraview_free(owned);
+                return out;
+            }
+            rubraview_free(px);
+        } else if (avif) {
+            rubraview_avif_close(avif);
+        }
+    }
+
+    /* Fast path 3: direct QOI -> premultiplied BGRA32 (no TIFF round-trip). */
+    {
+        int32_t qw = 0, qh = 0;
+        if (rubraview_qoi_info(mv, &qw, &qh) && qw > 0 && qh > 0 && qw <= AVIF_MAX_SIDE && qh <= AVIF_MAX_SIDE) {
+            uint8_t *px = (uint8_t*)rubraview_malloc_product((size_t)qw, (size_t)qh, 4u);
+            if (px && rubraview_qoi_decode(mv, px, (size_t)qw * 4u)) {
+                rgba_to_pbgra_inplace(px, (size_t)qw * (size_t)qh);
+                int32_t tw = qw, th = qh;
+                bool preview = false, reduced = false;
+                target_fit(qw, qh, max_side, max_gpu_side, &tw, &th, &preview, &reduced);
+                if (reduced) px = bgra_downsample_nearest(px, qw, qh, tw, th);
+                out.bgra = px;
+                out.width = tw;
+                out.height = th;
+                out.full_width = qw;
+                out.full_height = qh;
+                out.frame_count = 1u;
+                out.preview = preview;
+                out.reduced = reduced;
+                out.ok = true;
+                rubraview_free(owned);
+                return out;
+            }
+            rubraview_free(px);
+        }
+    }
+
+    /* Optimized WIC path (JPEG, PNG, BMP, TIFF, GIF, ICO, HEIF, ICC-WebP, animated WebP first frame). */
+    IWICImagingFactory *factory = wic_factory();
+    IWICStream *stream = NULL;
+    IWICBitmapDecoder *decoder = NULL;
+    if (factory && SUCCEEDED(IWICImagingFactory_CreateStream(factory, &stream)) && stream &&
+        SUCCEEDED(IWICStream_InitializeFromMemory(stream, (BYTE*)(uintptr_t)data, (DWORD)size))) {
+        if (FAILED(IWICImagingFactory_CreateDecoderFromStream(factory, (IStream*)stream, NULL,
+                                                              WICDecodeMetadataCacheOnDemand, &decoder)) || !decoder) {
+            decoder = NULL;
+        }
+    }
+    if (!decoder && factory) {
+        if (stream) { IWICStream_Release(stream); stream = NULL; }
+        /* Fallback: direct JXL without TIFF round-trip */
+        if (rubraview_image_is_jxl(mv)) {
+            uint8_t *px = NULL;
+            int32_t jw = 0, jh = 0;
+            if (rubraview_pal_ffmpeg_jxl_decode(mv, AVIF_MAX_SIDE, jxl_direct_room, &px, &jw, &jh) && px && jw > 0 && jh > 0) {
+                rgba_to_pbgra_inplace(px, (size_t)jw * (size_t)jh);
+                bool anim = rubraview_image_is_animated(mv);
+                int32_t tw = jw, th = jh;
+                bool preview = false, reduced = false;
+                target_fit(jw, jh, max_side, max_gpu_side, &tw, &th, &preview, &reduced);
+                if (reduced) px = bgra_downsample_nearest(px, jw, jh, tw, th);
+                out.bgra = px;
+                out.width = tw;
+                out.height = th;
+                out.full_width = jw;
+                out.full_height = jh;
+                out.frame_count = anim ? 2u : 1u;
+                out.animated = anim;
+                out.preview = preview;
+                out.reduced = reduced;
+                out.ok = true;
+                rubraview_free(owned);
+                return out;
+            }
+            rubraview_free(px);
+        }
+        /* BigTIFF / AVIF fallback */
+        decoder = rubraview_avif_is(mv) ? decoder_from_avif(factory, mv) : decoder_from_other(factory, mv);
+    }
+
+    if (!decoder || !factory) {
+        if (decoder) IWICBitmapDecoder_Release(decoder);
+        if (stream) IWICStream_Release(stream);
+        rubraview_free(owned);
+        return out;
+    }
+
+    UINT count = 0;
+    if (SUCCEEDED(IWICBitmapDecoder_GetFrameCount(decoder, &count))) {
+        out.frame_count = (uint32_t)count;
+    }
+    if (out.frame_count > 1u) {
+        GUID container = {0};
+        static const GUID WEBP_GUID = { 0xe094b0e2, 0x67f2, 0x45b3, { 0xb0, 0xea, 0x11, 0x53, 0x37, 0xca, 0x7c, 0xf3 } };
+        if (SUCCEEDED(IWICBitmapDecoder_GetContainerFormat(decoder, &container)) &&
+            (IsEqualGUID(&container, &GUID_ContainerFormatGif) || IsEqualGUID(&container, &WEBP_GUID))) {
+            out.animated = true;
+        }
+    } else if (rubraview_apng_is_png(mv) && rubraview_image_is_animated(mv)) {
+        out.animated = true;
+        if (out.frame_count < 2u) out.frame_count = 2u;
+    }
+
+    IWICBitmapFrameDecode *frame = NULL;
+    if (FAILED(IWICBitmapDecoder_GetFrame(decoder, 0, &frame)) || !frame) {
+        IWICBitmapDecoder_Release(decoder);
+        if (stream) IWICStream_Release(stream);
+        rubraview_free(owned);
+        return out;
+    }
+
+    int32_t ori = read_orientation(frame);
+    out.exif_orientation = ori;
+    int32_t eff_ori = apply_exif_orientation ? ori : 1;
+    bool swaps = (eff_ori >= 5 && eff_ori <= 8);
+
+    UINT nw = 0, nh = 0;
+    if (FAILED(IWICBitmapFrameDecode_GetSize(frame, &nw, &nh)) || nw == 0 || nh == 0 ||
+        nw > INT32_MAX || nh > INT32_MAX) {
+        IWICBitmapFrameDecode_Release(frame);
+        IWICBitmapDecoder_Release(decoder);
+        if (stream) IWICStream_Release(stream);
+        rubraview_free(owned);
+        return out;
+    }
+
+    int32_t fw = swaps ? (int32_t)nh : (int32_t)nw;
+    int32_t fh = swaps ? (int32_t)nw : (int32_t)nh;
+    out.full_width = fw;
+    out.full_height = fh;
+
+    int32_t tw = fw, th = fh;
+    bool preview = false, reduced = false;
+    target_fit(fw, fh, max_side, max_gpu_side, &tw, &th, &preview, &reduced);
+
+    /* Scale BEFORE rotating so WIC JPEG uses fast DCT downscaling and caches the small bitmap! */
+    IWICBitmapSource *src = (IWICBitmapSource*)frame;
+    IWICBitmapScaler *scaler = NULL;
+    if (reduced) {
+        UINT snw = swaps ? (UINT)th : (UINT)tw;
+        UINT snh = swaps ? (UINT)tw : (UINT)th;
+        if (snw < 1) snw = 1;
+        if (snh < 1) snh = 1;
+        WICBitmapInterpolationMode imode = preview ? WICBitmapInterpolationModeLinear : WICBitmapInterpolationModeFant;
+        if (SUCCEEDED(IWICImagingFactory_CreateBitmapScaler(factory, &scaler)) && scaler &&
+            SUCCEEDED(IWICBitmapScaler_Initialize(scaler, (IWICBitmapSource*)frame, snw, snh, imode))) {
+            src = (IWICBitmapSource*)scaler;
+        } else {
+            if (scaler) { IWICBitmapScaler_Release(scaler); scaler = NULL; }
+            reduced = false;
+            preview = false;
+            tw = fw;
+            th = fh;
+        }
+    }
+
+    IWICBitmap *cached = NULL;
+    IWICBitmapFlipRotator *rotator = NULL;
+    if (eff_ori != 1) {
+        if (SUCCEEDED(IWICImagingFactory_CreateBitmapFromSource(factory, src, WICBitmapCacheOnLoad, &cached)) && cached &&
+            SUCCEEDED(IWICImagingFactory_CreateBitmapFlipRotator(factory, &rotator)) && rotator &&
+            SUCCEEDED(IWICBitmapFlipRotator_Initialize(rotator, (IWICBitmapSource*)cached, exif_to_transform(eff_ori)))) {
+            src = (IWICBitmapSource*)rotator;
+        } else {
+            if (rotator) { IWICBitmapFlipRotator_Release(rotator); rotator = NULL; }
+            if (cached) { IWICBitmap_Release(cached); cached = NULL; }
+        }
+    }
+
+    IWICColorTransform *ct = NULL;
+    src = apply_color_management(factory, frame, src, &ct);
+
+    IWICFormatConverter *conv = NULL;
+    IWICBitmapSource *feed = src;
+    if (!ct) {
+        if (SUCCEEDED(IWICImagingFactory_CreateFormatConverter(factory, &conv)) && conv &&
+            SUCCEEDED(IWICFormatConverter_Initialize(conv, src, &GUID_WICPixelFormat32bppPBGRA,
+                                                     WICBitmapDitherTypeNone, NULL, 0.0,
+                                                     WICBitmapPaletteTypeMedianCut))) {
+            feed = (IWICBitmapSource*)conv;
+        } else {
+            if (conv) { IWICFormatConverter_Release(conv); conv = NULL; }
+            feed = NULL;
+        }
+    }
+
+    if (feed) {
+        UINT out_w = 0, out_h = 0;
+        if (SUCCEEDED(IWICBitmapSource_GetSize(feed, &out_w, &out_h)) && out_w > 0 && out_h > 0 &&
+            (uint64_t)out_w * 4u * (uint64_t)out_h <= (uint64_t)UINT_MAX) {
+            uint8_t *px = (uint8_t*)rubraview_malloc_product((size_t)out_w, (size_t)out_h, 4u);
+            UINT stride = out_w * 4u;
+            if (px && SUCCEEDED(IWICBitmapSource_CopyPixels(feed, NULL, stride, stride * out_h, px))) {
+                out.bgra = px;
+                out.width = (int32_t)out_w;
+                out.height = (int32_t)out_h;
+                out.reduced = reduced || ((int32_t)out_w != fw || (int32_t)out_h != fh);
+                out.preview = preview;
+                out.ok = true;
+            } else {
+                rubraview_free(px);
+            }
+        }
+    }
+
+    if (conv) IWICFormatConverter_Release(conv);
+    if (ct) IWICColorTransform_Release(ct);
+    if (rotator) IWICBitmapFlipRotator_Release(rotator);
+    if (cached) IWICBitmap_Release(cached);
+    if (scaler) IWICBitmapScaler_Release(scaler);
+    IWICBitmapFrameDecode_Release(frame);
+    IWICBitmapDecoder_Release(decoder);
+    if (stream) IWICStream_Release(stream);
+    rubraview_free(owned);
+    return out;
 }
 
 /* ---- reading pixels back, and writing them out (§3.10, §3.13) ---- */

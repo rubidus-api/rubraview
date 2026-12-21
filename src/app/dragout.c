@@ -311,21 +311,46 @@ static bool cut_finish(app_state_t *app, cut_job_t *c) {
     size_t page = book && current_page_index(app) >= 0 ? (size_t)current_page_index(app) : 0;
     proven_u8str_view_t opened = book ? app_keep(app, app->source.archive_path) : PROVEN_LIT("");
     if (book) { history_remember(app); unload_all_pages(app); source_close(app); }
-    char backup[RUBRAVIEW_ARCHIVE_PATH + 8];
-    bool kept = rubraview_fmt(backup, sizeof backup, "{}.rvold", PROVEN_ARG(c->archive)) < (int)sizeof backup &&
-                rubraview_pal_fs_replace(archive, cstr(backup));
-    bool done = kept && rubraview_pal_fs_replace(cstr(c->out), archive);
-    if (!done && kept) (void)rubraview_pal_fs_replace(cstr(backup), archive);
-    if (!done) (void)rubraview_pal_fs_delete(cstr(c->out));
-    if (done) app_undo_archive(app, archive, cstr(backup), ++app->undo_batch);   /* RV-376 */
-    if (book) arc_reopen_at(app, opened, page);
-    if (app->picker_open && app->picker_arc_path && rubraview_path_same(cstr(app->picker_arc_path), archive) && picker_enter_archive(app, archive))
+    rubraview_safesave_fs_t sfs = pagesave_fs();
+    rubraview_safesave_opts_t sopts = {
+        .mode = RUBRAVIEW_SAFESAVE_ARCHIVE_KEEP_BACKUP,
+        .backup_tag = ".rvold.",
+        .start_serial = app->fhist.next_serial + 1,
+        .backup_cap = 2048,
+    };
+    rubraview_safesave_result_t sres;
+    rubraview_safesave_replace(&sfs, archive, cstr(c->out), &sopts, &sres);
+    bool done = sres.replaced;
+    bool can_undo = false;
+    bool reopen_book = true;
+    char line[RUBRAVIEW_LOG_LINE_MAX];
+    if (done) {
+        can_undo = app_undo_archive(app, archive, cstr(sres.backup_path), ++app->undo_batch);   /* RV-376 */
+    } else {
+        (void)rubraview_safesave_message(&sres, cstr(c->out), true, false, line, sizeof line);
+        app_log(app, "file", cstr(line));
+        if (sres.backup_exists && sres.backup_path[0]) app_log(app, "file", cstr(sres.backup_path));
+        if (sres.staged_exists) app_log(app, "file", cstr(c->out));
+        if (sres.status == RUBRAVIEW_SAFESAVE_TARGET_OCCUPIED ||
+            sres.status == RUBRAVIEW_SAFESAVE_RESTORE_FAILED ||
+            sres.status == RUBRAVIEW_SAFESAVE_ORIGINAL_MISSING) {
+            reopen_book = false;
+        }
+    }
+    if (book && reopen_book) arc_reopen_at(app, opened, page);
+    if (reopen_book && app->picker_open && app->picker_arc_path && rubraview_path_same(cstr(app->picker_arc_path), archive) && picker_enter_archive(app, archive))
         picker_navigate(app, app_keep(app, cstr(c->dir)));   /* the listing keeps the view: ours goes with the job */
-    char line[256];
-    if (!done) rubraview_fmt(line, sizeof line, "{}", PROVEN_ARG(T("moved out; the archive could not be replaced (is it open elsewhere?)")));
-    else if (c->kept) rubraview_fmt(line, sizeof line, T("{} taken out of the archive, {} left in it (they did not arrive)  (Ctrl+Z takes it back)"),
+    if (!done) {
+        /* line already formatted with actual recovery paths */
+    } else if (c->kept) {
+        if (can_undo) rubraview_fmt(line, sizeof line, T("{} taken out of the archive, {} left in it (they did not arrive)  (Ctrl+Z takes it back)"),
                                     PROVEN_ARG(c->gone), PROVEN_ARG(c->kept));
-    else rubraview_fmt(line, sizeof line, T("{} moved out of the archive  (Ctrl+Z takes it back)"), PROVEN_ARG(c->gone));
+        else rubraview_fmt(line, sizeof line, T("{} taken out of the archive, {} left in it (they did not arrive)"),
+                           PROVEN_ARG(c->gone), PROVEN_ARG(c->kept));
+    } else {
+        if (can_undo) rubraview_fmt(line, sizeof line, T("{} moved out of the archive  (Ctrl+Z takes it back)"), PROVEN_ARG(c->gone));
+        else rubraview_fmt(line, sizeof line, T("{} moved out of the archive"), PROVEN_ARG(c->gone));
+    }
     osd_say(app, cstr(line));
     return done;
 }

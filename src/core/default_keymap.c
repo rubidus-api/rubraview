@@ -11,6 +11,21 @@ static const char *const KEYMAP_PARTS[] = {
        its letters are keys as anywhere, S finding by name as the list is typed down */
     "[browser]\n"
     "picker_filter = \"S, Ctrl+F\"\n"
+    /* R436 (RFC-0013 phase 3d): the keys the screen held in code, as they were, to change in the keys window */
+    "browser_refresh = \"F5\"\n"   /* R386: as Explorer */
+    "browser_path = \"Ctrl+L\"\n"
+    "browser_favorite = \"Ctrl+D\"\n"   /* D-43, as a browser bookmarks a page */
+    "browser_new_folder = \"Ctrl+Shift+N\"\n"   /* RV-207: as Explorer */
+    "browser_copy = \"Ctrl+C\"\n"
+    "browser_cut = \"Ctrl+X\"\n"
+    "browser_paste = \"Ctrl+V\"\n"
+    "browser_select_all = \"Ctrl+A\"\n"
+    "browser_undo = \"Ctrl+Z\"\n"   /* RV-376: the one history */
+    "browser_redo = \"Ctrl+Y, Ctrl+Shift+Z\"\n"
+    "browser_history = \"Ctrl+H\"\n"
+    "browser_back = \"Alt+Left\"\n"   /* 1.24.0: as Explorer */
+    "browser_forward = \"Alt+Right\"\n"
+    "browser_up = \"Alt+Up\"\n"
     "\n"
     "[groups]\n"
     "G = \"Go and folders\"\n"

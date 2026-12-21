@@ -67,6 +67,7 @@ static const char *const PARTS[] = {
 "  group\n"
 "  tile toggle_always_on_top     \"On top\"\n"
 "  tile toggle_osd               \"Info bar\"\n"
+"  tile toggle_notices           \"Notices\"\n"
 "  tile hide_boxes               \"Hide\"\n"
 "\n",
 "toolbox music\n"
@@ -101,6 +102,7 @@ static const char *const PARTS[] = {
 "  group\n"
 "  tile toggle_always_on_top     \"On top\"\n"
 "  tile toggle_osd               \"Info bar\"\n"
+"  tile toggle_notices           \"Notices\"\n"
 "  tile hide_boxes               \"Hide\"\n"
 "\n",
 "toolbox animation\n"
@@ -136,6 +138,7 @@ static const char *const PARTS[] = {
 "  group\n"
 "  tile toggle_always_on_top     \"On top\"\n"
 "  tile toggle_osd               \"Info bar\"\n"
+"  tile toggle_notices           \"Notices\"\n"
 "  tile hide_boxes               \"Hide\"\n"
 "\n",
 "toolbox multipage\n"
@@ -166,6 +169,7 @@ static const char *const PARTS[] = {
 "  tile toggle_wheel_strip       \"Wheel strip\"\n"
 "  tile toggle_always_on_top     \"On top\"\n"
 "  tile toggle_osd               \"Info bar\"\n"
+"  tile toggle_notices           \"Notices\"\n"
 "  tile hide_boxes               \"Hide\"\n"
 "\n",
 "toolbox archive\n"
@@ -197,6 +201,7 @@ static const char *const PARTS[] = {
 "  tile toggle_wheel_strip       \"Wheel strip\"\n"
 "  tile toggle_always_on_top     \"On top\"\n"
 "  tile toggle_osd               \"Info bar\"\n"
+"  tile toggle_notices           \"Notices\"\n"
 "  tile hide_boxes               \"Hide\"\n"
 "\n",
 "toolbox image\n"
@@ -235,6 +240,7 @@ static const char *const PARTS[] = {
 "  tile toggle_wheel_strip       \"Wheel strip\"\n"
 "  tile toggle_always_on_top     \"On top\"\n"
 "  tile toggle_osd               \"Info bar\"\n"
+"  tile toggle_notices           \"Notices\"\n"
 "  tile hide_boxes               \"Hide\"\n"
 "\n",
 "# RFC-0005: a text file on screen\n"
@@ -269,6 +275,7 @@ static const char *const PARTS[] = {
 "  group\n"
 "  tile toggle_always_on_top     \"On top\"\n"
 "  tile toggle_osd               \"Info bar\"\n"
+"  tile toggle_notices           \"Notices\"\n"
 "  tile hide_boxes               \"Hide\"\n"
 "\n",
 "# put in front of the profile while a slide show runs\n"

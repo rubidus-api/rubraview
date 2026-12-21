@@ -202,6 +202,7 @@ static const struct { const char *action; int category; } MENUCAT_OF[] = {
     { "rate_reject", RUBRAVIEW_MENUCAT_FILES },
     { "list_copy_path", RUBRAVIEW_MENUCAT_FILES }, { "list_delete_file", RUBRAVIEW_MENUCAT_FILES }, { "list_reveal", RUBRAVIEW_MENUCAT_FILES },
     { "toggle_first_page_alone", RUBRAVIEW_MENUCAT_VIEW }, { "toggle_info", RUBRAVIEW_MENUCAT_FILES } /* R355 */, { "toggle_fullscreen", RUBRAVIEW_MENUCAT_VIEW },
+    { "toggle_notices", RUBRAVIEW_MENUCAT_VIEW },
     { "toggle_miniplayer", RUBRAVIEW_MENUCAT_PLAY }, { "next_audio_track", RUBRAVIEW_MENUCAT_PLAY }, { "toggle_shuffle", RUBRAVIEW_MENUCAT_PLAY },
     { "toggle_slideshow", RUBRAVIEW_MENUCAT_PLAY },
     { "choose_subtitle_track", RUBRAVIEW_MENUCAT_SUBTITLES }, { "extract_subtitles", RUBRAVIEW_MENUCAT_SUBTITLES },

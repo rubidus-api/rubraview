@@ -895,8 +895,7 @@ void extract_done_answer(app_state_t *app, int which) {
     if (which == 0) {   /* the folder in the open-file screen */
         if (picker_in_archive(app)) picker_leave_archive(app);
         if (!app->picker_open) handle_action(app, PROVEN_LIT("open_picker"));
-        picker_navigate(app, path);
-        if (!app->picker_focus_set) app->picker.focus = 0;   /* RV-373: the folder just left keeps it */
+        picker_navigate_then(app, path, &(picker_after_t){ .focus = PICKER_FOCUS_TOP });
     } else if (which == 1) {   /* Windows' own Explorer */
         if (!rubraview_pal_shell_open_folder(path, false)) osd_say(app, TU8("Explorer could not show the folder"));
     }
@@ -964,10 +963,8 @@ void playlist_ask_answer(app_state_t *app, int which) {
     if (which == 0) {
         if (!rubraview_pal_shell_edit_text(path)) osd_say(app, TU8("no text editor could be started"));
     } else if (which == 1) {
-        app->picker_open = false;
-        playlist_add(app, path);
+        playlist_add(app, path, true);   /* R438.6: the open-file screen stays until the list is read: Cancel goes back */
     } else if (which == 2) {
-        app->picker_open = false;
         open_path(app, path);
     }
 }
@@ -1070,6 +1067,16 @@ static bool card_bound(int32_t kind) {
 /* The keyboard is the box's: no card, or the card has the focus. */
 bool rename_has_keys(const app_state_t *app) {
     return app->rename_active && (!app->card.open || app->card.focused);
+}
+
+bool rename_has_keys_in(const app_state_t *app, int32_t host) {
+    if (!app->rename_active) return false;
+    if (app->card.open) return app->card.focused && app->card_host == host;
+    if (host == CARD_HOST_MAIN) {
+        if (app->batch_typing) return false;
+        if (app->edit_window && edit_panel_open(app) && (app->rename_is_value || app->rename_is_apply || app->rename_is_mark)) return false;
+    }
+    return true;
 }
 
 /* The card goes with its box; where it was is kept for the next of its kind. */
@@ -1337,8 +1344,10 @@ void draw_rename_box(app_state_t *app, int32_t host, double win_w, double win_h,
     if (inline_mode != 0) {
         double pad = 5.0 * dpi, grip_w = 14.0 * dpi, grip_gap = 4.0 * dpi, btn_gap = 4.0 * dpi;
         double min_w = (inline_mode == 3 ? 200.0 : 240.0) * dpi, min_h = 34.0 * dpi;
-        if (!app->card.open || app->card_kind != -1 || app->card_inline_mode != inline_mode) {
+        bool dpi_changed = (inline_mode == 3 && fabs(app->rename_inplace_dpi - dpi) > 0.01);
+        if (!app->card.open || app->card_kind != -1 || app->card_inline_mode != inline_mode || dpi_changed) {
             if (app->card.open) card_close_keep(app);
+            app->rename_inplace_dpi = dpi;
             app->card.margin = 8.0 * dpi;
             app->card.edge = 5.0 * dpi;
             app->card.title_height = 0.0;
@@ -1752,6 +1761,7 @@ void draw_chrome_answers(app_state_t *app, double win_w, double win_h) {
     draw_ab_edit_box(app, win_w, win_h, chrome_dpi);
     if (!(app->edit_window && edit_panel_open(app))) draw_px_edit_box(app, CARD_HOST_MAIN, win_w, win_h, chrome_dpi);   /* RV-137: else in the Edit window */
     draw_progress_card(app, win_w, win_h, chrome_dpi);   /* RV-268 */
+    draw_read_card(app, win_w, win_h, chrome_dpi);       /* RV-392 */
     draw_notice(app, win_w, win_h, chrome_dpi);
 }
 

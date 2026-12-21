@@ -2,6 +2,7 @@
 #define RUBRAVIEW_PAL_THUMBS_H
 
 #include "rubraview/core.h"
+#include <stdatomic.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -59,6 +60,14 @@ bool rubraview_pal_thumbs_request_entry(rubraview_thumbs_t *thumbs, uint32_t gen
 bool rubraview_pal_thumbs_take(rubraview_thumbs_t *thumbs, rubraview_thumb_result_t *out);
 /* R396: the folders whose files get no thumbnail (Settings, `;` between): a shortcut (.lnk) into one shows its icon. */
 void rubraview_pal_thumbs_keep_out(rubraview_thumbs_t *thumbs, proven_u8str_view_t folders);
+/* RV-393: optional pacing hooks connecting background thumbs/sizes threads to iogov_rt. */
+typedef bool (*rubraview_io_pace_begin_fn)(void *ctx, bool hurried, atomic_int *stop);
+typedef void (*rubraview_io_pace_end_fn)(void *ctx, bool hurried, double latency_ms, uint64_t bytes, bool ok);
+void rubraview_pal_thumbs_set_pacer(rubraview_thumbs_t *thumbs,
+                                    rubraview_io_pace_begin_fn begin_fn,
+                                    rubraview_io_pace_end_fn end_fn,
+                                    void *ctx);
+
 /* Requests queued or being made. */
 bool rubraview_pal_thumbs_busy(rubraview_thumbs_t *thumbs);
 
@@ -79,6 +88,16 @@ typedef struct rubraview_sizes rubraview_sizes_t;
 
 rubraview_sizes_t *rubraview_pal_sizes_start(const proven_u8str_view_t *paths, const int64_t *expect, size_t count,
                                              bool background, rubraview_thumbs_wake_fn wake, void *context);
+/**
+ * RV-393: extended sizes reader accepting pre-known `known_mtime` (eliminates
+ * per-file GetFileAttributesExW round-trips on SMB cache hits) and optional
+ * `iogov_rt` pacing callbacks.
+ */
+rubraview_sizes_t *rubraview_pal_sizes_start_ex(const proven_u8str_view_t *paths, const int64_t *expect,
+                                                const int64_t *known_mtime, size_t count, bool background,
+                                                rubraview_io_pace_begin_fn pace_begin,
+                                                rubraview_io_pace_end_fn pace_end, void *pace_ctx,
+                                                rubraview_thumbs_wake_fn wake, void *context);
 /* How many are answered so far (for a line saying how far it is). */
 size_t rubraview_pal_sizes_done(rubraview_sizes_t *sizes);
 size_t rubraview_pal_sizes_count(const rubraview_sizes_t *sizes);

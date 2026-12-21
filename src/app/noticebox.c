@@ -34,31 +34,36 @@ static double row_h(app_state_t *app, double dpi) { return NB_ROW * dpi * scale(
 static double head_h(app_state_t *app, double dpi) { return NB_HEAD * dpi * scale(app); }
 
 static bool browser(const app_state_t *app) { return app->picker_open; }
-static bool listing(const app_state_t *app) { return browser(app) && app->notice_history; }
-static bool mini(const app_state_t *app) { return !browser(app) && app->notices.minimised; }
+static bool listing(const app_state_t *app) { return app->notice_history; }
+static bool mini(const app_state_t *app) { return !browser(app) && !app->notice_history && app->notices.minimised; }
 
 static bool showing(const app_state_t *app) { return listing(app) || (app->notice_seconds > 0.0 && app->notices.count > 0); }
 
-/* R415.1: the browser's box, right-aligned with the i above the bottom row (and the table's bar under the list). */
+/* Browser notices drop down below Row 1's right-end `i` button. */
 static rubraview_rect_t browser_box(app_state_t *app, double win_w, double win_h, double dpi) {
-    rubraview_pal_rect_t i = picker_info_rect(win_w, win_h, dpi);
+    rubraview_pal_rect_t i = picker_info_rect(app, win_w, dpi);
     size_t most = listing(app) ? NB_LIST_ROWS : NB_FRESH_ROWS;
     size_t rows = app->notices.count < most ? app->notices.count : most;
     if (rows == 0) rows = 1;   /* the list with nothing in it says so */
-    double bar_top = win_h - PICKER_ACTION_HEIGHT * dpi - picker_hbar_height(app, dpi);
+    double bar_bottom = picker_top(app) + PICKER_CRUMB_HEIGHT * dpi;
     double want = (listing(app) ? 860.0 : 720.0) * dpi;
     if (want > win_w * 0.8) want = win_w * 0.8;
-    return rubraview_noticelist_browser_rect(bar_top, i.x + i.width, rows, row_h(app, dpi), head_h(app, dpi), NB_PAD * dpi, want);
+    return rubraview_noticelist_browser_top_rect(bar_bottom, i.x + i.width, win_h, rows, row_h(app, dpi), head_h(app, dpi), NB_PAD * dpi, want);
 }
 
-/* The box: where it was put, else today's band (the middle 60 %, 8 % down) three rows tall; inside the window. */
+/* The box: where it was put, else today's band (the middle 60 %, 8 % down) three rows tall (or 12 for history); inside the window. */
 static rubraview_rect_t box_now(app_state_t *app, double win_w, double win_h, double dpi) {
     if (browser(app)) return browser_box(app, win_w, win_h, dpi);
     double min_w = 200.0 * dpi, min_h = head_h(app, dpi) + row_h(app, dpi) + 2.0 * NB_PAD * dpi;
+    if (listing(app)) min_h = head_h(app, dpi) + 4.0 * row_h(app, dpi) + 2.0 * NB_PAD * dpi;
     rubraview_rect_t r;
-    if (app->notice_share.known) r = rubraview_lyricbox_rect(&app->notice_share, win_w, win_h, row_h(app, dpi), min_w, min_h);
-    else {
-        r = (rubraview_rect_t){ win_w * 0.2, win_h * 0.08, win_w * 0.6, head_h(app, dpi) + 3.0 * row_h(app, dpi) + 2.0 * NB_PAD * dpi };
+    if (app->notice_share.known) {
+        r = rubraview_lyricbox_rect(&app->notice_share, win_w, win_h, row_h(app, dpi), min_w, min_h);
+    } else {
+        size_t want_rows = listing(app) ? NB_LIST_ROWS : 3u;
+        if (listing(app) && app->notices.count > 0 && app->notices.count < want_rows) want_rows = app->notices.count;
+        double h = head_h(app, dpi) + (double)want_rows * row_h(app, dpi) + 2.0 * NB_PAD * dpi;
+        r = (rubraview_rect_t){ win_w * 0.2, win_h * 0.08, win_w * 0.6, h };
         r = rubraview_lyricbox_drag(r, 0.0, 0.0, false, win_w, win_h, min_w, min_h);
     }
     return r;
@@ -107,7 +112,7 @@ void noticebox_add(app_state_t *app, proven_u8str_view_t text) {
 /* R415: the browser's presses: the i opens or closes the list; the box goes away at once; a press elsewhere closes the
    list and goes on to what is there. */
 static bool browser_press(app_state_t *app, double x, double y, double w, double h, double dpi) {
-    if (!app->favpop_open && pal_rect_has(picker_info_rect(w, h, dpi), x, y)) {   /* the Favourites cover the row */
+    if (pal_rect_has(picker_info_rect(app, w, dpi), x, y)) {   /* Row 1 right end, always above favpop */
         app->notice_history = !app->notice_history;
         app->notices.scroll = 0.0;
         app->notice_seconds = 0.0;   /* the box after a notice is not left behind the list */
@@ -128,7 +133,7 @@ bool noticebox_press(app_state_t *app, double x, double y) {
     window_size(app, &w, &h);
     if (browser(app)) return browser_press(app, x, y, w, h, dpi);
     if (!showing(app)) return false;
-    if (app->notices.minimised) {
+    if (mini(app)) {
         rubraview_rect_t icon = icon_now(app, w, h, dpi);
         if (!rubraview_rect_contains(icon, x, y)) return false;
         app->notice_drag = 3;
@@ -141,9 +146,10 @@ bool noticebox_press(app_state_t *app, double x, double y) {
     }
     rubraview_rect_t box = box_now(app, w, h, dpi);
     if (!rubraview_rect_contains(box, x, y)) return false;
-    hold(app);
-    if (rubraview_rect_contains(button_of(app, box, dpi), x, y)) {   /* R410.4: minimised */
-        rubraview_noticelist_minimise(&app->notices, true);
+    if (!listing(app)) hold(app);
+    if (rubraview_rect_contains(button_of(app, box, dpi), x, y)) {
+        if (listing(app)) { app->notice_history = false; app->notice_seconds = 0.0; }
+        else rubraview_noticelist_minimise(&app->notices, true);
         return true;
     }
     rubraview_lyricbox_part_t part = rubraview_lyricbox_hit(box, x, y, NB_PAD * dpi, NB_GRIP * dpi);
@@ -176,7 +182,7 @@ bool noticebox_motion(app_state_t *app, double x, double y) {
                                                      head_h(app, dpi) + row_h(app, dpi) + 2.0 * NB_PAD * dpi);
         app->notice_share = rubraview_lyricbox_share_of(r, w, h);
     }
-    hold(app);
+    if (!listing(app)) hold(app);
     app->pointer_x = x;
     app->pointer_y = y;
     return true;
@@ -186,7 +192,7 @@ bool noticebox_release(app_state_t *app) {
     if (!app->notice_drag) return false;
     if (app->notice_drag == 3 && !app->notice_moved) rubraview_noticelist_minimise(&app->notices, false);   /* clicked: opened */
     app->notice_drag = 0;
-    hold(app);
+    if (!listing(app)) hold(app);
     return true;
 }
 
@@ -233,8 +239,10 @@ void draw_noticebox(app_state_t *app, double win_w, double win_h, double dpi) {
     bool over = !browser(app) && rubraview_rect_contains(btn, app->pointer_x, app->pointer_y);
     if (browser(app)) {}
     else if (over) rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ btn.x, btn.y, btn.width, btn.height }, THEMED(HOVER, 0x40FFFFFFu), 3.0 * dpi);
-    if (!browser(app)) rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ btn.x + btn.width * 0.3, btn.y + btn.height * 0.5, btn.width * 0.4, 2.0 * dpi },
-                                                      COLOR_TEXT, 0.0);
+    if (!browser(app)) {
+        if (listing(app)) draw_sign(app->renderer, RUBRAVIEW_ICON_CLOSE, "\xC3\x97", (rubraview_pal_rect_t){ btn.x, btn.y, btn.width, btn.height }, 12.0 * dpi * k, COLOR_TEXT);
+        else rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ btn.x + btn.width * 0.3, btn.y + btn.height * 0.5, btn.width * 0.4, 2.0 * dpi }, COLOR_TEXT, 0.0);
+    }
     /* the rows, the newest at the foot, the newest brightest */
     double rh = row_h(app, dpi);
     size_t fit = rows_fit(app, box, dpi), first = rubraview_noticelist_first(&app->notices, fit);
@@ -244,7 +252,7 @@ void draw_noticebox(app_state_t *app, double win_w, double win_h, double dpi) {
         const rubraview_notice_t *it = rubraview_noticelist_at(&app->notices, i);
         if (!it) break;
         char line[RUBRAVIEW_NOTICE_TEXT + 48], at[32] = "";
-        if (browser(app) && it->wall > 0) info_local_time(at, sizeof at, it->wall);   /* R415.3: when it was said */
+        if ((browser(app) || listing(app)) && it->wall > 0) info_local_time(at, sizeof at, it->wall);   /* time it was said */
         proven_u8str_view_t when = proven_u8str_view_from_cstr(at);
         int ll = it->count > 1 ? rubraview_fmt(line, sizeof line, "{}{}{}  ×{}", PROVEN_ARG(when), PROVEN_ARG(at[0] ? PROVEN_LIT("   ") : PROVEN_LIT("")),
                                                PROVEN_ARG(rubraview_bytes_view(it->text, it->len)), PROVEN_ARG(it->count))
@@ -286,10 +294,11 @@ uint64_t noticebox_signature(const app_state_t *app) {
     return h;
 }
 
-/* R415.1: the file browser's round i, last in its bottom row: lit while the list is open. */
+/* Row 1 right end: the file browser's round i, lit while the list is open. */
 void draw_notice_info_button(app_state_t *app, double win_w, double win_h, double dpi) {
+    (void)win_h;
     if (!app->renderer) return;
-    rubraview_pal_rect_t c = picker_info_rect(win_w, win_h, dpi);
+    rubraview_pal_rect_t c = picker_info_rect(app, win_w, dpi);
     bool over = pal_rect_has(c, app->pointer_x, app->pointer_y);
     rubraview_pal_render_fill_rect(app->renderer, c, listing(app) ? COLOR_TILE_CURRENT : over ? THEMED(HOVER, 0x40FFFFFFu) : COLOR_TILE_FILL, c.width * 0.5);
     rubraview_pal_render_stroke_rect(app->renderer, c, COLOR_BOX_BORDER, 1.0, c.width * 0.5);

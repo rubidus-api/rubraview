@@ -53,6 +53,14 @@ proven_u8str_view_t rubraview_favorites_title(const rubraview_favorites_t *favor
    `name` must outlive the list. False when `index` is not a favourite. */
 bool rubraview_favorites_rename(rubraview_favorites_t *favorites, size_t index, proven_u8str_view_t name);
 
+/* Remove favourite at `index`, closing the gap. False when `index` is out of range. */
+bool rubraview_favorites_remove(rubraview_favorites_t *favorites, size_t index);
+
+/* Edit both `name` and full `path` of favourite `index`. Rejects empty, `"::"` virtual paths, and duplicates.
+   Resets `kinds[index]` when the path changed. Strings must outlive the list. */
+bool rubraview_favorites_edit(rubraview_favorites_t *favorites, size_t index,
+                              proven_u8str_view_t name, proven_u8str_view_t path);
+
 /* Favourite `from` moved to place `to` (both within the list), the others
    closing up behind it. False when either is out of range. */
 bool rubraview_favorites_move(rubraview_favorites_t *favorites, size_t from, size_t to);

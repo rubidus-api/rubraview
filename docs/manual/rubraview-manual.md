@@ -7,9 +7,9 @@ A viewer for images, comic archives and (later) video, for Windows.
 A build puts everything under `dist/`:
 
 ```
-dist/rubraview-v1.77.0.exe              the viewer, as built
-dist/rubraview-v1.77.0.zip              the release bundle, zipped — the download
-dist/rubraview-v1.77.0.msi              the Windows installer
+dist/rubraview-v1.78.0.exe              the viewer, as built
+dist/rubraview-v1.78.0.zip              the release bundle, zipped — the download
+dist/rubraview-v1.78.0.msi              the Windows installer
 dist/rubraview.exe                      the viewer on its own — the other download
 ```
 
@@ -2770,6 +2770,20 @@ listed under a later heading only means that while that is on screen.
 | Keys | What it does |
 |---|---|
 | `S`, `Ctrl+F` | Find by name: the list of the open-file screen narrowed as you type |
+| `F5` | The open-file screen: list the folder again (F5) |
+| `Ctrl+L` | The open-file screen: type a path |
+| `Ctrl+D` | The open-file screen: make the folder on screen a favourite, or no longer one |
+| `Ctrl+Shift+N` | The open-file screen: a new folder, its name typed |
+| `Ctrl+C` | The open-file screen: what is picked on the clipboard to copy, as Explorer takes it |
+| `Ctrl+X` | The open-file screen: what is picked on the clipboard to move, as Explorer takes it |
+| `Ctrl+V` | The open-file screen: the files on the clipboard copied or moved into the folder on screen |
+| `Ctrl+A` | The open-file screen: pick everything |
+| `Ctrl+Z` | The open-file screen: undo the last file change |
+| `Ctrl+Y`, `Ctrl+Shift+Z` | The open-file screen: redo a file change undone |
+| `Ctrl+H` | The open-file screen: the panel of file changes, to undo |
+| `Alt+Left` | The open-file screen: back to the folder before |
+| `Alt+Right` | The open-file screen: forward again |
+| `Alt+Up` | The open-file screen: up a folder |
 
 **No key of its own: on the Toolbar or the right click**
 
@@ -2788,6 +2802,7 @@ listed under a later heading only means that while that is on screen.
 | Toolbar `100%` | Zoom round: real size (0%), 20%, 40% ... 200%, real size again; a tap on its button lists them to choose from |
 | Toolbar `Fit` | Fit round: window, width, height, smart, stretch, window again; a tap on its button lists them to choose from |
 | Toolbar `Send` | Send: where the file on screen goes, in a list (copy or move to the folder set or another, or Classify) |
+| Toolbar `Notices` | Notices: this run's messages with when they were said |
 | Toolbar `Hide` | Hide the title bar and the Floating Icon Group until the picture is clicked |
 | Toolbar `Viz` | The analyser: bars, the wave, or none; a tap on its button lists them to choose from |
 | Toolbar `Wheel strip` | Thumbnails while the wheel turns pages |

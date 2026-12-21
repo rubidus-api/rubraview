@@ -62,6 +62,7 @@
 #include "rubraview/ui_scrollbar.h"
 #include "rubraview/shellreq.h"
 #include "rubraview/arcedit.h"
+#include "rubraview/safesave.h"
 #include "rubraview/ui_input.h"
 #include "rubraview/ui_box.h"
 #include "rubraview/ui_menu.h"
@@ -131,6 +132,7 @@ enum { CARD_HOST_NONE = 0, CARD_HOST_MAIN, CARD_HOST_EDIT, CARD_HOST_BATCH, CARD
 #include "rubraview/lyrics.h"
 #include "rubraview/lyricbox.h"
 #include "rubraview/noticelist.h"
+#include "rubraview/readjob.h"
 #include "rubraview/theme.h"
 #include "rvfb/rvfb.h"
 #include "rubraview/filmstrip.h"
@@ -319,6 +321,10 @@ typedef struct app_page {
     int32_t width, height;             /* the texture's */
     int32_t full_width, full_height;   /* the picture's, when the texture is reduced */
     bool reduced;                      /* too large for the device: held smaller (the fall-back) */
+    uint32_t frame_count;              /* RV-393: frame count known from the single decode */
+    bool preview;                      /* RV-393: quick-preview bitmap waiting for full-res upgrade */
+    bool preview_upgrading;            /* RV-393: full-res upgrade already submitted */
+    bool meta_known;                   /* RV-393: frame_count & animated already determined */
     bool loaded;
     bool failed;
     bool failure_said;                 /* RV-110: why it is empty was said once */
@@ -396,9 +402,9 @@ typedef struct page_job {
    in the old one's place and opens it. */
 typedef struct arc_job {
     rubraview_arcedit_job_t job;
-    char archive[1024];      /* the set's first volume: what is read, and what an in-place edit replaces */
-    char opened[1024];       /* the path the viewer opened (a later volume, for a set opened by one) */
-    char out[1024];
+    char archive[2048];      /* the set's first volume: what is read, and what an in-place edit replaces */
+    char opened[2048];       /* the path the viewer opened (a later volume, for a set opened by one) */
+    char out[2048];
     char name[512];
     char land[1024];         /* the page to be on afterwards, by its name; empty: by its number */
     size_t page;
@@ -421,7 +427,7 @@ typedef struct save_job {
     size_t arc_entry;
     char arc_path[1024];
     char arc_name[512];
-    char source[1024], out[1024];
+    char source[2048], out[2048];
     rubraview_edit_session_t edit;
     rubraview_edit_steps_t steps;   /* the owner's edit: the steps in force, applied in order */
     bool over_original;             /* written beside it, then put in its place (the old one to the Recycle Bin) */
@@ -568,6 +574,18 @@ typedef struct app_state {
        WIC, Direct2D and the arena all belong to the main thread. */
     size_t                  pending_decode[PENDING_DECODE_MAX];
     size_t                  pending_decode_count;
+    int32_t                 decode_direction;      /* RV-393: +1 forward, -1 backward */
+    double                  nav_last_at;           /* RV-393: last page turn / open / seek timestamp */
+    bool                    source_folder_pending; /* RV-393: 1-page open awaiting sibling listing */
+    bool                    source_folder_failed;  /* RV-393/M2: background listing failed; retryable */
+    char                    source_folder_retry_keep[2048];
+    size_t                  source_folder_retry_keep_len;
+    int32_t                 pending_turn_delta;    /* RV-393: queued +1/-1 while folder listing runs */
+    void                   *folder_list_job;       /* RV-393: background sibling folder listing */
+    char                    recent_pending_path[2048]; /* RV-393: deferred recent.ini write */
+    size_t                  recent_pending_len;
+    double                  recent_pending_at;
+    void                   *subtitle_job;          /* RV-393: async remote subtitle discovery */
     rubraview_history_t     history;
     proven_u8str_view_t                 history_path;
     rubraview_recent_t      recent;         /* D-104: File > Recent, kept in recent.ini */
@@ -611,6 +629,12 @@ typedef struct app_state {
     double                 media_shown_pts;   /* the picture on screen: its time and length */
     double                 media_shown_duration;
     bool                   media_sought;      /* the picture awaited is a seek's, not the film's first */
+    bool                   subtitle_user_chose; /* RV-393/M3: late auto subtitle never overrides manual pick/off */
+    rubraview_seek_coalescer_t seek_coalescer;  /* RV-393/M3: coalesce rapid arrows & settle to exact */
+    double                 media_seek_started_at;
+    bool                   media_seek_preview_logged;
+    bool                   toolbox_seek_drag;
+    bool                   toolbox_win_seek_drag;
     int64_t                media_title_tenth; /* the tenth of a second the title last showed */
     rubraview_clock_master_t media_master;    /* §5.3: the sound when it is heard, else the wall clock */
     rubraview_decoder_mode_t media_decoder;   /* §3.22 [video] decoder (D-9, D-391) */
@@ -702,6 +726,7 @@ typedef struct app_state {
     double                 navbox_opened_at;     /* RV-285: when a click opened it */
     bool                   navbox_hint;          /* RV-285: the middle's see-through hint shows */
     bool                   navbox_vol_drag;      /* R358: its volume bar held */
+    bool                   navbox_seek_drag;     /* RV-393/M3: its seek bar held */
     int32_t                folder_opened_kind;   /* RV-168/169: the kind of the file the folder came with (1 pictures, 2 films, 3 music; 0 a folder) */
     /* D-86: what Explorer's menu asked, gathered until the selection is whole. */
     rubraview_shellreq_collector_t shell_requests;
@@ -1508,7 +1533,11 @@ typedef struct app_state {
     size_t                 favpop_place_first;
     int                    favpop_drag_pane;   /* 0 = none, 1 = left favs, 2 = right places */
     double                 favpop_drag_x0, favpop_drag_y0;
+    double                 favpop_drag_cx, favpop_drag_cy;
     size_t                 favpop_drag_first0;
+    size_t                 favpop_drag_idx;    /* SIZE_MAX when none; chip index being dragged */
+    size_t                 favpop_drop_idx;    /* live insertion target during chip drag-reorder */
+    size_t                 favpop_focus;       /* keyboard-focused chip index in favpop */
     bool                   favpop_drag_moved;
     /* RV-313 / RV-317: Row 1 breadcrumb strip (1) and Row 2 tool strip (2) scroll sideways via arrows, drag, or wheel. */
     double                 picker_crumbs_scroll, picker_tools_scroll;
@@ -1524,6 +1553,10 @@ typedef struct app_state {
     bool                   rename_dragging;
     bool                   rename_inplace;      /* RV-293 E3: typed where the name is shown (a tile, the title bar), no card */
     rubraview_pal_rect_t   rename_inplace_rect; /* there, as last drawn */
+    double                 rename_inplace_dpi;  /* RV-394/B1: re-anchor on DPI change */
+    uint64_t               rename_picker_generation;
+    char                   rename_picker_path[2048];
+    size_t                 rename_picker_path_len;
     editbox_clicks_t       rename_clicks;
     /* RV-065: the adjust panel's live preview — a reduced copy of the page
        run through the same commit code as Save a copy — and its histogram. */
@@ -1659,6 +1692,18 @@ typedef struct app_state {
     size_t                 picker_page_skip;/* tiles before the book's own (`..`) */
     char                  *picker_arc_path; /* RV-207: the archive whose whole tree is listed (malloc'd), or NULL */
     struct rubraview_archive_index *picker_arc_index;   /* its entries (malloc'd) */
+    /* RV-392 (R437, D-443): the folder being read off the UI thread, its card, and what is done once it is listed */
+    struct picker_read    *picker_read;
+    struct picker_after   *picker_read_after;
+    bool                   picker_open_adding;   /* picker_open's next listing opens it to pick what the list gets */
+    struct list_walk      *list_walk;            /* RV-392 P2: what is put into the list, being walked */
+    struct list_walk      *list_walk_queue;      /* and what waits behind it, in order */
+    uint32_t               source_serial;        /* one per source closed: what a walk was asked for */
+    rubraview_readjob_t    list_walkjob;
+    bool                   picker_relist_owed;   /* RV-392: a job's refresh of the folder on screen was dropped during a reading */
+    rubraview_readjob_t    picker_readjob;
+    rubraview_card_t       read_card;
+    rubraview_pal_rect_t   read_cancel;
     char                  *open_wanted_archive; /* RV-207: a book to open at the page named below (malloc'd), */
     char                  *open_wanted_entry;   /* once it opens, after its password too */
     rubraview_favorites_t  favorites;       /* D-43: the reader's own, first on the places bar */
@@ -1956,9 +2001,9 @@ enum { PF_NONE = 0, PF_TITLE, PF_MENU, PF_NAME, PF_LIST, PF_BUTTONS };
 #define PICKER_TILE 160.0
 #define PICKER_TILE_WIDE 230.0
 typedef struct picker_bar_item { proven_u8str_view_t label, path; bool favorite; } picker_bar_item_t;
-#define PICKER_ACTION_HEIGHT 76.0   /* two rows: the buttons, then what is picked */
+#define PICKER_ACTION_HEIGHT 64.0   /* two rows: the buttons (42), then what is picked (22) */
 #define PICKER_DOUBLE_TAP 0.45      /* RV-213: seconds between two taps that open */
-#define PICKER_BUTTON_ROW 48.0
+#define PICKER_BUTTON_ROW 42.0      /* matches top toolbar button height (36 + 6 pad) */
 typedef enum picker_button {
     PICKER_BTN_OPEN = 0,     /* 1.23.0: what is picked, or the one with the focus */
     PICKER_BTN_INDIVIDUAL,
@@ -1977,17 +2022,19 @@ typedef enum picker_button {
     PICKER_BTN_COMPRESS,     /* RV-207: the picked files and folders, through the Compress box */
     PICKER_BTN_WINDOWS,      /* RV-314: choosing: Windows' own window instead */
     PICKER_BTN_NEWFOLDER,    /* RV-327 (owner, 2026-11-27: "파일 브라우저 아래의 기능 버튼에 새 폴더") */
+    PICKER_BTN_RENAME,       /* Rename single selected/focused item */
     PICKER_BTN_COUNT,
 } picker_button_t;
 
 static const char *const PICKER_BUTTON_LABEL[PICKER_BTN_COUNT] = {
     N_("Open"), N_("Individual"), N_("Range"), N_("Same type"), N_("Media"), N_("Change ext"),
     N_("Playlist"), N_("Recycle"), N_("Move to"), N_("Copy to"), N_("Deselect all"), N_("Details"), N_("Cancel"),
-    N_("Extract"), N_("Compress"), N_("Windows' window"), N_("New folder"),
+    N_("Extract"), N_("Compress"), N_("Windows' window"), N_("New folder"), N_("Rename"),
 };
 /* RV-207 (owner: "파일 관리자를 더 중심적인 기능으로"): the list, the archiver, the file moves, then Cancel and Open */
-static const picker_button_t PICKER_BOTTOM[] = { PICKER_BTN_PLAYLIST, PICKER_BTN_EXTRACT, PICKER_BTN_COMPRESS, PICKER_BTN_RECYCLE,
-                                                 PICKER_BTN_MOVE, PICKER_BTN_COPY, PICKER_BTN_NEWFOLDER, PICKER_BTN_CANCEL, PICKER_BTN_OPEN };
+static const picker_button_t PICKER_BOTTOM[] = { PICKER_BTN_PLAYLIST, PICKER_BTN_EXTRACT, PICKER_BTN_COMPRESS, PICKER_BTN_RENAME,
+                                                 PICKER_BTN_RECYCLE, PICKER_BTN_MOVE, PICKER_BTN_COPY, PICKER_BTN_NEWFOLDER,
+                                                 PICKER_BTN_CANCEL, PICKER_BTN_OPEN };
 #define PICKER_BOTTOM_COUNT ((int32_t)(sizeof(PICKER_BOTTOM) / sizeof(PICKER_BOTTOM[0])))
 #define PICKER_CRUMB_START (8.0 + (double)PICKER_NAV_COUNT * (PICKER_NAV_W + 4.0) + 6.0)
 enum { PICKER_NAV_REFRESH = 0, PICKER_NAV_BACK, PICKER_NAV_UP, PICKER_NAV_FORWARD, PICKER_NAV_COUNT };   /* R386 */
@@ -2130,6 +2177,8 @@ rubraview_action_facts_t action_facts(const app_state_t *app);
 void address_begin(app_state_t *app);
 void address_typed(app_state_t *app);
 bool net_place_reach(app_state_t *app, proven_u8str_view_t path);   /* RV-326 */
+bool net_place_said(app_state_t *app, rubraview_net_reach_t reached, const char *why);   /* RV-392 */
+bool net_place_sign_in(app_state_t *app, proven_u8str_view_t path);   /* RV-392 (R437.6) */
 rvfb_fs_vtable_t rubraview_fb_fs(app_state_t *app);                 /* RV-390 */
 void picker_new_folder_typed(app_state_t *app);   /* RV-327 */
 proven_u8str_view_t adjust_row_text(const app_state_t *app, const rubraview_panel_row_t *row, proven_mem_mut_t buffer_view);
@@ -2320,6 +2369,7 @@ void draw_rename_box(app_state_t *app, int32_t host, double win_w, double win_h,
 int32_t card_kind_now(const app_state_t *app);
 const char *card_kind_key(int32_t kind);
 bool rename_has_keys(const app_state_t *app);
+bool rename_has_keys_in(const app_state_t *app, int32_t host);
 void card_close_keep(app_state_t *app);
 bool card_motion(app_state_t *app, int32_t host, double x, double y);
 bool card_release(app_state_t *app, int32_t host);
@@ -2415,7 +2465,7 @@ void ext_switch(app_state_t *app, int32_t row);
 void favorite_rename_begin(app_state_t *app, size_t index);
 void favorite_rename_commit(app_state_t *app);
 bool favorite_toggle_path(app_state_t *app, proven_u8str_view_t path);
-void favorites_save(app_state_t *app);
+bool favorites_save(app_state_t *app);
 void favorites_reload(app_state_t *app);
 bool favorite_is_folder(app_state_t *app, proven_u8str_view_t path);
 bool favorite_reach(app_state_t *app, proven_u8str_view_t path);
@@ -2608,7 +2658,8 @@ bool extract_done_press(app_state_t *app, double x, double y);
 bool pack_ask_press(app_state_t *app, double x, double y);
 bool basket_move_ask_press(app_state_t *app, double x, double y);   /* RV-320 */
 void list_add_paths(app_state_t *app, const proven_u8str_view_t *paths, size_t count, bool show);
-void playlist_add(app_state_t *app, proven_u8str_view_t path);     /* RV-255: a playlist's files to the end of the list */
+void list_add_entries(app_state_t *app, const rubraview_fs_entry_t *got, size_t count, bool show);
+void playlist_add(app_state_t *app, proven_u8str_view_t path, bool close_picker);   /* RV-255: a playlist's files to the end of the list */
 void playlist_ask_open(app_state_t *app, proven_u8str_view_t path); /* RV-255: the card: as text, added, or in place */
 void playlist_ask_answer(app_state_t *app, int which);              /* 0 as text, 1 added, 2 in place, 3 nothing */
 bool playlist_ask_press(app_state_t *app, double x, double y);
@@ -2656,11 +2707,39 @@ size_t book_pump(app_state_t *app);
 void book_forget(app_state_t *app);
 void book_jump(app_state_t *app, size_t row);
 void book_restore_entries(app_state_t *app, rubraview_fs_entry_t *entries, size_t n, size_t to, const char *said);
-bool book_add_paths(app_state_t *app, const proven_u8str_view_t *paths, size_t count);
+bool book_add_entries(app_state_t *app, const rubraview_fs_entry_t *got, size_t count);
 void book_ask_answer(app_state_t *app, int which);
 bool book_ask_press(app_state_t *app, double x, double y);
 void draw_book_ask(app_state_t *app, double win_w, double win_h, double dpi);
-size_t list_walk_paths(app_state_t *app, const proven_u8str_view_t *paths, size_t count, proven_u8str_view_t **out);
+/* RV-392 P2 (R438): what is put into the list, walked on a thread (listwalk.c), then done with its files' facts */
+/* LIST_FILE_OPEN, LIST_FILE_ADD (R438.6): the one path given is a list file, read and its rows asked about */
+enum { LIST_THEN_INSERT = 0, LIST_THEN_ADD, LIST_THEN_PASTE, LIST_THEN_PICKED, LIST_THEN_LIST_FILE_OPEN, LIST_THEN_LIST_FILE_ADD };
+typedef struct list_then {
+    uint8_t what;      /* LIST_THEN_* */
+    bool    show;      /* ADD: turn to the first of them */
+    bool    shallow;   /* PICKED: a folder's own files, not those under its folders */
+    int32_t depth;     /* how deep folders are walked (0: as Include subfolders) */
+    size_t  to;        /* INSERT: before this row */
+    bool    capped;    /* the walk stopped at its cap */
+    bool    close_picker;   /* LIST_FILE_*: the open-file screen it was chosen in closes once it is done, not before */
+} list_then_t;
+/* What a list file's reading gave (listwalk.c), done with on the UI thread (opening.c). `failed`: 1 unread, 2 no rows. */
+typedef struct list_file_got {
+    proven_u8str_view_t path;
+    rubraview_fs_entry_t *entries;
+    size_t n, missing, stations;
+    const rubraview_playlist_t *list;
+    int failed;
+} list_file_got_t;
+void playlist_apply(app_state_t *app, const list_then_t *then, const list_file_got_t *got);
+void list_walk_then(app_state_t *app, const proven_u8str_view_t *paths, size_t count, const list_then_t *then);
+void list_then_entries(app_state_t *app, const rubraview_fs_entry_t *entries, size_t count, const list_then_t *then);
+bool list_walk_pending(const app_state_t *app);
+bool list_walk_adding(const app_state_t *app);
+bool list_walk_card(const app_state_t *app, proven_u8str_view_t *what, size_t *found, bool *list_file);
+bool list_walk_cancel(app_state_t *app);
+void list_walk_drop(app_state_t *app);
+void list_walk_poll(app_state_t *app);
 void list_paste(app_state_t *app);
 /* RV-277 (navbox.c) */
 void navbox_tick(app_state_t *app);
@@ -2688,6 +2767,7 @@ void list_filter_files_end(app_state_t *app);
 void list_filter_follow(app_state_t *app);
 void list_filter_set(app_state_t *app, proven_u8str_view_t text);
 void list_insert_paths(app_state_t *app, const proven_u8str_view_t *paths, size_t count, size_t to);
+void list_insert_entries(app_state_t *app, const rubraview_fs_entry_t *got, size_t count, size_t to);
 void list_motion(app_state_t *app, double x, double y, bool in_files);
 size_t list_page(app_state_t *app, size_t row);
 bool list_press(app_state_t *app, rubraview_listwin_t *lw, double x, double y, bool right, bool in_files, uint32_t modifiers);
@@ -2743,6 +2823,7 @@ bool open_archive(app_state_t *app, proven_u8str_view_t archive_path);
 bool open_folder(app_state_t *app, proven_u8str_view_t dir);
 void open_path(app_state_t *app, proven_u8str_view_t path);
 void open_paths_as_set(app_state_t *app, const proven_u8str_view_t *paths, size_t count, const char *what);
+void open_entries_as_set(app_state_t *app, rubraview_fs_entry_t *entries, size_t n, const char *what);
 void open_playlist(app_state_t *app, proven_u8str_view_t path);
 void open_set_from_entries(app_state_t *app, rubraview_fs_entry_t *entries, size_t count, proven_u8str_view_t said);
 void open_set_ordered(app_state_t *app, rubraview_fs_entry_t *entries, size_t count, proven_u8str_view_t said,
@@ -2824,7 +2905,8 @@ void skin_icons_free(app_state_t *app);
 void app_undo_push(app_state_t *app, rubraview_file_action_t a);
 void app_undo_job_step(app_state_t *app, uint32_t batch, rubraview_fhist_op_t op, proven_u8str_view_t from, proven_u8str_view_t to,
                        uint64_t since, bool sidecar);
-void app_undo_archive(app_state_t *app, proven_u8str_view_t archive, proven_u8str_view_t kept, uint32_t batch);
+bool app_undo_archive(app_state_t *app, proven_u8str_view_t archive, proven_u8str_view_t kept, uint32_t batch);
+rubraview_safesave_fs_t pagesave_fs(void);
 void app_undo_job_replaced(app_state_t *app, uint32_t batch, proven_u8str_view_t target, uint64_t since, bool sidecar);
 void app_undo_quit(app_state_t *app);
 void app_undo_sweep(app_state_t *app);   /* RV-378: kept files a crashed viewer left */
@@ -2844,8 +2926,8 @@ bool noticebox_release(app_state_t *app);
 bool noticebox_wheel(app_state_t *app, double x, double y, double delta);
 void draw_noticebox(app_state_t *app, double win_w, double win_h, double dpi);
 uint64_t noticebox_signature(const app_state_t *app);
-void draw_notice_info_button(app_state_t *app, double win_w, double win_h, double dpi);   /* R415: the bottom row's i */
-rubraview_pal_rect_t picker_info_rect(double win_w, double win_h, double dpi);
+void draw_notice_info_button(app_state_t *app, double win_w, double win_h, double dpi);   /* Row 1 right end: the notices' i */
+rubraview_pal_rect_t picker_info_rect(const app_state_t *app, double win_w, double dpi);
 void subs_show_lyrics(app_state_t *app, proven_u8str_view_t lrc_path);     /* RV-369: subtitles.c */
 void edit_mark_typed(app_state_t *app);   /* RV-324 */
 void edit_mark_text_begin(app_state_t *app);
@@ -2875,6 +2957,8 @@ void chooser_open_ffbuilds(app_state_t *app, const char *title, const char *cons
 void picker_add_to_list(app_state_t *app);
 void picker_button(app_state_t *app, picker_button_t button);
 rubraview_pal_rect_t picker_button_rect(double win_w, double win_h, double dpi, int32_t index);
+void picker_bottom_layout(const app_state_t *app, double win_w, double win_h, double dpi,
+                          const picker_button_t *shown, int32_t shown_n, rubraview_pal_rect_t *out_rects);
 int32_t picker_bottom_list(const app_state_t *app, picker_button_t *out);   /* D-260: the buttons shown, in order */
 int32_t picker_bottom_slot(int32_t index, int32_t shown);                    /* where the shown one `index` sits */
 rubraview_pal_rect_t picker_check_rect(const app_state_t *app, size_t index, double win_w, double dpi);
@@ -2928,6 +3012,19 @@ bool favpop_motion(app_state_t *app, double x, double y);
 bool favpop_release(app_state_t *app);
 bool favpop_wheel(app_state_t *app, double x, double y, double notches);
 bool favpop_key(app_state_t *app, rubraview_key_combo_t combo);
+rubraview_rect_t favpop_chip_area(rubraview_favpop_layout_t lo, double dpi);
+size_t favpop_chips_measure(app_state_t *app, rubraview_rect_t list, double dpi,
+                            rubraview_favchip_rect_t *out, size_t *out_vis_rows);
+/* Two-field favourite editor (name + full path) */
+void favedit_begin(app_state_t *app, size_t index);
+bool favedit_open(const app_state_t *app);
+void draw_favedit(app_state_t *app, double win_w, double win_h, double dpi);
+bool favedit_press(app_state_t *app, double x, double y, int button, uint32_t modifiers);
+bool favedit_motion(app_state_t *app, double x, double y);
+bool favedit_release(app_state_t *app);
+bool favedit_key(app_state_t *app, rubraview_key_combo_t combo);
+bool favedit_text(app_state_t *app, const rubraview_window_event_t *event);
+uint64_t favedit_signature(const app_state_t *app);
 bool picker_basket_shown(const app_state_t *app);
 void basket_add_picked(app_state_t *app, double x, double y, double above_y);
 void basket_put_open(app_state_t *app, double x, double y, double above_y);
@@ -2957,6 +3054,49 @@ void picker_layout(app_state_t *app);
 void picker_make_playlist(app_state_t *app);
 rubraview_pal_rect_t picker_nav_rect(const app_state_t *app, double dpi, int which);
 void picker_navigate(app_state_t *app, proven_u8str_view_t dir);
+/* RV-392 (R437): what a caller does with a folder once it is listed, done when the listing is applied, not after the
+   call returns (a reading may finish later, or be cancelled and leave everything as it was). */
+enum { PICKER_FOCUS_KEEP = 0,       /* the listing's own: the first file, or the folder just left (R407) */
+       PICKER_FOCUS_TOP,            /* the first row, unless the folder just left was lit (most callers) */
+       PICKER_FOCUS_FIRST,          /* the first row */
+       PICKER_FOCUS_NAME,           /* the row named `text` lit and in view; FIRST and nothing said when it is not there */
+       PICKER_FOCUS_NAME_CHOSEN,    /* R359: the row named `text` lit and chosen; FIRST and said when it is not there */
+       PICKER_FOCUS_BOOK_PAGE,      /* the row of the book's page `page`, in view */
+       PICKER_FOCUS_REFRESH };      /* R386: the row whose path is `text` (else near `was`), the filter, scroll and choice kept */
+enum { PICKER_SHOW_KEEP = 0,
+       PICKER_SHOW_IF_LISTED,       /* the browser shown when anything is listed (an empty folder leaves it as it was) */
+       PICKER_SHOW_ON };            /* shown */
+typedef enum picker_target_mode {
+    PICKER_TARGET_DIR = 0,          /* standard directory navigation */
+    PICKER_TARGET_OPEN_FILE,        /* resolve off-thread: open if file, browse if folder */
+    PICKER_TARGET_REVEAL_FILE,      /* resolve off-thread: browse parent+focus if file, browse if folder */
+    PICKER_TARGET_OPEN_VIEWER,      /* resolve off-thread: stat target (file or folder), then open directly in viewer via open_path_or_tree */
+} picker_target_mode_t;
+typedef struct picker_after {
+    uint8_t focus;          /* PICKER_FOCUS_* */
+    uint8_t show;           /* PICKER_SHOW_*; a navigation that overtakes a reading which was to show the browser shows it */
+    int8_t  hist;           /* -1 Back, +1 Forward: the history stacks turned when the listing is applied */
+    bool    chosen;         /* REFRESH: the focus was chosen */
+    bool    add_mode;       /* 1.22.0: the browser opened to pick what is added to the list */
+    uint8_t target_mode;    /* PICKER_TARGET_* (RV-392 P1e / B5) */
+    bool    learn_fav_kind; /* update favorite kind once resolved */
+    bool    close_favwin_on_ok;
+    bool    close_recentwin_on_ok;
+    int32_t page;           /* BOOK_PAGE */
+    size_t  was;            /* REFRESH: the row the focus was on */
+    double  scroll;         /* REFRESH */
+    char    filter[128];    /* REFRESH */
+    char    text[PICKER_HIST_PATH];
+} picker_after_t;
+void picker_navigate_then(app_state_t *app, proven_u8str_view_t dir, const picker_after_t *after);
+void picker_open_target_async(app_state_t *app, proven_u8str_view_t path, const picker_after_t *after);
+void picker_rename_begin(app_state_t *app);
+bool picker_read_pending(const app_state_t *app);   /* RV-392: a folder is being read */
+bool picker_read_cancel(app_state_t *app);          /* RV-392: Cancel or Esc: true when one was being read */
+void picker_read_drop(app_state_t *app);            /* RV-392: let go of without a word (quitting) */
+void picker_read_poll(app_state_t *app);            /* RV-392: its result taken when it has come */
+void draw_read_card(app_state_t *app, double win_w, double win_h, double dpi);
+bool read_card_press(app_state_t *app, double x, double y);
 void picker_refresh(app_state_t *app);   /* R386: F5 and the path bar's first button */
 void picker_new_folder(app_state_t *app);
 proven_u8str_view_t picker_write_dir(app_state_t *app);
@@ -3476,6 +3616,42 @@ void ui_font_apply_all(app_state_t *app);
 void unload_all_pages(app_state_t *app);
 void update_precache(app_state_t *app);
 void update_window_title(app_state_t *app);
+/* RV-393: SMB-aware adaptive I/O governor runtime */
+void iogov_rt_set_path(proven_u8str_view_t path);
+void iogov_rt_set_media_state(bool playing, bool starting);
+void iogov_rt_note_media_busy(double seconds);
+void iogov_rt_note_media_stalled(double seconds);
+void iogov_rt_note_nav(void);
+bool iogov_rt_rapid_nav(void);
+void iogov_rt_wake_all(void);
+void iogov_rt_limits(size_t *max_ahead, size_t *max_behind, bool *allow_bg_crawl,
+                     int32_t *effective_tier, double *ewma_latency_ms);
+bool iogov_rt_allow_bg_crawl(void);
+bool iogov_rt_acquire(int32_t prio, volatile LONG *stop_flag);
+void iogov_rt_release(int32_t prio, double latency_ms, uint64_t bytes, bool ok);
+bool iogov_rt_pace_begin(void *ctx, bool hurried, atomic_int *stop_flag);
+void iogov_rt_pace_end(void *ctx, bool hurried, double latency_ms, uint64_t bytes, bool ok);
+bool iogov_rt_pace_bg_atomic(atomic_bool *stop_flag, int32_t prio);
+uint32_t iogov_rt_bg_pause_ms(void);
+/* RV-393: async image decode worker pool */
+void decodepool_stop(void);
+void decodepool_reset_source(app_state_t *app);
+bool decodepool_submit_one(app_state_t *app, size_t page_index, int32_t max_side, uint8_t priority, bool upgrade);
+void decodepool_plan(app_state_t *app, size_t current, int32_t direction, size_t want_ahead, size_t want_behind);
+bool decodepool_wait_brief(app_state_t *app, size_t page_index, uint32_t timeout_ms);
+bool decodepool_take(app_state_t *app, size_t max_uploads);
+bool decodepool_has_pending(void);
+void decodepool_remap_index(app_state_t *app, size_t old_index, size_t new_index);
+/* RV-393: instant single-file open, deferred recent, async remote subtitles, scrub seek */
+void folder_list_poll(app_state_t *app);
+void folder_list_drop(app_state_t *app);
+bool folder_list_retry(app_state_t *app);
+void recent_flush(app_state_t *app, bool force);
+void subtitle_job_poll(app_state_t *app);
+void subtitle_job_drop(app_state_t *app);
+void subtitle_job_remap_page(app_state_t *app, int32_t old_page, int32_t new_page);
+void shuffle_reset_after_splice(app_state_t *app);
+void play_seek_scrub(app_state_t *app, double seconds, bool dragging);
 void view_hold_tick(app_state_t *app);
 bool visualizer_live(const app_state_t *app);
 proven_arena_t *window_block_arena(app_state_t *app, struct window_block *wb);

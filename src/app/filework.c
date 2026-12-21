@@ -316,24 +316,36 @@ void picker_path_begin(app_state_t *app) {
 /* RV-326 (R375, D-413; owner, 2026-11-27: "\\smb_server 와 같이 smb 서버 주소가 입력되면, 열수 있으면 열고 로그인 필요하면
    로그인하게 (시스템 전역으로)"): a "\\server" or "\\server\share" place reached, Windows' sign-in asked when it refuses;
    false (and said) when it cannot be. Any other path: true at once. */
+/* What a reach or a sign-in came to, said; true when the place opens now */
+bool net_place_said(app_state_t *app, rubraview_net_reach_t reached, const char *why) {
+    switch (reached) {
+        case RUBRAVIEW_NET_NOT_UNC: case RUBRAVIEW_NET_OPEN: return true;
+        case RUBRAVIEW_NET_LOGGED_IN: osd_say(app, TU8("signed in to the network place")); return true;
+        case RUBRAVIEW_NET_CANCELLED: osd_say(app, TU8("not signed in: the network place stays closed")); return false;
+        case RUBRAVIEW_NET_NOT_FOUND: osd_say(app, TU8("no such network place (the server or its shared folder)")); return false;
+        case RUBRAVIEW_NET_ASK: case RUBRAVIEW_NET_FAILED: default: {
+            char said[400];
+            int n = rubraview_fmt(said, sizeof said, T("the network place refused: {}"), PROVEN_ARG(why ? why : ""));
+            if (n > 0) osd_say(app, rubraview_bytes_view(said, n));
+            return false;
+        }
+    }
+}
+
 bool net_place_reach(app_state_t *app, proven_u8str_view_t path) {
     char why[256];
     bool remote = rubraview_pal_net_is_remote(path);
     if (remote) app_wait_begin(app, T("Connecting to network..."), path);
     rubraview_net_reach_t reached = rubraview_pal_net_reach(rubraview_pal_window_native_handle(app->window), path, why, sizeof why);
     if (remote) app_wait_end(app);
-    switch (reached) {
-        case RUBRAVIEW_NET_NOT_UNC: case RUBRAVIEW_NET_OPEN: return true;
-        case RUBRAVIEW_NET_LOGGED_IN: osd_say(app, TU8("signed in to the network place")); return true;
-        case RUBRAVIEW_NET_CANCELLED: osd_say(app, TU8("not signed in: the network place stays closed")); return false;
-        case RUBRAVIEW_NET_NOT_FOUND: osd_say(app, TU8("no such network place (the server or its shared folder)")); return false;
-        case RUBRAVIEW_NET_FAILED: default: {
-            char said[400];
-            int n = rubraview_fmt(said, sizeof said, T("the network place refused: {}"), PROVEN_ARG(why));
-            if (n > 0) osd_say(app, rubraview_bytes_view(said, n));
-            return false;
-        }
-    }
+    return net_place_said(app, reached, why);
+}
+
+/* RV-392 (R437.6): Windows' sign-in alone, on the window's thread, once a reading's thread found that the place asks */
+bool net_place_sign_in(app_state_t *app, proven_u8str_view_t path) {
+    char why[256];
+    rubraview_net_reach_t reached = rubraview_pal_net_sign_in(rubraview_pal_window_native_handle(app->window), path, why, sizeof why);
+    return net_place_said(app, reached, why);
 }
 
 static void picker_path_commit(app_state_t *app) {
@@ -344,7 +356,17 @@ static void picker_path_commit(app_state_t *app) {
                              : app->picker_dir;
     proven_u8str_view_t path = rubraview_picker_typed_path(app->arena, rubraview_textedit_text(&app->rename_ec.te), base);
     if (path.size == 0) { rename_end(app); return; }
-    if (!net_place_reach(app, path)) return;   /* RV-326 (R375): a network place, signed into when it asks */
+    path = rubraview_path_normalize_win(app->arena, path);
+    if (rubraview_pal_net_is_remote(path)) {
+        /* RV-392 P1e / B5: resolve, sign in, and stat off the UI thread. */
+        rename_end(app);
+        picker_open_target_async(app, path, &(picker_after_t){
+            .focus = PICKER_FOCUS_TOP,
+            .show = PICKER_SHOW_ON,
+            .target_mode = PICKER_TARGET_OPEN_FILE,
+        });
+        return;
+    }
     rubraview_fs_entry_t found;
     if (!rubraview_pal_fs_stat(app->arena, path, &found)) {
         osd_say(app, TU8("no such folder or file"));
@@ -352,8 +374,7 @@ static void picker_path_commit(app_state_t *app) {
     }
     rename_end(app);
     if (found.is_directory) {
-        picker_navigate(app, path);
-        if (!app->picker_focus_set) app->picker.focus = 0;   /* RV-373: the folder just left keeps it */
+        picker_navigate_then(app, path, &(picker_after_t){ .focus = PICKER_FOCUS_TOP });
     } else {
         if (open_archive_tree(app, path)) return;
         picker_open_file(app, path);   /* D-258 */
@@ -606,7 +627,7 @@ static void rename_extension_commit(app_state_t *app) {
 /* 1.23.0 (owner, 2026-10-19): a file or a folder of the open-file screen renamed from its right click.
    The box is the rename box, holding its whole name. */
 void rename_picker_begin(app_state_t *app, size_t at) {
-    if (at >= app->picker_listing.count || app->rename_active) return;
+    if (at >= app->picker_listing.count || picker_is_up(app, at)) return;
     if (rubraview_picker_is_places(app->picker_dir) || rubraview_picker_is_recent(app->picker_dir) || app->picker_in_book ||
         picker_in_archive(app)) {
         osd_say(app, TU8("this list's names cannot be changed here"));
@@ -614,6 +635,14 @@ void rename_picker_begin(app_state_t *app, size_t at) {
     }
     proven_u8str_view_t name = app->picker_listing.entries[at].name;
     if (name.size == 0 || name.size >= sizeof(app->rename_buffer)) return;
+    if (app->rename_active) {
+        app->batch_typing = 0;
+        rename_end(app);
+    }
+    app->picker.focus = at;
+    app->picker_focus_set = true;
+    picker_layout(app);
+    rubraview_picker_reveal_focus(&app->picker);
     rename_field_begin(app);
     rubraview_textedit_set(&app->rename_ec.te, name);
     app->rename_active = true;
@@ -621,15 +650,31 @@ void rename_picker_begin(app_state_t *app, size_t at) {
     app->rename_picker_at = at;
     app->rename_inplace = true;   /* RV-293 E3 (owner: "그 자리에서 바로 고칠 수 있게"): on the tile */
     app->rename_inplace_rect = (rubraview_pal_rect_t){0};
+    app->rename_inplace_dpi = rubraview_pal_window_dpi_scale(app->window);
+    app->rename_picker_generation = app->picker_generation;
+    proven_u8str_view_t full = app->picker_listing.entries[at].path;
+    size_t fl = full.size < sizeof(app->rename_picker_path) - 1 ? full.size : sizeof(app->rename_picker_path) - 1;
+    if (fl > 0) proven_sys_mem_copy(app->rename_picker_path, full.ptr, fl);
+    app->rename_picker_path[fl] = '\0';
+    app->rename_picker_path_len = fl;
     app->rename_composing_length = 0;
+    rubraview_pal_window_focus(app->window);
     rubraview_pal_window_text_input(app->window, true);
 }
 
 void rename_picker_commit(app_state_t *app) {
     rename_insert(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)app->rename_composing, .size = app->rename_composing_length });
     size_t at = app->rename_picker_at;
+    uint64_t want_gen = app->rename_picker_generation;
+    char want_path[2048];
+    size_t want_len = app->rename_picker_path_len;
+    if (want_len > 0) proven_sys_mem_copy(want_path, app->rename_picker_path, want_len + 1u);
     rename_end(app);
-    if (at >= app->picker_listing.count) return;
+    if (app->picker_generation != want_gen || at >= app->picker_listing.count || want_len == 0 ||
+        !rubraview_path_same(app->picker_listing.entries[at].path, rubraview_bytes_view(want_path, want_len))) {
+        osd_say(app, TU8("the target changed; rename cancelled"));
+        return;
+    }
     const rubraview_fs_entry_t *entry = &app->picker_listing.entries[at];
     proven_u8str_view_t typed = rubraview_textedit_text(&app->rename_ec.te);
     if (typed.size == entry->name.size && proven_sys_mem_cmp(typed.ptr, entry->name.ptr, typed.size) == 0) return;   /* nothing changed */
@@ -824,7 +869,6 @@ void open_set_from_entries(app_state_t *app, rubraview_fs_entry_t *entries, size
 
 /* The files named, as one set of pages. */
 void open_paths_as_set(app_state_t *app, const proven_u8str_view_t *paths, size_t count, const char *what) {
-    if (!subs_may_leave(app)) return;
     proven_result_mem_mut_t res = rubraview_arena_alloc_array(app->arena, count, sizeof(rubraview_fs_entry_t));
     if (!proven_is_ok(res.err)) return;
     rubraview_fs_entry_t *entries = (rubraview_fs_entry_t*)(void*)res.value.ptr;
@@ -834,7 +878,13 @@ void open_paths_as_set(app_state_t *app, const proven_u8str_view_t *paths, size_
         if (!rubraview_pal_fs_stat(app->arena, paths[i], &entry) || entry.is_directory) continue;
         entries[n++] = entry;
     }
+    open_entries_as_set(app, entries, n, what);
+}
+
+/* RV-392 P2: files whose facts are known (walked) opened as a set: the disk is not asked again. */
+void open_entries_as_set(app_state_t *app, rubraview_fs_entry_t *entries, size_t n, const char *what) {
     if (n == 0) { osd_say(app, TU8("none of those files could be read")); return; }
+    if (!subs_may_leave(app)) return;
     char line[96];
     rubraview_fmt(line, sizeof(line), "{} {}", PROVEN_ARG((size_t)n), PROVEN_ARG(what));
     open_set_from_entries(app, entries, n, cstr(line));
@@ -856,14 +906,28 @@ bool path_is_listed_kind(proven_u8str_view_t path) {
    turns to the first of them — what a file opened from Explorer asks —
    and without it the reader stays on the page being read. */
 void list_add_paths(app_state_t *app, const proven_u8str_view_t *paths, size_t count, bool show) {
-    proven_u8str_view_t *walked = NULL;   /* RV-276: a folder brings what is under it */
-    count = list_walk_paths(app, paths, count, &walked);
-    paths = walked;
+    /* RV-276: a folder brings what is under it; RV-392 (R438): walked on a thread, then list_add_entries */
+    list_walk_then(app, paths, count, &(list_then_t){ .what = LIST_THEN_ADD, .show = show });
+}
+
+/* The files walked (kinds the list takes, their facts known), added. */
+void list_add_entries(app_state_t *app, const rubraview_fs_entry_t *got, size_t count, bool show) {
     if (count == 0) { osd_say(app, TU8("nothing there the viewer opens")); return; }
-    if (book_add_paths(app, paths, count)) return;   /* in a book of the list: into that list */
+    if (book_add_entries(app, got, count)) return;   /* in a book of the list: into that list */
     bool files_open = page_count(app) > 0 && app->source.archive_path.size == 0;
     if (!files_open) {
-        open_paths_as_set(app, paths, count, count == 1 ? T("file opened as a list") : T("files opened as a list"));
+        proven_result_mem_mut_t pr = rubraview_arena_alloc_array(app->arena, count, sizeof(rubraview_fs_entry_t));
+        if (!proven_is_ok(pr.err)) return;
+        rubraview_fs_entry_t *set = (rubraview_fs_entry_t *)(void *)pr.value.ptr;
+        size_t n = 0;
+        for (size_t i = 0; i < count; ++i) {
+            if (got[i].is_directory || is_station_path(got[i].path)) continue;   /* as open_paths_as_set: files there */
+            set[n] = got[i];
+            set[n].path = app_keep(app, got[i].path);
+            set[n].name = rubraview_path_basename(set[n].path);
+            n++;
+        }
+        open_entries_as_set(app, set, n, n == 1 ? T("file opened as a list") : T("files opened as a list"));
         return;
     }
     bool at_end = lround(rubraview_settings_get(&app->settings, PROVEN_LIT("general"), PROVEN_LIT("added_order"))) == 0;
@@ -884,8 +948,8 @@ void list_add_paths(app_state_t *app, const proven_u8str_view_t *paths, size_t c
     size_t kept = n;
     proven_u8str_view_t first_named = PROVEN_LIT("");   /* the first of them that is, or now will be, in the list */
     for (size_t i = 0; i < count; ++i) {
-        rubraview_fs_entry_t entry;
-        if (!rubraview_pal_fs_stat(app->arena, paths[i], &entry) || entry.is_directory) continue;
+        rubraview_fs_entry_t entry = got[i];
+        if (entry.is_directory || is_station_path(entry.path)) continue;   /* a station joins only a list it opens */
         if (!path_is_list_row_kind(entry.path)) continue;
         bool there = false;
         for (size_t k = 0; k < n && !there; ++k) {
@@ -1067,7 +1131,7 @@ static void shell_request_act(app_state_t *app, rubraview_shell_verb_t verb, con
             proven_u8str_view_t *plain = (proven_u8str_view_t*)(void*)res.value.ptr;
             size_t n = 0;
             for (size_t i = 0; i < count; ++i) {
-                if (path_is_playlist(paths[i])) playlist_add(app, paths[i]);
+                if (path_is_playlist(paths[i])) playlist_add(app, paths[i], false);
                 else plain[n++] = paths[i];
             }
             if (n > 0) list_add_paths(app, plain, n, false);
@@ -1234,7 +1298,7 @@ void handle_drop(app_state_t *app, const rubraview_window_event_t *event) {
         proven_u8str_view_t paths[16];
         for (size_t i = 0; i < count; ++i) paths[i] = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)event->drop.paths[i], .size = event->drop.path_lengths[i] };
         listwin_sync(app);
-        list_insert_paths(app, paths, count, list_viewed(app) ? list_item_count(app) : rubraview_listwin_insert_index(&app->listwin, event->drop.y, list_item_count(app)));
+        list_insert_paths(app, paths, count, list_viewed(app) ? SIZE_MAX : rubraview_listwin_insert_index(&app->listwin, event->drop.y, list_item_count(app)));
         return;
     }
 

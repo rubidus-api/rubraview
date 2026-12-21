@@ -105,12 +105,13 @@ void picker_toggle_favorite(app_state_t *app) {
     (void)favorite_toggle_path(app, app->picker_dir);
 }
 
-void favorites_save(app_state_t *app) {
-    if (app->favorites_path.size == 0) return;
+bool favorites_save(app_state_t *app) {
+    if (app->favorites_path.size == 0) return true;
     bool locked = rubraview_pal_config_lock(CONFIG_LOCK_MS);
     bool written = rubraview_pal_fs_write_file_atomic(app->favorites_path, rubraview_favorites_serialize(app->arena, &app->favorites));
     if (locked) rubraview_pal_config_unlock();
     if (!written) osd_say(app, TU8("could not write favorites.ini"));
+    return written;
 }
 
 /* RV-227, D-286: the basket's icon and its arrow side by side at Row 2's right end, as high as its buttons. */
@@ -156,8 +157,9 @@ static double tool_chip_width(const app_state_t *app, int which, double dpi) {
 rubraview_hstrip_t picker_crumbs_strip(const app_state_t *app, const rubraview_breadcrumbs_t *crumbs, double dpi, double win_w) {
     double top = picker_top(app);
     rubraview_pal_rect_t edit_r = picker_path_edit_rect(dpi, win_w, top);
-    double sx = edit_r.x + edit_r.width + 4.0 * dpi;   /* R364: the crumbs after the pen, to the right end */
-    double sw = fmax(0.0, win_w - 8.0 * dpi - sx);
+    double sx = edit_r.x + edit_r.width + 4.0 * dpi;   /* R364: the crumbs after the pen, to the notices' i at the right */
+    double right = picker_info_rect(app, win_w, dpi).x - 6.0 * dpi;
+    double sw = fmax(0.0, right - sx);
     double content = 0.0, gap = 4.0 * dpi;
     for (size_t i = 0; i < crumbs->count; ++i) {
         content += picker_chip_width(crumbs->items[i].label, dpi);
@@ -272,21 +274,48 @@ void picker_layout(app_state_t *app) {
 /* 1.24.0 (owner, 2026-10-19): the bottom holds what acts on the picks; picking and sorting are over the list. */
 /* 1.25.0 (owner, 2026-10-20: "우하단에 취소와 열기(또는 맥락에 따라서는 확인) 버튼"): Cancel and Open last, at the right. */
 
-/* Where the bottom's button `index` (0..PICKER_BOTTOM_COUNT-1) sits, in client coordinates. R415 (owner, 2026-12-11):
-   the round i of the notices (picker_info_rect) is last, at the right; the slots share what is left. */
+/* Where bottom button slot `index` sits in client coordinates (kept for fixed-slot callers). */
 rubraview_pal_rect_t picker_button_rect(double win_w, double win_h, double dpi, int32_t index) {
     double row_h = PICKER_BUTTON_ROW * dpi;
     double top = win_h - PICKER_ACTION_HEIGHT * dpi;
     double gap = 6.0 * dpi;
-    double width = (win_w - gap * (PICKER_BOTTOM_COUNT + 2) - (row_h - gap)) / (double)PICKER_BOTTOM_COUNT;
-    return (rubraview_pal_rect_t){ gap + (double)index * (width + gap), top + gap * 0.5,
-                                   width, row_h - gap };
+    double width = (win_w - gap * (PICKER_BOTTOM_COUNT + 1)) / (double)PICKER_BOTTOM_COUNT;
+    return (rubraview_pal_rect_t){ gap + (double)index * (width + gap), top + 3.0 * dpi,
+                                   width, row_h - 6.0 * dpi };
 }
 
-/* R415.1: the round i at the bottom row's right end, as high as the buttons. */
-rubraview_pal_rect_t picker_info_rect(double win_w, double win_h, double dpi) {
-    double row_h = PICKER_BUTTON_ROW * dpi, gap = 6.0 * dpi, side = row_h - gap;
-    return (rubraview_pal_rect_t){ win_w - gap - side, win_h - PICKER_ACTION_HEIGHT * dpi + gap * 0.5, side, side };
+static double bottom_btn_pref_w(const app_state_t *app, picker_button_t b, double dpi) {
+    const char *label = b == PICKER_BTN_PLAYLIST ? T("Add to the list")
+                      : b == PICKER_BTN_OPEN && app->picker_add_mode ? T("OK")
+                      : b == PICKER_BTN_OPEN && choose_mode_on() ? choose_open_word()
+                      : rubraview_tr(PICKER_BUTTON_LABEL[b]);
+    double w = picker_chip_width(cstr(label), dpi) + 8.0 * dpi;
+    if (w < 72.0 * dpi) w = 72.0 * dpi;
+    if (w > 128.0 * dpi) w = 128.0 * dpi;
+    return w;
+}
+
+/* Compact top-toolbar-sized bottom buttons (36*dpi high): action buttons flow from left, Cancel/Open anchored right.
+   In choose mode, all 3 buttons anchor at the right so kind/name inputs fill the left space cleanly. */
+void picker_bottom_layout(const app_state_t *app, double win_w, double win_h, double dpi,
+                          const picker_button_t *shown, int32_t shown_n, rubraview_pal_rect_t *out_rects) {
+    if (!out_rects || shown_n <= 0) return;
+    double ws[PICKER_BOTTOM_COUNT];
+    for (int32_t i = 0; i < shown_n; ++i) ws[i] = bottom_btn_pref_w(app, shown[i], dpi);
+    int32_t right_count = choose_mode_on() ? shown_n : (shown_n >= 2 ? 2 : shown_n);
+    rubraview_rect_t rects[PICKER_BOTTOM_COUNT];
+    rubraview_picker_bottom_rects(win_w, win_h, dpi, ws, shown_n, right_count, rects);
+    for (int32_t i = 0; i < shown_n; ++i) {
+        out_rects[i] = (rubraview_pal_rect_t){ rects[i].x, rects[i].y, rects[i].width, rects[i].height };
+    }
+}
+
+/* Row 1 right end: the round notices `i` button, same height as nav/edit buttons (36*dpi). */
+rubraview_pal_rect_t picker_info_rect(const app_state_t *app, double win_w, double dpi) {
+    double top = picker_top(app);
+    double crumb_h = PICKER_CRUMB_HEIGHT * dpi;
+    double side = crumb_h - 12.0 * dpi;
+    return (rubraview_pal_rect_t){ win_w - 8.0 * dpi - side, top + 6.0 * dpi, side, side };
 }
 
 /* D-260 (owner, 2026-11-02: "하단에 압축하기와 압축풀기 등의 버튼들을 상황에 맞게"): the bottom shows what fits the place
@@ -306,10 +335,15 @@ int32_t picker_bottom_list(const app_state_t *app, picker_button_t *out) {
         if (rubraview_glob_match_list(e->name, PROVEN_LIT(ARCHIVE_FILTER_ALL))) place.picked_archives++;
         if (picker_viewer_opens(e->name)) place.picked_viewer++;
     }
+    bool virtual_list = rubraview_picker_is_places(app->picker_dir) || rubraview_picker_is_recent(app->picker_dir);
     uint32_t shows = rubraview_picker_bottom_shows(&place);
     int32_t n = 0;
     for (int32_t i = 0; i < PICKER_BOTTOM_COUNT; ++i) {
         picker_button_t b = PICKER_BOTTOM[i];
+        if (b == PICKER_BTN_RENAME) {
+            if (rubraview_picker_can_rename(&place, virtual_list)) out[n++] = b;
+            continue;
+        }
         uint32_t need = b == PICKER_BTN_PLAYLIST ? RUBRAVIEW_PICKER_SHOW_LIST : b == PICKER_BTN_EXTRACT ? RUBRAVIEW_PICKER_SHOW_EXTRACT
                       : b == PICKER_BTN_COMPRESS ? RUBRAVIEW_PICKER_SHOW_COMPRESS
                       : b == PICKER_BTN_RECYCLE || b == PICKER_BTN_MOVE || b == PICKER_BTN_COPY ? RUBRAVIEW_PICKER_SHOW_FILES : 0;
@@ -580,26 +614,59 @@ static size_t favpop_max_first(size_t count, size_t vis) {
     return count > vis && vis > 0 ? count - vis : 0;
 }
 
+rubraview_rect_t favpop_chip_area(rubraview_favpop_layout_t lo, double dpi) {
+    rubraview_rect_t r = lo.left_list;
+    double foot = 22.0 * dpi;
+    if (r.height > 64.0 * dpi) r.height -= foot;
+    return r;
+}
+
+size_t favpop_chips_measure(app_state_t *app, rubraview_rect_t list, double dpi,
+                            rubraview_favchip_rect_t *out, size_t *out_vis_rows) {
+    size_t count = app->favorites.count;
+    if (count > RUBRAVIEW_FAVORITES_MAX) count = RUBRAVIEW_FAVORITES_MAX;
+    double tw[RUBRAVIEW_FAVORITES_MAX];
+    for (size_t i = 0; i < count; ++i) {
+        proven_u8str_view_t title = rubraview_favorites_title(&app->favorites, i);
+        double w = 0.0;
+        if (app->renderer && rubraview_pal_render_measure_text(app->renderer, title, 13.5 * dpi, &w)) {
+            tw[i] = w;
+        } else {
+            tw[i] = fmax(0.0, picker_chip_width(title, dpi) - 22.0 * dpi);
+        }
+    }
+    return rubraview_favpop_chips_layout(list, tw, count, dpi, out, out_vis_rows);
+}
+
 static void favpop_clamp(app_state_t *app, double win_w, double win_h, double dpi) {
     rubraview_favpop_layout_t lo = rubraview_favpop_place(favpop_top(app, dpi), win_w, win_h, dpi);
-    size_t max_fav = favpop_max_first(favpop_fav_count(app), lo.left_vis_rows);
+    size_t vis_rows = 1;
+    size_t total_rows = favpop_chips_measure(app, favpop_chip_area(lo, dpi), dpi, NULL, &vis_rows);
+    size_t max_fav = favpop_max_first(total_rows, vis_rows);
     size_t max_place = favpop_max_first(favpop_place_count(app), lo.right_vis_rows);
     if (app->favpop_fav_first > max_fav) app->favpop_fav_first = max_fav;
     if (app->favpop_place_first > max_place) app->favpop_place_first = max_place;
+    if (app->favorites.count == 0) app->favpop_focus = SIZE_MAX;
+    else if (app->favpop_focus >= app->favorites.count) app->favpop_focus = app->favorites.count - 1;
 }
 
 void favpop_close(app_state_t *app) {
     app->favpop_open = false;
     app->favpop_drag_pane = 0;
+    app->favpop_drag_idx = SIZE_MAX;
+    app->favpop_drop_idx = SIZE_MAX;
     app->favpop_drag_moved = false;
 }
 
 void favpop_toggle(app_state_t *app) {
     app->favpop_open = !app->favpop_open;
     app->favpop_drag_pane = 0;
+    app->favpop_drag_idx = SIZE_MAX;
+    app->favpop_drop_idx = SIZE_MAX;
     app->favpop_drag_moved = false;
     if (app->favpop_open) {
         favorites_reload(app);   /* R357 */
+        app->favpop_focus = app->favorites.count > 0 ? 0 : SIZE_MAX;
         chooser_close(app);
         ctx_close(app);
     }
@@ -609,11 +676,12 @@ bool favpop_sb(const app_state_t *app, int pane, rubraview_scrollbar_t *sb, doub
     if (!app->favpop_open || !app->picker_open) return false;
     rubraview_favpop_layout_t lo = rubraview_favpop_place(favpop_top(app, dpi), win_w, win_h, dpi);
     if (pane == 1) {
-        size_t count = favpop_fav_count(app);
-        size_t maxf = favpop_max_first(count, lo.left_vis_rows);
+        size_t vis_rows = 1;
+        size_t total_rows = favpop_chips_measure((app_state_t *)app, favpop_chip_area(lo, dpi), dpi, NULL, &vis_rows);
+        size_t maxf = favpop_max_first(total_rows, vis_rows);
         *sb = (rubraview_scrollbar_t){
             .area = { lo.left_sb.x, lo.left_sb.y, lo.left_sb.width, lo.left_sb.height },
-            .button = lo.sb_w, .total = (double)count, .shown = (double)lo.left_vis_rows,
+            .button = lo.sb_w, .total = (double)total_rows, .shown = (double)vis_rows,
             .first = (double)(app->favpop_fav_first > maxf ? maxf : app->favpop_fav_first),
             .step = 1.0, .min_thumb = 16.0 * dpi,
         };
@@ -636,7 +704,9 @@ bool favpop_sb(const app_state_t *app, int pane, rubraview_scrollbar_t *sb, doub
 void favpop_sb_to(app_state_t *app, int pane, size_t first, double win_w, double win_h, double dpi) {
     rubraview_favpop_layout_t lo = rubraview_favpop_place(favpop_top(app, dpi), win_w, win_h, dpi);
     if (pane == 1) {
-        size_t maxf = favpop_max_first(favpop_fav_count(app), lo.left_vis_rows);
+        size_t vis_rows = 1;
+        size_t total_rows = favpop_chips_measure(app, favpop_chip_area(lo, dpi), dpi, NULL, &vis_rows);
+        size_t maxf = favpop_max_first(total_rows, vis_rows);
         app->favpop_fav_first = first > maxf ? maxf : first;
     } else if (pane == 2) {
         size_t maxf = favpop_max_first(favpop_place_count(app), lo.right_vis_rows);
@@ -681,30 +751,27 @@ void favorites_add_picked(app_state_t *app) {
 
 static void favpop_activate_fav(app_state_t *app, size_t idx) {
     if (idx >= app->favorites.count) return;
-    rubraview_fs_entry_t st;
-    proven_u8str_view_t path = app_keep(app, app->favorites.paths[idx]);
+    proven_u8str_view_t path = rubraview_path_normalize_win(app->arena, app_keep(app, app->favorites.paths[idx]));
     favpop_close(app);
-    if (!favorite_reach(app, path)) return;   /* R402: a network favourite signed into first */
+    if (rubraview_pal_net_is_remote(path)) {
+        /* RV-392 P1e / B5: reach, sign in, stat, and list off the UI thread. */
+        picker_open_target_async(app, path, &(picker_after_t){
+            .focus = PICKER_FOCUS_TOP,
+            .show = PICKER_SHOW_ON,
+            .target_mode = PICKER_TARGET_REVEAL_FILE,
+            .learn_fav_kind = true,
+        });
+        return;
+    }
+    rubraview_fs_entry_t st;
     bool there = rubraview_pal_fs_stat(app->arena, path, &st);
     if (there) favorite_learn_kind(app, path, st.is_directory);   /* R402.2 */
     if (there && !st.is_directory) {
-        /* R359 (owner, 2026-11-26: "즐겨찾기 안의 파일을 선택하면 해당 파일 위치 폴더로 가서 해당 파일 선택한 상태로"): its
-           folder, the file picked and in view */
-        picker_navigate(app, rubraview_path_dirname(path));
-        proven_u8str_view_t name = rubraview_path_basename(path);
-        for (size_t i = 0; i < app->picker_listing.count; ++i) {
-            if (!proven_u8str_view_eq(app->picker_listing.entries[i].name, name)) continue;
-            app->picker.focus = i;   /* R364: the focus on it, the check boxes untouched */
-            app->picker_focus_set = true;
-            picker_alone_forget(app);
-            rubraview_picker_reveal_focus(&app->picker);
-            return;
-        }
-        app->picker.focus = 0;
-        osd_say(app, TU8("that file is not listed here (the filter, or the files shown?)"));
+        picker_after_t after = { .focus = PICKER_FOCUS_NAME_CHOSEN, .show = PICKER_SHOW_ON };
+        rubraview_fmt(after.text, sizeof after.text, "{}", PROVEN_ARG(rubraview_path_basename(path)));
+        picker_navigate_then(app, rubraview_path_dirname(path), &after);
     } else {
-        picker_navigate(app, path);
-        if (!app->picker_focus_set) app->picker.focus = 0;   /* RV-373: the folder just left keeps it */
+        picker_navigate_then(app, path, &(picker_after_t){ .focus = PICKER_FOCUS_TOP, .show = PICKER_SHOW_ON });
     }
 }
 
@@ -712,8 +779,7 @@ static void favpop_activate_place(app_state_t *app, size_t idx) {
     picker_bar_item_t item;
     if (!favpop_place_item(app, idx, &item)) return;
     favpop_close(app);
-    picker_navigate(app, item.path);
-    if (!app->picker_focus_set) app->picker.focus = 0;   /* RV-373: the folder just left keeps it */
+    picker_navigate_then(app, item.path, &(picker_after_t){ .focus = PICKER_FOCUS_TOP });
 }
 
 bool favpop_press(app_state_t *app, double x, double y, bool right) {
@@ -726,16 +792,55 @@ bool favpop_press(app_state_t *app, double x, double y, bool right) {
     if (!rubraview_rect_contains(lo.popup, x, y)) return false;
 
     if (!right && (scrollbar_press(app, RVSB_FAVPOP_LEFT, x, y) || scrollbar_press(app, RVSB_FAVPOP_RIGHT, x, y))) return true;
-    size_t idx = 0;
-    rubraview_favpop_hit_t hit = rubraview_favpop_hit(&lo, x, y, app->favpop_fav_first, favpop_fav_count(app),
-                                                      app->favpop_place_first, favpop_place_count(app), &idx);
-    if (right) {
-        if (hit == RUBRAVIEW_FAVPOP_HIT_FAV_ROW && idx < app->favorites.count) {
-            favpop_close(app);
-            favorite_rename_begin(app, idx);
+    /* Left pane uses inline wrapped chips with [Name] [Edit] [Delete] and drag-reorder. */
+    rubraview_rect_t chip_area = favpop_chip_area(lo, dpi);
+    if (rubraview_rect_contains(chip_area, x, y)) {
+        rubraview_favchip_rect_t chips[RUBRAVIEW_FAVORITES_MAX];
+        size_t vis_rows = 1;
+        size_t count = app->favorites.count < RUBRAVIEW_FAVORITES_MAX ? app->favorites.count : RUBRAVIEW_FAVORITES_MAX;
+        (void)favpop_chips_measure(app, chip_area, dpi, chips, &vis_rows);
+        double step = rubraview_favpop_chip_row_step(dpi);
+        size_t idx = 0;
+        rubraview_favchip_part_t part = rubraview_favpop_chips_hit(chip_area, chips, count, app->favpop_fav_first, step, x, y, &idx);
+        if (part != RUBRAVIEW_FAVCHIP_NONE && idx < app->favorites.count) app->favpop_focus = idx;
+        if (right) {
+            if (part != RUBRAVIEW_FAVCHIP_NONE && idx < app->favorites.count) {
+                favedit_begin(app, idx);
+            }
+            return true;
+        }
+        if (part == RUBRAVIEW_FAVCHIP_DELETE && idx < app->favorites.count) {
+            if (rubraview_favorites_remove(&app->favorites, idx)) {
+                favorites_save(app);
+                favpop_clamp(app, (double)w, (double)h, dpi);
+                if (app->favwin.open) favwin_build(app);
+                osd_say(app, TU8("removed from favourites"));
+            }
+            return true;
+        }
+        if (part == RUBRAVIEW_FAVCHIP_EDIT && idx < app->favorites.count) {
+            favedit_begin(app, idx);
+            return true;
+        }
+        if (part == RUBRAVIEW_FAVCHIP_OPEN && idx < app->favorites.count) {
+            app->favpop_drag_pane = 1;
+            app->favpop_drag_idx = idx;
+            app->favpop_drop_idx = idx;
+            app->favpop_drag_x0 = x;
+            app->favpop_drag_y0 = y;
+            app->favpop_drag_cx = x;
+            app->favpop_drag_cy = y;
+            app->favpop_drag_first0 = app->favpop_fav_first;
+            app->favpop_drag_moved = false;
+            return true;
         }
         return true;
     }
+
+    size_t idx = 0;
+    rubraview_favpop_hit_t hit = rubraview_favpop_hit(&lo, x, y, app->favpop_fav_first, favpop_fav_count(app),
+                                                      app->favpop_place_first, favpop_place_count(app), &idx);
+    if (right) return true;
     switch (hit) {
         case RUBRAVIEW_FAVPOP_HIT_MANAGE:
             favpop_close(app);
@@ -752,29 +857,18 @@ bool favpop_press(app_state_t *app, double x, double y, bool right) {
             favorites_add_picked(app);
             favpop_clamp(app, (double)w, (double)h, dpi);
             return true;
-        case RUBRAVIEW_FAVPOP_HIT_FAV_ROW:
-            app->favpop_drag_pane = 1;
-            app->favpop_drag_x0 = x;
-            app->favpop_drag_y0 = y;
-            app->favpop_drag_first0 = app->favpop_fav_first;
-            app->favpop_drag_moved = false;
-            return true;
         case RUBRAVIEW_FAVPOP_HIT_PLACE_ROW:
             app->favpop_drag_pane = 2;
+            app->favpop_drag_idx = SIZE_MAX;
             app->favpop_drag_x0 = x;
             app->favpop_drag_y0 = y;
             app->favpop_drag_first0 = app->favpop_place_first;
             app->favpop_drag_moved = false;
             return true;
         default:
-            if (rubraview_rect_contains(lo.left_list, x, y)) {
-                app->favpop_drag_pane = 1;
-                app->favpop_drag_x0 = x;
-                app->favpop_drag_y0 = y;
-                app->favpop_drag_first0 = app->favpop_fav_first;
-                app->favpop_drag_moved = false;
-            } else if (rubraview_rect_contains(lo.right_list, x, y)) {
+            if (rubraview_rect_contains(lo.right_list, x, y)) {
                 app->favpop_drag_pane = 2;
+                app->favpop_drag_idx = SIZE_MAX;
                 app->favpop_drag_x0 = x;
                 app->favpop_drag_y0 = y;
                 app->favpop_drag_first0 = app->favpop_place_first;
@@ -785,12 +879,27 @@ bool favpop_press(app_state_t *app, double x, double y, bool right) {
 }
 
 bool favpop_motion(app_state_t *app, double x, double y) {
-    (void)x;
     if (!app->favpop_open || app->favpop_drag_pane == 0) return false;
     int32_t w = 0, h = 0;
     rubraview_pal_window_get_size(app->window, &w, &h);
     double dpi = rubraview_pal_window_dpi_scale(app->window);
     rubraview_favpop_layout_t lo = rubraview_favpop_place(favpop_top(app, dpi), (double)w, (double)h, dpi);
+    if (app->favpop_drag_pane == 1 && app->favpop_drag_idx < app->favorites.count) {
+        double dx = x - app->favpop_drag_x0, dy = y - app->favpop_drag_y0;
+        if (dx * dx + dy * dy >= (8.0 * dpi) * (8.0 * dpi)) app->favpop_drag_moved = true;
+        app->favpop_drag_cx = x;
+        app->favpop_drag_cy = y;
+        if (app->favpop_drag_moved) {
+            rubraview_favchip_rect_t chips[RUBRAVIEW_FAVORITES_MAX];
+            size_t vis_rows = 1;
+            size_t count = app->favorites.count < RUBRAVIEW_FAVORITES_MAX ? app->favorites.count : RUBRAVIEW_FAVORITES_MAX;
+            rubraview_rect_t chip_area = favpop_chip_area(lo, dpi);
+            (void)favpop_chips_measure(app, chip_area, dpi, chips, &vis_rows);
+            double step = rubraview_favpop_chip_row_step(dpi);
+            app->favpop_drop_idx = rubraview_favpop_chips_drop_index(chip_area, chips, count, app->favpop_fav_first, step, x, y);
+        }
+        return true;
+    }
     double step = lo.row_h + lo.row_gap;
     double dy = y - app->favpop_drag_y0;
     if (fabs(dy) >= 8.0 * dpi) app->favpop_drag_moved = true;
@@ -804,10 +913,28 @@ bool favpop_motion(app_state_t *app, double x, double y) {
 
 bool favpop_release(app_state_t *app) {
     if (app->favpop_drag_pane == 0) return false;
+    int pane = app->favpop_drag_pane;
     bool moved = app->favpop_drag_moved;
+    size_t drag_idx = app->favpop_drag_idx;
+    size_t drop_idx = app->favpop_drop_idx;
     double x0 = app->favpop_drag_x0, y0 = app->favpop_drag_y0;
     app->favpop_drag_pane = 0;
+    app->favpop_drag_idx = SIZE_MAX;
+    app->favpop_drop_idx = SIZE_MAX;
     app->favpop_drag_moved = false;
+    if (app->favpop_open && pane == 1 && drag_idx < app->favorites.count) {
+        if (moved) {
+            if (drop_idx < app->favorites.count && drop_idx != drag_idx) {
+                if (rubraview_favorites_move(&app->favorites, drag_idx, drop_idx)) {
+                    favorites_save(app);
+                    if (app->favwin.open) favwin_build(app);
+                }
+            }
+        } else {
+            favpop_activate_fav(app, drag_idx);
+        }
+        return true;
+    }
     if (!moved && app->favpop_open) {
         int32_t w = 0, h = 0;
         rubraview_pal_window_get_size(app->window, &w, &h);
@@ -817,8 +944,7 @@ bool favpop_release(app_state_t *app) {
         size_t idx = 0;
         rubraview_favpop_hit_t hit = rubraview_favpop_hit(&lo, x0, y0, app->favpop_fav_first, favpop_fav_count(app),
                                                           app->favpop_place_first, favpop_place_count(app), &idx);
-        if (hit == RUBRAVIEW_FAVPOP_HIT_FAV_ROW) favpop_activate_fav(app, idx);
-        else if (hit == RUBRAVIEW_FAVPOP_HIT_PLACE_ROW) favpop_activate_place(app, idx);
+        if (hit == RUBRAVIEW_FAVPOP_HIT_PLACE_ROW) favpop_activate_place(app, idx);
     }
     return true;
 }
@@ -838,10 +964,69 @@ bool favpop_wheel(app_state_t *app, double x, double y, double notches) {
     return true;
 }
 
+static void favpop_reveal_focus(app_state_t *app, const rubraview_favchip_rect_t *chips, size_t count, size_t vis_rows) {
+    if (app->favpop_focus >= count || vis_rows == 0) return;
+    size_t row = (size_t)chips[app->favpop_focus].row;
+    if (row < app->favpop_fav_first) app->favpop_fav_first = row;
+    else if (row >= app->favpop_fav_first + vis_rows) app->favpop_fav_first = row - vis_rows + 1;
+}
+
 bool favpop_key(app_state_t *app, rubraview_key_combo_t combo) {
     if (!app->favpop_open) return false;
     if (proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Escape")) && combo.modifiers == 0) {
         favpop_close(app);
+        return true;
+    }
+    size_t count = app->favorites.count < RUBRAVIEW_FAVORITES_MAX ? app->favorites.count : RUBRAVIEW_FAVORITES_MAX;
+    if (count == 0) return true;
+    if (app->favpop_focus >= count) app->favpop_focus = 0;
+
+    int32_t w = 0, h = 0;
+    rubraview_pal_window_get_size(app->window, &w, &h);
+    double dpi = rubraview_pal_window_dpi_scale(app->window);
+    rubraview_favpop_layout_t lo = rubraview_favpop_place(favpop_top(app, dpi), (double)w, (double)h, dpi);
+    rubraview_rect_t chip_area = favpop_chip_area(lo, dpi);
+    rubraview_favchip_rect_t chips[RUBRAVIEW_FAVORITES_MAX];
+    size_t vis_rows = 1;
+    (void)favpop_chips_measure(app, chip_area, dpi, chips, &vis_rows);
+
+    bool alt = (combo.modifiers & RUBRAVIEW_MOD_ALT) != 0;
+    bool no_mod = combo.modifiers == 0;
+    int dx = proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Left")) ? -1
+           : proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Right")) ? 1 : 0;
+    int dy = proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Up")) ? -1
+           : proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Down")) ? 1 : 0;
+    if (dx != 0 || dy != 0) {
+        size_t next = rubraview_favpop_chips_nav(chips, count, app->favpop_focus, dx, dy);
+        if (alt && !(combo.modifiers & (RUBRAVIEW_MOD_CTRL | RUBRAVIEW_MOD_SHIFT))) {
+            if (next < count && next != app->favpop_focus && rubraview_favorites_move(&app->favorites, app->favpop_focus, next)) {
+                app->favpop_focus = next;
+                (void)favorites_save(app);
+                if (app->favwin.open) favwin_build(app);
+                (void)favpop_chips_measure(app, chip_area, dpi, chips, &vis_rows);
+                favpop_reveal_focus(app, chips, count, vis_rows);
+            }
+        } else if (no_mod) {
+            app->favpop_focus = next;
+            favpop_reveal_focus(app, chips, count, vis_rows);
+        }
+        return true;
+    }
+    if (no_mod && proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Enter"))) {
+        favpop_activate_fav(app, app->favpop_focus);
+        return true;
+    }
+    if (no_mod && proven_u8str_view_eq(combo.key_name, PROVEN_LIT("F2"))) {
+        favedit_begin(app, app->favpop_focus);
+        return true;
+    }
+    if (no_mod && proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Delete"))) {
+        if (rubraview_favorites_remove(&app->favorites, app->favpop_focus)) {
+            (void)favorites_save(app);
+            favpop_clamp(app, (double)w, (double)h, dpi);
+            if (app->favwin.open) favwin_build(app);
+            osd_say(app, TU8("removed from favourites"));
+        }
         return true;
     }
     return true;
@@ -899,17 +1084,36 @@ void picker_alone_forget(app_state_t *app) {
 /* RV-263 (D-304 follow-up): the file keys on the open-file screen act on what is picked there, or — nothing picked —
    on the tile with the focus (picked for it, so the screen shows what they act on): Delete as the Recycle button
    (pressed twice), rename in the rename box, copy / move to a folder as their buttons. Never on what is behind. */
+void picker_rename_begin(app_state_t *app) {
+    picker_alone_forget(app);
+    rubraview_picker_operand_t op = picker_operand(app);
+    if (op.ticked && picker_picked_count(app) > 1) {
+        osd_say(app, TU8("pick one item to rename"));
+        return;
+    }
+    size_t target = SIZE_MAX;
+    for (size_t i = 0; i < app->picker_listing.count; ++i) {
+        if (picker_operand_has(app, &op, i)) { target = i; break; }
+    }
+    if (target == SIZE_MAX && app->picker.focus < app->picker_listing.count && !picker_is_up(app, app->picker.focus)) {
+        target = app->picker.focus;
+    }
+    if (target < app->picker_listing.count && !picker_is_up(app, target)) {
+        rename_picker_begin(app, target);
+    }
+}
+
 bool picker_file_key(app_state_t *app, proven_u8str_view_t action) {
     bool del = proven_u8str_view_eq(action, PROVEN_LIT("delete_file")), ren = proven_u8str_view_eq(action, PROVEN_LIT("rename_file"));
     bool cpy = proven_u8str_view_eq(action, PROVEN_LIT("copy_to_folder")), mov = proven_u8str_view_eq(action, PROVEN_LIT("move_to_folder"));
     if (!del && !ren && !cpy && !mov) return false;
+    if (ren) {
+        picker_rename_begin(app);
+        return true;
+    }
     picker_alone_forget(app);   /* R364: a key acts on the ticked, or on the focus when none is */
     size_t focus = app->picker.focus;
     bool on_tile = focus < app->picker_listing.count && !picker_is_up(app, focus) && !rubraview_picker_is_places(app->picker_dir);
-    if (ren) {
-        if (on_tile) rename_picker_begin(app, focus);
-        return true;
-    }
     if (picker_picked_count(app) == 0 && on_tile) picker_act_alone(app, focus);   /* none ticked: the focus, as before */
     picker_button(app, del ? PICKER_BTN_RECYCLE : mov ? PICKER_BTN_MOVE : PICKER_BTN_COPY);
     return true;
@@ -988,31 +1192,16 @@ void picker_add_to_list(app_state_t *app) {
     rubraview_fs_entry_t *entries = NULL;
     size_t n = picker_picked_entries(app, &entries);
     if (n == 0) { osd_say(app, TU8("pick some files first")); return; }
-    size_t cap = 4096, count = 0;
-    proven_u8str_view_t *paths = (proven_u8str_view_t *)rubraview_alloc(cap * sizeof(proven_u8str_view_t));
-    if (!paths) return;
-    char kinds_buf[1024];
-    const char *const KINDS = (const char * const)kinds_with_text(kinds_buf, sizeof(kinds_buf), IMAGE_FILTER ";" MEDIA_FILTER).ptr;
-    for (size_t i = 0; i < n && count < cap; ++i) {
-        if (!entries[i].is_directory) {   /* D-258: what the viewer does not show stays out */
-            if (picker_viewer_opens(entries[i].name)) paths[count++] = app_keep(app, entries[i].path);
-            continue;
-        }
-        rubraview_fs_listing_t inside = rubraview_pal_fs_list_dir(app->arena, entries[i].path);
-        for (size_t k = 0; k < inside.count && count < cap; ++k) {
-            const rubraview_fs_entry_t *e = &inside.entries[k];
-            if (!e->is_directory && rubraview_glob_match_list(e->name, cstr(KINDS))) paths[count++] = e->path;
-        }
+    proven_result_mem_mut_t res = rubraview_arena_alloc_array(app->arena, n, sizeof(proven_u8str_view_t));
+    if (!proven_is_ok(res.err)) return;
+    proven_u8str_view_t *paths = (proven_u8str_view_t *)(void *)res.value.ptr;
+    size_t count = 0;
+    for (size_t i = 0; i < n; ++i) {   /* D-258: what the viewer does not show stays out */
+        if (entries[i].is_directory || picker_viewer_opens(entries[i].name)) paths[count++] = app_keep(app, entries[i].path);
     }
-    if (count == 0) { rubraview_free(paths); osd_say(app, TU8("nothing in them to add")); return; }
-    bool closing = app->picker_add_mode;
-    if (closing) { app->picker_open = false; app->picker_add_mode = false; }
-    listwin_sync(app);
-    list_insert_paths(app, paths, count, list_item_count(app));
-    char line[64];
-    int k = rubraview_fmt(line, sizeof(line), T("{} added to the list"), PROVEN_ARG((size_t)count));
-    if (k > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)k });
-    rubraview_free(paths);
+    if (count == 0) { osd_say(app, TU8("nothing in them to add")); return; }
+    /* RV-392 (R438): a picked folder's own files, read on a thread */
+    list_walk_then(app, paths, count, &(list_then_t){ .what = LIST_THEN_PICKED, .shallow = true });
 }
 
 /* The whole paths of what is picked, a line each, to the clipboard. */
@@ -1021,13 +1210,17 @@ void picker_copy_paths(app_state_t *app) {
     size_t n = picker_picked_entries(app, &entries);
     if (n == 0) return;
     size_t len = 0;
-    for (size_t i = 0; i < n; ++i) len += entries[i].path.size + 2u;
+    for (size_t i = 0; i < n; ++i) {
+        proven_u8str_view_t np = rubraview_path_normalize_win(app->arena, entries[i].path);
+        len += np.size + 2u;
+    }
     char *text = (char *)rubraview_alloc(len + 1u);
     if (!text) return;
     size_t at = 0;
     for (size_t i = 0; i < n; ++i) {
-        proven_sys_mem_copy(text + at, entries[i].path.ptr, entries[i].path.size);
-        at += entries[i].path.size;
+        proven_u8str_view_t np = rubraview_path_normalize_win(app->arena, entries[i].path);
+        proven_sys_mem_copy(text + at, np.ptr, np.size);
+        at += np.size;
         if (i + 1 < n) { text[at++] = '\r'; text[at++] = '\n'; }
     }
     bool ok = rubraview_pal_clipboard_set_text(app->window, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)text, .size = at });
@@ -1235,6 +1428,10 @@ void picker_button(app_state_t *app, picker_button_t button) {
     }
     if (button == PICKER_BTN_OPEN) { picker_open_picked(app); return; }
     if (button == PICKER_BTN_NEWFOLDER) { picker_new_folder(app); return; }   /* RV-327 */
+    if (button == PICKER_BTN_RENAME) {
+        picker_rename_begin(app);
+        return;
+    }
     if (app->picker_in_book && button != PICKER_BTN_CLEAR && button != PICKER_BTN_VIEW) {
         osd_say(app, TU8("inside a book: tap a page to go to it"));
         return;
@@ -1336,16 +1533,9 @@ void picker_open(app_state_t *app) {
         dir = folder.size > 0 ? rubraview_path_join(app->arena, app->source.archive_path, folder) : app->source.archive_path;
     }
     if (app->picker_places.count == 0) app->picker_places = rubraview_pal_fs_list_places(app->arena);
-    picker_navigate(app, dir);
-    app->picker_open = app->picker_listing.count > 0;
-    if (app->picker_in_book && app->picker_page_of && reading >= 0) {
-        for (size_t i = app->picker_page_skip; i < app->picker_listing.count; ++i) {
-            if (app->picker_page_of[i - app->picker_page_skip] != (size_t)reading) continue;
-            app->picker.focus = i;
-            rubraview_picker_reveal_focus(&app->picker);
-            break;
-        }
-    }
+    picker_navigate_then(app, dir, &(picker_after_t){ .focus = PICKER_FOCUS_BOOK_PAGE, .show = PICKER_SHOW_ON, .page = reading,
+                                                      .add_mode = app->picker_open_adding });
+    app->picker_open_adding = false;
 }
 
 /* RV-207: into an archive, its whole tree listed as folders and files, without reading it (owner: "압축파일 열기";
@@ -1366,9 +1556,7 @@ bool picker_enter_archive(app_state_t *app, proven_u8str_view_t path) {
     picker_leave_archive(app);
     app->picker_arc_path = p;
     app->picker_arc_index = ix;
-    picker_navigate(app, proven_u8str_view_from_cstr(p));
-    if (!app->picker_focus_set) app->picker.focus = 0;   /* RV-373: the folder just left keeps it */
-    app->picker_open = true;
+    picker_navigate_then(app, proven_u8str_view_from_cstr(p), &(picker_after_t){ .focus = PICKER_FOCUS_TOP, .show = PICKER_SHOW_ON });
     return true;
 }
 
@@ -1400,31 +1588,21 @@ void picker_refresh(app_state_t *app) {
         osd_say(app, TU8("this folder is not there any more"));
         return;
     }
-    /* kept in memory of its own: the listing's turns over */
-    char filter[sizeof(app->picker_filter)];
-    proven_sys_mem_copy(filter, app->picker_filter, sizeof(filter));
-    size_t was = app->picker.focus;
-    proven_u8str_view_t at = was < app->picker_listing.count ? app->picker_listing.entries[was].path : PROVEN_LIT("");
-    char *focus = rubraview_alloc(at.size + 1);
-    if (focus && at.size) proven_sys_mem_copy(focus, at.ptr, at.size);
+    /* kept in memory of its own: the listing's turns over; used when the folder is listed (a network place may refuse) */
+    picker_after_t *after = rubraview_alloc_zero(1, sizeof *after);
     char *here = rubraview_alloc(dir.size);
-    if (!focus || !here) { rubraview_free(focus); rubraview_free(here); return; }
+    if (!after || !here) { rubraview_free(after); rubraview_free(here); return; }
     proven_sys_mem_copy(here, dir.ptr, dir.size);
-    double scroll = app->picker.scroll_offset;
-    bool chosen = app->picker_focus_set;
-    uint32_t gen = app->picker_generation;
-    picker_navigate(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)here, .size = dir.size });
-    if (app->picker_generation != gen) {   /* listed (a network place may have refused) */
-        bool found = false;
-        if (filter[0]) picker_filter_set(app, cstr(filter));
-        app->picker.focus = rubraview_picker_refind(&app->picker_listing, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)focus, .size = at.size }, was, &found);
-        app->picker_focus_set = chosen && found;   /* another file in its row was not chosen: nothing acts on it */
-        picker_layout(app);
-        app->picker.scroll_offset = scroll;
-        rubraview_picker_scroll_by(&app->picker, 0.0);
-        osd_say(app, TU8("the list is read again"));
-    }
-    rubraview_free(focus);
+    after->focus = PICKER_FOCUS_REFRESH;
+    proven_sys_mem_copy(after->filter, app->picker_filter, sizeof after->filter);
+    after->filter[sizeof after->filter - 1] = '\0';
+    after->was = app->picker.focus;
+    proven_u8str_view_t at = after->was < app->picker_listing.count ? app->picker_listing.entries[after->was].path : PROVEN_LIT("");
+    if (at.size < sizeof after->text) rubraview_fmt(after->text, sizeof after->text, "{}", PROVEN_ARG(at));
+    after->scroll = app->picker.scroll_offset;
+    after->chosen = app->picker_focus_set;
+    picker_navigate_then(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)here, .size = dir.size }, after);
+    rubraview_free(after);
     rubraview_free(here);
 }
 
@@ -1493,22 +1671,32 @@ void picker_activate(app_state_t *app, size_t index) {
     if (index >= app->picker_listing.count) return;
     const rubraview_fs_entry_t *entry = &app->picker_listing.entries[index];
 
-    if (entry->is_directory) {
-        picker_navigate(app, entry->path);
-        if (!app->picker_focus_set) app->picker.focus = 0;   /* RV-373: the folder just left keeps it */
+    /* RV-392 (R437.7): a favourite on the PC page of a kind not learnt yet is shown by its name: asked what it is below */
+    size_t fav = rubraview_picker_is_places(app->picker_dir) ? rubraview_favorites_find(&app->favorites, entry->path) : SIZE_MAX;
+    bool guessed = fav < app->favorites.count && app->favorites.kinds[fav] == RUBRAVIEW_FAVORITE_KIND_UNKNOWN;
+    if (entry->is_directory && !guessed) {
+        picker_navigate_then(app, entry->path, &(picker_after_t){ .focus = PICKER_FOCUS_TOP });
         return;
     }
 
-    /* R402: a network favourite on the PC page (or a recent file on a share): signed into first */
-    if ((rubraview_picker_is_places(app->picker_dir) || rubraview_picker_is_recent(app->picker_dir)) && !favorite_reach(app, entry->path)) return;
+    /* RV-392 P1e / B5: a network favourite on the PC page or recent file on a share resolves off-thread. */
+    if ((rubraview_picker_is_places(app->picker_dir) || rubraview_picker_is_recent(app->picker_dir)) &&
+        rubraview_pal_net_is_remote(entry->path)) {
+        picker_open_target_async(app, entry->path, &(picker_after_t){
+            .focus = PICKER_FOCUS_TOP,
+            .show = PICKER_SHOW_ON,
+            .target_mode = PICKER_TARGET_OPEN_FILE,
+            .learn_fav_kind = rubraview_picker_is_places(app->picker_dir),
+        });
+        return;
+    }
     /* R402.2: a favourite on the PC page shown as a file by its kept kind or its name: what it is, now it was reached */
     if (rubraview_picker_is_places(app->picker_dir) && rubraview_favorites_find(&app->favorites, entry->path) < app->favorites.count) {
         rubraview_fs_entry_t st;
         if (rubraview_pal_fs_stat(app->arena, entry->path, &st)) {
             favorite_learn_kind(app, entry->path, st.is_directory);
             if (st.is_directory) {
-                picker_navigate(app, entry->path);
-                if (!app->picker_focus_set) app->picker.focus = 0;   /* RV-373: the folder just left keeps it */
+                picker_navigate_then(app, entry->path, &(picker_after_t){ .focus = PICKER_FOCUS_TOP });
                 return;
             }
         }
@@ -1540,7 +1728,11 @@ void picker_open_file(app_state_t *app, proven_u8str_view_t path) {
     proven_u8str_view_t name = rubraview_path_basename(path);
     /* RV-255: a playlist asks how: as text, added to the list, or in place of it */
     if (rubraview_shell_kind_of(rubraview_path_ext(name)) == RUBRAVIEW_SHELL_PLAYLISTS) { playlist_ask_open(app, path); return; }
-    if (picker_viewer_opens(name)) { app->picker_open = false; open_path(app, path); return; }
+    if (picker_viewer_opens(name)) {
+        if (!path_is_playlist(path)) app->picker_open = false;   /* R438.6: a list (.asx) closes it once it is read */
+        open_path(app, path);
+        return;
+    }
     /* RV-304 (owner, 2026-11-19, D-369): a program or a script is run, a document opened in its program, each a
        process of its own that Rubraview's end leaves running */
     bool program = rubraview_shell_runs_program(name);

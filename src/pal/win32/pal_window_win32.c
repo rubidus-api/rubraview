@@ -1983,6 +1983,12 @@ bool rubraview_pal_window_text_input_on(const rubraview_window_t *window) {
     return window && window->text_input;
 }
 
+void rubraview_pal_window_focus(rubraview_window_t *window) {
+    if (!window || !window->hwnd) return;
+    SetForegroundWindow(window->hwnd);
+    SetFocus(window->hwnd);
+}
+
 void rubraview_pal_window_text_ime(rubraview_window_t *window, bool ime) {
     if (!window || !window->hwnd || !window->text_input) return;
     if (ime) {

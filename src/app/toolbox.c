@@ -248,6 +248,13 @@ void toolbox_window_pump(app_state_t *app) {
                 app->toolbox_window_drawn = 0.0;
                 if (app->seekfan_detached) seekfan_pointer(app, event.mouse.x, event.mouse.y);
                 speed_tile_move(app, event.mouse.y, true);
+                if (app->toolbox_win_seek_drag) {
+                    rubraview_toolbox_layout_t l = toolbox_window_layout(app, &m);
+                    if (play_duration(app) > 0.0 && l.timeline.width > 0.0) {
+                        play_seek_scrub(app, rubraview_seekbar_time(l.timeline.x, l.timeline.width, event.mouse.x, play_duration(app)), true);
+                    }
+                    break;
+                }
                 if (app->pagebar_dragging && app->pagebar_detached) pagebar_drag(app, event.mouse.x, false);
                 break;
             case RUBRAVIEW_WINDOW_EVENT_KEY_DOWN:
@@ -274,7 +281,8 @@ void toolbox_window_pump(app_state_t *app) {
                     event.mouse.y >= m.anchor_size + l.timeline.y - l.timeline.height &&
                     event.mouse.y < m.anchor_size + l.timeline.y + l.timeline.height * 2.0) {
                     double seconds = rubraview_seekbar_time(l.timeline.x, l.timeline.width, event.mouse.x, play_duration(app));
-                    play_seek(app, seconds);
+                    app->toolbox_win_seek_drag = true;
+                    play_seek_scrub(app, seconds, true);
                     app->toolbox_window_drawn = 0.0;
                     break;
                 }
@@ -315,6 +323,15 @@ void toolbox_window_pump(app_state_t *app) {
                 break;
             }
             case RUBRAVIEW_WINDOW_EVENT_MOUSE_UP:
+                if (app->toolbox_win_seek_drag) {
+                    app->toolbox_win_seek_drag = false;
+                    rubraview_toolbox_layout_t l = toolbox_window_layout(app, &m);
+                    if (play_duration(app) > 0.0 && l.timeline.width > 0.0) {
+                        play_seek_scrub(app, rubraview_seekbar_time(l.timeline.x, l.timeline.width, event.mouse.x, play_duration(app)), false);
+                    }
+                    app->toolbox_window_drawn = 0.0;
+                    break;
+                }
                 if (app->pagebar_dragging && app->pagebar_detached) {
                     pagebar_drag(app, event.mouse.x, true);
                     app->toolbox_window_drawn = 0.0;

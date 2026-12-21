@@ -588,16 +588,27 @@ static const char *const PARTS[] = {
 "  action keys.by_key              \"Show by key / by function\"\n"
 "  action keys.layout              \"Show the keyboard\"\n"
 "  action keys.by_row              \"Show by keyboard row\"\n"
+"  action keys.effective           \"Show what acts on the screen\"\n"   /* R434.1 */
+"  action keys.compare             \"Compare the screens\"\n"            /* R434.2 */
+"  action keys.tree                \"Show the groups as a tree\"\n"      /* R434.3 */
+"  action keys.windows             \"Show the other windows' keys\"\n"   /* R434.4 */
 "  choice keys.key_order           \"By key, in the order of\" keyboard | abc = keyboard wired\n"
-"  choice keys.row_screen          \"Keyboard and rows, on\" everywhere | picture | film | music | text = picture wired\n"
+"  choice keys.row_screen          \"The screen\" everywhere | picture | film | music | text | browser = picture wired\n"   /* R434: browser last, the stored values kept */
 "  choice keys.row_mods            \"Keyboard and rows, show\" all | alone | shift | ctrl | alt | combined = all wired\n"
 "  search keys.row_find            \"By keyboard row, find\" wired\n"
+"  choice keys.compare_show        \"Compare, show\" all | differing = all wired\n"   /* R434.2 */
+"  text   keys.group_name          \"A group's name\"          wired elsewhere\n"   /* R435.6: W = Windows */
 "  note   \"By function: each kind of file's keys under its heading, which says when they are asked. By key: a key's\"\n"
 "  note   \"family together (A, Shift+A, Ctrl+A, ...), a row for each kind of file it does something in.\"\n"
 "  note   \"The keyboard: a row of keys, then under each key what it does on the screen chosen, a line a binding, its\"\n"
 "  note   \"dot first: alone red, Shift yellow, Ctrl blue, Alt green, two or more purple. Rest on a key for all of it.\"\n"
 "  note   \"By keyboard row: a row of the keyboard, then what each of its keys does on the screen chosen, a common\"\n"
 "  note   \"key marked so and a key an earlier one hides named. Enter: another key for it; Delete: take it off.\"\n"
+"  note   \"What acts on the screen: every key the screen asks, where it comes from, and a key that never acts there\"\n"
+"  note   \"with what acts instead; Enter moves a key to everywhere or to this screen alone. Compare: a key a row, what\"\n"
+"  note   \"it does on each screen. The tree: each group, its keys and its free letters; Enter on a key keeps its group\"\n"
+"  note   \"open after it, on a group names it. A key whose first letter opens a group takes the group's next letter.\"\n"
+"  note   \"A key another action has: Enter again swaps the two. Ctrl+Z and Ctrl+Y undo and redo while this is open.\"\n"
 "  table  keymap\n",
 /* The owner (2026-10-17): a fuller explanation on each harder setting's name. */
 "help general.reuse_window \"On: a file opened from Explorer goes to the window already open instead of starting a second viewer. Off: every file opens its own window.\"\n"
@@ -664,7 +675,9 @@ static const char *const PARTS[] = {
 "help cache.film_gb \"How much room the copies of films and songs on network drives may take; the least recently played go first. Nothing of a folder kept out of Recent is copied, nor anything when Recent keeps nothing.\"\n"
 "help cache.film_ahead \"On: while a network film plays, the rest of it is fetched as fast as the link allows, so a film the link is too slow for plays smoothly once enough is here.\"\n"
 "help cache.lookahead \"How many pages after the one on screen are read ahead, so the next page appears at once.\"\n"
-"help keys.row_screen \"The screen Show the keyboard and Show by keyboard row are for: everywhere (the keys that do the same on every screen), a picture or a comic's page, a film, music or a text. A key asked first on that screen hides the same key further down; both are named.\"\n"
+"help keys.row_screen \"The screen the keyboard, the keyboard rows, what acts and the tree are for: everywhere (the keys that do the same on every screen), a picture or a comic's page, a film, music, a text or the browser. A key asked first on that screen hides the same key further down; both are named.\"\n"
+"help keys.group_name \"A group's keys, =, and its name (W = Windows, G C = Copy): Enter names the group. Enter on a group in the tree puts its own here.\"\n"
+"help keys.compare_show \"Compare the screens: every key, or only those that do different things on different screens.\"\n"
 "help keys.row_mods \"Which combinations Show the keyboard and Show by keyboard row show: all, a key alone, with Shift, with Ctrl or with Alt alone, or combined (two or more of them). Each row stays, saying how many it leaves out.\"\n"
 "help keys.row_find \"Show by keyboard row lists only the keys whose name or action has these letters (Shift+R, zoom); the rows with none go. Empty: every key.\"\n"
 "help keys.key_order \"The keys by key: as they lie on the keyboard (Esc, F1 to F12, the number row, Q W E R T Y ...) or A to Z, then 0 to 9 and F1 to F12. Each key's Shift, Ctrl and Alt follow it.\"\n"

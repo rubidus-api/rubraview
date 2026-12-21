@@ -124,11 +124,17 @@ static bool entry_buf_push(proven_arena_t *arena, entry_buf_t *b, rubraview_fs_e
 }
 
 rubraview_fs_listing_t rubraview_pal_fs_list_dir(proven_arena_t *arena, proven_u8str_view_t dir_path) {
+    return rubraview_pal_fs_list_dir_watched(arena, dir_path, NULL, NULL);
+}
+
+rubraview_fs_listing_t rubraview_pal_fs_list_dir_watched(proven_arena_t *arena, proven_u8str_view_t dir_path,
+                                                         atomic_int *stop, atomic_int *found) {
     rubraview_fs_listing_t listing = {0};
     if (!arena || dir_path.size == 0 || !dir_path.ptr) return listing;
 
     proven_u8str_view_t dir_z = arena_dup(arena, rubraview_bytes_view((const char *)dir_path.ptr, dir_path.size));
     if (dir_z.size == 0) return listing;
+    dir_z = rubraview_path_normalize_win(arena, dir_z);
     if (rubraview_path_unc(dir_z, NULL, NULL) == RUBRAVIEW_UNC_SERVER) return rubraview_pal_net_shares(arena, dir_z);   /* RV-326 */
 
     /* FindFirstFileW needs a wildcard pattern: "<dir>\*". */
@@ -137,7 +143,11 @@ rubraview_fs_listing_t rubraview_pal_fs_list_dir(proven_arena_t *arena, proven_u
     if (!wide_pattern) return listing;
 
     WIN32_FIND_DATAW find_data;
-    HANDLE find = FindFirstFileW(wide_pattern, &find_data);
+    HANDLE find = FindFirstFileExW(wide_pattern, FindExInfoBasic, &find_data,
+                                   FindExSearchNameMatch, NULL, FIND_FIRST_EX_LARGE_FETCH);
+    if (find == INVALID_HANDLE_VALUE && GetLastError() == ERROR_INVALID_PARAMETER) {
+        find = FindFirstFileW(wide_pattern, &find_data);
+    }
     if (find == INVALID_HANDLE_VALUE) return listing;
 
     entry_buf_t buf = {0};
@@ -155,10 +165,64 @@ rubraview_fs_listing_t rubraview_pal_fs_list_dir(proven_arena_t *arena, proven_u
         entry.mtime = filetime_to_unix_seconds(find_data.ftLastWriteTime);
         entry.ctime = filetime_to_unix_seconds(find_data.ftCreationTime);
         entry.is_directory = (find_data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        entry.is_offline = (find_data.dwFileAttributes & (FILE_ATTRIBUTE_OFFLINE | 0x00040000u | 0x00400000u)) != 0;
 
         entry_buf_push(arena, &buf, entry);
-    } while (FindNextFileW(find, &find_data));
+        if (found) atomic_fetch_add(found, 1);
+    } while (!(stop && atomic_load(stop)) && FindNextFileW(find, &find_data));
 
+    FindClose(find);
+
+    listing.entries = buf.data;
+    listing.count = buf.count;
+    return listing;
+}
+
+rubraview_fs_listing_t rubraview_pal_fs_list_prefix(proven_arena_t *arena, proven_u8str_view_t dir_path,
+                                                    proven_u8str_view_t stem_prefix) {
+    rubraview_fs_listing_t listing = {0};
+    if (!arena || dir_path.size == 0 || !dir_path.ptr || stem_prefix.size == 0 || !stem_prefix.ptr) {
+        return listing;
+    }
+    proven_u8str_view_t dir_z = arena_dup(arena, rubraview_bytes_view((const char *)dir_path.ptr, dir_path.size));
+    if (dir_z.size == 0) return listing;
+    dir_z = rubraview_path_normalize_win(arena, dir_z);
+    /* Build "<stem>*" wildcard. */
+    proven_result_mem_mut_t pat_res = proven_arena_alloc(arena, stem_prefix.size + 2u);
+    if (!proven_is_ok(pat_res.err)) return listing;
+    proven_sys_mem_copy(pat_res.value.ptr, stem_prefix.ptr, stem_prefix.size);
+    pat_res.value.ptr[stem_prefix.size] = '*';
+    pat_res.value.ptr[stem_prefix.size + 1u] = '\0';
+    proven_u8str_view_t pat_view = { .ptr = (const proven_byte_t *)pat_res.value.ptr, .size = stem_prefix.size + 1u };
+    proven_u8str_view_t pattern = rubraview_path_join(arena, dir_z, pat_view);
+    WCHAR *wide_pattern = path_to_wide_arena(arena, pattern);
+    if (!wide_pattern) return listing;
+
+    WIN32_FIND_DATAW find_data;
+    HANDLE find = FindFirstFileExW(wide_pattern, FindExInfoBasic, &find_data,
+                                   FindExSearchNameMatch, NULL, FIND_FIRST_EX_LARGE_FETCH);
+    if (find == INVALID_HANDLE_VALUE && GetLastError() == ERROR_INVALID_PARAMETER) {
+        find = FindFirstFileW(wide_pattern, &find_data);
+    }
+    if (find == INVALID_HANDLE_VALUE) return listing;
+
+    entry_buf_t buf = {0};
+    do {
+        if (find_data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        if (rubraview_wcmp(find_data.cFileName, L".") == 0 || rubraview_wcmp(find_data.cFileName, L"..") == 0) continue;
+        rubraview_fs_entry_t entry = {0};
+        entry.name = wide_to_u8str(arena, find_data.cFileName);
+        entry.path = rubraview_path_join(arena, dir_z, entry.name);
+        ULARGE_INTEGER size;
+        size.LowPart = find_data.nFileSizeLow;
+        size.HighPart = find_data.nFileSizeHigh;
+        entry.size_bytes = (uint64_t)size.QuadPart;
+        entry.mtime = filetime_to_unix_seconds(find_data.ftLastWriteTime);
+        entry.ctime = filetime_to_unix_seconds(find_data.ftCreationTime);
+        entry.is_directory = false;
+        entry.is_offline = (find_data.dwFileAttributes & (FILE_ATTRIBUTE_OFFLINE | 0x00040000u | 0x00400000u)) != 0;
+        entry_buf_push(arena, &buf, entry);
+    } while (FindNextFileW(find, &find_data));
     FindClose(find);
 
     listing.entries = buf.data;
@@ -338,13 +402,33 @@ proven_u8str_view_t rubraview_pal_fs_absolute(proven_arena_t *arena, proven_u8st
         char root[4] = { (char)path_z.ptr[0], ':', '\\', '\0' };
         path_z = arena_dup(arena, rubraview_bytes_view(root, 3));
     }
+    path_z = rubraview_path_normalize_win(arena, path_z);
     WCHAR *wide = utf8_to_wide(arena, path_z);
     if (!wide || GetFileAttributesW(wide) == INVALID_FILE_ATTRIBUTES) return path_z;
     WCHAR full[MAX_PATH * 2];
     DWORD got = GetFullPathNameW(wide, (DWORD)(sizeof(full) / sizeof(full[0])), full, NULL);
     if (got == 0 || got >= sizeof(full) / sizeof(full[0])) return path_z;
     proven_u8str_view_t out = wide_to_u8str(arena, full);
-    return out.size > 0 ? out : path_z;
+    return out.size > 0 ? rubraview_path_normalize_win(arena, out) : path_z;
+}
+
+/* RV-392 (R437.6): made whole by its letters alone, nothing asked of the disk or the network */
+proven_u8str_view_t rubraview_pal_fs_full_path(proven_arena_t *arena, proven_u8str_view_t path) {
+    if (!arena || path.size == 0) return path;
+    proven_u8str_view_t path_z = arena_dup(arena, rubraview_bytes_view((const char *)path.ptr, path.size));
+    if (path_z.size == 2 && path_z.ptr[1] == ':' &&
+        ((path_z.ptr[0] >= 'A' && path_z.ptr[0] <= 'Z') || (path_z.ptr[0] >= 'a' && path_z.ptr[0] <= 'z'))) {
+        char root[4] = { (char)path_z.ptr[0], ':', '\\', '\0' };   /* "C:" is the drive, not the folder last used on it */
+        path_z = arena_dup(arena, rubraview_bytes_view(root, 3));
+    }
+    path_z = rubraview_path_normalize_win(arena, path_z);
+    WCHAR *wide = utf8_to_wide(arena, path_z);
+    if (!wide) return path_z;
+    WCHAR full[MAX_PATH * 2];
+    DWORD got = GetFullPathNameW(wide, (DWORD)(sizeof(full) / sizeof(full[0])), full, NULL);
+    if (got == 0 || got >= sizeof(full) / sizeof(full[0])) return path_z;
+    proven_u8str_view_t out = wide_to_u8str(arena, full);
+    return out.size > 0 ? rubraview_path_normalize_win(arena, out) : path_z;
 }
 
 proven_u8str_view_t rubraview_pal_fs_expand_env(proven_arena_t *arena, proven_u8str_view_t path) {
@@ -364,6 +448,12 @@ bool rubraview_pal_fs_stat(proven_arena_t *arena, proven_u8str_view_t path, rubr
 
     proven_u8str_view_t path_z = arena_dup(arena, rubraview_bytes_view((const char *)path.ptr, path.size));
     if (path_z.size == 0) return false;
+    if (path_z.size == 2 && path_z.ptr[1] == ':' &&
+        ((path_z.ptr[0] >= 'A' && path_z.ptr[0] <= 'Z') || (path_z.ptr[0] >= 'a' && path_z.ptr[0] <= 'z'))) {
+        char root[4] = { (char)path_z.ptr[0], ':', '\\', '\0' };
+        path_z = arena_dup(arena, rubraview_bytes_view(root, 3));
+    }
+    path_z = rubraview_path_normalize_win(arena, path_z);
 
     WCHAR *wide_path = path_to_wide_arena(arena, path_z);
     if (!wide_path) return false;
@@ -1294,8 +1384,8 @@ bool rubraview_pal_fs_replace(proven_u8str_view_t from, proven_u8str_view_t to) 
 bool rubraview_pal_fs_replace_keeping(proven_u8str_view_t target, proven_u8str_view_t replacement, proven_u8str_view_t backup) {
     WCHAR wt[RV_WPATH], wr[RV_WPATH], wb[RV_WPATH];
     if (!path_to_wide(target, wt, RV_WPATH) || !path_to_wide(replacement, wr, RV_WPATH) || !path_to_wide(backup, wb, RV_WPATH)) return false;
+    if (GetFileAttributesW(wb) != INVALID_FILE_ATTRIBUTES) return false;   /* never overwrite an existing backup */
     if (GetFileAttributesW(wt) == INVALID_FILE_ATTRIBUTES) return MoveFileExW(wr, wt, MOVEFILE_WRITE_THROUGH) != 0;
-    (void)DeleteFileW(wb);   /* an older backup gives way (ReplaceFileW will not overwrite one that is read-only) */
     return ReplaceFileW(wt, wr, wb, REPLACEFILE_IGNORE_MERGE_ERRORS | REPLACEFILE_IGNORE_ACL_ERRORS, NULL, NULL) != 0;
 }
 

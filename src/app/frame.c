@@ -115,6 +115,8 @@ void frame_tick(app_state_t *app, frame_clock_t *fc, size_t handled) {
     handled += filejob_pump(app);
     handled += choose_pump(app);   /* RV-314: the choosing windows' answers */
     arcadd_poll(app);   /* RV-260 */
+    if (app->picker_read) { picker_read_poll(app); if (!app->picker_read) handled++; }   /* RV-392: a folder read on its thread */
+    if (app->list_walk) { list_walk_poll(app); if (!app->list_walk) handled++; }        /* RV-392 P2: what the list is given */
     handled += explorer_apps_poll(app);   /* RV-308 */
     view_orientation_follow_edit(app);   /* RV-265 */
     card_watch(app);   /* RV-265 (R296): a card for what the window has left closes */
@@ -162,6 +164,11 @@ void frame_tick(app_state_t *app, frame_clock_t *fc, size_t handled) {
     }
     strip_step(app, dt);   /* the wheel's strip: slide, fade, thumbnails */
     tiles_take_all(app);   /* D-40 */
+    /* RV-393: land ready decodes, spliced siblings, and remote subtitles before rendering this frame. */
+    folder_list_poll(app);
+    subtitle_job_poll(app);
+    bool took_decode = decodepool_take(app, 2);
+    (void)took_decode;
     save_job_poll(app, false);
     apply_all_poll(app, false);
     if (app->edit_reopen_at > 0 && app->edit_after[0]) {
@@ -198,6 +205,10 @@ void frame_tick(app_state_t *app, frame_clock_t *fc, size_t handled) {
     double media_from = rubraview_pal_time_now_seconds();
     bool had_new = app->media_new_picture;
     media_tick(app);
+    {
+        bool video_on = app->media && app->media_info.has_video;
+        iogov_rt_set_media_state(video_on && !app->media_paused, video_on && !app->media_has_frame);
+    }
     if (app->info_open && app->media_new_picture && !had_new) {   /* RV-215: a picture taken in this pass */
         app->stats_media += rubraview_pal_time_now_seconds() - media_from;
         app->stats_taken++;
@@ -223,6 +234,7 @@ void frame_tick(app_state_t *app, frame_clock_t *fc, size_t handled) {
     bool others_moving = app->slideshow_running || text_moving(app) ||
                          app->notice_seconds > 0.0 || app->pending_decode_count > 0 ||
                          app->rename_active ||   /* the caret blinks (owner, 2026-09-23) */
+                         app->picker_read || app->list_walk ||   /* RV-392: the reading card counts on */
                          rubraview_tap_waiting(&app->sub_tap) ||   /* D-33: a tap or a hold being decided */
                          app->seekfan.down ||                      /* a seek button held: its choices open and light up */
                          scrollbar_held(app) ||                    /* RV-170: a scroll bar held goes on moving its list */
@@ -334,13 +346,18 @@ void frame_tick(app_state_t *app, frame_clock_t *fc, size_t handled) {
         theme_apply(app, false);
     settings_share(app, rubraview_pal_time_now_seconds());
 
-    /* A queued decode takes the loop's idle slice. With nothing to
-       get ready, a settled loop sleeps until the OS has something
-       for it instead of spinning. */
-    if (drain_one_pending_decode(app)) {
+    /* RV-393: flush recent.ini once idle. */
+    recent_flush(app, false);
+
+    /* Trigger settle full-res upgrades or non-folder archive fallback; sleep while workers run. */
+    bool pool_busy = drain_one_pending_decode(app);
+    if (pool_busy && !settled) {
         fc->last_busy_seconds = now;
-    } else if (settled && settings_pump(app) == 0) {
+    } else if (settled && settings_pump(app) == 0 && !pool_busy) {
         rubraview_pal_window_wait_event(app->window, 250);
+    } else if (pool_busy && settled) {
+        /* Workers call rubraview_pal_window_wake when pixels arrive; wait politely instead of spinning. */
+        rubraview_pal_window_wait_event(app->window, 20);
     } else if (paced && !app->media_info.has_video) {
         /* Sound only: nothing is due before the next redraw, but the
            end and the A-B point are checked at least every 20 ms. */

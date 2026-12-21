@@ -217,8 +217,7 @@ static void open_in_viewer(app_state_t *app, proven_u8str_view_t path) {
     main_window_show(app);
     if (picker_in_archive(app)) picker_leave_archive(app);
     if (!app->picker_open) handle_action(app, PROVEN_LIT("open_picker"));
-    picker_navigate(app, path);
-    app->picker.focus = 0;
+    picker_navigate_then(app, path, &(picker_after_t){ .focus = PICKER_FOCUS_FIRST });
 }
 
 void extractwin_finished(app_state_t *app, bool succeeded, bool names_asked, proven_u8str_view_t line, proven_u8str_view_t root) {

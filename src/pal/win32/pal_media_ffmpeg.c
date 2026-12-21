@@ -1172,12 +1172,24 @@ static bool open_input(ff_media_t *m, ff_decode_t *d) {
             return false;
         }
         rubraview_pal_media_log("ffmpeg: format open, streams probing");
+        if (!from_cache) {
+            /* RV-393: fast-start probe (512 KB / 0.5 s) with fallback to full 5 MB / 5 s. */
+            d->format->probesize = 512 * 1024;
+            d->format->max_analyze_duration = 500000;
+        }
         if ((err = g_ff.avformat_find_stream_info(d->format, NULL)) < 0) {
             char eb[96];
             ff_err_text(err, eb);
             rubraview_fmt(m->open_why, sizeof(m->open_why), "avformat_find_stream_info failed ({})", PROVEN_ARG(eb));
             m->failure = RUBRAVIEW_MEDIA_FAIL_CONTAINER;
             return false;
+        }
+        if (!from_cache &&
+            g_ff.av_find_best_stream(d->format, AVMEDIA_TYPE_VIDEO, -1, -1, NULL, 0) < 0 &&
+            g_ff.av_find_best_stream(d->format, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0) < 0) {
+            d->format->probesize = 5 * 1024 * 1024;
+            d->format->max_analyze_duration = 5000000;
+            (void)g_ff.avformat_find_stream_info(d->format, NULL);
         }
         rubraview_pal_media_log("ffmpeg: streams probed");
     }
@@ -2204,8 +2216,18 @@ static void decode_packet(ff_media_t *m, ff_decode_t *d, AVPacket *packet, doubl
     bool is_video = packet->stream_index == m->video_stream && d->video;
     bool is_audio = packet->stream_index == m->audio_stream && d->audio;
     AVCodecContext *decoder = is_video ? d->video : is_audio ? d->audio : NULL;
-    if (!decoder || g_ff.avcodec_send_packet(decoder, packet) < 0) return;
+    if (!decoder) return;
+    /* RV-393: skip decoding audio packets well before an active seek target. */
+    if (is_audio && *skip_audio >= 0.0 && packet->pts != AV_NOPTS_VALUE) {
+        double pkt_t = stream_time(d->format, packet->stream_index, packet->pts);
+        if (pkt_t + 0.15 < *skip_audio) return;
+    }
+    if (g_ff.avcodec_send_packet(decoder, packet) < 0) return;
     while (g_ff.avcodec_receive_frame(decoder, d->frame) >= 0) {
+        if (atomic_load_explicit(&m->seek_generation, memory_order_acquire) != generation) {
+            g_ff.av_frame_unref(d->frame);
+            break;
+        }
         double pts = stream_time(d->format, packet->stream_index, d->frame->best_effort_timestamp);
         if (is_video) {
             double duration = d->frame->duration > 0
@@ -2216,10 +2238,17 @@ static void decode_packet(ff_media_t *m, ff_decode_t *d, AVPacket *packet, doubl
                 d->landing = false;
                 *skip_audio = pts;
                 d->audio_base = pts;
+                d->video->skip_frame = AVDISCARD_DEFAULT;
                 if (m->audio) rubraview_pal_audio_flush(m->audio, pts);
                 rubraview_pal_media_log("ffmpeg: landed on the keyframe at {:.3} s", PROVEN_ARG(pts));
             }
             bool before = *skip_video >= 0.0 && pts + duration <= *skip_video + 1e-4;
+            /* RV-393: drop non-reference B-frames while catching up after preview keyframe. */
+            if (before && d->skipped >= 1) {
+                d->video->skip_frame = (pts + 0.15 < *skip_video) ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
+            } else {
+                d->video->skip_frame = AVDISCARD_DEFAULT;
+            }
             /* RV-261: the first picture short of the target is shown at once, marked as a preview */
             if (before && ++d->skipped == 1) {
                 rubraview_pal_media_log("ffmpeg: keyframe at {:.3} s shown ahead of {:.3} s", PROVEN_ARG(pts), PROVEN_ARG(*skip_video));
@@ -2228,6 +2257,7 @@ static void decode_packet(ff_media_t *m, ff_decode_t *d, AVPacket *packet, doubl
             if (!before) {
                 if (*skip_video >= 0.0) rubraview_pal_media_log("ffmpeg: picture at {:.3} s decoded after the seek, {} passed over", PROVEN_ARG(pts), PROVEN_ARG(d->skipped));
                 *skip_video = -1.0;
+                d->video->skip_frame = AVDISCARD_DEFAULT;
                 if (!store_video(m, d, pts, duration, generation, false)) { g_ff.av_frame_unref(d->frame); break; }
             }
         } else {
@@ -2330,7 +2360,10 @@ static void decode_loop(ff_media_t *m, ff_decode_t *d) {
             int64_t at = (int64_t)((seconds + file_start_seconds(d->format)) * AV_TIME_BASE);
             if (mode != RUBRAVIEW_SEEK_KEY_FORWARD || g_ff.av_seek_frame(d->format, -1, at, 0) < 0)
                 g_ff.av_seek_frame(d->format, -1, at, AVSEEK_FLAG_BACKWARD);
-            if (d->video) g_ff.avcodec_flush_buffers(d->video);
+            if (d->video) {
+                d->video->skip_frame = AVDISCARD_DEFAULT;
+                g_ff.avcodec_flush_buffers(d->video);
+            }
             if (d->audio) g_ff.avcodec_flush_buffers(d->audio);
             skip_video = skip_audio = seconds;
             d->skipped = 0;

@@ -27,15 +27,21 @@ void history_load(app_state_t *app) {
                                              app->config_beside, appdata, PROVEN_LIT("layout.ini"));
     proven_u8str_view_t text = rubraview_pal_fs_read_file(app->arena, app->history_path, 1024u * 1024u);
     app->history = rubraview_history_parse(app->arena, text);
+    for (size_t i = 0; i < app->history.count; ++i)
+        app->history.entries[i].path = rubraview_path_normalize_win(app->arena, app->history.entries[i].path);
     app->recent_path = rubraview_config_path(app->arena, app->config_mode,
                                              app->config_beside, appdata, PROVEN_LIT("recent.ini"));
     app->recent = rubraview_recent_parse(app->arena, rubraview_pal_fs_read_file(app->arena, app->recent_path, 256u * 1024u));
+    for (size_t i = 0; i < app->recent.list.count; ++i)
+        app->recent.list.entries[i].path = rubraview_path_normalize_win(app->arena, app->recent.list.entries[i].path);
 
     /* D-43: the picker's favourites, beside the history. */
     app->favorites_path = rubraview_config_path(app->arena, app->config_mode,
                                                 app->config_beside, appdata, PROVEN_LIT("favorites.ini"));
     app->favorites = rubraview_favorites_parse(app->arena,
                                                rubraview_pal_fs_read_file(app->arena, app->favorites_path, 64u * 1024u));
+    for (size_t i = 0; i < app->favorites.count; ++i)
+        app->favorites.paths[i] = rubraview_path_normalize_win(app->arena, app->favorites.paths[i]);
 }
 
 /* §3.6: "Positions persisted across sessions". The two floating boxes
@@ -326,7 +332,10 @@ void recent_sync(app_state_t *app, proven_u8str_view_t opened, bool clear) {
     rubraview_recent_t all = rubraview_recent_parse(ra, before);
     rubraview_recent_merge(ra, &all, &app->recent, RECENT_KEPT);
     if (clear) rubraview_recent_clear(&all, (int64_t)time(NULL));
-    if (opened.size > 0) rubraview_recent_add(ra, &all, opened, (int64_t)time(NULL), RECENT_KEPT);   /* copied into its home below */
+    if (opened.size > 0) {
+        opened = rubraview_path_normalize_win(ra, opened);
+        rubraview_recent_add(ra, &all, opened, (int64_t)time(NULL), RECENT_KEPT);   /* copied into its home below */
+    }
     (void)rubraview_history_drop_within(&all.list, dirs, dir_count);
     proven_u8str_view_t after = rubraview_recent_serialize(ra, &all);
     bool same = after.size == before.size && (after.size == 0 || proven_sys_mem_cmp(after.ptr, before.ptr, after.size) == 0);
@@ -358,12 +367,33 @@ void recent_forget(app_state_t *app, const proven_u8str_view_t *paths, size_t co
     app->recent = all;
 }
 
-/* The reader opened `path` by name: a file, a book, a folder, a playlist. */
+/* The reader opened `path` by name: a file, a book, a folder, a playlist.
+   RV-393: defer the lock+read+write-through disk flush until idle or exit so
+   opening a file never stalls the UI thread. */
 void recent_note(app_state_t *app, proven_u8str_view_t path) {
     if (path.size == 0) return;
     if (rubraview_settings_get(&app->settings, PROVEN_LIT("recent"), PROVEN_LIT("keep")) < 0.5) return;
     if (recent_kept_out(app, path)) return;
+    if (path.size < sizeof(app->recent_pending_path)) {
+        proven_sys_mem_copy(app->recent_pending_path, path.ptr, path.size);
+        app->recent_pending_path[path.size] = '\0';
+        app->recent_pending_len = path.size;
+        app->recent_pending_at = rubraview_pal_time_now_seconds();
+        return;
+    }
     recent_sync(app, path, false);
+}
+
+void recent_flush(app_state_t *app, bool force) {
+    if (app->recent_pending_len == 0) return;
+    double now = rubraview_pal_time_now_seconds();
+    if (!force && (now - app->recent_pending_at < 1.5 || now - app->nav_last_at < 1.0)) return;
+    char buf[2048];
+    size_t len = app->recent_pending_len < sizeof(buf) - 1 ? app->recent_pending_len : sizeof(buf) - 1;
+    proven_sys_mem_copy(buf, app->recent_pending_path, len);
+    buf[len] = '\0';
+    app->recent_pending_len = 0;
+    recent_sync(app, rubraview_bytes_view(buf, len), false);
 }
 
 /* Of a set of files the reader named, the one it opened on is the one opened. */
@@ -383,6 +413,7 @@ void history_remember(app_state_t *app) {
 
     /* An archive is remembered by its own path; a folder by the folder. */
     proven_u8str_view_t key = app->source.archive_path.size > 0 ? app->source.archive_path : app->source_dir;
+    key = rubraview_path_normalize_win(app->arena, key);
     if (recent_kept_out(app, key)) return;   /* D-104: nothing of such a folder is written down */
     rubraview_history_record(app->arena, &app->history, key, current, (int32_t)page_count(app),
                              (int64_t)time(NULL));   /* a date: pal_time is a monotonic clock, which restarts with the machine */
@@ -394,6 +425,12 @@ void history_remember(app_state_t *app) {
 /* The source is let go of: a CB7's decoded block (heap), and the archive's
    mapping. Every way out of a source comes through here. */
 void source_close(app_state_t *app) {
+    app->source_serial++;   /* RV-392 P2: a walk asked for what was open is for nobody now */
+    folder_list_drop(app);  /* RV-393: cancel pending sibling listing */
+    app->source_folder_failed = false;
+    app->source_folder_retry_keep_len = 0;
+    subtitle_job_drop(app); /* RV-393: cancel pending remote subtitle lookup */
+    decodepool_reset_source(app); /* RV-393: drop queued/ready decodes for old source */
     text_forced_turn();   /* R398 */
     page_job_stop(app);   /* the thread reads this source */
     rubraview_page_source_close(&app->source);
@@ -592,14 +629,6 @@ static void folder_gather(app_state_t *app, proven_u8str_view_t root, proven_u8s
     }
 }
 
-/* RV-276: every file under `dir`, folders walked down as Include subfolders does; the caller frees them. */
-size_t folder_files_deep(app_state_t *app, proven_u8str_view_t dir, rubraview_fs_entry_t **out) {
-    folder_files_t all = {0};
-    folder_gather(app, dir, dir, 0, true, &all);
-    *out = all.entries;
-    return all.count;
-}
-
 /* Another order each time: the fixed seed of the listing's shuffle is for tests. */
 static void source_shuffle(app_state_t *app) {
     uint64_t state = (uint64_t)(rubraview_pal_time_now_seconds() * 1000000.0) ^ ((uint64_t)GetCurrentProcessId() << 32);
@@ -610,6 +639,307 @@ static void source_shuffle(app_state_t *app) {
         app->source.pages[i - 1] = app->source.pages[j];
         app->source.pages[j] = tmp;
     }
+}
+
+/* ---- RV-393: instant single-file open with background sibling folder listing ---- */
+
+#define FOLDER_LIST_ARENA_BYTES (16u * 1024u * 1024u)
+
+typedef struct folder_list_job {
+    atomic_int stop;
+    atomic_int done;
+    atomic_int refs;
+    uint32_t   serial;
+    HWND       hwnd;
+    HANDLE     thread;
+    char       dir[2048];
+    size_t     dir_len;
+    char       keep[2048];
+    size_t     keep_len;
+    void      *mem;
+    proven_arena_t arena;
+    rubraview_fs_listing_t listing;
+} folder_list_job_t;
+
+static void fl_job_free(folder_list_job_t *j) {
+    if (!j) return;
+    if (j->thread) CloseHandle(j->thread);
+    rubraview_free(j->mem);
+    rubraview_free(j);
+}
+
+static void fl_job_release(folder_list_job_t *j) {
+    if (j && atomic_fetch_sub(&j->refs, 1) == 1) fl_job_free(j);
+}
+
+static DWORD WINAPI fl_job_run(LPVOID arg) {
+    folder_list_job_t *j = (folder_list_job_t*)arg;
+    proven_u8str_view_t dir = rubraview_bytes_view(j->dir, j->dir_len);
+    bool remote = rubraview_pal_net_is_remote(dir);
+    bool paced = false;
+    double t0 = 0.0;
+    if (remote) {
+        if (!iogov_rt_pace_begin(NULL, true, &j->stop)) {
+            atomic_store(&j->done, 1);
+            if (j->hwnd) PostMessageW(j->hwnd, WM_NULL, 0, 0);
+            fl_job_release(j);
+            return 0;
+        }
+        paced = true;
+        t0 = rubraview_pal_time_now_seconds();
+    } else if (!iogov_rt_pace_begin(NULL, true, &j->stop)) {
+        /* Stage 1 basic folder listing yields while video startup/seek is active. */
+        atomic_store(&j->done, 1);
+        if (j->hwnd) PostMessageW(j->hwnd, WM_NULL, 0, 0);
+        fl_job_release(j);
+        return 0;
+    } else {
+        paced = true;
+        t0 = rubraview_pal_time_now_seconds();
+    }
+    j->listing = rubraview_pal_fs_list_dir_watched(&j->arena, dir, &j->stop, NULL);
+    if (paced) {
+        iogov_rt_pace_end(NULL, true, (rubraview_pal_time_now_seconds() - t0) * 1000.0, 0, j->listing.count > 0);
+    }
+    atomic_store(&j->done, 1);
+    if (j->hwnd) PostMessageW(j->hwnd, WM_NULL, 0, 0);
+    fl_job_release(j);
+    return 0;
+}
+
+void folder_list_drop(app_state_t *app) {
+    folder_list_job_t *j = (folder_list_job_t*)app->folder_list_job;
+    app->source_folder_pending = false;
+    app->pending_turn_delta = 0;
+    if (!j) return;
+    app->folder_list_job = NULL;
+    atomic_store(&j->stop, 1);
+    if (!atomic_load(&j->done) && j->thread) CancelSynchronousIo(j->thread);
+    fl_job_release(j);
+}
+
+static bool folder_list_start(app_state_t *app, proven_u8str_view_t dir, proven_u8str_view_t keep) {
+    folder_list_drop(app);
+    if (dir.size == 0 || dir.size >= 2048 || keep.size == 0 || keep.size >= 2048) return false;
+    folder_list_job_t *j = (folder_list_job_t*)rubraview_alloc_zero(1, sizeof(*j));
+    void *mem = j ? rubraview_alloc(FOLDER_LIST_ARENA_BYTES) : NULL;
+    if (!j || !mem) { rubraview_free(mem); rubraview_free(j); return false; }
+    j->mem = mem;
+    j->arena = proven_arena_create((proven_mem_mut_t){ .ptr = (proven_byte_t*)mem, .size = FOLDER_LIST_ARENA_BYTES });
+    proven_sys_mem_copy(j->dir, dir.ptr, dir.size);
+    j->dir[dir.size] = '\0';
+    j->dir_len = dir.size;
+    proven_sys_mem_copy(j->keep, keep.ptr, keep.size);
+    j->keep[keep.size] = '\0';
+    j->keep_len = keep.size;
+    j->serial = app->source_serial;
+    j->hwnd = (HWND)rubraview_pal_window_native_handle(app->window);
+    atomic_init(&j->refs, 2);
+    j->thread = CreateThread(NULL, 0, fl_job_run, j, 0, NULL);
+    if (!j->thread) { fl_job_free(j); return false; }
+    SetThreadPriority(j->thread, THREAD_PRIORITY_LOWEST);
+    app->folder_list_job = j;
+    app->source_folder_pending = true;
+    return true;
+}
+
+void folder_list_poll(app_state_t *app) {
+    folder_list_job_t *j = (folder_list_job_t*)app->folder_list_job;
+    if (!j || !atomic_load(&j->done)) return;
+    app->folder_list_job = NULL;
+    app->source_folder_pending = false;
+    int32_t turn_delta = app->pending_turn_delta;
+    app->pending_turn_delta = 0;
+
+    if (j->serial != app->source_serial || atomic_load(&j->stop) ||
+        app->source.kind != RUBRAVIEW_PAGE_SOURCE_FOLDER || app->source.page_count != 1u || !app->pages ||
+        !rubraview_path_same(app->source.pages[0].path, rubraview_bytes_view(j->keep, j->keep_len))) {
+        fl_job_release(j);
+        return;
+    }
+
+    if (j->listing.count == 0) {
+        app->source_folder_failed = true;
+        size_t kl = j->keep_len < sizeof(app->source_folder_retry_keep) - 1 ? j->keep_len : sizeof(app->source_folder_retry_keep) - 1;
+        proven_sys_mem_copy(app->source_folder_retry_keep, j->keep, kl);
+        app->source_folder_retry_keep[kl] = '\0';
+        app->source_folder_retry_keep_len = kl;
+        osd_say(app, TU8("could not list the folder (F5 or next/prev retries)"));
+        fl_job_release(j);
+        return;
+    }
+    app->source_folder_failed = false;
+    app->source_folder_retry_keep_len = 0;
+
+    proven_u8str_view_t keep = rubraview_bytes_view(j->keep, j->keep_len);
+    size_t cap = j->listing.count;
+    rubraview_fs_entry_t *filtered = (rubraview_fs_entry_t*)rubraview_malloc_product(cap, sizeof(*filtered), 1);
+    if (!filtered) { fl_job_release(j); return; }
+
+    size_t kept = 0;
+    for (int pass = 0; pass < 2 && kept == 0; ++pass) {
+        for (size_t i = 0; i < j->listing.count; ++i) {
+            const rubraview_fs_entry_t *e = &j->listing.entries[i];
+            if (e->is_directory) continue;
+            if (folder_lists(app, e->name, pass == 0) ||
+                (rubraview_path_same(e->path, keep) && folder_lists(app, e->name, false))) {
+                filtered[kept++] = *e;
+            }
+        }
+    }
+    if (kept <= 1u) {
+        rubraview_free(filtered);
+        fl_job_release(j);
+        return;
+    }
+
+    /* Copy filtered entry strings into app->arena so they outlive the job's arena. */
+    rubraview_fs_listing_t sub = { .entries = filtered, .count = kept };
+    rubraview_fs_listing_t copied = rubraview_fs_listing_copy(app->arena, &sub);
+    rubraview_free(filtered);
+    fl_job_release(j);
+    if (copied.count == 0) return;
+
+    bool ascending = true;
+    rubraview_sort_mode_t mode = folder_sort_mode(app, &ascending);
+    rubraview_page_source_t new_source = rubraview_page_source_from_listing(app->arena, &copied, PROVEN_LIT("*"), mode, ascending);
+    if (new_source.page_count == 0) return;
+
+    int32_t new_idx = rubraview_page_source_find(&new_source, keep);
+    if (new_idx < 0) return;
+
+    proven_result_mem_mut_t res = rubraview_arena_alloc_array(app->arena, new_source.page_count, sizeof(app_page_t));
+    if (!proven_is_ok(res.err)) return;
+    app_page_t *new_pages = (app_page_t*)(void*)res.value.ptr;
+    proven_sys_mem_set(new_pages, 0, new_source.page_count * sizeof(app_page_t));
+
+    /* Seamless splice: move the live page/texture/media/animation state straight to new_idx! */
+    new_pages[new_idx] = app->pages[0];
+    if (app->media_page == 0) app->media_page = new_idx;
+    if (app->anim_page == 0) app->anim_page = new_idx;
+    if (app->layout_exempt == 0) app->layout_exempt = new_idx;
+    if (app->text && app->text->page == 0) app->text->page = new_idx;
+    subtitle_job_remap_page(app, 0, new_idx);
+    decodepool_remap_index(app, 0u, (size_t)new_idx);
+
+    app->source = new_source;
+    if (mode == RUBRAVIEW_SORT_RANDOM) source_shuffle(app);
+    /* Re-locate after shuffle so new_idx matches actual position. */
+    if (mode == RUBRAVIEW_SORT_RANDOM) {
+        int32_t after = rubraview_page_source_find(&app->source, keep);
+        if (after >= 0 && after != new_idx) {
+            app_page_t tmp = new_pages[after];
+            new_pages[after] = new_pages[new_idx];
+            new_pages[new_idx] = tmp;
+            if (app->media_page == new_idx) app->media_page = after;
+            if (app->anim_page == new_idx) app->anim_page = after;
+            if (app->layout_exempt == new_idx) app->layout_exempt = after;
+            if (app->text && app->text->page == new_idx) app->text->page = after;
+            subtitle_job_remap_page(app, new_idx, after);
+            decodepool_remap_index(app, (size_t)new_idx, (size_t)after);
+            new_idx = after;
+        }
+    }
+    app->pages = new_pages;
+    app->prev_spread_valid = false;
+    shuffle_reset_after_splice(app);
+
+    app->page_cache = rubraview_lru_create(app->arena, new_source.page_count + 8u,
+                                           app->cache_budget > 0 ? app->cache_budget : PAGE_CACHE_BUDGET);
+    {
+        uint64_t scratch[4];
+        (void)rubraview_lru_touch(&app->page_cache, (uint64_t)new_idx, ESTIMATED_PAGE_BYTES, scratch, 4);
+    }
+    app->precache = rubraview_precache_create(app->jobs, &app->page_cache, new_source.page_count, ESTIMATED_PAGE_BYTES);
+    app->precache.want_ahead = app->precache.lookahead = (size_t)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("cache"), PROVEN_LIT("lookahead")));
+    app->precache.want_behind = app->precache.lookbehind = (size_t)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("cache"), PROVEN_LIT("lookbehind")));
+
+    app->layout_opts.anchor = new_idx;
+    app->layout.count = 0;
+    rebuild_layout(app);
+    app->spread_index = spread_for_chosen_page(app, new_idx);
+
+    int32_t win_w = 0, win_h = 0;
+    rubraview_pal_window_get_size(app->window, &win_w, &win_h);
+    double scale = rubraview_pal_window_dpi_scale(app->window);
+    bool strip_kept = app->filmstrip.visible;
+    app->filmstrip = rubraview_filmstrip_create(new_source.page_count, FILMSTRIP_THUMB * scale, (double)win_w);
+    app->filmstrip.visible = strip_kept;
+    app->osd_size_page = -1;
+    strip_cells_reset(app);
+    app->strip_peek_until = 0.0;
+    strip_follow(app, (size_t)new_idx);
+    app->filmstrip.scroll_offset = app->strip_target;
+    build_slides(app);
+    update_window_title(app);
+    update_precache(app);
+
+    if (turn_delta != 0 && app->layout.count > 1) {
+        int64_t dst = (int64_t)app->spread_index + (int64_t)turn_delta;
+        if (dst < 0) dst = 0;
+        if ((size_t)dst >= app->layout.count) dst = (int64_t)app->layout.count - 1;
+        if ((size_t)dst != app->spread_index) go_to_spread(app, (size_t)dst);
+    }
+}
+
+bool folder_list_retry(app_state_t *app) {
+    if (!app->source_folder_failed || app->source_folder_pending || app->source.page_count != 1u ||
+        app->source.kind != RUBRAVIEW_PAGE_SOURCE_FOLDER || app->source_dir.size == 0 ||
+        app->source_folder_retry_keep_len == 0) return false;
+    app->source_folder_failed = false;
+    return folder_list_start(app, app->source_dir,
+                             rubraview_bytes_view(app->source_folder_retry_keep, app->source_folder_retry_keep_len));
+}
+
+static bool open_from_cached_picker(app_state_t *app, proven_u8str_view_t folder, proven_u8str_view_t keep) {
+    if (app->arc_job || app->picker_in_book || picker_in_archive(app) || app->picker_filter[0]) return false;
+    if (app->picker_listing.count <= 1 || !rubraview_path_same(app->picker_dir, folder)) return false;
+    size_t cap = app->picker_listing.count;
+    rubraview_fs_entry_t *filtered = (rubraview_fs_entry_t*)rubraview_malloc_product(cap, sizeof(*filtered), 1);
+    if (!filtered) return false;
+    size_t kept = 0;
+    for (int pass = 0; pass < 2 && kept == 0; ++pass) {
+        for (size_t i = 0; i < cap; ++i) {
+            const rubraview_fs_entry_t *e = &app->picker_listing.entries[i];
+            if (e->is_directory) continue;
+            if (folder_lists(app, e->name, pass == 0) ||
+                (rubraview_path_same(e->path, keep) && folder_lists(app, e->name, false))) {
+                filtered[kept++] = *e;
+            }
+        }
+    }
+    if (kept == 0) { rubraview_free(filtered); return false; }
+    source_close(app);
+    rubraview_fs_listing_t sub = { .entries = filtered, .count = kept };
+    rubraview_fs_listing_t copied = rubraview_fs_listing_copy(app->arena, &sub);
+    rubraview_free(filtered);
+    if (copied.count == 0) return false;
+    app->archive_bytes = PROVEN_LIT("");
+    bool ascending = true;
+    rubraview_sort_mode_t mode = folder_sort_mode(app, &ascending);
+    app->list_is_set = false;
+    app->source = rubraview_page_source_from_listing(app->arena, &copied, PROVEN_LIT("*"), mode, ascending);
+    if (mode == RUBRAVIEW_SORT_RANDOM) source_shuffle(app);
+    app->source_dir = app_keep(app, folder);
+    return app->source.page_count > 0;
+}
+
+static bool open_single_instant(app_state_t *app, proven_u8str_view_t folder, const rubraview_fs_entry_t *entry) {
+    if (app->arc_job) return false;
+    source_close(app);
+    proven_result_mem_mut_t res = rubraview_arena_alloc_array(app->arena, 1, sizeof(rubraview_fs_entry_t));
+    if (!proven_is_ok(res.err)) return false;
+    rubraview_fs_entry_t *one = (rubraview_fs_entry_t*)(void*)res.value.ptr;
+    *one = *entry;
+    one->path = app_keep(app, entry->path);
+    one->name = app_keep(app, rubraview_path_basename(entry->path));
+    app->archive_bytes = PROVEN_LIT("");
+    app->list_is_set = false;
+    rubraview_fs_listing_t listing = { .entries = one, .count = 1 };
+    app->source = rubraview_page_source_from_listing(app->arena, &listing, PROVEN_LIT("*"),
+                                                     RUBRAVIEW_SORT_NAME_NATURAL, true);
+    app->source_dir = app_keep(app, folder);
+    return app->source.page_count == 1u;
 }
 
 /* `keep` is a file listed whatever the filters say: the one that was opened by name. */
@@ -695,82 +1025,66 @@ char *list_text_decode(proven_u8str_view_t raw, size_t *len) {
     return rubraview_pal_text_decode(rubraview_mem_view((const uint8_t*)raw.ptr + bom, raw.size - bom), rubraview_textenc_codepage(enc), len);
 }
 
-static proven_u8str_view_t playlist_text_utf8(app_state_t *app, proven_u8str_view_t raw) {
-    size_t len = 0;
-    char *text = list_text_decode(raw, &len);
-    if (!text) return raw;
-    proven_u8str_view_t kept = app_keep(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)text, .size = len });
-    rubraview_free(text);
-    return kept;
-}
-
-/* RV-255: a playlist's files (and stations) as entries, its order kept; NULL, said, when there are none. */
-static rubraview_fs_entry_t *playlist_gather(app_state_t *app, proven_u8str_view_t path, size_t *out_n, size_t *out_missing, size_t *out_stations) {
-    *out_n = *out_missing = *out_stations = 0;
-    proven_u8str_view_t text = rubraview_pal_fs_read_file(app->arena, path, 8u * 1024u * 1024u);
-    if (text.size == 0) { osd_say(app, TU8("the playlist is empty or could not be read")); return NULL; }
-    rubraview_playlist_t list = rubraview_playlist_parse_named(app->arena, rubraview_path_basename(path), playlist_text_utf8(app, text));
-    proven_result_mem_mut_t res = rubraview_arena_alloc_array(app->arena, list.count ? list.count : 1, sizeof(rubraview_fs_entry_t));
-    if (list.count == 0 || !proven_is_ok(res.err)) { osd_say(app, TU8("the playlist names no file")); return NULL; }
-    rubraview_fs_entry_t *entries = (rubraview_fs_entry_t*)(void*)res.value.ptr;
-    proven_u8str_view_t dir = rubraview_path_dirname(path);
-    size_t n = 0, missing = 0, stations = 0;
-    for (size_t i = 0; i < list.count; ++i) {
-        proven_u8str_view_t item = list.entries[i].path;
-        if (item.size == 0) continue;
-        /* RV-157: an internet radio station, by the title the list gives it */
-        if (is_station_path(item)) {
-            proven_u8str_view_t title = list.entries[i].title;
-            entries[n++] = (rubraview_fs_entry_t){ .name = title.size > 0 ? title : rubraview_stream_display_name(item), .path = item };
-            station_alts_note(&list.entries[i]);   /* RV-158: tried when it does not answer */
-            stations++;
-            continue;
-        }
-        if (rubraview_glob_match(item, PROVEN_LIT("*://*"))) { missing++; continue; }   /* another kind of address: not ours to open */
-        bool whole = item.ptr[0] == '/' || item.ptr[0] == '\\' || (item.size > 2 && item.ptr[1] == ':');
-        if (!whole) item = rubraview_path_join(app->arena, dir, item);
-        rubraview_fs_entry_t entry;
-        if (!rubraview_pal_fs_stat(app->arena, item, &entry) || entry.is_directory || !path_is_list_row_kind(entry.path)) {
-            missing++;
-            continue;
-        }
-        entry.name = rubraview_path_basename(entry.path);
-        entries[n++] = entry;
-    }
-    if (n == 0) { osd_say(app, TU8("none of the playlist's files is there")); return NULL; }
-    *out_n = n;
-    *out_missing = missing;
-    *out_stations = stations;
-    return entries;
+/* RV-255, RV-392 P2 (R438.6): a list file opened in place of what is open, read on the walk's thread (listwalk.c);
+   what was being added to the list it replaces is called off. */
+void open_playlist(app_state_t *app, proven_u8str_view_t path) {
+    if (list_walk_adding(app)) osd_say(app, TU8("adding stopped: the list is as it was"));
+    list_walk_drop(app);
+    list_walk_then(app, &path, 1, &(list_then_t){ .what = LIST_THEN_LIST_FILE_OPEN, .close_picker = app->picker_open });
 }
 
 /* RV-255: "Add to the current list": a playlist's files after those being read (stations cannot be added). */
-void playlist_add(app_state_t *app, proven_u8str_view_t path) {
-    size_t n = 0, missing = 0, stations = 0;
-    rubraview_fs_entry_t *entries = playlist_gather(app, path, &n, &missing, &stations);
-    if (!entries) return;
-    proven_result_mem_mut_t res = rubraview_arena_alloc_array(app->arena, n, sizeof(proven_u8str_view_t));
-    if (!proven_is_ok(res.err)) return;
-    proven_u8str_view_t *paths = (proven_u8str_view_t*)(void*)res.value.ptr;
-    size_t k = 0;
-    for (size_t i = 0; i < n; ++i) if (!is_station_path(entries[i].path)) paths[k++] = entries[i].path;
-    if (k == 0) { osd_say(app, TU8("the playlist holds only stations: open it in place of the list")); return; }
-    list_add_paths(app, paths, k, false);
+void playlist_add(app_state_t *app, proven_u8str_view_t path, bool close_picker) {
+    list_walk_then(app, &path, 1, &(list_then_t){ .what = LIST_THEN_LIST_FILE_ADD, .close_picker = close_picker });
 }
 
-void open_playlist(app_state_t *app, proven_u8str_view_t path) {
-    size_t n = 0, missing = 0, stations = 0;
-    rubraview_fs_entry_t *entries = playlist_gather(app, path, &n, &missing, &stations);
-    if (!entries) return;
-    proven_u8str_view_t dir = rubraview_path_dirname(path);
+/* R438.6: what a list file's rows gave, on the UI thread: the kinds a list takes kept (the rest counted not found),
+   a station's other addresses noted (RV-158), then opened in its order or its files added. */
+void playlist_apply(app_state_t *app, const list_then_t *then, const list_file_got_t *got) {
+    if (got->failed == 1) { osd_say(app, TU8("the playlist is empty or could not be read")); return; }
+    if (got->failed == 2) { osd_say(app, TU8("the playlist names no file")); return; }
+    proven_result_mem_mut_t res = rubraview_arena_alloc_array(app->arena, got->n ? got->n : 1, sizeof(rubraview_fs_entry_t));
+    if (!proven_is_ok(res.err)) return;
+    rubraview_fs_entry_t *kept = (rubraview_fs_entry_t *)(void *)res.value.ptr;
+    size_t n = 0, missing = got->missing, stations = 0;
+    for (size_t i = 0; i < got->n; ++i) {
+        rubraview_fs_entry_t e = got->entries[i];
+        bool station = is_station_path(e.path);
+        if (!station && !path_is_list_row_kind(e.path)) { missing++; continue; }
+        e.path = app_keep(app, e.path);
+        e.name = station ? app_keep(app, e.name) : rubraview_path_basename(e.path);
+        if (station) stations++;
+        kept[n++] = e;
+    }
+    for (size_t i = 0; got->list && i < got->list->count; ++i)   /* RV-158: tried when it does not answer */
+        if (is_station_path(got->list->entries[i].path)) station_alts_note(&got->list->entries[i]);
+    if (n == 0) { osd_say(app, TU8("none of the playlist's files is there")); return; }
+    if (then->what == LIST_THEN_LIST_FILE_ADD) {
+        size_t k = 0;
+        for (size_t i = 0; i < n; ++i) if (!is_station_path(kept[i].path)) kept[k++] = kept[i];
+        if (k == 0) { osd_say(app, TU8("the playlist holds only stations: open it in place of the list")); return; }
+        if (then->close_picker) app->picker_open = false;
+        list_then_entries(app, kept, k, &(list_then_t){ .what = LIST_THEN_ADD, .capped = then->capped });
+        return;
+    }
     char line[128];
     if (stations > 0 && missing > 0) rubraview_fmt(line, sizeof(line), T("playlist: {} files and stations ({} stations), {} not found"), PROVEN_ARG((size_t)n), PROVEN_ARG((size_t)stations), PROVEN_ARG((size_t)missing));
     else if (stations > 0) rubraview_fmt(line, sizeof(line), T("playlist: {} files and stations ({} stations)"), PROVEN_ARG((size_t)n), PROVEN_ARG((size_t)stations));
     else if (missing > 0) rubraview_fmt(line, sizeof(line), T("playlist: {} files, {} not found"), PROVEN_ARG((size_t)n), PROVEN_ARG((size_t)missing));
     else rubraview_fmt(line, sizeof(line), T("playlist: {} files"), PROVEN_ARG((size_t)n));
-    open_set_ordered(app, entries, n, cstr(line), true, PROVEN_LIT(""));
+    /* the viewer stayed usable while the list was read: what open_path asks first is asked again */
+    if (app->arc_job) { osd_say(app, TU8("the archive is being written (Esc stops it)")); return; }
+    if (!subs_may_leave(app)) return;
+    if (then->close_picker) app->picker_open = false;
+    proven_u8str_view_t path = app_keep(app, got->path);
+    open_set_ordered(app, kept, n, cstr(line), true, PROVEN_LIT(""));
+    if (then->capped) {
+        char capped[128];
+        rubraview_fmt(capped, sizeof(capped), T("only the first {} files are taken"), PROVEN_ARG(n));
+        osd_say(app, cstr(capped));
+    }
     if (page_count(app) > 0) {
-        if (stations > 0) app->source_dir = dir;   /* a station has no folder: the list's own is where Rename and the rest look */
+        if (stations > 0) app->source_dir = rubraview_path_dirname(path);   /* a station has no folder: the list's own is where Rename and the rest look */
         recent_note(app, path);
     }
 }
@@ -864,16 +1178,12 @@ void open_path(app_state_t *app, proven_u8str_view_t path) {
         open_set_ordered(app, one, 1, TU8("live: an internet radio station"), true, PROVEN_LIT(""));
         return;
     }
+    if (path_is_playlist(path)) { open_playlist(app, path); return; }   /* RV-106; R438.6: read on a thread, not asked about here */
     bool waited = rubraview_pal_net_is_remote(path) ||
                   rubraview_glob_match_list(rubraview_path_basename(path), PROVEN_LIT(ARCHIVE_FILTER));
     if (waited) app_wait_begin(app, T("Opening..."), path);
     rubraview_fs_entry_t entry;
     if (!rubraview_pal_fs_stat(app->arena, path, &entry)) { if (waited) app_wait_end(app); return; }
-    if (!entry.is_directory && path_is_playlist(entry.path)) {
-        open_playlist(app, entry.path);
-        if (waited) app_wait_end(app);
-        return;
-    }   /* RV-106 */
 
     /* Remember where the reader was in whatever was open before. */
     history_remember(app);
@@ -885,6 +1195,11 @@ void open_path(app_state_t *app, proven_u8str_view_t path) {
     proven_u8str_view_t key = entry.path;
 
     app->folder_opened_kind = 0;
+    iogov_rt_set_path(entry.path);
+    iogov_rt_note_nav();
+    app->nav_last_at = rubraview_pal_time_now_seconds();
+    bool instant_single = false;
+    proven_u8str_view_t instant_folder = PROVEN_LIT("");
     if (entry.is_directory) {
         opened = open_folder(app, entry.path);
         key = entry.path;
@@ -902,7 +1217,18 @@ void open_path(app_state_t *app, proven_u8str_view_t path) {
                                 : rubraview_glob_match_list(base, PROVEN_LIT(VIDEO_FILTER)) ? 2
                                 : rubraview_glob_match_list(base, PROVEN_LIT(AUDIO_FILTER)) ? 3
                                 : rubraview_glob_match_list(base, PROVEN_LIT(TEXT_FILTER)) ? 4 : 0;   /* RV-253 */
-        opened = open_folder_keeping(app, folder, entry.path);
+        bool deep = g_cli_subfolders || rubraview_settings_get(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("subfolders")) > 0.5;
+        if (!deep && app->launch_page == 0 && open_from_cached_picker(app, folder, entry.path)) {
+            /* RV-393/M2: reuse valid unfiltered picker listing with zero extra enumeration. */
+            opened = true;
+        } else if (!deep && app->launch_page == 0 && open_single_instant(app, folder, &entry)) {
+            /* RV-393: show this file on Frame 1; enumerate siblings on a background thread. */
+            opened = true;
+            instant_single = true;
+            instant_folder = app_keep(app, folder);
+        } else {
+            opened = open_folder_keeping(app, folder, entry.path);
+        }
         key = folder;
     }
     if (!opened) { if (waited) app_wait_end(app); return; }
@@ -960,6 +1286,9 @@ void open_path(app_state_t *app, proven_u8str_view_t path) {
     }
 
     finish_open(app, start_page);
+    if (instant_single) {
+        (void)folder_list_start(app, instant_folder, entry.path);
+    }
     if (waited) app_wait_end(app);
 }
 

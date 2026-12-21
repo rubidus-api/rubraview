@@ -81,6 +81,7 @@ void strip_step(app_state_t *app, double dt) {
         app->strip_thumbs = rubraview_pal_thumbs_start(PROVEN_LIT(IMAGE_FILTER), PROVEN_LIT(VIDEO_FILTER), PROVEN_LIT(ARCHIVE_FILTER),
                                                        thumbs_wake, app->window);
         if (!app->strip_thumbs) return;
+        rubraview_pal_thumbs_set_pacer(app->strip_thumbs, iogov_rt_pace_begin, iogov_rt_pace_end, NULL);
         rubraview_pal_thumbs_generation(app->strip_thumbs, app->strip_generation);
     }
     rubraview_thumb_result_t done;

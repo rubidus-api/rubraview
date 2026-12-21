@@ -82,7 +82,8 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
                 break;
             }
             if (key_is(event->key.combo, "Escape") && cpick_escape(app)) break;   /* RV-331: leaves the colour picker */
-            if (key_is(event->key.combo, "Escape") && app->picker_open && app->notice_history) { app->notice_history = false; break; }   /* R415.2: the list first */
+            if (favedit_key(app, event->key.combo)) break;
+            if (key_is(event->key.combo, "Escape") && app->notice_history) { app->notice_history = false; break; }   /* notices list first, any mode */
             if (app->sel_mode && key_is(event->key.combo, "Escape")) {   /* stops choosing, not the program */
                 sel_mode_set(app, false);
                 if (edit_panel_open(app)) panel_build_edit(app);
@@ -106,6 +107,7 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
 
         case RUBRAVIEW_WINDOW_EVENT_TEXT:
         case RUBRAVIEW_WINDOW_EVENT_COMPOSITION:
+            if (favedit_text(app, event)) break;
             if (foldercard_text(app, event)) break;   /* RV-296 */
             rename_text(app, event);
             break;
@@ -115,6 +117,7 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
             break;
 
         case RUBRAVIEW_WINDOW_EVENT_MOUSE_MOVE: {
+            if (favedit_motion(app, event->mouse.x, event->mouse.y)) { app->pointer_x = event->mouse.x; app->pointer_y = event->mouse.y; break; }
             if (cpick_motion(app, event->mouse.x, event->mouse.y)) break;   /* RV-331 */
             if (foldercard_motion(app, event->mouse.x)) { app->pointer_x = event->mouse.x; app->pointer_y = event->mouse.y; break; }   /* RV-296 */
             if (sizecard_motion(app, event->mouse.x, event->mouse.y)) { app->pointer_x = event->mouse.x; app->pointer_y = event->mouse.y; break; }   /* RV-367 */
@@ -213,6 +216,20 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
                     panel_apply_row(app, dragged);
                 }
             }
+            if (app->toolbox_seek_drag) {
+                int32_t ww = 0, wh = 0;
+                rubraview_pal_window_get_size(app->window, &ww, &wh);
+                rubraview_tile_metrics_t wm = tile_metrics(rubraview_pal_window_dpi_scale(app->window));
+                (void)ww; (void)wh;
+                rubraview_rect_t bar = rubraview_box_timeline_rect(&app->toolbox, &wm);
+                if (play_duration(app) > 0.0 && bar.width > 0.0) {
+                    play_seek_scrub(app, rubraview_seekbar_time(bar.x, bar.width, event->mouse.x, play_duration(app)), true);
+                }
+                app->pointer_x = event->mouse.x;
+                app->pointer_y = event->mouse.y;
+                note_activity(app);
+                break;
+            }
             if (app->pagebar_dragging && !app->pagebar_detached) pagebar_drag(app, event->mouse.x, false);
             if (app->picker_open && picker_columns_motion(app, event->mouse.x, event->mouse.y)) {   /* R346 */
                 app->pointer_inside = true;
@@ -308,6 +325,8 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
             app->titlebar_armed = RUBRAVIEW_TITLEBAR_NONE;   /* RV-257: a new press; titlebar_click arms it again if it is X, _, [] */
             if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT) app->edge_press.on = false;   /* RV-285: a press whose release was lost */
             if (keycard_press(app, event->mouse.x, event->mouse.y, event->mouse.button == RUBRAVIEW_MOUSE_LEFT)) break;   /* R432: drawn over the rest */
+            if (favedit_press(app, event->mouse.x, event->mouse.y, event->mouse.button, event->mouse.modifiers)) break;
+            if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT && read_card_press(app, event->mouse.x, event->mouse.y)) break;   /* RV-392 */
             if (cpick_press(app, event->mouse.x, event->mouse.y, event->mouse.button == RUBRAVIEW_MOUSE_LEFT)) break;   /* RV-331 */
             if (event->mouse.button == RUBRAVIEW_MOUSE_RIGHT && sizecard_titlebar_press(app, event->mouse.x, event->mouse.y)) break;   /* RV-367, R403.1 */
             if (sizecard_open(app)) { if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT) (void)sizecard_press(app, event->mouse.x, event->mouse.y); break; }   /* RV-367: nothing under the card is pressed */
@@ -429,8 +448,10 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
                     picker_alone_forget(app);   /* R364: the bottom row acts on the ticked, never on a menu's one */
                     picker_button_t shown[PICKER_BOTTOM_COUNT];
                     int32_t shown_n = picker_bottom_list(app, shown);   /* D-260: as drawn */
+                    rubraview_pal_rect_t btn_rects[PICKER_BOTTOM_COUNT];
+                    picker_bottom_layout(app, (double)pw, (double)ph, dpi, shown, shown_n, btn_rects);
                     for (int32_t b = 0; b < shown_n; ++b) {
-                        if (pal_rect_has(picker_button_rect((double)pw, (double)ph, dpi, picker_bottom_slot(b, shown_n)), event->mouse.x, event->mouse.y)) {
+                        if (pal_rect_has(btn_rects[b], event->mouse.x, event->mouse.y)) {
                             picker_button(app, shown[b]);
                             break;
                         }
@@ -646,6 +667,7 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
             if (sizecard_release(app)) break;   /* RV-367 */
             if (noticebox_release(app)) break;   /* RV-371 */
             if (undo_list_release(app)) break;   /* RV-376 */
+            if (favedit_release(app)) break;
             if (lyricbox_release(app)) break;   /* RV-369 */
             if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT && titlebar_release(app, event->mouse.x, event->mouse.y)) break;   /* RV-257 */
             if (volpop_release(app)) break;   /* RV-237 */
@@ -723,8 +745,7 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
                         if (ci >= 0) {
                             favpop_close(app);
                             if (app->rename_active) rename_end(app);
-                            picker_navigate(app, crumbs.items[ci].prefix);
-                            if (!app->picker_focus_set) app->picker.focus = 0;   /* RV-373: the folder just left keeps it */
+                            picker_navigate_then(app, crumbs.items[ci].prefix, &(picker_after_t){ .focus = PICKER_FOCUS_TOP });
                         }
                     }
                 }
@@ -767,6 +788,15 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
                 crop_shown_again(app);
                 if (edit_panel_open(app)) panel_build_edit(app);
                 edit_sel_sync(app);
+                break;
+            }
+            if (app->toolbox_seek_drag) {
+                app->toolbox_seek_drag = false;
+                rubraview_tile_metrics_t wm = tile_metrics(rubraview_pal_window_dpi_scale(app->window));
+                rubraview_rect_t bar = rubraview_box_timeline_rect(&app->toolbox, &wm);
+                if (play_duration(app) > 0.0 && bar.width > 0.0) {
+                    play_seek_scrub(app, rubraview_seekbar_time(bar.x, bar.width, event->mouse.x, play_duration(app)), false);
+                }
                 break;
             }
             if (app->pagebar_dragging && !app->pagebar_detached) {

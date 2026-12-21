@@ -26,12 +26,19 @@ typedef enum rubraview_net_reach {
     RUBRAVIEW_NET_CANCELLED,     /* the sign-in was closed */
     RUBRAVIEW_NET_NOT_FOUND,     /* no such server or share */
     RUBRAVIEW_NET_FAILED,        /* any other refusal; `why` says it in Windows' words */
+    RUBRAVIEW_NET_ASK,           /* rubraview_pal_net_probe: it refuses as it is; the sign-in is to be asked */
 } rubraview_net_reach_t;
 
 /* Whether the server or share of `path` opens, and when it refuses for want of a login, Windows' sign-in over the
    window `owner` (an HWND; NULL for none). R402: a network drive's path ("Z:/...") too: one not connected now is
    connected again as Explorer does, its sign-in asked when it needs one. */
 rubraview_net_reach_t rubraview_pal_net_reach(void *owner, proven_u8str_view_t path, char *why, size_t why_cap);
+
+/* RV-392 (R437.6): rubraview_pal_net_reach in two: the probe asks the network and shows nothing (any thread; a host not
+   there takes Windows' time-out, stopped by CancelSynchronousIo): NOT_UNC, OPEN, NOT_FOUND, FAILED, or ASK when it
+   refuses as it is. The sign-in, on the window's thread, after an ASK: LOGGED_IN, CANCELLED, NOT_FOUND or FAILED. */
+rubraview_net_reach_t rubraview_pal_net_probe(proven_u8str_view_t path, char *why, size_t why_cap);
+rubraview_net_reach_t rubraview_pal_net_sign_in(void *owner, proven_u8str_view_t path, char *why, size_t why_cap);
 
 /* R402: a network place, told from the path and Windows' own table of drives, nothing asked of the network: "\\server\..."
    or a network drive's letter. */

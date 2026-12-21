@@ -115,6 +115,34 @@ bool rubraview_favorites_rename(rubraview_favorites_t *favorites, size_t index, 
     return true;
 }
 
+bool rubraview_favorites_remove(rubraview_favorites_t *favorites, size_t index) {
+    if (!favorites || index >= favorites->count) return false;
+    size_t tail = favorites->count - index - 1;
+    if (tail > 0) {
+        proven_sys_mem_move(&favorites->paths[index], &favorites->paths[index + 1], tail * sizeof(favorites->paths[0]));
+        proven_sys_mem_move(&favorites->names[index], &favorites->names[index + 1], tail * sizeof(favorites->names[0]));
+        proven_sys_mem_move(&favorites->kinds[index], &favorites->kinds[index + 1], tail * sizeof(favorites->kinds[0]));
+    }
+    favorites->count--;
+    return true;
+}
+
+bool rubraview_favorites_edit(rubraview_favorites_t *favorites, size_t index,
+                              proven_u8str_view_t name, proven_u8str_view_t path) {
+    if (!favorites || index >= favorites->count) return false;
+    while (path.size > 0 && (path.ptr[0] == ' ' || path.ptr[0] == '\t')) { path.ptr++; path.size--; }
+    while (path.size > 0 && (path.ptr[path.size - 1] == ' ' || path.ptr[path.size - 1] == '\t')) path.size--;
+    if (path.size == 0 || proven_u8str_view_starts_with(path, PROVEN_LIT("::"))) return false;
+    for (size_t i = 0; i < favorites->count; ++i) {
+        if (i != index && rubraview_path_same(favorites->paths[i], path)) return false;
+    }
+    if (!rubraview_path_same(favorites->paths[index], path)) {
+        favorites->kinds[index] = RUBRAVIEW_FAVORITE_KIND_UNKNOWN;
+    }
+    favorites->paths[index] = path;
+    return rubraview_favorites_rename(favorites, index, name);
+}
+
 bool rubraview_favorites_move(rubraview_favorites_t *favorites, size_t from, size_t to) {
     if (!favorites || from >= favorites->count || to >= favorites->count) return false;
     proven_u8str_view_t path = favorites->paths[from], name = favorites->names[from];

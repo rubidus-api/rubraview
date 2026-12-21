@@ -183,7 +183,9 @@ static bool facts_start(app_state_t *app, int32_t target, int32_t then, int key,
         mtimes[missing] = mtime;
         missing++;
     }
-    if (missing > 0) app->shape_reader = rubraview_pal_sizes_start(paths, expect, missing, ahead, thumbs_wake, app->window);
+    if (missing > 0) app->shape_reader = rubraview_pal_sizes_start_ex(paths, expect, mtimes, missing, ahead,
+                                                                      iogov_rt_pace_begin, iogov_rt_pace_end, NULL,
+                                                                      thumbs_wake, app->window);
     rubraview_free(paths);
     rubraview_free(expect);
     if (!app->shape_reader) { rubraview_free(mtimes); return false; }
@@ -304,15 +306,21 @@ void shape_begin(app_state_t *app, int32_t target, int where, double x, double y
     facts_begin(app, target, where, x, y, above_y);
 }
 
-/* RV-210: nothing being read: what is shown read ahead — the open-file screen's folder, else the list in its window. */
+/* RV-210, RV-393: nothing being read: what is shown read ahead — the open-file screen's folder, the list in its
+   window, or the viewer's own local folder once settled. Never crawls remote SMB folders speculatively. */
 static void facts_ahead(app_state_t *app) {
     if (app->shape_reader) return;
+    if (!iogov_rt_allow_bg_crawl()) return;
     if (app->picker_open && app->facts_ahead_for != app->picker_generation + 1u) {
         app->facts_ahead_for = app->picker_generation + 1u;
         if (shape_items(app, SHAPE_FOR_PICKER) > 0 && facts_start(app, SHAPE_FOR_PICKER, FACTS_THEN_AHEAD, 0, true)) app->shape_then = FACTS_THEN_AHEAD;
         return;
     }
-    if (!app->picker_open && app->listwin.open && list_editable(app) && app->facts_ahead_pages != list_item_identity(app)) {
+    if (!app->picker_open && list_editable(app) && app->facts_ahead_pages != list_item_identity(app)) {
+        if (!app->listwin.open) {
+            if (app->source.kind != RUBRAVIEW_PAGE_SOURCE_FOLDER || app->source_folder_pending) return;
+            if (rubraview_pal_time_now_seconds() - app->nav_last_at < 2.0) return;
+        }
         app->facts_ahead_pages = list_item_identity(app);
         if (facts_start(app, SHAPE_FOR_LIST, FACTS_THEN_AHEAD, 0, true)) app->shape_then = FACTS_THEN_AHEAD;
     }
@@ -320,9 +328,10 @@ static void facts_ahead(app_state_t *app) {
 
 /* Each pass: the answers come in; what was asked is answered once the files it needs are known. */
 void shape_step(app_state_t *app) {
+    double now = rubraview_pal_time_now_seconds();
     if (!app->shape_reader) {
         facts_ahead(app);
-        if (app->facts_dirty && rubraview_pal_time_now_seconds() - app->facts_saved_at > FACTS_SAVE_EVERY) facts_save(app);
+        if (app->facts_dirty && now - app->facts_saved_at > FACTS_SAVE_EVERY && now - app->nav_last_at >= 2.0) facts_save(app);
         return;
     }
     if (!shape_target_alive(app)) { int32_t then = app->shape_then; shape_reader_end(app); if (then != FACTS_THEN_AHEAD) app->shape_then = FACTS_THEN_SHAPE; return; }   /* another folder or list: for nobody */
@@ -343,7 +352,7 @@ void shape_step(app_state_t *app) {
     int32_t target = app->shape_for;
     shape_reader_end(app);
     app->shape_then = FACTS_THEN_SHAPE;
-    if (rubraview_pal_time_now_seconds() - app->facts_saved_at > FACTS_SAVE_EVERY) facts_save(app);
+    if (now - app->facts_saved_at > FACTS_SAVE_EVERY && now - app->nav_last_at >= 2.0) facts_save(app);
     int32_t kept = (int32_t)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("picker_sort"))) - 1;
     if (target == SHAPE_FOR_PICKER && app->picker_open && !app->picker_in_book && (kept == RUBRAVIEW_PICKER_SORT_LENGTH || kept == RUBRAVIEW_PICKER_SORT_RESOLUTION))
         picker_resort(app);

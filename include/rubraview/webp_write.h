@@ -54,6 +54,19 @@ void rubraview_webp_anim_abort(rubraview_webp_anim_t *anim);
 
 void rubraview_webp_free(uint8_t *bytes);
 
+/**
+ * RV-393: fast direct WebP decode to premultiplied 32bpp BGRA (top row first)
+ * via vendored libwebp (SSE2). Returns false for animated WebP, images with an
+ * embedded ICCP chunk (when `skip_if_iccp` is true), invalid/truncated bytes,
+ * or dimensions exceeding 16384; `*out_animated` is still set when known.
+ * Returned `*out_bgra` is freed with `rubraview_free()`.
+ */
+bool rubraview_webp_decode_pbgra(const uint8_t *data, size_t size, int32_t max_side,
+                                 bool skip_if_iccp,
+                                 uint8_t **out_bgra, int32_t *out_w, int32_t *out_h,
+                                 int32_t *out_full_w, int32_t *out_full_h,
+                                 bool *out_animated);
+
 #ifdef __cplusplus
 }
 #endif

@@ -202,28 +202,30 @@ static void picker_hist_push(app_state_t *app, bool forward, proven_u8str_view_t
     ++*n;
 }
 
-static void picker_navigate_to(app_state_t *app, proven_u8str_view_t dir, bool from_history);
+static void picker_navigate_to(app_state_t *app, proven_u8str_view_t dir, const picker_after_t *after);
 
 void picker_navigate(app_state_t *app, proven_u8str_view_t dir) {
-    picker_navigate_to(app, dir, false);
+    picker_navigate_to(app, dir, &(picker_after_t){ 0 });
 }
 
-/* Back (forward false) or forward through the folders gone through; Alt+Left, Alt+Right. */
+void picker_navigate_then(app_state_t *app, proven_u8str_view_t dir, const picker_after_t *after) {
+    picker_navigate_to(app, dir, after);
+}
+
+/* Back (forward false) or forward through the folders gone through; Alt+Left, Alt+Right. The stacks turn when the
+   folder is listed (RV-392): a reading cancelled or refused leaves them as they were. */
 void picker_history_go(app_state_t *app, bool forward) {
     int32_t *from = forward ? &app->picker_fwd_n : &app->picker_back_n;
     if (*from <= 0 || !app->picker_hist) { osd_say(app, forward ? TU8("nothing to go forward to") : TU8("nothing to go back to")); return; }
     char target[PICKER_HIST_PATH];
-    rubraview_fmt(target, sizeof(target), "{}", PROVEN_ARG(app->picker_hist[(forward ? PICKER_HIST : 0) + --*from]));
-    picker_hist_push(app, !forward, app->picker_dir);
-    picker_navigate_to(app, cstr(target), true);
-    if (!app->picker_focus_set) app->picker.focus = 0;   /* RV-373: the folder just left keeps it */
+    rubraview_fmt(target, sizeof(target), "{}", PROVEN_ARG(app->picker_hist[(forward ? PICKER_HIST : 0) + *from - 1]));
+    picker_navigate_to(app, cstr(target), &(picker_after_t){ .focus = PICKER_FOCUS_TOP, .hist = forward ? 1 : -1 });
 }
 
 void picker_go_up(app_state_t *app) {
     proven_u8str_view_t parent = rubraview_picker_parent(app->picker_dir);
     if (parent.size == 0) return;
-    picker_navigate(app, parent);
-    if (!app->picker_focus_set) app->picker.focus = 0;   /* RV-373: the folder just left keeps it */
+    picker_navigate_then(app, parent, &(picker_after_t){ .focus = PICKER_FOCUS_TOP });
 }
 
 /* ---- RV-207: an archive's whole tree, a level at a time ---- */
@@ -294,7 +296,6 @@ bool picker_viewer_opens(proven_u8str_view_t name) {
 }
 
 /* D-258 (owner, 2026-11-02: "연결파일만 보여주는 것과 전체 파일 다 보여주는걸 상단 버튼에서 선택"): Settings › Files. */
-static void picker_navigate_to(app_state_t *app, proven_u8str_view_t dir, bool from_history);
 
 bool picker_every_file(const app_state_t *app) {
     return rubraview_settings_get(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("picker_all")) > 0.5;
@@ -305,7 +306,7 @@ void picker_toggle_every_file(app_state_t *app) {
     bool all = !picker_every_file(app);
     rubraview_settings_set(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("picker_all"), all ? 1.0 : 0.0);
     proven_u8str_view_t here = app_keep(app, app->picker_dir);
-    picker_navigate_to(app, here, true);
+    picker_navigate(app, here);
     osd_say(app, all ? TU8("every file shown") : TU8("only what the viewer opens shown"));
 }
 
@@ -368,27 +369,39 @@ static void book_listing_whole(app_state_t *app, proven_arena_t *pa, rubraview_a
     rubraview_free(ix);
 }
 
-static void picker_navigate_to(app_state_t *app, proven_u8str_view_t dir, bool from_history) {
+static void picker_after_apply(app_state_t *app, const picker_after_t *after);
+static void picker_read_start(app_state_t *app, proven_u8str_view_t dir, const picker_after_t *after, bool reached, bool probe);
+typedef struct picker_kinds { bool places, recent, desktop, in_arc, in_book, leave_arc; } picker_kinds_t;
+static void picker_list_finish(app_state_t *app, proven_arena_t *pa, proven_u8str_view_t dir, const picker_kinds_t *kinds,
+                               rubraview_archive_level_t level, proven_u8str_view_t inner, rubraview_fs_listing_t listing,
+                               const picker_after_t *after);
+
+static void picker_navigate_to(app_state_t *app, proven_u8str_view_t dir, const picker_after_t *given) {
+    /* RV-392: a folder asked for overtakes the one being read; the browser that one was to open (picker_open, then
+       another folder at once) is opened by this one */
+    /* the folder on screen listed again after a job (a copy arrived, a rename) while another is being read: that
+       reading lists what is there anyway; the reader's way on is not undone */
+    if (app->picker_read && given->show == PICKER_SHOW_KEEP && given->focus == PICKER_FOCUS_KEEP && given->hist == 0 &&
+        !given->add_mode && app->picker_dir.size > 0 && rubraview_path_same(dir, app->picker_dir)) {
+        app->picker_relist_owed = true;   /* listed again if the reading is cancelled */
+        return;
+    }
+    const picker_after_t *after = given;
+    picker_after_t merged;
+    if (app->picker_read_after && given->show == PICKER_SHOW_KEEP &&
+        (app->picker_read_after->show != PICKER_SHOW_KEEP || app->picker_read_after->add_mode)) {
+        merged = *given;
+        merged.show = app->picker_read_after->show;
+        merged.add_mode = app->picker_read_after->add_mode;
+        after = &merged;
+    }
+    picker_read_drop(app);
     /* R402: a network place entered from elsewhere (a favourite, a network drive on the PC page, a typed path): its
-       sign-in first when it asks; within one share or drive it is not asked again */
-    if (!rubraview_picker_is_places(dir) && !rubraview_picker_is_recent(dir) && !rubraview_picker_is_desktop(dir) &&
-        rubraview_pal_net_is_remote(dir)) {
-        proven_u8str_view_t root = rubraview_path_net_root(dir), was_root = app->picker_open ? rubraview_path_net_root(app->picker_dir) : PROVEN_LIT("");
-        if ((root.size == 0 || was_root.size == 0 || !rubraview_path_same(root, was_root)) && !net_place_reach(app, dir)) return;
-    }
-    /* Where it was, kept before the listing's memory turns over; another folder goes on the way back. */
-    char was[PICKER_HIST_PATH];
-    size_t was_len = app->picker_dir.size < sizeof(was) ? app->picker_dir.size : 0;
-    if (was_len) proven_sys_mem_copy(was, app->picker_dir.ptr, was_len);
-    if (!from_history && app->picker_open && was_len && !rubraview_path_same((proven_u8str_view_t){ .ptr = (const proven_byte_t *)was, .size = was_len }, dir)) {
-        picker_hist_push(app, false, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)was, .size = was_len });
-        app->picker_fwd_n = 0;
-    }
-    if (app->rename_active && (app->rename_is_path || app->rename_is_filter) &&
-        (was_len == 0 || !rubraview_path_same((proven_u8str_view_t){ .ptr = (const proven_byte_t *)was, .size = was_len }, dir))) {
-        rename_end(app);
-    }
-    proven_arena_t *pa = picker_next_arena(app);
+       sign-in first when it asks; within one share or drive it is not asked again. RV-392 (R437.6): the network is
+       asked on the reading's thread, the card up; only Windows' sign-in is shown here, when it asks. */
+    bool probe = !rubraview_picker_is_places(dir) && !rubraview_picker_is_recent(dir) && !rubraview_picker_is_desktop(dir) &&
+                 rubraview_readjob_probe_first(rubraview_pal_net_is_remote(dir), rubraview_path_net_root(dir),
+                                               app->picker_open ? rubraview_path_net_root(app->picker_dir) : PROVEN_LIT(""));
     /* The PC page lists drives and the usual folders, in the PAL's order
        (owner, 2026-09-28: the whole machine, not only the folder the
        viewer was started in). */
@@ -400,10 +413,16 @@ static void picker_navigate_to(app_state_t *app, proven_u8str_view_t dir, bool f
     /* RV-207: inside the archive looked into, its whole tree; out of it, it is let go */
     bool in_arc = !places && !recent && !desktop && app->picker_arc_path &&
                   rubraview_picker_inside_archive(dir, proven_u8str_view_from_cstr(app->picker_arc_path), NULL);
-    if (!in_arc && app->picker_arc_path) picker_leave_archive(app);
+    bool leave_arc = !in_arc && app->picker_arc_path;   /* RV-392: let go of when the listing is applied */
     proven_u8str_view_t inner = PROVEN_LIT("");
     bool in_book = !in_arc && !places && !recent && !desktop && app->source.kind != RUBRAVIEW_PAGE_SOURCE_FOLDER &&
                    rubraview_picker_inside_archive(dir, app->source.archive_path, &inner);
+    /* RV-392 (R437, D-443): a folder on a disk or a share is read on a thread of its own, the card up at once; what
+       the reader sees changes only when it is listed. The PC page, the recent files, the desktop, a book's and an
+       archive's levels are in memory already (an archive's index read is P4's). */
+    if (!places && !recent && !desktop && !in_arc && !in_book) { picker_read_start(app, dir, after, false, probe); return; }
+    if (probe && !net_place_reach(app, dir)) return;   /* a book's or an archive's level on a share: P4 */
+    proven_arena_t *pa = picker_next_arena(app);
     rubraview_archive_level_t level = {0};
     if (in_book) {
         level = rubraview_picker_archive_level(pa, app->source.archive_path,
@@ -421,24 +440,29 @@ static void picker_navigate_to(app_state_t *app, proven_u8str_view_t dir, bool f
             dmem.value.ptr[dir.size] = '\0';
             dir = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)dmem.value.ptr, .size = dir.size };
         }
-    } else {
-        dir = rubraview_pal_fs_absolute(pa, dir);
     }
-    bool wait_list = in_arc || rubraview_pal_net_is_remote(dir);
-    if (wait_list) app_wait_begin(app, in_arc ? T("Opening...") : T("Reading folder..."), dir);
+    if (in_arc) app_wait_begin(app, T("Opening..."), dir);
     rubraview_fs_listing_t listing = in_arc ? archive_listing(app, pa, dir)
                                    : in_book ? level.listing
                                    : places ? rubraview_pal_fs_list_places(pa)
                                    : recent ? recent_listing(app, pa)
-                                   : desktop ? rubraview_pal_fs_list_desktop(pa)
-                                             : rubraview_pal_fs_list_dir(pa, dir);
-    /* RV-326 (R375): a network place that lists nothing may want a sign-in: asked once, then listed again */
-    if (!places && !recent && !desktop && !in_arc && !in_book && listing.count == 0 && rubraview_path_unc(dir, NULL, NULL) != RUBRAVIEW_UNC_NONE &&
-        !rubraview_pal_fs_exists(dir)) {
-        if (!net_place_reach(app, dir)) { if (wait_list) app_wait_end(app); return; }
-        listing = rubraview_pal_fs_list_dir(pa, dir);
-    }
-    if (wait_list) app_wait_end(app);
+                                             : rubraview_pal_fs_list_desktop(pa);
+    if (in_arc) app_wait_end(app);
+    picker_kinds_t kinds = { .places = places, .recent = recent, .desktop = desktop, .in_arc = in_arc, .in_book = in_book, .leave_arc = leave_arc };
+    picker_list_finish(app, pa, dir, &kinds, level, inner, listing, after);
+}
+
+/* The folder listed (`listing` and `dir` in `pa`, the idle picker arena): filtered, sorted and shown, then the caller's
+   part (RV-392: on the UI thread, whether it was read here or on a thread). */
+static void picker_list_finish(app_state_t *app, proven_arena_t *pa, proven_u8str_view_t dir, const picker_kinds_t *kinds,
+                               rubraview_archive_level_t level, proven_u8str_view_t inner, rubraview_fs_listing_t listing,
+                               const picker_after_t *after) {
+    bool places = kinds->places, recent = kinds->recent, desktop = kinds->desktop;
+    bool in_arc = kinds->in_arc, in_book = kinds->in_book, leave_arc = kinds->leave_arc;
+    /* Where it was; another folder goes on the way back. */
+    char was[PICKER_HIST_PATH];
+    size_t was_len = app->picker_dir.size < sizeof(was) ? app->picker_dir.size : 0;
+    if (was_len) proven_sys_mem_copy(was, app->picker_dir.ptr, was_len);
     /* R402.2: a favourite entered as a folder is one, kept so */
     if (!places && !recent && !desktop && !in_arc && !in_book && listing.count > 0 &&
         rubraview_favorites_find(&app->favorites, dir) < app->favorites.count) favorite_learn_kind(app, dir, true);
@@ -449,12 +473,12 @@ static void picker_navigate_to(app_state_t *app, proven_u8str_view_t dir, bool f
         if (proven_is_ok(res.err)) {
             rubraview_fs_entry_t *all = (rubraview_fs_entry_t *)(void *)res.value.ptr;
             for (size_t i = 0; i < app->favorites.count; ++i) {
-                rubraview_fs_entry_t st;   /* 1.24.0: a favourite may be a file */
+                /* 1.24.0: a favourite may be a file. R402.2: the kind kept first; RV-392 (R437.7): else told by its
+                   name, nothing asked of a disk or the network (a sleeping disk, a host gone); learnt when it is used */
                 proven_u8str_view_t p = app->favorites.paths[i];
-                uint8_t kept = app->favorites.kinds[i];   /* R402.2: the kind kept first */
+                uint8_t kept = app->favorites.kinds[i];
                 bool folder = kept != RUBRAVIEW_FAVORITE_KIND_UNKNOWN ? kept == RUBRAVIEW_FAVORITE_KIND_FOLDER
-                            : rubraview_pal_net_is_remote(p) ? rubraview_favorites_named_folder(p)   /* R402: not asked */
-                            : !rubraview_pal_fs_stat(pa, p, &st) || st.is_directory;
+                                                                     : rubraview_favorites_named_folder(p);
                 all[i] = (rubraview_fs_entry_t){ .name = rubraview_favorites_title(&app->favorites, i),
                                                  .path = app->favorites.paths[i], .is_directory = folder };
             }
@@ -484,7 +508,22 @@ static void picker_navigate_to(app_state_t *app, proven_u8str_view_t dir, bool f
         }
         listing.count = kept;
     }
-    if (listing.count == 0 && rubraview_picker_parent(dir).size == 0) return;
+    /* Only refuse opening an empty virtual PC page; real empty folders / drives still open the browser when asked. */
+    if (listing.count == 0 && places) return;
+
+    /* RV-392: from here the listing is applied; what the reader is leaving changes only now. */
+    proven_u8str_view_t was_dir = { .ptr = (const proven_byte_t *)was, .size = was_len };
+    if (after->hist) {   /* Back or Forward: the target off one stack, the folder left onto the other */
+        int32_t *from = after->hist > 0 ? &app->picker_fwd_n : &app->picker_back_n;
+        if (*from > 0) --*from;
+        if (was_len) picker_hist_push(app, after->hist < 0, was_dir);
+    } else if (app->picker_open && was_len && !rubraview_path_same(was_dir, dir)) {
+        picker_hist_push(app, false, was_dir);
+        app->picker_fwd_n = 0;
+    }
+    if (app->rename_active && (app->rename_is_path || app->rename_is_filter) && (was_len == 0 || !rubraview_path_same(was_dir, dir)))
+        rename_end(app);
+    if (leave_arc) picker_leave_archive(app);
 
     /* Directories first, then files, each in the Sort by order — folders are
        what a reader scans for first on a touch screen. */
@@ -597,6 +636,368 @@ static void picker_navigate_to(app_state_t *app, proven_u8str_view_t dir, bool f
         !rubraview_picker_is_places(app->picker_dir))
         (void)facts_read_for_sort(app, SHAPE_FOR_PICKER, FACTS_THEN_PICKER_SORT, kept,
                                   rubraview_settings_get(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("picker_sort_desc")) > 0.5);
+    picker_after_apply(app, after);
+}
+
+/* ---- RV-392 (R437, D-443): a folder read on a thread of its own ---- */
+
+/* Shared by the UI thread and the reading's thread, each holding a reference: the last to let go frees it, so a
+   reading stuck on a share that is gone is left to end by itself and the viewer never waits on it. */
+typedef struct picker_read {
+    atomic_int refs, stop, found, done;
+    uint32_t generation;
+    HWND hwnd;                     /* woken when it is done (a window gone takes the message as nothing) */
+    HANDLE thread;
+    bool reached;                  /* RV-326: signed in already: not asked twice */
+    bool was_open;                 /* the browser was open when it started: closed since (a file opened), it is dropped */
+    bool probe;                    /* R437.6: the network asked first, on the thread (a place entered from elsewhere) */
+    uint8_t target_mode;           /* PICKER_TARGET_* (RV-392 P1e / B5) */
+    bool target_is_file;
+    bool target_missing;
+    bool target_stat_ok;
+    proven_u8str_view_t list_dir;  /* directory actually listed (parent when revealing a file) */
+    atomic_int probing;            /* the network being asked now: the card says so */
+    rubraview_net_reach_t net;     /* what the network said (NOT_UNC when it was not asked) */
+    char why[256];                 /* and why, in Windows' words */
+    proven_u8str_view_t dir;       /* in its own arena */
+    void *mem;
+    proven_arena_t arena;
+    rubraview_fs_listing_t listing;
+} picker_read_t;
+
+static void picker_read_release(picker_read_t *r) {
+    if (!r || atomic_fetch_sub(&r->refs, 1) != 1) return;
+    if (r->thread) CloseHandle(r->thread);
+    rubraview_free(r->mem);
+    rubraview_free(r);
+}
+
+/* RUBRAVIEW_READ_SLOW=<ms>: a slow share played for the VM checks (T691, T696): the reading waits that long, stoppable */
+static void read_slow(picker_read_t *r) {
+    WCHAR slow[16];
+    DWORD sn = GetEnvironmentVariableW(L"RUBRAVIEW_READ_SLOW", slow, 16);
+    for (long ms = (sn > 0 && sn < 16) ? wcstol(slow, NULL, 10) : 0; ms > 0 && !atomic_load(&r->stop); ms -= 50) Sleep(50);
+}
+
+static void read_probe(picker_read_t *r) {
+    atomic_store(&r->probing, 1);
+    read_slow(r);
+    r->net = atomic_load(&r->stop) ? RUBRAVIEW_NET_NOT_UNC : rubraview_pal_net_probe(r->dir, r->why, sizeof r->why);
+    atomic_store(&r->probing, 0);
+}
+
+static DWORD WINAPI picker_read_main(LPVOID p) {
+    picker_read_t *r = p;
+    r->net = RUBRAVIEW_NET_NOT_UNC;
+    r->list_dir = r->dir;
+    if (r->probe) read_probe(r);
+    if (rubraview_readjob_after_probe(r->net) == RUBRAVIEW_READ_NET_SHOW && !atomic_load(&r->stop)) {
+        bool remote = rubraview_pal_net_is_remote(r->dir);
+        if (r->target_mode == PICKER_TARGET_OPEN_VIEWER) {
+            rubraview_fs_entry_t st;
+            r->target_stat_ok = rubraview_pal_fs_stat(&r->arena, r->dir, &st);
+            read_slow(r);
+            if (!r->target_stat_ok &&
+                rubraview_readjob_probe_after(remote, r->reached, r->probe, 0, atomic_load(&r->stop)) &&
+                !rubraview_pal_fs_exists(r->dir)) {
+                read_probe(r);
+            }
+            if (rubraview_readjob_after_probe(r->net) == RUBRAVIEW_READ_NET_SHOW && !r->target_stat_ok) {
+                r->target_missing = true;
+            }
+        } else if (r->target_mode != PICKER_TARGET_DIR) {
+            rubraview_fs_entry_t st;
+            r->target_stat_ok = rubraview_pal_fs_stat(&r->arena, r->dir, &st);
+            if (r->target_stat_ok && !st.is_directory) {
+                r->target_is_file = true;
+                if (r->target_mode == PICKER_TARGET_REVEAL_FILE) {
+                    proven_u8str_view_t parent = rubraview_path_dirname(r->dir);
+                    if (parent.size > 0) {
+                        r->list_dir = parent;
+                        r->listing = rubraview_pal_fs_list_dir_watched(&r->arena, parent, &r->stop, &r->found);
+                    }
+                }
+            } else {
+                r->listing = rubraview_pal_fs_list_dir_watched(&r->arena, r->dir, &r->stop, &r->found);
+                read_slow(r);
+                if (rubraview_readjob_probe_after(remote, r->reached, r->probe, r->listing.count, atomic_load(&r->stop)) &&
+                    !r->target_stat_ok && !rubraview_pal_fs_exists(r->dir)) {
+                    read_probe(r);
+                }
+                if (rubraview_readjob_after_probe(r->net) == RUBRAVIEW_READ_NET_SHOW && !r->target_stat_ok && r->listing.count == 0 &&
+                    rubraview_path_unc(r->dir, NULL, NULL) != RUBRAVIEW_UNC_SERVER) {
+                    r->target_missing = true;
+                }
+            }
+        } else {
+            r->listing = rubraview_pal_fs_list_dir_watched(&r->arena, r->dir, &r->stop, &r->found);
+            read_slow(r);
+            /* RV-326 (R375): a server's or mapped drive's folder that lists nothing may want a sign-in */
+            if (rubraview_readjob_probe_after(remote, r->reached, r->probe, r->listing.count, atomic_load(&r->stop)) &&
+                !rubraview_pal_fs_exists(r->dir)) read_probe(r);
+        }
+    }
+    atomic_store(&r->done, 1);
+    PostMessageW(r->hwnd, WM_NULL, 0, 0);
+    picker_read_release(r);
+    return 0;
+}
+
+bool picker_read_pending(const app_state_t *app) { return app->picker_read != NULL; }
+
+static void read_card_close(app_state_t *app) {
+    rubraview_card_close(&app->read_card);
+    app->read_cancel = (rubraview_pal_rect_t){ 0 };
+}
+
+static void picker_read_start(app_state_t *app, proven_u8str_view_t dir, const picker_after_t *after, bool reached, bool probe) {
+    picker_read_t *r = rubraview_alloc_zero(1, sizeof *r);
+    void *mem = r ? rubraview_alloc(PICKER_ARENA_BYTES) : NULL;
+    picker_after_t *keep = mem ? rubraview_alloc(sizeof *keep) : NULL;
+    if (!keep) {
+        rubraview_free(mem);
+        rubraview_free(r);
+        osd_say(app, TU8("not enough memory to read the folder"));
+        return;
+    }
+    *keep = *after;
+    r->mem = mem;
+    r->arena = proven_arena_create((proven_mem_mut_t){ .ptr = (proven_byte_t *)mem, .size = PICKER_ARENA_BYTES });
+    /* R437.6: made whole by its letters: asking a host that is not there, or a sleeping disk, would hold the window here */
+    r->dir = rubraview_pal_fs_full_path(&r->arena, dir);
+    r->reached = reached;
+    r->probe = probe;
+    r->target_mode = after->target_mode;
+    r->was_open = app->picker_open;
+    r->hwnd = (HWND)rubraview_pal_window_native_handle(app->window);
+    atomic_init(&r->refs, 2);
+    r->generation = rubraview_readjob_begin(&app->picker_readjob, rubraview_pal_time_now_seconds());
+    r->thread = r->dir.size ? CreateThread(NULL, 0, picker_read_main, r, 0, NULL) : NULL;
+    if (!r->thread) {
+        (void)rubraview_readjob_cancel(&app->picker_readjob);
+        rubraview_free(keep);
+        rubraview_free(mem);
+        rubraview_free(r);
+        osd_say(app, TU8("the folder could not be read"));
+        return;
+    }
+    app->picker_read = r;
+    app->picker_read_after = keep;
+    read_card_close(app);   /* opened where it is drawn, at once (D-443) */
+    app_log(app, "read", r->dir);
+}
+
+void picker_open_target_async(app_state_t *app, proven_u8str_view_t path, const picker_after_t *after) {
+    if (!after || path.size == 0) return;
+    picker_read_drop(app);
+    path = rubraview_path_normalize_win(app->arena, app_keep(app, path));
+    picker_read_start(app, path, after, false, rubraview_pal_net_is_remote(path));
+}
+
+/* The reading going let go of: its result, if it comes, is dropped; nothing the reader sees has changed. */
+void picker_read_drop(app_state_t *app) {
+    picker_read_t *r = app->picker_read;
+    if (!r) return;
+    atomic_store(&r->stop, 1);
+    if (!atomic_load(&r->done)) CancelSynchronousIo(r->thread);   /* a share that does not answer: its wait ended */
+    (void)rubraview_readjob_cancel(&app->picker_readjob);
+    app->picker_read = NULL;
+    rubraview_free(app->picker_read_after);
+    app->picker_read_after = NULL;
+    read_card_close(app);
+    picker_read_release(r);
+}
+
+bool picker_read_cancel(app_state_t *app) {
+    if (!app->picker_read) return false;
+    picker_read_drop(app);
+    osd_say(app, TU8("reading the folder stopped"));
+    if (app->picker_relist_owed && app->picker_open && app->picker_dir.size > 0) {   /* what a job changed meanwhile */
+        app->picker_relist_owed = false;
+        picker_navigate(app, app_keep(app, app->picker_dir));
+    }
+    return true;
+}
+
+void picker_read_poll(app_state_t *app) {
+    picker_read_t *r = app->picker_read;
+    if (!r || !atomic_load(&r->done)) return;
+    /* the browser closed since it began (a file opened from the folder on screen): nothing more to show */
+    if (r->was_open && !app->picker_open) { picker_read_drop(app); app->picker_relist_owed = false; return; }
+    /* a row of the folder on screen being renamed, its menu or a Delete armed: they act on rows by place, so the
+       listing waits until they are done (the card stays; Esc still cancels) */
+    if ((app->rename_active && !app->rename_is_path && !app->rename_is_filter) || app->ctx_open ||
+        app->picker_confirm.until > rubraview_pal_time_now_seconds()) return;
+    app->picker_relist_owed = false;
+    picker_after_t *after = app->picker_read_after;
+    app->picker_read = NULL;
+    app->picker_read_after = NULL;
+    read_card_close(app);
+    if (rubraview_readjob_take(&app->picker_readjob, r->generation)) {
+        rubraview_read_net_t net = rubraview_readjob_after_probe(r->net);
+        if (net != RUBRAVIEW_READ_NET_SHOW) {
+            /* R437.6: a place not there or refusing is said, nothing changed; one that asks gets Windows' sign-in here,
+               then is read again (RV-326, R375: asked once) */
+            char *dir = rubraview_strndup_view(r->dir);
+            if (net == RUBRAVIEW_READ_NET_SAY) (void)net_place_said(app, r->net, r->why);
+            picker_read_release(r);
+            if (net == RUBRAVIEW_READ_NET_SIGN_IN && dir && net_place_sign_in(app, proven_u8str_view_from_cstr(dir))) {
+                picker_read_start(app, proven_u8str_view_from_cstr(dir), after, true, false);
+                rubraview_free(dir);
+                rubraview_free(after);
+                return;
+            }
+            rubraview_pal_window_focus(app->window);
+            bool fallback_places = !app->picker_open && !app->favwin.open && page_count(app) == 0 && after->show == PICKER_SHOW_ON;
+            rubraview_free(dir);
+            rubraview_free(after);
+            if (fallback_places) {
+                /* Do not strand the user in an empty viewer when an SMB favourite or last folder failed to reach. */
+                picker_navigate_then(app, PROVEN_LIT(RUBRAVIEW_PICKER_PLACES), &(picker_after_t){ .focus = PICKER_FOCUS_TOP, .show = PICKER_SHOW_ON });
+            }
+            return;
+        }
+        if (r->target_missing) {
+            osd_say(app, TU8("that is no longer there"));
+            rubraview_pal_window_focus(app->window);
+            bool fallback_places = !app->picker_open && !app->favwin.open && page_count(app) == 0 && after->show == PICKER_SHOW_ON;
+            picker_read_release(r);
+            rubraview_free(after);
+            if (fallback_places) {
+                picker_navigate_then(app, PROVEN_LIT(RUBRAVIEW_PICKER_PLACES), &(picker_after_t){ .focus = PICKER_FOCUS_TOP, .show = PICKER_SHOW_ON });
+            }
+            return;
+        }
+        if (after->learn_fav_kind && r->target_stat_ok) {
+            proven_u8str_view_t fav_p = app_keep(app, r->dir);
+            favorite_learn_kind(app, fav_p, !r->target_is_file);
+            if (app->favwin.open) favwin_build(app);
+        }
+        if (after->close_favwin_on_ok) app->favwin.open = false;
+        if (after->close_recentwin_on_ok) app->recentwin.open = false;
+        if (after->target_mode == PICKER_TARGET_OPEN_VIEWER || (r->target_is_file && after->target_mode == PICKER_TARGET_OPEN_FILE)) {
+            proven_u8str_view_t target = app_keep(app, r->dir);
+            picker_read_release(r);
+            rubraview_free(after);
+            app->picker_open = false;
+            open_path_or_tree(app, target);
+            return;
+        }
+        proven_arena_t *pa = picker_next_arena(app);
+        rubraview_fs_listing_t listing = rubraview_fs_listing_copy(pa, &r->listing);
+        if (listing.count < r->listing.count) osd_say(app, TU8("not enough memory to list the whole folder"));
+        proven_u8str_view_t use_dir = (r->target_is_file && after->target_mode == PICKER_TARGET_REVEAL_FILE) ? r->list_dir : r->dir;
+        if (r->target_is_file && after->target_mode == PICKER_TARGET_REVEAL_FILE) {
+            proven_u8str_view_t base = rubraview_path_basename(r->dir);
+            after->focus = PICKER_FOCUS_NAME_CHOSEN;
+            rubraview_fmt(after->text, sizeof after->text, "{}", PROVEN_ARG(base));
+        }
+        proven_u8str_view_t dir = arena_text(pa, (const char *)use_dir.ptr, use_dir.size, "", 0);
+        picker_kinds_t kinds = { .leave_arc = app->picker_arc_path != NULL };
+        if (dir.size) picker_list_finish(app, pa, dir, &kinds, (rubraview_archive_level_t){ 0 }, PROVEN_LIT(""), listing, after);
+    }
+    picker_read_release(r);
+    rubraview_free(after);
+}
+
+/* The card of a folder being read (D-443: up at once): what, how many found so far, for how long, and Cancel. */
+void draw_read_card(app_state_t *app, double win_w, double win_h, double dpi) {
+    picker_read_t *r = app->picker_read;
+    proven_u8str_view_t walked = PROVEN_LIT("");
+    size_t walked_found = 0;
+    bool list_file = false;
+    bool walking = !r && list_walk_card(app, &walked, &walked_found, &list_file);   /* RV-392 P2: what the list is given */
+    if (!r && !walking) { if (app->read_card.open) read_card_close(app); return; }
+    double pad = 20.0 * dpi, line_h = 22.0 * dpi, btn_h = 32.0 * dpi;   /* the card frame's own margin */
+    double min_h = 42.0 * dpi + 20.0 * dpi + line_h + 10.0 * dpi + btn_h + 2.0 * pad;
+    rubraview_card_t *cd = &app->read_card;
+    if (!cd->open) {
+        cd->margin = 8.0 * dpi;
+        cd->edge = 6.0 * dpi;
+        cd->title_height = 42.0 * dpi;
+        rubraview_card_open(cd, win_w, win_h, 440.0 * dpi, min_h, 0.4, NULL);
+        cd->focused = false;
+    }
+    rubraview_card_fit(cd, win_w, win_h, 300.0 * dpi, min_h);
+    rubraview_pal_rect_t c = { cd->rect.x, cd->rect.y, cd->rect.width, cd->rect.height };
+    char where[512], ell[512];
+    proven_u8str_view_t shown = r ? r->dir : walked;
+    if (rubraview_utf8_chars(shown) > 64) shown = rubraview_middle_ellipsis(rubraview_mem_mut(ell, sizeof ell), shown, 28, 32);
+    rubraview_fmt(where, sizeof where, "{}", PROVEN_ARG(shown));
+    double y = draw_card_frame(app, c, r ? (atomic_load(&r->probing) ? T("Connecting to network...") : T("Reading folder...")) : list_file ? T("Reading the playlist...") : T("Reading what is added to the list..."), where, true, dpi);
+    char line[160];
+    int n = rubraview_fmt(line, sizeof line, T("{} found  ·  {} s  ·  Esc stops"), PROVEN_ARG(r ? (size_t)atomic_load(&r->found) : walked_found),
+                          PROVEN_ARG(rubraview_readjob_seconds(r ? &app->picker_readjob : &app->list_walkjob, rubraview_pal_time_now_seconds())));
+    if (n > 0) rubraview_pal_render_draw_text(app->renderer, rubraview_bytes_view(line, n), (rubraview_pal_rect_t){ c.x + pad, y, c.width - 2.0 * pad, line_h },
+                                              13.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
+    const char *words[1] = { T("Cancel") };
+    draw_card_buttons(app, c, words, 1, &app->read_cancel, dpi);
+}
+
+bool read_card_press(app_state_t *app, double x, double y) {
+    if ((!app->picker_read && !app->list_walk) || !app->read_card.open) return false;
+    if (pal_rect_has(app->read_cancel, x, y)) { if (!picker_read_cancel(app)) (void)list_walk_cancel(app); return true; }
+    bool on = rubraview_card_press(&app->read_card, x, y);
+    app->read_card.focused = false;   /* it takes no keys but Esc */
+    return on;
+}
+
+/* RV-392 (R437): the caller's part, once the folder is listed. */
+static void picker_after_apply(app_state_t *app, const picker_after_t *after) {
+    if (after->show == PICKER_SHOW_IF_LISTED && app->picker_listing.count > 0) app->picker_open = true;
+    else if (after->show == PICKER_SHOW_ON) app->picker_open = true;
+    if (after->add_mode && app->picker_open) {   /* 1.22.0: a tap picks, Add to the list joins them */
+        app->picker_add_mode = true;
+        rubraview_picker_set_mode(&app->picker, RUBRAVIEW_PICK_INDIVIDUAL);
+        osd_say(app, TU8("pick what to add, then Add to the list"));
+    }
+    proven_u8str_view_t text = proven_u8str_view_from_cstr(after->text);
+    switch (after->focus) {
+        case PICKER_FOCUS_TOP:
+            if (!app->picker_focus_set) app->picker.focus = 0;   /* RV-373: the folder just left keeps it */
+            break;
+        case PICKER_FOCUS_FIRST:
+            app->picker.focus = 0;
+            break;
+        case PICKER_FOCUS_NAME:
+        case PICKER_FOCUS_NAME_CHOSEN: {
+            bool chosen = after->focus == PICKER_FOCUS_NAME_CHOSEN;
+            for (size_t i = 0; i < app->picker_listing.count; ++i) {
+                if (!proven_u8str_view_eq(app->picker_listing.entries[i].name, text)) continue;
+                app->picker.focus = i;   /* R364: the focus on it, the check boxes untouched */
+                if (chosen) { app->picker_focus_set = true; picker_alone_forget(app); }
+                rubraview_picker_reveal_focus(&app->picker);
+                return;
+            }
+            if (chosen) {
+                app->picker.focus = 0;
+                osd_say(app, TU8("that file is not listed here (the filter, or the files shown?)"));
+            }
+            break;
+        }
+        case PICKER_FOCUS_BOOK_PAGE:
+            if (!app->picker_in_book || !app->picker_page_of || after->page < 0) break;
+            for (size_t i = app->picker_page_skip; i < app->picker_listing.count; ++i) {
+                if (app->picker_page_of[i - app->picker_page_skip] != (size_t)after->page) continue;
+                app->picker.focus = i;
+                rubraview_picker_reveal_focus(&app->picker);
+                break;
+            }
+            break;
+        case PICKER_FOCUS_REFRESH: {
+            bool found = false;
+            if (after->filter[0]) picker_filter_set(app, cstr(after->filter));
+            app->picker.focus = rubraview_picker_refind(&app->picker_listing, text, after->was, &found);
+            app->picker_focus_set = after->chosen && found;   /* another file in its row was not chosen: nothing acts on it */
+            picker_layout(app);
+            app->picker.scroll_offset = after->scroll;
+            rubraview_picker_scroll_by(&app->picker, 0.0);
+            osd_say(app, TU8("the list is read again"));
+            break;
+        }
+        default:
+            break;
+    }
 }
 
 /* The extension of the item the focus is on, ".jpg" and such. */
@@ -757,12 +1158,15 @@ void picker_new_folder_typed(app_state_t *app) {
     rename_end(app);
     char made[1300];
     rubraview_fmt(made, sizeof made, "{}", PROVEN_ARG(typed));
-    if (rubraview_path_same(dir, app->picker_dir) || rubraview_picker_is_desktop(app->picker_dir)) picker_navigate(app, app->picker_dir);   /* it is listed now */
-    for (size_t i = 0; i < app->picker_listing.count; ++i) {
-        if (!proven_u8str_view_eq(app->picker_listing.entries[i].name, proven_u8str_view_from_cstr(made))) continue;
-        app->picker.focus = i;
-        rubraview_picker_reveal_focus(&app->picker);
-        break;
+    picker_after_t *after = rubraview_alloc_zero(1, sizeof *after);   /* lit when it is listed (RV-392) */
+    if (after) {
+        after->focus = PICKER_FOCUS_NAME;
+        rubraview_fmt(after->text, sizeof after->text, "{}", PROVEN_ARG(cstr(made)));
+        if (rubraview_path_same(dir, app->picker_dir) || rubraview_picker_is_desktop(app->picker_dir))
+            picker_navigate_then(app, app->picker_dir, after);   /* it is listed now */
+        else
+            picker_after_apply(app, after);
+        rubraview_free(after);
     }
     osd_say(app, TU8("a new folder is made"));
 }

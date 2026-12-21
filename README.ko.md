@@ -1,14 +1,18 @@
-**한국어** | [English](README.md) — **Rubraview v1.77.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.77.0/rubraview-v1.77.0.zip) · [설치 파일 MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.77.0/rubraview-v1.77.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.77.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE만](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
+**한국어** | [English](README.md) — **Rubraview v1.78.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.78.0/rubraview-v1.78.0.zip) · [설치 파일 MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.78.0/rubraview-v1.78.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.78.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE만](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
 
 # Rubraview
 
-**소개 페이지: <https://rubidus-api.github.io/rubraview/ko/>** — 기능마다 스크린샷과 함께.
+<img src="docs/assets/icon.png" alt="Rubraview icon" width="128" height="128" align="right"> **소개 페이지: <https://rubidus-api.github.io/rubraview/ko/>** — 기능마다 스크린샷과 함께.
 
 순수 C23 과 WinAPI 로 지은, 가볍고 빠른 윈도우 멀티미디어 뷰어이자 동영상 재생기이며 일괄 이미지 처리기입니다.
 
 압축을 풀고 `rubraview.exe` 를 실행하거나, `rubraview.exe` 만 받아서 바로 실행하면 됩니다. 설치는 필요 없습니다. [Microsoft Store](https://apps.microsoft.com/detail/9n99b2x63k7x) 에서 받으면 설치와 업데이트가 저절로 됩니다. 설치해 두고 싶다면 MSI 를 쓰세요: Program Files 와 시작 메뉴에 넣고, 탐색기 우클릭 메뉴(윈도 11 기본 메뉴 포함)를 모든 사용자용으로 등록합니다. FFmpeg 의 DLL 은 선택 사항으로, Media Foundation 이 못 여는 형식에만 옆에 두면 됩니다. 만화 압축 파일(CBZ/ZIP, CB7/7z, CBR/RAR 2.0~7.0, 솔리드·분할·암호 포함)은 소스에 함께 들어 있는 FultaArc(MIT, UnRAR 코드 없음)로 읽습니다. 압축 파일 안의 페이지는 삭제(`Delete`), 이름 바꾸기(`Ctrl+M`), 편집 후 저장이 됩니다. ZIP/CBZ 와 7z/CB7 은 형식을 유지하고, 그 밖의 것(솔리드 7z, RAR/CBR, ALZ, EGG, 분할 압축)은 ZIP 과 7z 중 고른 형식으로 새로 쓰며 원본은 휴지통으로 갑니다. 암호가 걸린 압축 파일은 바꾸지 않습니다.
 
 > 정본은 영문 README 이고, 이 문서는 그 번역입니다.
+
+## 배경
+
+**소개 페이지: <https://rubidus-api.github.io/rubraview/ko/>** — 기능마다 스크린샷과 함께.
 
 ## 스크린샷
 
@@ -288,6 +292,20 @@
 | 키 | 하는 일 |
 |---|---|
 | `S`, `Ctrl+F` | 이름으로 찾기: 입력하는 대로 파일 열기 화면의 목록이 줄어듦 |
+| `F5` | 파일 열기 화면: 폴더 목록을 다시 읽기 (F5) |
+| `Ctrl+L` | 파일 열기 화면: 경로 입력 |
+| `Ctrl+D` | 파일 열기 화면: 화면의 폴더를 즐겨찾기에 넣거나 빼기 |
+| `Ctrl+Shift+N` | 파일 열기 화면: 새 폴더, 이름 입력 |
+| `Ctrl+C` | 파일 열기 화면: 고른 것을 복사하도록 클립보드에 (탐색기도 받음) |
+| `Ctrl+X` | 파일 열기 화면: 고른 것을 옮기도록 클립보드에 (탐색기도 받음) |
+| `Ctrl+V` | 파일 열기 화면: 클립보드의 파일을 화면의 폴더로 복사하거나 옮기기 |
+| `Ctrl+A` | 파일 열기 화면: 모두 고르기 |
+| `Ctrl+Z` | 파일 열기 화면: 마지막 파일 변경 되돌리기 |
+| `Ctrl+Y`, `Ctrl+Shift+Z` | 파일 열기 화면: 되돌린 파일 변경 다시 하기 |
+| `Ctrl+H` | 파일 열기 화면: 파일 변경 기록 패널 (되돌리기) |
+| `Alt+Left` | 파일 열기 화면: 이전 폴더로 |
+| `Alt+Right` | 파일 열기 화면: 다음 폴더로 |
+| `Alt+Up` | 파일 열기 화면: 위 폴더로 |
 
 **단축키 없이 툴바나 오른쪽 클릭에서 쓰는 동작**
 
@@ -306,6 +324,7 @@
 | 툴바 `100%` | 배율 순환: 실제 크기(0 %), 20 %부터 200 %까지 20 %씩, 다시 실제 크기 (툴바 버튼을 누르면 목록에서 고름) |
 | 툴바 `Fit` | 맞춤 순환: 창, 너비, 높이, 스마트, 늘이기, 다시 창 (툴바 버튼을 누르면 목록에서 고름) |
 | 툴바 `Send` | 보내기: 보고 있는 파일을 보낼 곳을 목록으로(지정한 폴더나 다른 폴더로 복사·이동, 분류) |
+| 툴바 `Notices` | 안내 메시지: 이번 실행의 메시지와 출력 시각 |
 | 툴바 `Hide` | 화면을 클릭할 때까지 타이틀바와 플로팅 박스 숨기기 |
 | 툴바 `Viz` | 분석기: 막대 / 파형 / 끔 (툴바 버튼을 누르면 목록에서 고름) |
 | 툴바 `Wheel strip` | 휠로 넘길 때 썸네일 |
@@ -398,7 +417,7 @@
 
 | 어디서 | 키 |
 |---|---|
-| 파일 열기 화면 (`O`) | 방향키로 이동, `Enter`로 열기 (`Shift+Enter`는 압축 파일의 쪽들을 타일로), `Backspace`는 위 폴더, 글자·숫자는 그 글자로 시작하는 다음 이름으로, `Ctrl+L`은 경로 입력, `Ctrl+D`는 폴더 즐겨찾기, `Esc`는 닫기. 압축 파일을 오른쪽 클릭하면 그 안의 쪽들, 즐겨찾기를 오른쪽 클릭하면 이름 바꾸기 |
+| 파일 열기 화면 (`O`) | 방향키, `PageUp` / `PageDown`, `Home` / `End`로 이동 (`Shift`와 함께면 범위 고르기), `Space`는 하나 체크, `Enter`로 열기 (`Shift+Enter`는 압축 파일의 쪽들을 타일로), `Backspace`는 위 폴더, `Esc`는 닫기. 나머지 키(`F5`, `Ctrl+L`, `Ctrl+C`, `Alt+Up` 등)는 위 키 표의 브라우저 항목에 있고 단축키 창에서 바꿀 수 있습니다. 압축 파일을 오른쪽 클릭하면 그 안의 쪽들, 즐겨찾기를 오른쪽 클릭하면 이름 바꾸기 |
 | 파일 목록 창 (`Ctrl+L`) | `Up` / `Down`, `PageUp` / `PageDown`, `Home` / `End`로 파일을 골라 미리보기, `Enter`나 클릭으로 그 파일로 이동, `Esc`로 닫기. 그 밖의 키는 뷰어에서와 같이 동작 |
 | 설정 (`Ctrl+,`) | `Up` / `Down` 이동, `Left` / `Right` 값 바꾸기 (`PageUp` / `PageDown`은 열 단계씩), `Enter`나 `Space`로 켜고 끄거나 누르기, `Tab` / `Shift+Tab` 쪽 바꾸기, `Esc` 닫기 |
 | 도움말 (`?`, `F1`), 파일 정보 (`I`) | `Up` / `Down`, `PageUp` / `PageDown`, `Home` / `End`로 스크롤, `Esc`로 닫기 |
@@ -476,6 +495,7 @@ avcodec-63.dll  avformat-63.dll  avutil-61.dll  swscale-10.dll  swresample-7.dll
 make win64
 ```
 
-## 라이선스
+## 저작권과 라이선스
 
+Copyright (c) 2026 rubidus <rubidus [at] gmail.com>.
 MIT License. [LICENSE](LICENSE) 를 보세요.

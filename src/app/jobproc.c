@@ -809,13 +809,27 @@ static void archive_add(void) {
         ok = w > 0 && rubraview_archive_free_name(cstr(want), rubraview_pal_fs_exists, A.made, sizeof A.made) &&
              rubraview_pal_fs_move(cstr(A.output), cstr(A.made));
         if (ok) for (size_t v = 0; v < A.aj.volume_count; ++v) (void)rubraview_pal_fs_recycle(cstr(A.aj.volumes[v]));
+        if (!ok) { (void)rubraview_pal_fs_delete(cstr(A.output)); A.add_result = RUBRAVIEW_ARCEDIT_UNWRITABLE; }
     } else {
-        ok = rubraview_fmt(A.backup, sizeof A.backup, "{}.rvold", PROVEN_ARG(archive)) < (int)sizeof A.backup &&
-             rubraview_pal_fs_replace_keeping(archive, cstr(A.output), cstr(A.backup));
-        if (ok) rubraview_fmt(A.made, sizeof A.made, "{}", PROVEN_ARG(archive));
-        else A.backup[0] = '\0';
+        /* RV-SAVE-02: unique `.rvold.<n>` backup; never delete A.output or backup on replace failure. */
+        rubraview_safesave_fs_t sfs = pagesave_fs();
+        rubraview_safesave_opts_t sopts = {
+            .mode = RUBRAVIEW_SAFESAVE_ARCHIVE_KEEP_BACKUP,
+            .backup_tag = ".rvold.",
+            .start_serial = 1,
+            .backup_cap = 2048,
+        };
+        rubraview_safesave_result_t sres;
+        rubraview_safesave_replace(&sfs, archive, cstr(A.output), &sopts, &sres);
+        ok = sres.replaced;
+        if (ok) {
+            rubraview_fmt(A.backup, sizeof A.backup, "{}", PROVEN_ARG(cstr(sres.backup_path)));
+            rubraview_fmt(A.made, sizeof A.made, "{}", PROVEN_ARG(archive));
+        } else {
+            A.backup[0] = '\0';
+            A.add_result = RUBRAVIEW_ARCEDIT_UNWRITABLE;
+        }
     }
-    if (!ok) { (void)rubraview_pal_fs_delete(cstr(A.output)); A.add_result = RUBRAVIEW_ARCEDIT_UNWRITABLE; }
 }
 
 /* One archive's run taken in: the names taken (to be asked by the viewer) and (RV-370) the entries that failed. */

@@ -409,3 +409,51 @@ bool rubraview_timecode_join(proven_u8str_view_t hours, proven_u8str_view_t minu
     *out = h * 3600.0 + m * 60.0 + s;
     return true;
 }
+
+void rubraview_seek_coalescer_init(rubraview_seek_coalescer_t *c, double settle_delay_s) {
+    if (!c) return;
+    c->exact_pending = false;
+    c->exact_target = 0.0;
+    c->last_input_s = 0.0;
+    c->settle_delay_s = settle_delay_s > 0.0 ? settle_delay_s : 0.16;
+}
+
+void rubraview_seek_coalescer_reset(rubraview_seek_coalescer_t *c) {
+    if (!c) return;
+    c->exact_pending = false;
+    c->exact_target = 0.0;
+    c->last_input_s = 0.0;
+}
+
+double rubraview_seek_coalescer_arrow(rubraview_seek_coalescer_t *c, double current_pos, double duration,
+                                      double delta, double now_s, bool keyframe_only, bool rapid_or_repeat,
+                                      bool *out_use_keyframe) {
+    double base = (c && c->exact_pending) ? c->exact_target : current_pos;
+    double target = base + delta;
+    if (duration > 0.0) target = clampd(target, 0.0, duration);
+    else if (target < 0.0) target = 0.0;
+
+    bool use_kf = keyframe_only || rapid_or_repeat;
+    if (out_use_keyframe) *out_use_keyframe = use_kf;
+
+    if (c) {
+        if (keyframe_only) {
+            c->exact_pending = false;
+        } else if (rapid_or_repeat) {
+            c->exact_pending = true;
+            c->exact_target = target;
+            c->last_input_s = now_s;
+        } else {
+            c->exact_pending = false;
+        }
+    }
+    return target;
+}
+
+bool rubraview_seek_coalescer_poll(rubraview_seek_coalescer_t *c, double now_s, bool dragging, double *out_target) {
+    if (!c || !c->exact_pending || dragging) return false;
+    if (now_s - c->last_input_s < c->settle_delay_s) return false;
+    c->exact_pending = false;
+    if (out_target) *out_target = c->exact_target;
+    return true;
+}

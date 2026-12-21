@@ -1664,6 +1664,25 @@ rubraview_texture_t *rubraview_pal_texture_create_bgra(rubraview_renderer_t *ren
     return texture;
 }
 
+rubraview_texture_t *rubraview_pal_texture_create_pbgra(rubraview_renderer_t *renderer,
+                                                        int32_t width, int32_t height,
+                                                        const uint8_t *pixels, int32_t stride) {
+    if (!renderer || !renderer->target || width <= 0 || height <= 0 || !pixels || stride < width * 4) return NULL;
+    D2D1_BITMAP_PROPERTIES props = {
+        .pixelFormat = { .format = DXGI_FORMAT_B8G8R8A8_UNORM, .alphaMode = D2D1_ALPHA_MODE_PREMULTIPLIED },
+        .dpiX = 96.0f,
+        .dpiY = 96.0f,
+    };
+    D2D1_SIZE_U size = { .width = (UINT32)width, .height = (UINT32)height };
+    ID2D1Bitmap *bitmap = NULL;
+    HRESULT hr = ID2D1RenderTarget_CreateBitmap((ID2D1RenderTarget*)renderer->target, size,
+                                                pixels, (UINT32)stride, &props, &bitmap);
+    if (FAILED(hr) || !bitmap) return NULL;
+    rubraview_texture_t *texture = rubraview_d2d_texture_wrap(renderer, bitmap, width, height);
+    if (!texture) ID2D1Bitmap_Release(bitmap);
+    return texture;
+}
+
 static uint16_t u8_to_half(uint8_t v);
 
 bool rubraview_pal_texture_upload_bgra(rubraview_texture_t *texture, const uint8_t *pixels, int32_t stride) {

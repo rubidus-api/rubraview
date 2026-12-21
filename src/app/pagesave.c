@@ -69,6 +69,89 @@ static bool arc_file_exists(proven_u8str_view_t path) {
     return rubraview_pal_fs_stat(&probe, path, &entry);
 }
 
+static bool sfs_exists(void *ctx, proven_u8str_view_t path) {
+    (void)ctx;
+    return rubraview_pal_fs_exists(path);
+}
+
+static bool sfs_replace_keeping(void *ctx, proven_u8str_view_t target, proven_u8str_view_t staged, proven_u8str_view_t backup) {
+    (void)ctx;
+    return rubraview_pal_fs_replace_keeping(target, staged, backup);
+}
+
+static bool sfs_move(void *ctx, proven_u8str_view_t from, proven_u8str_view_t to) {
+    (void)ctx;
+    return rubraview_pal_fs_move(from, to);
+}
+
+static bool sfs_recycle(void *ctx, proven_u8str_view_t path, bool *out_purged) {
+    (void)ctx;
+    bool ok = rubraview_pal_fs_recycle(path);
+    if (out_purged) *out_purged = ok && rubraview_pal_fs_recycle_was_delete();
+    return ok;
+}
+
+rubraview_safesave_fs_t pagesave_fs(void) {
+    return (rubraview_safesave_fs_t){
+        .ctx = NULL,
+        .exists = sfs_exists,
+        .replace_keeping = sfs_replace_keeping,
+        .move_no_overwrite = sfs_move,
+        .recycle = sfs_recycle,
+    };
+}
+
+typedef struct arc_save_as {
+    char staged[2048];
+} arc_save_as_t;
+
+static void arc_save_as_chosen(app_state_t *app, void *ctx, bool accepted, const proven_u8str_view_t *paths, size_t count, uint32_t filter) {
+    (void)filter;
+    arc_save_as_t *sa = (arc_save_as_t *)ctx;
+    if (!sa) return;
+    proven_u8str_view_t staged = cstr(sa->staged);
+    char line[RUBRAVIEW_LOG_LINE_MAX];
+    if (!accepted || count == 0 || paths[0].size == 0) {
+        int w = rubraview_fmt(line, sizeof line, T("new archive kept at {}"), PROVEN_ARG(staged));
+        if (w > 0) { osd_say(app, cstr(line)); app_log(app, "file", cstr(line)); }
+        rubraview_free(sa);
+        return;
+    }
+    rubraview_safesave_fs_t sfs = pagesave_fs();
+    if (rubraview_safesave_save_as(&sfs, staged, paths[0])) {
+        int w = rubraview_fmt(line, sizeof line, T("saved the edited archive as {}"), PROVEN_ARG(paths[0]));
+        if (w > 0) { osd_say(app, cstr(line)); app_log(app, "file", cstr(line)); }
+    } else {
+        int w = rubraview_fmt(line, sizeof line, T("could not save there; new archive kept at {}"), PROVEN_ARG(staged));
+        if (w > 0) { osd_say(app, cstr(line)); app_log(app, "file", cstr(line)); }
+    }
+    rubraview_free(sa);
+}
+
+static proven_u8str_view_t arc_free_name(app_state_t *app, proven_u8str_view_t wanted);
+
+static void arc_offer_save_as(app_state_t *app, proven_u8str_view_t original, proven_u8str_view_t staged) {
+    arc_save_as_t *sa = (arc_save_as_t *)rubraview_alloc_zero(1, sizeof *sa);
+    if (!sa || staged.size >= sizeof sa->staged) {
+        rubraview_free(sa);
+        app_log(app, "file", staged);
+        return;
+    }
+    proven_sys_mem_copy(sa->staged, staged.ptr, staged.size);
+    sa->staged[staged.size] = '\0';
+    proven_u8str_view_t suggested = arc_free_name(app, original);
+    choose_opts_t o = {
+        .mode = RUBRAVIEW_CHOOSE_SAVE,
+        .title = T("Save the edited archive as"),
+        .start_dir = rubraview_path_dirname(original),
+        .name = suggested.size > 0 ? rubraview_path_basename(suggested) : rubraview_path_basename(original),
+    };
+    if (!choose_ask(app, &o, arc_save_as_chosen, sa)) {
+        rubraview_free(sa);
+        app_log(app, "file", staged);
+    }
+}
+
 /* The archive is written again, the question (if there was one) answered. */
 void arc_edit_start(app_state_t *app, rubraview_arcedit_target_t target) {
     rubraview_arcedit_op_t op = app->arc_ask_op;
@@ -90,11 +173,11 @@ void arc_edit_start(app_state_t *app, rubraview_arcedit_target_t target) {
     if (first.size == 0) first = opened;
     job = (arc_job_t*)rubraview_alloc_zero(1, sizeof(*job));
     if (!job) goto fail;
-    if (first.size >= sizeof(job->archive) || opened.size >= sizeof(job->opened) || first.size + 16 >= sizeof(job->out)) goto fail;
+    rubraview_safesave_fs_t sfs = pagesave_fs();
+    if (first.size >= sizeof(job->archive) || opened.size >= sizeof(job->opened) ||
+        !rubraview_safesave_pick_staging(&sfs, first, ".rvnew", PROVEN_LIT(""), job->out, sizeof(job->out))) goto fail;
     proven_sys_mem_copy(job->archive, first.ptr, first.size);
     proven_sys_mem_copy(job->opened, opened.ptr, opened.size);
-    proven_sys_mem_copy(job->out, first.ptr, first.size);
-    proven_sys_mem_copy(job->out + first.size, ".rvnew", 7);
     proven_sys_mem_copy(job->name, app->arc_ask_name, sizeof(job->name));
 
     /* A 7z is packed from a copy of every file laid beside it first. */
@@ -354,6 +437,9 @@ static void arc_job_finish(app_state_t *app, arc_job_t *job) {
     proven_u8str_view_t final = opened;
     const char *said = NULL;
     bool done = false;
+    bool keep_out = false, reopen_book = true, offer_save_as = false;
+    char msg_buf[RUBRAVIEW_LOG_LINE_MAX];
+    msg_buf[0] = '\0';
 
     history_remember(app);
     unload_all_pages(app);
@@ -361,21 +447,34 @@ static void arc_job_finish(app_state_t *app, arc_job_t *job) {
 
     bool can_undo = false;
     if (!job->convert) {
-        /* D-89: the old file steps aside as `name.rvold` so that Ctrl+Z can bring it back. */
-        char backup[1100];
-        bool kept = first.size + 7 < sizeof(backup);
-        if (kept) {
-            proven_sys_mem_copy(backup, first.ptr, first.size);
-            proven_sys_mem_copy(backup + first.size, ".rvold", 7);
-            kept = rubraview_pal_fs_replace(first, cstr(backup));
+        /* RV-SAVE-02: require a unique backup before replacing the original archive; never delete recovery files. */
+        rubraview_safesave_fs_t sfs = pagesave_fs();
+        rubraview_safesave_opts_t sopts = {
+            .mode = RUBRAVIEW_SAFESAVE_ARCHIVE_KEEP_BACKUP,
+            .backup_tag = ".rvold.",
+            .start_serial = app->fhist.next_serial + 1,
+            .backup_cap = 2048,
+        };
+        rubraview_safesave_result_t sres;
+        rubraview_safesave_replace(&sfs, first, out, &sopts, &sres);
+        if (sres.replaced) {
+            done = true;
+            can_undo = app_undo_archive(app, first, cstr(sres.backup_path), ++app->undo_batch);
+        } else {
+            keep_out = true;
+            (void)rubraview_safesave_message(&sres, out, true, false, msg_buf, sizeof msg_buf);
+            said = msg_buf;
+            app_log(app, "file", cstr(msg_buf));
+            if (sres.backup_exists && sres.backup_path[0]) app_log(app, "file", cstr(sres.backup_path));
+            if (sres.staged_exists) app_log(app, "file", out);
+            if (sres.status == RUBRAVIEW_SAFESAVE_TARGET_OCCUPIED ||
+                sres.status == RUBRAVIEW_SAFESAVE_RESTORE_FAILED ||
+                sres.status == RUBRAVIEW_SAFESAVE_ORIGINAL_MISSING) {
+                reopen_book = false;
+            } else if (sres.staged_exists) {
+                offer_save_as = true;
+            }
         }
-        done = rubraview_pal_fs_replace(out, first);
-        if (!done && kept) (void)rubraview_pal_fs_replace(cstr(backup), first);   /* back where it was */
-        if (done && kept) {   /* RV-376: kept in the history, under a name of its own */
-            app_undo_archive(app, first, cstr(backup), ++app->undo_batch);
-            can_undo = true;
-        }
-        said = done ? NULL : T("not changed: the archive could not be replaced (is it open elsewhere?)");
     } else {
         uint32_t batch = ++app->undo_batch;   /* RV-376: the old set to the bin and the new file, one entry */
         char name[1024];
@@ -391,10 +490,13 @@ static void arc_job_finish(app_state_t *app, arc_job_t *job) {
             said = T("not changed: the new archive's name is too long");
         } else if (takes_old_name) {
             /* A solid 7z becoming a 7z: the old one leaves for the bin, then the new one has its name. */
-            bool binned = true;
+            bool binned = true, any_binned = false;
             for (size_t i = 0; i < job->job.volume_count; ++i) {
                 if (!rubraview_pal_fs_recycle(cstr(job->job.volumes[i]))) binned = false;
-                else app_undo_push(app, (rubraview_file_action_t){ .op = RUBRAVIEW_FILE_OP_RECYCLE, .source_path = cstr(job->job.volumes[i]), .batch = batch });
+                else {
+                    any_binned = true;
+                    app_undo_push(app, (rubraview_file_action_t){ .op = RUBRAVIEW_FILE_OP_RECYCLE, .source_path = cstr(job->job.volumes[i]), .batch = batch });
+                }
             }
             if (binned && rubraview_pal_fs_replace(out, wanted)) { done = true; final = wanted; }
             else {
@@ -405,6 +507,7 @@ static void arc_job_finish(app_state_t *app, arc_job_t *job) {
                     final = other;
                     said = T("the old archive could not be put in the Recycle Bin: the new one is beside it");
                 } else {
+                    if (any_binned) keep_out = true;
                     said = T("not changed: the archive could not be replaced (is it open elsewhere?)");
                 }
             }
@@ -423,7 +526,7 @@ static void arc_job_finish(app_state_t *app, arc_job_t *job) {
             }
         }
     }
-    if (!done) (void)rubraview_pal_fs_delete(out);
+    if (!done && !keep_out) (void)rubraview_pal_fs_delete(out);
     final = app_keep(app, final);
     if (done && job->convert) app_undo_job_step(app, app->undo_batch, RUBRAVIEW_FHIST_MADE, PROVEN_LIT(""), final, 0, false);   /* RV-376: last, so undone first */
     /* The format chosen holds for the book under its new name too. */
@@ -433,7 +536,8 @@ static void arc_job_finish(app_state_t *app, arc_job_t *job) {
     }
 
     rubraview_arcedit_op_t op = job->job.op;
-    arc_reopen(app, done ? final : opened, done ? job->land : NULL, job->page);
+    if (reopen_book) arc_reopen(app, done ? final : opened, done ? job->land : NULL, job->page);
+    if (offer_save_as) arc_offer_save_as(app, first, out);
     if (said) { osd_say(app, cstr(said)); return; }
     char line[256];
     proven_u8str_view_t base = rubraview_path_basename(final);
@@ -905,13 +1009,26 @@ void save_job_poll(app_state_t *app, bool wait) {
         return;
     }
     if (job->over_original && job->result == SAVE_OK) {
-        /* The owner's edit: the written file takes the original's place; the original goes to the Recycle Bin. */
-        bool moved = rubraview_pal_fs_recycle(cstr(job->source)) && rubraview_pal_fs_move(cstr(job->out), cstr(job->source));
-        if (!moved) (void)rubraview_pal_fs_delete(cstr(job->out));
+        /* RV-SAVE-01: swap keeping a unique backup, recycle the backup only after success,
+           and preserve recovery files with their actual paths if anything fails. */
+        rubraview_safesave_fs_t sfs = pagesave_fs();
+        rubraview_safesave_opts_t sopts = {
+            .mode = RUBRAVIEW_SAFESAVE_OVERWRITE_RECYCLE,
+            .backup_tag = ".rvbak.",
+            .start_serial = 1,
+        };
+        rubraview_safesave_result_t sres;
+        rubraview_safesave_replace(&sfs, cstr(job->source), cstr(job->out), &sopts, &sres);
+        char line[RUBRAVIEW_LOG_LINE_MAX];
+        (void)rubraview_safesave_message(&sres, cstr(job->out), false, false, line, sizeof line);
+        if (!sres.replaced || sres.status == RUBRAVIEW_SAFESAVE_OK_BACKUP_KEPT) {
+            app_log(app, "file", cstr(line));
+            if (sres.backup_exists && sres.backup_path[0]) app_log(app, "file", cstr(sres.backup_path));
+            if (!sres.replaced && sres.staged_exists) app_log(app, "file", cstr(job->out));
+        }
         if (!wait) {
-            osd_say(app, moved ? TU8("saved over the original (the old file is in the Recycle Bin)")
-                               : TU8("not saved: the original could not be replaced"));
-            if (moved) {
+            osd_say(app, cstr(line));
+            if (sres.replaced) {
                 /* The page is read again as it is now, and the edit starts over on it. */
                 int32_t page = current_page_index(app);
                 if (page >= 0 && (size_t)page < page_count(app) && rubraview_path_same(app->source.pages[page].path, cstr(job->source))) {
@@ -963,16 +1080,18 @@ void edit_save_over(app_state_t *app) {
     rubraview_export_options_t options = app->export_options;
     options.format = RUBRAVIEW_EXPORT_SAME_AS_SOURCE;
     rubraview_export_format_t source_format = rubraview_export_format_for_name(source);
-    proven_u8str_view_t stem = rubraview_path_stem(rubraview_path_basename(source));
     proven_u8str_view_t ext = rubraview_export_extension(source_format);
-    proven_u8str_view_t name = rubraview_batch_format_name(app->arena, PROVEN_LIT("{name}.rvsaving.{ext}"), stem, ext, 0, 0, PROVEN_LIT(""));
-    proven_u8str_view_t out_path = rubraview_path_join(app->arena, rubraview_path_dirname(source), name);
     int32_t w = real_w(&app->pages[page]), h = real_h(&app->pages[page]);
-    if (out_path.size == 0 || w <= 0 || h <= 0) { osd_say(app, TU8("not saved: the page is not read yet")); return; }
+    if (w <= 0 || h <= 0) { osd_say(app, TU8("not saved: the page is not read yet")); return; }
     save_job_t *job = (save_job_t*)rubraview_alloc_zero(1, sizeof(*job));
-    if (!job || source.size >= sizeof(job->source) || out_path.size >= sizeof(job->out)) { rubraview_free(job); osd_say(app, TU8("not saved: not enough memory")); return; }
+    rubraview_safesave_fs_t sfs = pagesave_fs();
+    if (!job || source.size >= sizeof(job->source) ||
+        !rubraview_safesave_pick_staging(&sfs, source, ".rvsaving", ext, job->out, sizeof(job->out))) {
+        rubraview_free(job);
+        osd_say(app, TU8("not saved: not enough memory"));
+        return;
+    }
     proven_sys_mem_copy(job->source, source.ptr, source.size);
-    proven_sys_mem_copy(job->out, out_path.ptr, out_path.size);
     job->edit = app->edit;
     job->edit.crop_active = false;   /* the selection is not a cut: the steps say what is cut (the owner's edit) */
     job->edit.resize_width = job->edit.resize_height = 0;

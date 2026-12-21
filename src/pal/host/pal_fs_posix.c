@@ -56,6 +56,11 @@ static void fill_from_stat(rubraview_fs_entry_t *entry, const struct stat *st) {
 }
 
 rubraview_fs_listing_t rubraview_pal_fs_list_dir(proven_arena_t *arena, proven_u8str_view_t dir_path) {
+    return rubraview_pal_fs_list_dir_watched(arena, dir_path, NULL, NULL);
+}
+
+rubraview_fs_listing_t rubraview_pal_fs_list_dir_watched(proven_arena_t *arena, proven_u8str_view_t dir_path,
+                                                         atomic_int *stop, atomic_int *found) {
     rubraview_fs_listing_t listing = {0};
     if (!arena || dir_path.size == 0 || !dir_path.ptr) return listing;
 
@@ -68,7 +73,7 @@ rubraview_fs_listing_t rubraview_pal_fs_list_dir(proven_arena_t *arena, proven_u
 
     entry_buf_t buf = {0};
     struct dirent *de;
-    while ((de = readdir(dir)) != NULL) {
+    while (!(stop && atomic_load(stop)) && (de = readdir(dir)) != NULL) {
         if (rubraview_cstr_cmp(de->d_name, ".") == 0 || rubraview_cstr_cmp(de->d_name, "..") == 0) continue;
 
         size_t name_len = proven_cstr_len(de->d_name);
@@ -82,9 +87,49 @@ rubraview_fs_listing_t rubraview_pal_fs_list_dir(proven_arena_t *arena, proven_u
         }
 
         entry_buf_push(arena, &buf, entry);
+        if (found) atomic_fetch_add(found, 1);
     }
     closedir(dir);
 
+    listing.entries = buf.data;
+    listing.count = buf.count;
+    return listing;
+}
+
+static bool ascii_starts_with_ci(proven_u8str_view_t name, proven_u8str_view_t prefix) {
+    if (name.size < prefix.size) return false;
+    for (size_t i = 0; i < prefix.size; ++i) {
+        if (rubraview_ascii_lower((char)name.ptr[i]) != rubraview_ascii_lower((char)prefix.ptr[i])) return false;
+    }
+    return true;
+}
+
+rubraview_fs_listing_t rubraview_pal_fs_list_prefix(proven_arena_t *arena, proven_u8str_view_t dir_path,
+                                                    proven_u8str_view_t stem_prefix) {
+    rubraview_fs_listing_t listing = {0};
+    if (!arena || dir_path.size == 0 || !dir_path.ptr || stem_prefix.size == 0 || !stem_prefix.ptr) return listing;
+    proven_u8str_view_t dir_z = arena_dup(arena, rubraview_bytes_view((const char *)dir_path.ptr, dir_path.size));
+    if (dir_z.size == 0) return listing;
+    DIR *dir = opendir((const char *)dir_z.ptr);
+    if (!dir) return listing;
+    entry_buf_t buf = {0};
+    struct dirent *de;
+    while ((de = readdir(dir)) != NULL) {
+        if (rubraview_cstr_cmp(de->d_name, ".") == 0 || rubraview_cstr_cmp(de->d_name, "..") == 0) continue;
+        size_t name_len = proven_cstr_len(de->d_name);
+        proven_u8str_view_t nv = rubraview_bytes_view(de->d_name, name_len);
+        if (!ascii_starts_with_ci(nv, stem_prefix)) continue;
+        rubraview_fs_entry_t entry = {0};
+        entry.name = arena_dup(arena, nv);
+        entry.path = rubraview_path_join(arena, dir_z, entry.name);
+        struct stat st;
+        if (entry.path.size > 0 && stat((const char * restrict)entry.path.ptr, &st) == 0) {
+            fill_from_stat(&entry, &st);
+        }
+        if (entry.is_directory) continue;
+        entry_buf_push(arena, &buf, entry);
+    }
+    closedir(dir);
     listing.entries = buf.data;
     listing.count = buf.count;
     return listing;
@@ -171,6 +216,12 @@ proven_u8str_view_t rubraview_pal_fs_absolute(proven_arena_t *arena, proven_u8st
     proven_u8str_view_t out = arena_dup(arena, rubraview_bytes_view(full, proven_cstr_len(full)));
     rubraview_free(full);
     return out.size > 0 ? out : path_z;
+}
+
+proven_u8str_view_t rubraview_pal_fs_full_path(proven_arena_t *arena, proven_u8str_view_t path) {
+    if (!arena || path.size == 0) return path;
+    if (path.ptr[0] == '/') return arena_dup(arena, rubraview_bytes_view((const char *)path.ptr, path.size));
+    return rubraview_pal_fs_absolute(arena, path);
 }
 
 bool rubraview_pal_fs_stat(proven_arena_t *arena, proven_u8str_view_t path, rubraview_fs_entry_t *out_entry) {
@@ -403,9 +454,10 @@ bool rubraview_pal_fs_delete_tree(proven_u8str_view_t path) {
     return z_of(path, z, sizeof z) && tree_gone(z);
 }
 bool rubraview_pal_fs_replace_keeping(proven_u8str_view_t target, proven_u8str_view_t replacement, proven_u8str_view_t backup) {
-    /* RV-292: on POSIX two renames (no single call keeps a backup); the host build only tests with it */
-    if (rubraview_pal_fs_exists(target) && !rubraview_pal_fs_replace(target, backup)) return false;
-    return rubraview_pal_fs_replace(replacement, target);
+    /* RV-292: on POSIX two renames (no single call keeps a backup); never overwrite an existing backup or target race */
+    if (rubraview_pal_fs_exists(backup)) return false;
+    if (rubraview_pal_fs_exists(target) && !rubraview_pal_fs_move(target, backup)) return false;
+    return rubraview_pal_fs_move(replacement, target);
 }
 
 bool rubraview_pal_fs_replace(proven_u8str_view_t from, proven_u8str_view_t to) {

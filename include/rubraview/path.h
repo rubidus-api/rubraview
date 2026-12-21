@@ -50,6 +50,11 @@ bool rubraview_path_name_ok(proven_u8str_view_t name);
 size_t rubraview_path_win_literal(proven_u8str_view_t path, char *out, size_t cap);
 bool rubraview_path_win_wants_literal(proven_u8str_view_t path);
 
+/** Normalize Windows path separators to '\\', collapsing duplicate separators after any leading UNC/device prefix.
+    Virtual paths ("::..."), URLs ("...://..."), and empty strings are left unchanged. */
+proven_u8str_view_t rubraview_path_normalize_win(proven_arena_t *arena, proven_u8str_view_t path);
+size_t rubraview_path_normalize_win_inplace(char *buf, size_t len);
+
 typedef enum rubraview_unc_kind { RUBRAVIEW_UNC_NONE = 0, RUBRAVIEW_UNC_SERVER, RUBRAVIEW_UNC_SHARE } rubraview_unc_kind_t;
 rubraview_unc_kind_t rubraview_path_unc(proven_u8str_view_t path, proven_u8str_view_t *server, proven_u8str_view_t *share);
 

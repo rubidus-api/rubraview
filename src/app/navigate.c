@@ -276,7 +276,8 @@ void update_window_title(app_state_t *app) {
         proven_u8str_view_t name = rubraview_picker_is_places(app->picker_dir) ? TU8("PC")
                      : rubraview_picker_is_recent(app->picker_dir) ? TU8("Recent")
                      : rubraview_picker_is_desktop(app->picker_dir) ? TU8("Desktop") : rubraview_path_basename(app->picker_dir);
-        if (name.size == 0) name = app->picker_dir;
+        if (name.size == 0) name = rubraview_path_normalize_win(app->arena, app->picker_dir);
+        else name = rubraview_path_normalize_win(app->arena, name);
         rubraview_fmt(title, sizeof(title), "Rubraview - {}", PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)(name.size < 600 ? name.size : 600))));
         rubraview_pal_window_set_title(app->window, title);
         return;
@@ -400,19 +401,26 @@ void go_to_spread(app_state_t *app, size_t index) {
     }
     bool turned_back = index < app->spread_index;
     if (index != app->spread_index && !subs_may_leave(app)) return;
+    /* RV-393: record navigation timestamp immediately so background I/O yields and rapid flips auto-cut. */
+    iogov_rt_note_nav();
+    app->nav_last_at = rubraview_pal_time_now_seconds();
     if (index != app->spread_index) {
+        app->decode_direction = turned_back ? -1 : 1;
         /* Remember what is leaving the screen, so the cross-fade has
            something to fade *from* (§3.2.5). */
         app->prev_spread_index = app->spread_index;
         app->prev_spread_valid = true;
-        /* Settings > Viewer > Turning a page; a slide show quicker than half a second cuts (§3.2.5). */
+        /* Settings > Viewer > Turning a page; rapid flips or a fast slide show cut immediately (RV-393). */
         static const rubraview_transition_kind_t KINDS[] = { RUBRAVIEW_TRANSITION_CUT, RUBRAVIEW_TRANSITION_CROSSFADE,
                                                              RUBRAVIEW_TRANSITION_SLIDE_LEFT, RUBRAVIEW_TRANSITION_ZOOM_FADE,
                                                              RUBRAVIEW_TRANSITION_DISSOLVE };
         int turn = (int)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("viewer"), PROVEN_LIT("transition")));
-        app->transition.kind = rubraview_transition_for_interval(
-            KINDS[turn >= 0 && turn < 5 ? turn : 1],
-            app->slideshow_running ? app->slideshow.interval_seconds : 1.0, 0.5);
+        bool rapid = app->key_repeat || iogov_rt_rapid_nav();
+        app->transition.kind = rapid
+            ? RUBRAVIEW_TRANSITION_CUT
+            : rubraview_transition_for_interval(
+                KINDS[turn >= 0 && turn < 5 ? turn : 1],
+                app->slideshow_running ? app->slideshow.interval_seconds : 1.0, 0.5);
         rubraview_transition_start(&app->transition);
     }
     app->spread_index = index;
@@ -478,6 +486,12 @@ void next_spread(app_state_t *app) {
         update_precache(app);
         return;
     }
+    if (app->source_folder_pending) { app->pending_turn_delta += 1; return; }
+    if (app->source_folder_failed && app->source.page_count == 1u) {
+        app->pending_turn_delta += 1;
+        (void)folder_list_retry(app);
+        return;
+    }
     past_the_end(app, true);   /* §3.8.1 point 4 when Settings › Files › At the first and last says so */
 }
 
@@ -494,6 +508,12 @@ void prev_spread(app_state_t *app) {
     if (app->spread_index > 0) {
         go_to_spread(app, app->spread_index - 1);
         update_precache(app);
+        return;
+    }
+    if (app->source_folder_pending) { app->pending_turn_delta -= 1; return; }
+    if (app->source_folder_failed && app->source.page_count == 1u) {
+        app->pending_turn_delta -= 1;
+        (void)folder_list_retry(app);
         return;
     }
     past_the_end(app, false);

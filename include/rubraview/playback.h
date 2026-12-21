@@ -188,6 +188,22 @@ size_t rubraview_tracks_count(const rubraview_track_set_t *set, rubraview_track_
 proven_u8str_view_t rubraview_track_label(proven_mem_mut_t buffer_view,
                               const rubraview_track_set_t *set, int32_t index);
 
+/* ---- RV-393/M3: seek coalescing (rapid arrows accumulate on target, settle to exact) ---- */
+
+typedef struct rubraview_seek_coalescer {
+    bool   exact_pending;
+    double exact_target;
+    double last_input_s;
+    double settle_delay_s;
+} rubraview_seek_coalescer_t;
+
+void rubraview_seek_coalescer_init(rubraview_seek_coalescer_t *c, double settle_delay_s);
+void rubraview_seek_coalescer_reset(rubraview_seek_coalescer_t *c);
+double rubraview_seek_coalescer_arrow(rubraview_seek_coalescer_t *c, double current_pos, double duration,
+                                      double delta, double now_s, bool keyframe_only, bool rapid_or_repeat,
+                                      bool *out_use_keyframe);
+bool rubraview_seek_coalescer_poll(rubraview_seek_coalescer_t *c, double now_s, bool dragging, double *out_target);
+
 #ifdef __cplusplus
 }
 #endif

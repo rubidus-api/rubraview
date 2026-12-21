@@ -28,6 +28,12 @@ void app_end(app_state_t *app) {
     filejob_shutdown(app);   /* RV-258: the worker stopped after its item */
     arcadd_quit();   /* RV-260: a writing into an archive stopped, the archive as it was */
     dupwin_close(app);   /* RV-351 */
+    picker_read_drop(app);   /* RV-392: a reading left to end by itself */
+    list_walk_drop(app);
+    folder_list_drop(app);   /* RV-393 */
+    subtitle_job_drop(app);
+    recent_flush(app, true);
+    decodepool_stop();
     rating_free();   /* RV-333 */
     text_entry_stop();   /* R398 */
     exif_free();     /* RV-336: the file in hand is finished */

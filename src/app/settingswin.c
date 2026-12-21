@@ -7,6 +7,8 @@
 #include "rubraview/keyboard.h"
 #include "settingslook.h"
 #include "settings_keys.h"
+#include "rubraview/keyview.h"
+#include "rubraview/utf8.h"
 
 /* ---- the settings window (§3.22), RV-082, D-13 ---- */
 
@@ -494,6 +496,62 @@ static void settings_grid(app_state_t *app, int32_t *out_cols, int32_t *out_rows
 static void sw_draw(app_state_t *app);
 static void sw_close(app_state_t *app);
 
+/* ---- R435 (RFC-0013 §6.3): the keys window's edits ---- */
+static rubraview_key_combo_t g_capture_path;   /* a group's strokes pressed so far while a row takes its key */
+static int32_t g_capture_row;
+static struct { bool on; int32_t row; size_t a, b; rubraview_key_combo_t a_old, key; proven_u8str_view_t a_action; } g_swap;   /* D-441 Q8: Enter swaps */
+static rubraview_keyhist_t g_keys_hist;        /* Ctrl+Z / Ctrl+Y, a step a change while the window is open */
+static char g_group_said[200];                 /* what naming a group said, over the box's own "kept" */
+
+/* The keymap now, a step of Ctrl+Z's when it changed */
+static void keys_hist_note(app_state_t *app) {
+    rubraview_scratch_t sc;
+    proven_arena_t *sa = scratch_begin(app, &sc, 512u << 10);
+    if (sa) (void)rubraview_keyhist_note(&g_keys_hist, rubraview_keymap_serialize(sa, &app->keymap));
+    scratch_end(app, &sc);
+}
+
+/* Ctrl+Z (back) or Ctrl+Y (forward) in the keys window */
+static void keys_step(app_state_t *app, bool forward) {
+    if (app->keymap_off) { settings_say(app, T("keymap.ini is not used: turn Use keymap.ini on to change a key")); return; }
+    app->key_capture = 0;
+    g_swap.on = false;
+    proven_u8str_view_t text = forward ? rubraview_keyhist_redo(&g_keys_hist) : rubraview_keyhist_undo(&g_keys_hist);
+    if (text.size == 0) { settings_say(app, forward ? T("nothing to do again") : T("nothing to undo")); return; }
+    rubraview_keymap_t keymap = rubraview_keymap_parse(app->arena, app_keep(app, text));
+    if (keymap.count == 0) return;
+    app->keymap = keymap;
+    keymap_table_refresh(app);
+    settings_say(app, forward ? T("one change done again (Ctrl+Z undoes it)") : T("one change undone (Ctrl+Y does it again)"));
+}
+
+/* R435.6: "A group's name": "W = Windows" names the group W (G C = ... a group of two strokes); taken, the box empties */
+static void ap_group_name(app_state_t *app, bool first) {
+    if (first) return;
+    proven_u8str_view_t line = rubraview_settings_get_text(&app->settings, PROVEN_LIT("keys"), PROVEN_LIT("group_name"));
+    if (line.size == 0) return;
+    size_t eq = line.size;
+    for (size_t i = 0; i < line.size && eq == line.size; ++i) if (line.ptr[i] == '=') eq = i;
+    proven_u8str_view_t key = rubraview_bytes_view(line.ptr, eq), name = eq < line.size ? rubraview_bytes_view(line.ptr + eq + 1, line.size - eq - 1) : PROVEN_LIT("");
+    while (key.size && key.ptr[key.size - 1] == ' ') key.size--;
+    while (name.size && name.ptr[0] == ' ') { name.ptr++; name.size--; }
+    while (name.size && name.ptr[name.size - 1] == ' ') name.size--;
+    char ini[160];
+    int n = rubraview_fmt(ini, sizeof ini, "[common]\nx = \"{}\"\n", PROVEN_ARG(key));
+    rubraview_keymap_t one = n > 0 && eq < line.size ? rubraview_keymap_parse(app->arena, app_keep(app, rubraview_bytes_view(ini, n))) : (rubraview_keymap_t){0};
+    char text[200];
+    if (app->keymap_off) rubraview_fmt(text, sizeof text, "{}", PROVEN_ARG(T("keymap.ini is not used: turn Use keymap.ini on to change a key")));
+    else if (one.count != 1 || one.bindings[0].combo_count != 1 || rubraview_key_combo_strokes(one.bindings[0].combos[0]) >= RUBRAVIEW_KEY_STROKES_MAX)
+        rubraview_fmt(text, sizeof text, "{}", PROVEN_ARG(T("a group's name is written: its keys = its name, as W = Windows")));
+    else if (rubraview_keyedit_label(app->arena, &app->keymap, one.bindings[0].combos[0], name)) {
+        rubraview_fmt(text, sizeof text, T("the group {} is called {} now (Ctrl+Z undoes this)"), PROVEN_ARG(key), PROVEN_ARG(name));
+        keymap_table_refresh(app);
+    } else text[0] = '\0';
+    rubraview_settings_set_text(&app->settings, PROVEN_LIT("keys"), PROVEN_LIT("group_name"), PROVEN_LIT(""));
+    rubraview_fmt(g_group_said, sizeof g_group_said, "{}", PROVEN_ARG(text));
+    if (text[0]) settings_say(app, text);
+}
+
 /* R433.2: the keys page's own choices (and Use keymap.ini) as they are in `now`: Settings' Revert and Defaults leave
    them, which are the keys window's. */
 static void settings_keep_keys_page(app_state_t *app, const rubraview_settings_t *now) {
@@ -537,6 +595,9 @@ static void sw_open(app_state_t *app) {
     } else {   /* R433.1: the keys window's Revert goes back to the keys as it opened */
         app->keymap_saved = rubraview_keymap_copy(app->arena, keys_as_file(app));
         app->key_capture = 0;
+        rubraview_keyhist_free(&g_keys_hist);   /* R435.5: Ctrl+Z goes back as far as the window's opening */
+        keys_hist_note(app);
+        g_swap.on = false;
     }
 
     if (app->sw->window) {
@@ -842,7 +903,7 @@ void load_keymap(app_state_t *app);
 
 static void ap_keys_tables(app_state_t *app, bool first) {   /* RV-193, RV-303, RFC-0010 §4.8 */
     (void)first;
-    if (g_keys_by_key || g_keys_by_row || g_keys_layout) keymap_table_refresh(app);   /* RV-383: the keyboard reads the screen chosen too */
+    if (g_keys_by_key || g_keys_by_row || g_keys_layout || g_keys_more != KEYS_MORE_NONE) keymap_table_refresh(app);   /* RV-383: the keyboard reads the screen chosen too */
 }
 
 static void ap_fit(app_state_t *app, bool first) {
@@ -980,7 +1041,8 @@ typedef struct apply_row {
 } apply_row_t;
 
 static const apply_row_t APPLY[] = {
-    { "keys.key_order keys.row_screen keys.row_mods keys.row_find", ap_keys_tables },
+    { "keys.key_order keys.row_screen keys.row_mods keys.row_find keys.compare_show", ap_keys_tables },
+    { "keys.group_name", ap_group_name },   /* R435.6 */
     { "viewer.fit_mode", ap_fit },
     { "viewer.layout", ap_layout },
     { "viewer.wide_alone viewer.first_page_alone viewer.portrait_collapse", ap_spreads },
@@ -1601,7 +1663,42 @@ void settings_event(app_state_t *app, rubraview_settings_event_t event) {
                 break;
             }
             if (app->keymap_off) { settings_say(app, T("keymap.ini is not used: turn Use keymap.ini on to change a key")); break; }   /* R433.3 */
-            if (g_keys_by_key) { settings_say(app, T("the keys by key are to read: Show by function to change them")); break; }
+            if (g_swap.on) {   /* the offer stands only on the keymap it was made on: Revert, Reset or an import end it */
+                bool holds = g_swap.a < app->keymap.count && g_swap.b < app->keymap.count && g_swap.a != g_swap.b &&
+                             proven_u8str_view_eq(app->keymap.bindings[g_swap.a].action, g_swap.a_action);
+                for (size_t k = 0; holds && k <= app->keymap.bindings[g_swap.b].combo_count; ++k) {
+                    if (k == app->keymap.bindings[g_swap.b].combo_count) holds = false;
+                    else if (rubraview_key_combo_equal(app->keymap.bindings[g_swap.b].combos[k], g_swap.key)) break;
+                }
+                if (!holds) g_swap.on = false;
+            }
+            if (event == RUBRAVIEW_SEVENT_TABLE_EDIT && g_swap.on && g_swap.row == row && g_keys_more == KEYS_MORE_NONE && !g_keys_by_key) {   /* D-441 Q8 */
+                const rubraview_key_binding_t *holder = NULL;
+                char one[64], text[200];
+                proven_u8str_view_t named = rubraview_key_combo_format(one, sizeof(one), g_swap.key);
+                proven_u8str_view_t a_action = app->keymap.bindings[g_swap.a].action, b_action = app->keymap.bindings[g_swap.b].action;
+                rubraview_bind_result_t got = rubraview_keyedit_swap(app->arena, &app->keymap, g_swap.a, g_swap.a_old, g_swap.b, g_swap.key, &holder);
+                g_swap.on = false;   /* the rest of it read below */
+                if (got == RUBRAVIEW_BIND_ADDED && g_swap.a_old.key_name.size == 0)   /* by function: a key added, nothing to give back */
+                    rubraview_fmt(text, sizeof text, T("moved: {} is {}'s now, taken off {} (Ctrl+Z undoes this)"), PROVEN_ARG(named),
+                                  PROVEN_ARG(a_action), PROVEN_ARG(b_action));
+                else if (got == RUBRAVIEW_BIND_ADDED)
+                    rubraview_fmt(text, sizeof text, T("swapped: {} is {}'s now, {} has {}'s old key (Ctrl+Z undoes this)"), PROVEN_ARG(named),
+                                  PROVEN_ARG(a_action), PROVEN_ARG(b_action), PROVEN_ARG(a_action));
+                else if (holder) rubraview_fmt(text, sizeof text, T("not swapped: {} is in the way"), PROVEN_ARG(holder->action));
+                else rubraview_fmt(text, sizeof text, "{}", PROVEN_ARG(T("not swapped")));
+                keymap_table_refresh(app);
+                settings_say(app, text);
+                break;
+            }
+            g_swap.on = false;
+            if (g_keys_more == KEYS_MORE_EFFECTIVE || g_keys_more == KEYS_MORE_TREE) {   /* R435.3, R435.6 */
+                char text[240];
+                keys_more_edit(app, row, event == RUBRAVIEW_SEVENT_TABLE_CLEAR, text, sizeof text);
+                if (text[0]) settings_say(app, text);
+                break;
+            }
+            if (g_keys_by_key || g_keys_more != KEYS_MORE_NONE) { settings_say(app, T("this view is to read: Show by function to change a key")); break; }
             if (g_keys_by_row && row >= 1 && (size_t)row <= g_key_row_count && !g_key_rows[row - 1].heading) {   /* RV-303 */
                 const rubraview_keyrow_entry_t *e = &g_key_rows[row - 1];
                 char text[200], one[64];
@@ -1707,8 +1804,9 @@ void settings_event(app_state_t *app, rubraview_settings_event_t event) {
                                       ? T("the G'MIC download page is opening in the browser")
                                       : T("the browser could not be started"));
             } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("keys.layout"))) {   /* RV-217 */
-                g_keys_layout = !g_keys_layout;
+                g_keys_layout = g_keys_more != KEYS_MORE_NONE || !g_keys_layout;
                 g_keys_by_row = false;
+                g_keys_more = KEYS_MORE_NONE;
                 app->key_capture = 0;
                 keymap_table_refresh(app);
                 settings_say(app, g_keys_layout ? T("the keyboard: red alone, yellow Shift, blue Ctrl, green Alt, purple two or more")
@@ -1716,18 +1814,34 @@ void settings_event(app_state_t *app, rubraview_settings_event_t event) {
             } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("keys.by_key"))) {   /* RV-184 */
                 g_keys_layout = false;
                 g_keys_by_row = false;
-                g_keys_by_key = !g_keys_by_key;
+                g_keys_by_key = g_keys_more != KEYS_MORE_NONE || !g_keys_by_key;
+                g_keys_more = KEYS_MORE_NONE;
                 app->key_capture = 0;
                 keymap_table_refresh(app);
                 settings_say(app, g_keys_by_key ? T("the keys by key: what each does, and where") : T("the keys by function, a context at a time"));
             } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("keys.by_row"))) {   /* RV-303 (RFC-0010 §4.8) */
                 g_keys_layout = false;
                 g_keys_by_key = false;
-                g_keys_by_row = !g_keys_by_row;
+                g_keys_by_row = g_keys_more != KEYS_MORE_NONE || !g_keys_by_row;
+                g_keys_more = KEYS_MORE_NONE;
                 app->key_capture = 0;
                 keymap_table_refresh(app);
                 settings_say(app, g_keys_by_row ? T("the keys by keyboard row: a row, then what each of its keys does on the screen chosen")
                                                 : T("the keys by function, a context at a time"));
+            } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("keys.effective")) || proven_u8str_view_eq(node->name, PROVEN_LIT("keys.compare")) ||
+                       proven_u8str_view_eq(node->name, PROVEN_LIT("keys.tree")) || proven_u8str_view_eq(node->name, PROVEN_LIT("keys.windows"))) {   /* R434 */
+                int view = proven_u8str_view_eq(node->name, PROVEN_LIT("keys.effective")) ? KEYS_MORE_EFFECTIVE
+                         : proven_u8str_view_eq(node->name, PROVEN_LIT("keys.compare")) ? KEYS_MORE_COMPARE
+                         : proven_u8str_view_eq(node->name, PROVEN_LIT("keys.tree")) ? KEYS_MORE_TREE : KEYS_MORE_WINDOWS;
+                g_keys_more = g_keys_more == view ? KEYS_MORE_NONE : view;
+                g_keys_layout = g_keys_by_key = g_keys_by_row = false;
+                app->key_capture = 0;
+                keymap_table_refresh(app);
+                settings_say(app, g_keys_more == KEYS_MORE_EFFECTIVE ? T("what acts on the screen chosen, and where each key comes from")
+                                : g_keys_more == KEYS_MORE_COMPARE ? T("the screens compared: what each key does on each")
+                                : g_keys_more == KEYS_MORE_TREE ? T("the groups as a tree, with their free letters")
+                                : g_keys_more == KEYS_MORE_WINDOWS ? T("the other windows' own keys, to read")
+                                : T("the keys by function, a context at a time"));
             } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("app.open_folder"))) {   /* RV-185 */
                 settings_say(app, rubraview_pal_shell_open_folder(program_folder(app), false)
                                       ? T("Rubraview's folder is opening") : T("the folder could not be opened"));
@@ -1839,13 +1953,43 @@ static void settings_capture_key(app_state_t *app, rubraview_key_combo_t combo) 
     int32_t row = app->key_capture;
     int32_t at = keymap_row_binding(row);
     app->key_capture = 0;
+    g_swap.on = false;
+    if (g_capture_row != row) g_capture_path = (rubraview_key_combo_t){0};
+    g_capture_row = 0;
     if (at < 0) return;
     size_t index = (size_t)at;
     if (combo.modifiers == 0 && proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Escape"))) {
+        g_capture_path = (rubraview_key_combo_t){0};
         settings_say(app, T("no key added"));
         return;
     }
     char one[64], text[200];
+    /* R435.1 (RFC-0013 §6.3): a group's first stroke goes into the group, its free letters said; Backspace goes up */
+    if (g_capture_path.key_name.size > 0 && combo.modifiers == 0 && proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Backspace"))) {
+        size_t n = rubraview_key_combo_strokes(g_capture_path);
+        if (n <= 1) g_capture_path = (rubraview_key_combo_t){0};
+        else g_capture_path.more = (uint32_t)(n - 2);
+        app->key_capture = row;
+        g_capture_row = row;
+        settings_say(app, T("one group up: press the key"));
+        return;
+    }
+    if (g_capture_path.key_name.size > 0)
+        combo = rubraview_key_combo_append(g_capture_path, (rubraview_key_stroke_t){ .modifiers = combo.modifiers, .key_name = combo.key_name });
+    g_capture_path = (rubraview_key_combo_t){0};
+    if (rubraview_keyedit_is_group(&app->keymap, app->keymap.bindings[index].context, combo)) {
+        g_capture_path = combo;
+        app->key_capture = row;
+        g_capture_row = row;
+        char letters[96];
+        rubraview_keyedit_free_letters(&app->keymap, app->keymap.bindings[index].context, combo, letters, sizeof letters);
+        const rubraview_key_group_t *g = rubraview_keymap_group(&app->keymap, combo);
+        proven_u8str_view_t named = rubraview_key_combo_format(one, sizeof(one), combo);
+        rubraview_fmt(text, sizeof(text), T("{} {}: its next key, a free one: {}  (Backspace: up, Esc: leave it)"), PROVEN_ARG(named),
+                      PROVEN_ARG(g && g->label.size ? rubraview_tr_u8(g->label) : PROVEN_LIT("")), PROVEN_ARG(letters));
+        settings_say(app, text);
+        return;
+    }
     proven_u8str_view_t name = rubraview_key_combo_format(one, sizeof(one), combo);
     const rubraview_key_binding_t *holder = NULL;
     if (g_keys_by_row) {
@@ -1860,9 +2004,11 @@ static void settings_capture_key(app_state_t *app, rubraview_key_combo_t combo) 
             rubraview_fmt(text, sizeof(text), T("{}: {} instead of {}"), PROVEN_ARG(action), PROVEN_ARG(name), PROVEN_ARG(old_name));
         else {
             rubraview_keymap_bind(app->arena, &app->keymap, index, old, NULL);
-            if (got == RUBRAVIEW_BIND_TAKEN && holder)
-                rubraview_fmt(text, sizeof(text), T("not changed: {} is {}'s key{}{}{}"), PROVEN_ARG(name), PROVEN_ARG(holder->action),
+            if (got == RUBRAVIEW_BIND_TAKEN && holder) {
+                rubraview_fmt(text, sizeof(text), T("not changed: {} is {}'s key{}{}{} (Enter swaps the two)"), PROVEN_ARG(name), PROVEN_ARG(holder->action),
                               PROVEN_ARG(holder->context.size ? " (" : ""), PROVEN_ARG(holder->context), PROVEN_ARG(holder->context.size ? ")" : ""));
+                g_swap = (typeof(g_swap)){ .on = true, .row = row, .a = index, .b = (size_t)(holder - app->keymap.bindings), .a_old = old, .key = combo, .a_action = app->keymap.bindings[index].action };
+            }
             else if (got == RUBRAVIEW_BIND_PREFIX_CLASH && holder)   /* R431.3: one key the start of the other */
                 rubraview_fmt(text, sizeof(text), T("not changed: {} overlaps {}'s key{}{}{}"), PROVEN_ARG(name), PROVEN_ARG(holder->action),
                               PROVEN_ARG(holder->context.size ? " (" : ""), PROVEN_ARG(holder->context), PROVEN_ARG(holder->context.size ? ")" : ""));
@@ -1882,10 +2028,11 @@ static void settings_capture_key(app_state_t *app, rubraview_key_combo_t combo) 
             rubraview_fmt(text, sizeof(text), T("{} already has {}"), PROVEN_ARG(rubraview_bytes_view(b->action.ptr, (int)b->action.size)), PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)name.size)));
             break;
         case RUBRAVIEW_BIND_TAKEN:
-            rubraview_fmt(text, sizeof(text), T("not changed: {} is {}'s key{}{}{}"), PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)name.size)),
+            rubraview_fmt(text, sizeof(text), T("not changed: {} is {}'s key{}{}{} (Enter swaps the two)"), PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)name.size)),
                      PROVEN_ARG(rubraview_bytes_view(holder->action.ptr, (int)holder->action.size)),
                      PROVEN_ARG(holder->context.size ? " (" : ""), PROVEN_ARG(rubraview_bytes_view(holder->context.ptr, (int)holder->context.size)),
                      PROVEN_ARG(holder->context.size ? ")" : ""));
+            g_swap = (typeof(g_swap)){ .on = true, .row = row, .a = index, .b = (size_t)(holder - app->keymap.bindings), .a_old = {0}, .key = combo, .a_action = app->keymap.bindings[index].action };
             break;
         case RUBRAVIEW_BIND_PREFIX_CLASH:   /* R431.3: one key the start of the other, where one would hide the other */
             rubraview_fmt(text, sizeof(text), T("not changed: {} overlaps {}'s key{}{}{}"), PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)name.size)),
@@ -2039,8 +2186,10 @@ static void settings_path_commit(app_state_t *app) {
        1 turned into Folder 2's path once Folder 2 was typed). */
     rubraview_settings_set_text(&app->settings, app->sw->spath_section, app->sw->spath_key, app_keep(app, text));
     settings_path_end(app);
+    g_group_said[0] = '\0';
     settings_took_effect(app);
-    settings_say(app, rubraview_tr(way->kept));
+    settings_say(app, g_group_said[0] ? g_group_said : rubraview_tr(way->kept));   /* R435.6: a group named says so */
+    g_group_said[0] = '\0';
 }
 
 static char g_spath_for[160];   /* RV-314: the setting whose box asked, so a late answer finds the right one */
@@ -2358,6 +2507,12 @@ static size_t sw_pump(app_state_t *app) {
                     } else if (settings_path_key(app, event.key.combo)) {
                         break;
                     }
+                }
+                if (app->sw->keys && (event.key.combo.modifiers & (RUBRAVIEW_MOD_CTRL | RUBRAVIEW_MOD_SHIFT | RUBRAVIEW_MOD_ALT)) == RUBRAVIEW_MOD_CTRL &&
+                    (key_is(event.key.combo, "Z") || key_is(event.key.combo, "Y"))) {   /* R435.5 */
+                    keys_step(app, key_is(event.key.combo, "Y"));
+                    app->sw->dirty = true;
+                    break;
                 }
                 if (settings_copy_key(app, event.key.combo)) break;
                 rubraview_settings_key_t key;
@@ -2770,6 +2925,7 @@ void settings_sb_to(app_state_t *app, size_t first) {
 static void sw_draw(app_state_t *app) {
     if (!app->sw->open || !app->sw->dirty) return;
     app->sw->dirty = false;
+    if (app->sw->keys) keys_hist_note(app);   /* R435.5: whatever changed the keys, a step */
     rubraview_renderer_t *r = app->sw->renderer;
     const rubraview_settings_view_t *v = &app->sw->view;
     const double cw = app->sw->cell_w, ch = app->sw->cell_h, fs = app->sw->font;
@@ -2934,6 +3090,8 @@ static void sw_draw(app_state_t *app) {
         }
         if (n > 0) {
             if (n >= sizeof tip) n = sizeof tip - 1;
+            n = rubraview_utf8_floor(rubraview_bytes_view(tip, n), n);
+            tip[n] = '\0';
             proven_u8str_view_t said = { .ptr = (const proven_byte_t *)tip, .size = n };
             int32_t ww = 0, wh = 0;
             rubraview_pal_window_get_size(app->sw->window, &ww, &wh);

@@ -34,6 +34,7 @@ void subtitles_toggle(app_state_t *app) {
         return;
     }
     if (!subs_may_leave(app)) return;
+    app->subtitle_user_chose = true;
     if (app->tracks.current_subtitle >= 0) {
         app->subtitle_last = app->tracks.current_subtitle;
         subtitle_select(app, -1);
@@ -79,6 +80,7 @@ void sub_list_choose(app_state_t *app, int32_t row) {
     size_t n = subtitle_track_indices(app, tracks, SUB_LIST_MAX);
     app->sub_list_open = false;
     if (!subs_may_leave(app)) return;
+    app->subtitle_user_chose = true;
     if (row == 0) {
         if (app->tracks.current_subtitle >= 0) app->subtitle_last = app->tracks.current_subtitle;
         subtitle_select(app, -1);
@@ -318,7 +320,7 @@ static void takeout_write(app_state_t *app) {
         proven_u8str_view_t p = app->subtitle_files[tr->stream_index].path;
         if (shown >= 0 && shown_path.size > 0 ? proven_u8str_view_eq(p, shown_path) : proven_u8str_view_eq(p, first)) { pick = (int32_t)i; break; }
     }
-    if (pick >= 0) subtitle_select(app, pick);
+    if (pick >= 0) { app->subtitle_user_chose = true; subtitle_select(app, pick); }
 }
 
 /* A slice of the walk: until eight milliseconds have gone, then the frame is drawn. */
@@ -847,6 +849,7 @@ static void subs_layout(app_state_t *app) {
 void subs_show_lyrics(app_state_t *app, proven_u8str_view_t lrc_path) {
     if (!app->media || app->media_info.has_video) return;
     if (!subs_may_leave(app)) return;
+    app->subtitle_user_chose = true;
     if (!lyrics_track_load(app, lrc_path)) { osd_say(app, TU8("the lyrics file holds no lines with times")); return; }
     app->subtitle.offset_seconds = app->lyrics_shift;   /* R404.5: the sync moved meanwhile, saved into the times */
     if (app->subs_open) { app->subs_for = NULL; app->subs_dirty = true; return; }

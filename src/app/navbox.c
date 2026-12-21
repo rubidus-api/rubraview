@@ -84,8 +84,9 @@ bool navbox_press(app_state_t *app, double x, double y) {
     if (now - app->navbox_opened_at < RUBRAVIEW_NAVBOX_GRACE) return true;   /* a double click's second: not a button */
     if (part == RUBRAVIEW_NAVBOX_BAR) {
         rubraview_rect_t bar = rubraview_navbox_part_rect(&app->navbox, RUBRAVIEW_NAVBOX_BAR);
-        if (app->navbox.media) {   /* RV-285: a film's or a song's time */
-            if (play_duration(app) > 0.0) play_seek(app, rubraview_seekbar_time(bar.x, bar.width, x, play_duration(app)));
+        if (app->navbox.media) {   /* RV-285, RV-393/M3: drag-scrubbing with exact settle on release */
+            app->navbox_seek_drag = true;
+            if (play_duration(app) > 0.0) play_seek_scrub(app, rubraview_seekbar_time(bar.x, bar.width, x, play_duration(app)), true);
         } else if (page_count(app) > 1) {
             pagebar_press(app, bar.x, bar.width, x, false);
         }
@@ -126,6 +127,15 @@ bool navbox_right_press(app_state_t *app, double x, double y) {
 
 /* R358: the volume bar dragged; let go. */
 bool navbox_motion(app_state_t *app, double x) {
+    if (app->navbox_seek_drag) {
+        if (!app->navbox_shown || !app->navbox.media) { app->navbox_seek_drag = false; return false; }
+        app->navbox_near_at = rubraview_pal_time_now_seconds();
+        rubraview_rect_t bar = rubraview_navbox_part_rect(&app->navbox, RUBRAVIEW_NAVBOX_BAR);
+        if (play_duration(app) > 0.0 && bar.width > 0.0) {
+            play_seek_scrub(app, rubraview_seekbar_time(bar.x, bar.width, x, play_duration(app)), true);
+        }
+        return true;
+    }
     if (!app->navbox_vol_drag) return false;
     if (!app->navbox_shown) { app->navbox_vol_drag = false; return false; }
     app->navbox_near_at = rubraview_pal_time_now_seconds();
@@ -134,6 +144,14 @@ bool navbox_motion(app_state_t *app, double x) {
 }
 
 bool navbox_release(app_state_t *app) {
+    if (app->navbox_seek_drag) {
+        app->navbox_seek_drag = false;
+        if (app->navbox.media && play_duration(app) > 0.0) {
+            rubraview_rect_t bar = rubraview_navbox_part_rect(&app->navbox, RUBRAVIEW_NAVBOX_BAR);
+            play_seek_scrub(app, rubraview_seekbar_time(bar.x, bar.width, app->pointer_x, play_duration(app)), false);
+        }
+        return true;
+    }
     if (!app->navbox_vol_drag) return false;
     app->navbox_vol_drag = false;
     return true;

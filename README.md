@@ -1,14 +1,18 @@
-[한국어](README.ko.md) | **English** — **Rubraview v1.77.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.77.0/rubraview-v1.77.0.zip) · [MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.77.0/rubraview-v1.77.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.77.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE only](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
+[한국어](README.ko.md) | **English** — **Rubraview v1.78.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.78.0/rubraview-v1.78.0.zip) · [MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.78.0/rubraview-v1.78.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.78.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE only](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
 
 # Rubraview
 
-**Web site: <https://rubidus-api.github.io/rubraview/en/>** — every feature with its screenshots.
+<img src="docs/assets/icon.png" alt="Rubraview icon" width="128" height="128" align="right"> **Web site: <https://rubidus-api.github.io/rubraview/en/>** — every feature with its screenshots.
 
 Lightweight, high-performance Windows desktop multimedia viewer, video player, and batch image processor built with pure C23 and WinAPI.
 
 Unzip and run `rubraview.exe` — or download `rubraview.exe` alone and run it: nothing needs installing. Or get it from the [Microsoft Store](https://apps.microsoft.com/detail/9n99b2x63k7x), which installs it and keeps it up to date. The MSI is for those who want it installed: Program Files, the Start menu, and Explorer's right-click menus (Windows 11's own among them) registered for every user. FFmpeg's DLLs are optional, beside it, only for the formats Media Foundation cannot open. Comic archives — CBZ / ZIP, CB7 / 7z and CBR / RAR (RAR 2.0 to 7.0), solid, split or password-protected — are read by FultaArc (MIT, no UnRAR code), which Rubraview carries in its source. A page inside an archive can be deleted (`Delete`), renamed (`Ctrl+M`) or saved after an edit: a ZIP / CBZ or a 7z / CB7 keeps its format, anything else (a solid 7z, RAR / CBR, ALZ, EGG, a split set) is written again as a ZIP or a 7z of your choice and the old file goes to the Recycle Bin. Encrypted archives are not changed.
 
 > This English README is the canonical version; the Korean one is its translation.
+
+## Background
+
+Lightweight, high-performance Windows desktop multimedia viewer, video player, and batch image processor built with pure C23 and WinAPI. Runs as a single portable executable, via Microsoft Store, or via MSI installer.
 
 ## Screenshots
 
@@ -289,6 +293,20 @@ ships with, so it cannot drift from them.
 | Keys | What it does |
 |---|---|
 | `S`, `Ctrl+F` | Find by name: the list of the open-file screen narrowed as you type |
+| `F5` | The open-file screen: list the folder again (F5) |
+| `Ctrl+L` | The open-file screen: type a path |
+| `Ctrl+D` | The open-file screen: make the folder on screen a favourite, or no longer one |
+| `Ctrl+Shift+N` | The open-file screen: a new folder, its name typed |
+| `Ctrl+C` | The open-file screen: what is picked on the clipboard to copy, as Explorer takes it |
+| `Ctrl+X` | The open-file screen: what is picked on the clipboard to move, as Explorer takes it |
+| `Ctrl+V` | The open-file screen: the files on the clipboard copied or moved into the folder on screen |
+| `Ctrl+A` | The open-file screen: pick everything |
+| `Ctrl+Z` | The open-file screen: undo the last file change |
+| `Ctrl+Y`, `Ctrl+Shift+Z` | The open-file screen: redo a file change undone |
+| `Ctrl+H` | The open-file screen: the panel of file changes, to undo |
+| `Alt+Left` | The open-file screen: back to the folder before |
+| `Alt+Right` | The open-file screen: forward again |
+| `Alt+Up` | The open-file screen: up a folder |
 
 **No key of its own: on the Toolbar or the right click**
 
@@ -307,6 +325,7 @@ ships with, so it cannot drift from them.
 | Toolbar `100%` | Zoom round: real size (0%), 20%, 40% ... 200%, real size again; a tap on its button lists them to choose from |
 | Toolbar `Fit` | Fit round: window, width, height, smart, stretch, window again; a tap on its button lists them to choose from |
 | Toolbar `Send` | Send: where the file on screen goes, in a list (copy or move to the folder set or another, or Classify) |
+| Toolbar `Notices` | Notices: this run's messages with when they were said |
 | Toolbar `Hide` | Hide the title bar and the Floating Icon Group until the picture is clicked |
 | Toolbar `Viz` | The analyser: bars, the wave, or none; a tap on its button lists them to choose from |
 | Toolbar `Wheel strip` | Thumbnails while the wheel turns pages |
@@ -400,7 +419,7 @@ These belong to their window and are not in the keys window.
 
 | Where | Keys |
 |---|---|
-| The file picker (`O`) | Arrows move; `Enter` opens (`Shift+Enter` shows an archive's pages as tiles); `Backspace` goes up a folder; a letter or a digit jumps to the next name starting with it; `Ctrl+L` types a path; `Ctrl+D` stars the folder; `Esc` closes. Right-click an archive for its pages, a starred folder to rename it |
+| The file picker (`O`) | Arrows, `PageUp` / `PageDown`, `Home` / `End` move, with `Shift` picking a range; `Space` ticks one; `Enter` opens (`Shift+Enter` shows an archive's pages as tiles); `Backspace` goes up a folder; `Esc` closes. Its other keys (`F5`, `Ctrl+L`, `Ctrl+C`, `Alt+Up`, ...) are in the key table above, under the browser, and change in the keys window. Right-click an archive for its pages, a starred folder to rename it |
 | The file list window (`Ctrl+L`) | `Up` / `Down`, `PageUp` / `PageDown`, `Home` / `End` choose a file and preview it; `Enter` or a click turns the viewer to it; `Esc` closes; every other key does what it does in the viewer |
 | Settings (`Ctrl+,`) | `Up` / `Down` move; `Left` / `Right` change a value (`PageUp` / `PageDown` by ten steps); `Enter` or `Space` switches or presses; `Tab` / `Shift+Tab` change the page; `Esc` closes |
 | Help (`?`, `F1`), information (`I`) | `Up` / `Down`, `PageUp` / `PageDown`, `Home` / `End` scroll; `Esc` closes |
@@ -480,6 +499,6 @@ link to the download page. Rubraview ships none of FFmpeg.
 make win64
 ```
 
-## License
+## Copyright and license
 
 MIT License. See [LICENSE](LICENSE) for details.

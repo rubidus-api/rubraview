@@ -13,6 +13,8 @@ typedef struct { size_t binding, combo; } key_combo_row_t;
 extern bool g_keys_by_key;                        /* RV-184: by key, else by function */
 extern bool g_keys_by_row;                        /* RV-303: by keyboard row */
 extern bool g_keys_layout;                        /* RV-217: the keyboard drawn */
+enum { KEYS_MORE_NONE = 0, KEYS_MORE_EFFECTIVE, KEYS_MORE_COMPARE, KEYS_MORE_TREE, KEYS_MORE_WINDOWS };
+extern int g_keys_more;                           /* R434: a view to read over the ones above, KEYS_MORE_* */
 extern int32_t g_keys_dot_hover;                  /* RV-252: the circle the pointer rests on */
 extern int32_t g_keys_tip_hover;                  /* RV-383: the key (x8+7) or circle (x8+kind) the tip is for, -1 */
 extern int32_t g_keys_layout_rows;                /* RV-383: the keyboard's rows on the page, as laid out for the window */
@@ -20,6 +22,7 @@ extern rubraview_keyrow_entry_t g_key_rows[KEY_ROWS_MAX];
 extern size_t g_key_row_count;
 
 size_t keys_table_row(app_state_t *app, size_t index, char *buffer, size_t capacity);
+void keys_more_edit(app_state_t *app, int32_t row, bool clear, char *text, size_t cap);   /* R435 */
 int32_t keymap_row_binding(int32_t row);          /* a table row's binding, -1 for a heading */
 int32_t keymap_row_combo(int32_t row);            /* RV-388: which of its keys a row by function holds, -1 for none */
 bool keys_layout_click(app_state_t *app, double px, double py);

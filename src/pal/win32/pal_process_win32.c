@@ -1,7 +1,11 @@
 #ifdef _WIN32
 #include <windows.h>
+#include <winioctl.h>
 #include <string.h>
 #include "rubraview/pal/pal_process.h"
+#include "rubraview/pal/pal_net.h"
+#include "rubraview/pal/pal_wide.h"
+#include "rubraview/iogov.h"
 
 static proven_u8str_view_t wide_to_u8(proven_arena_t *arena, const WCHAR *wide) {
     int len = WideCharToMultiByte(CP_UTF8, 0, wide, -1, NULL, 0, NULL, NULL);
@@ -127,6 +131,77 @@ bool rubraview_pal_process_write_bytes(uint64_t *bytes) {
     if (!GetProcessIoCounters(GetCurrentProcess(), &io)) return false;
     *bytes = io.WriteTransferCount;
     return true;
+}
+
+static uint64_t ft_u64(FILETIME ft) {
+    return ((uint64_t)ft.dwHighDateTime << 32) | (uint64_t)ft.dwLowDateTime;
+}
+
+bool rubraview_pal_process_cpu_times(uint64_t *sys_idle, uint64_t *sys_total, uint64_t *proc_total) {
+    FILETIME idle, kernel, user;
+    if (!GetSystemTimes(&idle, &kernel, &user)) return false;
+    if (sys_idle) *sys_idle = ft_u64(idle);
+    if (sys_total) *sys_total = ft_u64(kernel) + ft_u64(user);
+    if (proc_total) {
+        FILETIME c, e, pk, pu;
+        if (GetProcessTimes(GetCurrentProcess(), &c, &e, &pk, &pu)) {
+            *proc_total = ft_u64(pk) + ft_u64(pu);
+        } else {
+            *proc_total = 0;
+        }
+    }
+    return true;
+}
+
+uint32_t rubraview_pal_process_cpu_count(void) {
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    return si.dwNumberOfProcessors > 0 ? (uint32_t)si.dwNumberOfProcessors : 1u;
+}
+
+int32_t rubraview_pal_storage_tier(proven_u8str_view_t path) {
+    if (path.size == 0) return (int32_t)RUBRAVIEW_IO_SLOW_DISK;
+    if (rubraview_pal_net_is_remote(path)) return (int32_t)RUBRAVIEW_IO_REMOTE_SMB;
+
+    WCHAR wide[4096], volume[MAX_PATH];
+    if (!rubraview_pal_path_wide(path, wide, 4096) || !GetVolumePathNameW(wide, volume, MAX_PATH)) {
+        return (int32_t)RUBRAVIEW_IO_SLOW_DISK;
+    }
+    UINT dtype = GetDriveTypeW(volume);
+    if (dtype == DRIVE_REMOTE) return (int32_t)RUBRAVIEW_IO_REMOTE_SMB;
+    if (dtype != DRIVE_FIXED) return (int32_t)RUBRAVIEW_IO_SLOW_DISK;
+    if (!(volume[0] && volume[1] == L':')) return (int32_t)RUBRAVIEW_IO_SLOW_DISK;
+
+    WCHAR letter = volume[0];
+    if (letter >= L'a' && letter <= L'z') letter = (WCHAR)(letter - L'a' + L'A');
+    static volatile LONG g_drive_tier[26]; /* 0=unknown, 1=FAST_SSD, 2=SLOW_DISK */
+    int idx = (letter >= L'A' && letter <= L'Z') ? (int)(letter - L'A') : -1;
+    if (idx >= 0) {
+        LONG cached = InterlockedCompareExchange(&g_drive_tier[idx], 0, 0);
+        if (cached == 1) return (int32_t)RUBRAVIEW_IO_FAST_SSD;
+        if (cached == 2) return (int32_t)RUBRAVIEW_IO_SLOW_DISK;
+    }
+
+    int32_t tier = (int32_t)RUBRAVIEW_IO_SLOW_DISK;
+    WCHAR device[8] = { L'\\', L'\\', L'.', L'\\', letter, L':', 0 };
+    HANDLE drive = CreateFileW(device, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    if (drive != INVALID_HANDLE_VALUE) {
+        STORAGE_PROPERTY_QUERY query = {
+            .PropertyId = StorageDeviceSeekPenaltyProperty,
+            .QueryType = PropertyStandardQuery,
+        };
+        DEVICE_SEEK_PENALTY_DESCRIPTOR answer = {0};
+        DWORD got = 0;
+        if (DeviceIoControl(drive, IOCTL_STORAGE_QUERY_PROPERTY, &query, sizeof(query),
+                            &answer, sizeof(answer), &got, NULL) && got >= sizeof(answer)) {
+            tier = answer.IncursSeekPenalty ? (int32_t)RUBRAVIEW_IO_SLOW_DISK : (int32_t)RUBRAVIEW_IO_FAST_SSD;
+        }
+        CloseHandle(drive);
+    }
+    if (idx >= 0) {
+        InterlockedExchange(&g_drive_tier[idx], tier == (int32_t)RUBRAVIEW_IO_FAST_SSD ? 1 : 2);
+    }
+    return tier;
 }
 
 #endif /* _WIN32 */

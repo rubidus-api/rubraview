@@ -77,6 +77,10 @@ struct rubraview_thumbs {
     size_t pictures_len, films_len, archives_len;
     char keep_out[4096];   /* R396, under the lock */
     size_t keep_out_len;
+    rubraview_io_pace_begin_fn pace_begin;
+    rubraview_io_pace_end_fn   pace_end;
+    void                      *pace_ctx;
+    atomic_int                 stop_atomic;
     rubraview_thumbs_wake_fn wake;
     void *context;
 };
@@ -588,11 +592,25 @@ static DWORD WINAPI thumbs_thread(LPVOID param) {
         ReleaseSRWLockExclusive(&t->lock);
 
         rubraview_thumb_result_t result = { .generation = job.generation, .index = job.index };
+        rubraview_io_pace_begin_fn pb = NULL;
+        rubraview_io_pace_end_fn pe = NULL;
+        void *pctx = NULL;
+        AcquireSRWLockExclusive(&t->lock);
+        pb = t->pace_begin; pe = t->pace_end; pctx = t->pace_ctx;
+        ReleaseSRWLockExclusive(&t->lock);
+        bool paced = false;
+        double io_t0 = 0.0;
+        if (pb) {
+            if (!pb(pctx, true, &t->stop_atomic)) { rubraview_free(job.bytes); break; }
+            paced = true;
+            io_t0 = rubraview_pal_time_now_seconds();
+        }
         if (memory && com) {
             proven_arena_t scratch = proven_arena_create((proven_mem_mut_t){ .ptr = (proven_byte_t*)memory,
                                                                              .size = THUMB_SCRATCH_BYTES });
             result.bgra = make_one(t, &scratch, factory, &job, &result.width, &result.height, &result);
         }
+        if (paced && pe) pe(pctx, true, (rubraview_pal_time_now_seconds() - io_t0) * 1000.0, 0, result.bgra != NULL);
         rubraview_free(job.bytes);   /* taken: the thread's */
 
         AcquireSRWLockExclusive(&t->lock);
@@ -649,6 +667,7 @@ void rubraview_pal_thumbs_stop(rubraview_thumbs_t *t) {
     if (!t) return;
     AcquireSRWLockExclusive(&t->lock);
     t->stop = true;
+    atomic_store(&t->stop_atomic, 1);
     ReleaseSRWLockExclusive(&t->lock);
     WakeAllConditionVariable(&t->wake_worker);
     /* A shell or disk call may be in flight; it is waited for, briefly. */
@@ -724,6 +743,18 @@ void rubraview_pal_thumbs_keep_out(rubraview_thumbs_t *t, proven_u8str_view_t fo
     ReleaseSRWLockExclusive(&t->lock);
 }
 
+void rubraview_pal_thumbs_set_pacer(rubraview_thumbs_t *t,
+                                    rubraview_io_pace_begin_fn begin_fn,
+                                    rubraview_io_pace_end_fn end_fn,
+                                    void *ctx) {
+    if (!t) return;
+    AcquireSRWLockExclusive(&t->lock);
+    t->pace_begin = begin_fn;
+    t->pace_end = end_fn;
+    t->pace_ctx = ctx;
+    ReleaseSRWLockExclusive(&t->lock);
+}
+
 bool rubraview_pal_thumbs_busy(rubraview_thumbs_t *t) {
     if (!t) return false;
     AcquireSRWLockExclusive(&t->lock);
@@ -739,16 +770,22 @@ bool rubraview_pal_thumbs_busy(rubraview_thumbs_t *t) {
 struct rubraview_sizes {
     HANDLE threads[SIZES_THREADS_MAX];
     unsigned thread_count;
-    volatile LONG stop, next, done;
+    atomic_int stop;
+    atomic_int hurried;
+    volatile LONG next, done;
     size_t count;
     char **paths;
     size_t *lens;
     int64_t *expect;          /* the time kept on disk, or 0 */
+    int64_t *known_mtime;     /* RV-393: mtime already obtained from dir listing, or 0 */
     int32_t *w, *h;
     double *seconds;
     int64_t *mtime;
     uint8_t *confirmed;
     volatile LONG *ready;     /* set after the rest of the answer, by a full barrier */
+    rubraview_io_pace_begin_fn pace_begin;
+    rubraview_io_pace_end_fn   pace_end;
+    void                      *pace_ctx;
     rubraview_thumbs_wake_fn wake;
     void *context;
 };
@@ -775,7 +812,7 @@ static DWORD WINAPI sizes_thread(LPVOID param) {
     rubraview_head_src_t src = {0};
     double told = rubraview_pal_time_now_seconds();
     for (;;) {
-        if (InterlockedCompareExchange(&s->stop, 0, 0)) break;
+        if (atomic_load(&s->stop)) break;
         size_t i = (size_t)InterlockedIncrement(&s->next) - 1;
         if (i >= s->count) break;
         proven_u8str_view_t path = { .ptr = (const proven_byte_t *)s->paths[i], .size = s->lens[i] };
@@ -785,12 +822,36 @@ static DWORD WINAPI sizes_thread(LPVOID param) {
         WIN32_FILE_ATTRIBUTE_DATA attrs;
         if (s->lens[i] == 0) {
             /* nothing to read */
-        } else if (s->expect && s->expect[i] && wide_path(path, wide, MAX_PATH * 2) &&
-                   GetFileAttributesExW(wide, GetFileExInfoStandard, &attrs) && unix_seconds(attrs.ftLastWriteTime) == s->expect[i]) {
-            mtime = s->expect[i];   /* as it was when its facts were kept: not read */
+        } else if (s->expect && s->expect[i] && s->known_mtime && s->known_mtime[i] == s->expect[i]) {
+            /* RV-393: listing already gave this mtime — ZERO remote GetFileAttributesExW round-trips! */
+            mtime = s->expect[i];
             s->confirmed[i] = 1;
         } else {
-            (void)head_facts(&src, path, &facts, &mtime);
+            bool hurried = atomic_load(&s->hurried) != 0;
+            bool paced = false;
+            double t0 = 0.0;
+            if (s->pace_begin) {
+                if (!s->pace_begin(s->pace_ctx, hurried, &s->stop)) break;
+                paced = true;
+                t0 = rubraview_pal_time_now_seconds();
+            }
+            bool io_ok = true;
+            if (s->expect && s->expect[i] && wide_path(path, wide, MAX_PATH * 2) &&
+                GetFileAttributesExW(wide, GetFileExInfoStandard, &attrs)) {
+                if (attrs.dwFileAttributes & (FILE_ATTRIBUTE_OFFLINE | 0x00040000u | 0x00400000u)) {
+                    io_ok = true; /* never recall offline cloud placeholder */
+                } else if (unix_seconds(attrs.ftLastWriteTime) == s->expect[i]) {
+                    mtime = s->expect[i];
+                    s->confirmed[i] = 1;
+                } else {
+                    io_ok = head_facts(&src, path, &facts, &mtime);
+                }
+            } else {
+                io_ok = head_facts(&src, path, &facts, &mtime);
+            }
+            if (paced && s->pace_end) {
+                s->pace_end(s->pace_ctx, hurried, (rubraview_pal_time_now_seconds() - t0) * 1000.0, 0, io_ok);
+            }
         }
         s->w[i] = facts.width;
         s->h[i] = facts.height;
@@ -807,13 +868,22 @@ static DWORD WINAPI sizes_thread(LPVOID param) {
 
 static void sizes_free(rubraview_sizes_t *s) {
     for (size_t i = 0; s->paths && i < s->count; ++i) rubraview_free(s->paths[i]);
-    rubraview_free(s->paths); rubraview_free(s->lens); rubraview_free(s->expect); rubraview_free(s->w); rubraview_free(s->h); rubraview_free(s->seconds); rubraview_free(s->mtime);
+    rubraview_free(s->paths); rubraview_free(s->lens); rubraview_free(s->expect); rubraview_free(s->known_mtime);
+    rubraview_free(s->w); rubraview_free(s->h); rubraview_free(s->seconds); rubraview_free(s->mtime);
     rubraview_free(s->confirmed); rubraview_free((void *)s->ready);
     rubraview_free(s);
 }
 
 rubraview_sizes_t *rubraview_pal_sizes_start(const proven_u8str_view_t *paths, const int64_t *expect, size_t count,
                                              bool background, rubraview_thumbs_wake_fn wake, void *context) {
+    return rubraview_pal_sizes_start_ex(paths, expect, NULL, count, background, NULL, NULL, NULL, wake, context);
+}
+
+rubraview_sizes_t *rubraview_pal_sizes_start_ex(const proven_u8str_view_t *paths, const int64_t *expect,
+                                                const int64_t *known_mtime, size_t count, bool background,
+                                                rubraview_io_pace_begin_fn pace_begin,
+                                                rubraview_io_pace_end_fn pace_end, void *pace_ctx,
+                                                rubraview_thumbs_wake_fn wake, void *context) {
     if (count > 0 && !paths) return NULL;
     rubraview_sizes_t *s = (rubraview_sizes_t*)rubraview_alloc_zero(1, sizeof(*s));
     if (!s) return NULL;
@@ -821,6 +891,7 @@ rubraview_sizes_t *rubraview_pal_sizes_start(const proven_u8str_view_t *paths, c
     s->paths = (char**)rubraview_alloc_zero(n, sizeof(char*));
     s->lens = (size_t*)rubraview_alloc_zero(n, sizeof(size_t));
     s->expect = expect ? (int64_t*)rubraview_alloc_zero(n, sizeof(int64_t)) : NULL;
+    s->known_mtime = known_mtime ? (int64_t*)rubraview_alloc_zero(n, sizeof(int64_t)) : NULL;
     s->w = (int32_t*)rubraview_alloc_zero(n, sizeof(int32_t));
     s->h = (int32_t*)rubraview_alloc_zero(n, sizeof(int32_t));
     s->seconds = (double*)rubraview_alloc_zero(n, sizeof(double));
@@ -828,9 +899,16 @@ rubraview_sizes_t *rubraview_pal_sizes_start(const proven_u8str_view_t *paths, c
     s->confirmed = (uint8_t*)rubraview_alloc_zero(n, 1);
     s->ready = (volatile LONG*)rubraview_alloc_zero(n, sizeof(LONG));
     s->count = count;
-    bool ok = s->paths && s->lens && (!expect || s->expect) && s->w && s->h && s->seconds && s->mtime && s->confirmed && s->ready;
+    atomic_init(&s->stop, 0);
+    atomic_init(&s->hurried, background ? 0 : 1);
+    s->pace_begin = pace_begin;
+    s->pace_end = pace_end;
+    s->pace_ctx = pace_ctx;
+    bool ok = s->paths && s->lens && (!expect || s->expect) && (!known_mtime || s->known_mtime) &&
+              s->w && s->h && s->seconds && s->mtime && s->confirmed && s->ready;
     for (size_t i = 0; ok && i < count; ++i) {
         if (expect) s->expect[i] = expect[i];
+        if (known_mtime) s->known_mtime[i] = known_mtime[i];
         if (paths[i].size == 0) continue;
         s->paths[i] = (char*)rubraview_alloc(paths[i].size);
         if (!s->paths[i]) { ok = false; break; }
@@ -882,12 +960,13 @@ proven_u8str_view_t rubraview_pal_sizes_path(const rubraview_sizes_t *s, size_t 
 
 void rubraview_pal_sizes_hurry(rubraview_sizes_t *s) {
     if (!s) return;
+    atomic_store(&s->hurried, 1);
     for (unsigned k = 0; k < s->thread_count; ++k) SetThreadPriority(s->threads[k], THREAD_PRIORITY_BELOW_NORMAL);
 }
 
 void rubraview_pal_sizes_stop(rubraview_sizes_t *s) {
     if (!s) return;
-    InterlockedExchange(&s->stop, 1);
+    atomic_store(&s->stop, 1);
     /* A read may be in flight on each; they are waited for, briefly. */
     if (WaitForMultipleObjects(s->thread_count, s->threads, TRUE, 3000) == WAIT_OBJECT_0) {
         for (unsigned k = 0; k < s->thread_count; ++k) CloseHandle(s->threads[k]);

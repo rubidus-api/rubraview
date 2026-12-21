@@ -260,7 +260,7 @@ size_t files_pump(app_state_t *app) {
                     listwin_sync(app);
                     size_t total = list_item_count(app);
                     size_t at = event.drop.has_point && !list_viewed(app) ? rubraview_listwin_insert_index(&app->files_list, event.drop.y, total)
-                                                                          : total;
+                                                                          : SIZE_MAX;   /* the end when the walk is done */
                     list_insert_paths(app, paths, n, at);
                     app->files_dirty = true;
                 }
@@ -310,6 +310,7 @@ size_t files_pump(app_state_t *app) {
                     }
                     if (!(combo.modifiers & (RUBRAVIEW_MOD_CTRL | RUBRAVIEW_MOD_ALT))) break;   /* letters come as text */
                 }
+                if (key_is(combo, "Escape") && list_walk_cancel(app)) break;   /* RV-392 P2: what is being added, first */
                 if (key_is(combo, "Escape")) { files_close(app); return handled; }
                 if ((combo.modifiers & RUBRAVIEW_MOD_CTRL) && !(combo.modifiers & (RUBRAVIEW_MOD_SHIFT | RUBRAVIEW_MOD_ALT)) &&
                     key_is(combo, "A") && list_editable(app) && app->list_checked) {

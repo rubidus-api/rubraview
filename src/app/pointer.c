@@ -245,7 +245,8 @@ bool handle_chrome_click(app_state_t *app, double x, double y) {
         if (bar.width > 0.0 && x >= bar.x && x < bar.x + bar.width &&
             y >= bar.y - bar.height && y < bar.y + bar.height * 2.0) {   /* a little taller than drawn: easier to hit */
             double seconds = rubraview_seekbar_time(bar.x, bar.width, x, play_duration(app));
-            play_seek(app, seconds);
+            app->toolbox_seek_drag = true;
+            play_seek_scrub(app, seconds, true);
             note_activity(app);
             return true;
         }

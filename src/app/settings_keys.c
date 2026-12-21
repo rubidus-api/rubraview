@@ -6,6 +6,8 @@
 #include "rubraview/keyboard.h"
 #include "settingslook.h"
 #include "settings_keys.h"
+#include "rubraview/keyview.h"
+#include "rubraview/utf8.h"
 
 /* RV-184: the Keys table, by function (headings and bindings) or by key */
 bool g_keys_by_key;
@@ -20,23 +22,172 @@ int32_t g_keys_tip_hover = -1;   /* RV-383: the key or circle the pointer rests 
 int32_t g_keys_layout_rows = 33;
 void keys_layout_rows_refresh(app_state_t *app);
 
-/* RV-303: the screen Keys › by keyboard row shows — everywhere (the common keys alone), a picture, a film, music, a text */
-static rubraview_key_mode_t keys_row_mode(app_state_t *app) {
-    static const rubraview_key_mode_t MODES[] = { RUBRAVIEW_KEY_MODE_COUNT, RUBRAVIEW_KEY_MODE_PICTURE, RUBRAVIEW_KEY_MODE_FILM,
-                                                  RUBRAVIEW_KEY_MODE_MUSIC, RUBRAVIEW_KEY_MODE_TEXT };
+int g_keys_more;   /* R434: a view of the keys window to read (KEYS_MORE_*), over the four above */
+
+/* RV-303, R434: the screen the keys are shown for — everywhere (the common keys alone), a picture, a film, music, a
+   text, the browser (keys.row_screen's stored values, rubraview_keyscreen_t's order) */
+static rubraview_keyscreen_t keys_screen(app_state_t *app) {
     double at = rubraview_settings_get(&app->settings, PROVEN_LIT("keys"), PROVEN_LIT("row_screen"));
-    int i = at >= 0.0 && at < 5.0 ? (int)at : 1;
-    return MODES[i];
+    return at >= 0.0 && at < (double)RUBRAVIEW_KEYSCREEN_COUNT ? (rubraview_keyscreen_t)(int)at : RUBRAVIEW_KEYSCREEN_PICTURE;
 }
 
-/* Its name, as the Keys page's headings by function call it */
+static const char *const SCREEN_CONTEXT[RUBRAVIEW_KEYSCREEN_COUNT] = { "", "image", "video", "audio", "text", "browser" };
+
+/* A context's name, as the headings by function call it */
+static const char *keys_context_words(proven_u8str_view_t context) {
+    const rubraview_key_context_info_t *info = rubraview_keymap_context_info(context);
+    return info ? rubraview_tr(info->heading) : T("other");
+}
+
 static const char *keys_row_screen_words(app_state_t *app) {
-    static const char *const CONTEXT_OF[] = { [RUBRAVIEW_KEY_MODE_PICTURE] = "image", [RUBRAVIEW_KEY_MODE_FILM] = "video",
-                                              [RUBRAVIEW_KEY_MODE_MUSIC] = "audio", [RUBRAVIEW_KEY_MODE_TEXT] = "text", [RUBRAVIEW_KEY_MODE_COUNT] = "" };
-    rubraview_key_mode_t m = keys_row_mode(app);
-    const char *name = CONTEXT_OF[m] ? CONTEXT_OF[m] : "";
-    const rubraview_key_context_info_t *info = rubraview_keymap_context_info(proven_u8str_view_from_cstr(name));
-    return info ? rubraview_tr(info->heading) : "";
+    return keys_context_words(proven_u8str_view_from_cstr(SCREEN_CONTEXT[keys_screen(app)]));
+}
+
+/* The rows of the screen chosen, by keyboard row (rubraview_keymap_rows on its chain) */
+static size_t keys_screen_rows(app_state_t *app) {
+    proven_u8str_view_t chain[8];
+    rubraview_keyseq_allow_fn allow = NULL;
+    size_t links = rubraview_keyscreen_chain(keys_screen(app), chain, 8, &allow);
+    return rubraview_keymap_rows_chain(&app->keymap, chain, links, allow, g_key_rows, KEY_ROWS_MAX);
+}
+
+/* ---- R434 (RFC-0013 §6.2): the views to read — what acts on the screen, the screens compared, the tree, the
+   other windows' keys ---- */
+static rubraview_keyview_entry_t g_kv_effective[KEY_ROWS_MAX];
+static rubraview_keycompare_row_t g_kv_compare[KEY_ROWS_MAX];
+static rubraview_keytree_row_t g_kv_tree[512];
+typedef struct { bool head; size_t window; const char *text; size_t len; } kv_window_row_t;
+static kv_window_row_t g_kv_windows[96];
+
+static const char *action_words_of(const rubraview_key_binding_t *b, char *buffer, size_t cap) {
+    const char *words = rubraview_action_words(b->action);
+    if (words) return rubraview_tr(words);
+    rubraview_fmt(buffer, cap, "{}", PROVEN_ARG(b->action));
+    return buffer;
+}
+
+static size_t keys_more_refresh(app_state_t *app) {
+    rubraview_key_order_t order = rubraview_settings_get(&app->settings, PROVEN_LIT("keys"), PROVEN_LIT("key_order")) > 0.5
+                                      ? RUBRAVIEW_KEY_ORDER_ALPHABET : RUBRAVIEW_KEY_ORDER_KEYBOARD;
+    switch (g_keys_more) {
+        case KEYS_MORE_EFFECTIVE: return rubraview_keyview_effective(&app->keymap, keys_screen(app), order, g_kv_effective, KEY_ROWS_MAX);
+        case KEYS_MORE_COMPARE: {
+            bool differing = rubraview_settings_get(&app->settings, PROVEN_LIT("keys"), PROVEN_LIT("compare_show")) > 0.5;
+            return rubraview_keyview_compare(&app->keymap, order, differing, g_kv_compare, KEY_ROWS_MAX);
+        }
+        case KEYS_MORE_TREE: return rubraview_keyview_tree(&app->keymap, keys_screen(app), g_kv_tree, 512);
+        case KEYS_MORE_WINDOWS: {
+            size_t count = 0, n = 0;
+            const rubraview_window_keys_t *w = rubraview_keyview_window_keys(&count);
+            for (size_t i = 0; i < count && n < 96; ++i) {
+                g_kv_windows[n++] = (kv_window_row_t){ .head = true, .window = i };
+                /* a window's keys a clause a row, at its ";" (or the full-width one) */
+                const char *t = rubraview_tr(w[i].keys);
+                while (*t && n < 96) {
+                    while (*t == ' ') t++;
+                    const char *end = t, *next = NULL;
+                    for (; *end; ++end) {
+                        if (*end == ';') { next = end + 1; break; }
+                        if ((unsigned char)end[0] == 0xEF && (unsigned char)end[1] == 0xBC && (unsigned char)end[2] == 0x9B) { next = end + 3; break; }   /* ； */
+                    }
+                    if (end > t) g_kv_windows[n++] = (kv_window_row_t){ .window = i, .text = t, .len = (size_t)(end - t) };
+                    t = next ? next : end;
+                }
+            }
+            return n;
+        }
+        default: return 0;
+    }
+}
+
+static size_t keys_more_row(app_state_t *app, size_t index, char *buffer, size_t capacity) {
+    int n = 0;
+    char one[64], words[160];
+    rubraview_keyscreen_t screen = keys_screen(app);
+    if (index == 0) {
+        switch (g_keys_more) {
+            case KEYS_MORE_EFFECTIVE:
+                n = rubraview_fmt(buffer, capacity, T("on {}: every key it asks and where it comes from  (Enter: everywhere or this screen alone, Delete: off)"),
+                                  PROVEN_ARG(keys_row_screen_words(app)));
+                break;
+            case KEYS_MORE_COMPARE: {
+                n = rubraview_fmt(buffer, capacity, "{:<14} {:<2}", PROVEN_ARG(T("key")), PROVEN_ARG(""));
+                for (size_t c = 0; c < RUBRAVIEW_KEYCOMPARE_SCREENS && n > 0 && (size_t)n < capacity; ++c) {
+                    const char *head = keys_context_words(proven_u8str_view_from_cstr(SCREEN_CONTEXT[rubraview_keycompare_screen(c)]));
+                    int32_t pad = 20 - rubraview_settings_text_cells(proven_u8str_view_from_cstr(head));
+                    n += rubraview_fmt(buffer + n, capacity - (size_t)n, "{}{}", PROVEN_ARG(head), PROVEN_ARG(rubraview_spaces(pad > 1 ? (int)pad : 1)));
+                }
+                if (n > 0 && (size_t)n < capacity)
+                    n += rubraview_fmt(buffer + n, capacity - (size_t)n, "{}", PROVEN_ARG(T("(= the same everywhere, ~ the same where it acts, ! different)")));
+                break;
+            }
+            case KEYS_MORE_TREE:
+                n = rubraview_fmt(buffer, capacity, T("the groups on {}: each group, its keys and groups under it, then its free letters"),
+                                  PROVEN_ARG(keys_row_screen_words(app)));
+                break;
+            case KEYS_MORE_WINDOWS: n = rubraview_fmt(buffer, capacity, "{}", PROVEN_ARG(T("the other windows' own keys: shown here, not changed"))); break;
+            default: break;
+        }
+        return n > 0 ? (size_t)n < capacity ? (size_t)n : capacity - 1 : 0;
+    }
+    if (index > g_key_row_count) return 0;
+    switch (g_keys_more) {
+        case KEYS_MORE_EFFECTIVE: {
+            const rubraview_keyview_entry_t *e = &g_kv_effective[index - 1];
+            const rubraview_key_binding_t *b = &app->keymap.bindings[e->binding];
+            proven_u8str_view_t named = rubraview_key_combo_format(one, sizeof(one), b->combos[e->combo]);
+            int32_t pad = 18 - (int32_t)named.size;
+            const char *badge = e->link == 0 && screen != RUBRAVIEW_KEYSCREEN_EVERYWHERE ? T("this screen") : keys_context_words(b->context);
+            n = rubraview_fmt(buffer, capacity, "  {}{} {}  [{}]", PROVEN_ARG(named), PROVEN_ARG(rubraview_spaces(pad > 0 ? (int)pad : 0)),
+                              PROVEN_ARG(action_words_of(b, words, sizeof words)), PROVEN_ARG(badge));
+            if (n > 0 && (size_t)n < capacity && e->shadow >= 0)
+                n += rubraview_fmt(buffer + n, capacity - (size_t)n, T("  x never acts here: {} does"),
+                                   PROVEN_ARG(action_words_of(&app->keymap.bindings[e->shadow], words, sizeof words)));
+            break;
+        }
+        case KEYS_MORE_COMPARE: {
+            const rubraview_keycompare_row_t *r = &g_kv_compare[index - 1];
+            static const char MARK[] = { '=', '~', '!' };
+            proven_u8str_view_t named = rubraview_key_combo_format(one, sizeof(one), r->key);
+            int32_t pad = 14 - (int32_t)named.size;
+            n = rubraview_fmt(buffer, capacity, "{}{} {}  ", PROVEN_ARG(named), PROVEN_ARG(rubraview_spaces(pad > 0 ? (int)pad : 0)),
+                              PROVEN_ARG(rubraview_bytes_view(&MARK[r->kind], 1)));
+            for (size_t c = 0; c < RUBRAVIEW_KEYCOMPARE_SCREENS && n > 0 && (size_t)n < capacity; ++c) {
+                proven_u8str_view_t act = r->binding[c] >= 0 ? app->keymap.bindings[r->binding[c]].action : PROVEN_LIT("-");
+                if (act.size > 19) act.size = 19;
+                n += rubraview_fmt(buffer + n, capacity - (size_t)n, "{}{}", PROVEN_ARG(act), PROVEN_ARG(rubraview_spaces(20 - (int)act.size)));
+            }
+            break;
+        }
+        case KEYS_MORE_TREE: {
+            const rubraview_keytree_row_t *t = &g_kv_tree[index - 1];
+            proven_u8str_view_t indent = rubraview_spaces(2 + 4 * (int)t->depth);
+            if (t->kind == RUBRAVIEW_KEYTREE_GROUP) {
+                proven_u8str_view_t named = rubraview_key_combo_format(one, sizeof(one), t->path);
+                n = rubraview_fmt(buffer, capacity, "{}{} >  {}", PROVEN_ARG(indent), PROVEN_ARG(named),
+                                  PROVEN_ARG(t->label.size ? rubraview_tr_u8(t->label) : TU8("(a group without a name)")));
+            } else if (t->kind == RUBRAVIEW_KEYTREE_LEAF) {
+                proven_u8str_view_t named = rubraview_key_combo_format(one, sizeof(one), t->path);
+                int32_t pad = 14 - (int32_t)named.size;
+                n = rubraview_fmt(buffer, capacity, "{}{}{} {}", PROVEN_ARG(indent), PROVEN_ARG(named), PROVEN_ARG(rubraview_spaces(pad > 0 ? (int)pad : 0)),
+                                  PROVEN_ARG(action_words_of(&app->keymap.bindings[t->binding], words, sizeof words)));
+                if (n > 0 && t->repeat && (size_t)n < capacity) n += rubraview_fmt(buffer + n, capacity - (size_t)n, "{}", PROVEN_ARG(T("  (stays open: press again)")));
+            } else {
+                n = rubraview_fmt(buffer, capacity, T("{}free: {}"), PROVEN_ARG(indent), PROVEN_ARG(t->free));
+            }
+            break;
+        }
+        case KEYS_MORE_WINDOWS: {
+            const kv_window_row_t *w = &g_kv_windows[index - 1];
+            size_t count = 0;
+            const rubraview_window_keys_t *all = rubraview_keyview_window_keys(&count);
+            n = w->head ? rubraview_fmt(buffer, capacity, "-- {} --", PROVEN_ARG(rubraview_tr(all[w->window].where)))
+                        : rubraview_fmt(buffer, capacity, "  {}", PROVEN_ARG(rubraview_bytes_view(w->text, (int)w->len)));
+            break;
+        }
+        default: break;
+    }
+    return n > 0 ? (size_t)n < capacity ? (size_t)n : capacity - 1 : 0;
 }
 
 /* RV-217 (owner, 2026-10-31): the keyboard over the Keys table's rows; a dot a kind of binding, always in the
@@ -44,7 +195,77 @@ static const char *keys_row_screen_words(app_state_t *app) {
 static const uint32_t KEYMARK_COLOR[RUBRAVIEW_KEYMARK_KINDS] = { 0xFFE5484Du, 0xFFF2C230u, 0xFF3E8BF0u, 0xFF3DBE6Au, 0xFFA66BE8u };
 
 /* The Keys table's text: a row of whichever way it is shown (settingswin.c's table rows, for the "keymap" source). */
+/* R435 (RFC-0013 §6.2, §6.3): Enter or Delete on a row of what acts on the screen or of the tree. What acts: Enter
+   raises a key of this screen's own to everywhere, or lowers one from further down to this screen; Delete takes it
+   off. The tree: Enter on a key keeps its group open after it or not, on a group puts its name in "A group's name"
+   to change; Delete on a key takes it off. The words said into `text`. */
+void keys_more_edit(app_state_t *app, int32_t row, bool clear, char *text, size_t cap) {
+    char one[64];
+    text[0] = '\0';
+    if (row < 1 || (size_t)row > g_key_row_count) return;
+    if (g_keys_more == KEYS_MORE_EFFECTIVE) {
+        const rubraview_keyview_entry_t *e = &g_kv_effective[row - 1];
+        rubraview_key_combo_t key = app->keymap.bindings[e->binding].combos[e->combo];
+        proven_u8str_view_t named = rubraview_key_combo_format(one, sizeof(one), key);
+        proven_u8str_view_t action = app->keymap.bindings[e->binding].action;
+        if (clear) {
+            rubraview_keymap_unbind_combo(app->arena, &app->keymap, (size_t)e->binding, key);
+            rubraview_fmt(text, cap, T("took {} off {} (Ctrl+Z puts it back)"), PROVEN_ARG(named), PROVEN_ARG(action));
+            keymap_table_refresh(app);
+            return;
+        }
+        rubraview_keyscreen_t screen = keys_screen(app);
+        if (screen == RUBRAVIEW_KEYSCREEN_EVERYWHERE) {
+            rubraview_fmt(text, cap, T("{} is everywhere already: choose a screen to lower it to"), PROVEN_ARG(named));
+            return;
+        }
+        bool raise = e->link == 0;
+        proven_u8str_view_t to = raise ? PROVEN_LIT("") : proven_u8str_view_from_cstr(SCREEN_CONTEXT[screen]);
+        size_t moved = 0;
+        const rubraview_key_binding_t *holder = NULL;
+        rubraview_bind_result_t got = rubraview_keyedit_move(app->arena, &app->keymap, (size_t)e->binding, key, to, &moved, &holder);
+        if (got == RUBRAVIEW_BIND_ADDED)
+            rubraview_fmt(text, cap, raise ? T("{}: {} now acts everywhere (Ctrl+Z undoes this)") : T("{}: {} now acts on this screen only (Ctrl+Z undoes this)"),
+                          PROVEN_ARG(action), PROVEN_ARG(named));
+        else if (holder)
+            rubraview_fmt(text, cap, T("not moved: there {} is {}'s key"), PROVEN_ARG(named), PROVEN_ARG(holder->action));
+        else rubraview_fmt(text, cap, T("not moved: {}"), PROVEN_ARG(named));
+        keymap_table_refresh(app);
+        return;
+    }
+    if (g_keys_more != KEYS_MORE_TREE) return;
+    const rubraview_keytree_row_t *t = &g_kv_tree[row - 1];
+    proven_u8str_view_t named = rubraview_key_combo_format(one, sizeof(one), t->path);
+    if (t->kind == RUBRAVIEW_KEYTREE_GROUP) {
+        char line[160];
+        int n = rubraview_fmt(line, sizeof line, "{} = {}", PROVEN_ARG(named), PROVEN_ARG(t->label));
+        rubraview_settings_set_text(&app->settings, PROVEN_LIT("keys"), PROVEN_LIT("group_name"),
+                                    app_keep(app, rubraview_bytes_view(line, n > 0 ? n : 0)));
+        rubraview_fmt(text, cap, T("A group's name now holds {}: change the name after =, then Enter"), PROVEN_ARG(named));
+        return;
+    }
+    if (t->kind == RUBRAVIEW_KEYTREE_FREE) {
+        rubraview_fmt(text, cap, T("to give one of these to an action: Show by function, Enter on its row, then {} and the letter"), PROVEN_ARG(named));
+        return;
+    }
+    if (clear) {
+        rubraview_keymap_unbind_combo(app->arena, &app->keymap, (size_t)t->binding, t->path);
+        rubraview_fmt(text, cap, T("took {} off {} (Ctrl+Z puts it back)"), PROVEN_ARG(named), PROVEN_ARG(app->keymap.bindings[t->binding].action));
+        keymap_table_refresh(app);
+        return;
+    }
+    size_t strokes = rubraview_key_combo_strokes(t->path);
+    rubraview_key_stroke_t last = rubraview_key_combo_stroke(t->path, strokes - 1);
+    rubraview_key_combo_t group = t->path, leaf = { .modifiers = last.modifiers, .key_name = last.key_name };
+    group.more = (uint32_t)(strokes - 2);
+    bool on = !t->repeat;
+    if (rubraview_keyedit_repeat(app->arena, &app->keymap, group, leaf, on))
+        rubraview_fmt(text, cap, on ? T("{}: its group stays open after it, to press again") : T("{}: its group closes after it"), PROVEN_ARG(named));
+    keymap_table_refresh(app);
+}
+
 size_t keys_table_row(app_state_t *app, size_t index, char *buffer, size_t capacity) {
+    if (g_keys_more != KEYS_MORE_NONE) return keys_more_row(app, index, buffer, capacity);   /* R434 */
     if (g_keys_layout) {   /* RV-217: the rows are the keyboard's room; drawn by keys_layout_draw */
         int n = 0;
         if (index == 0) n = rubraview_fmt(buffer, capacity, T("the keyboard on {}: what each key does under it (rest on a key or a dot: all of it)"),
@@ -97,7 +318,7 @@ size_t keys_table_row(app_state_t *app, size_t index, char *buffer, size_t capac
                     n += words ? rubraview_fmt(buffer + n, capacity - (size_t)n, "{}", PROVEN_ARG(rubraview_tr(words)))
                                : rubraview_fmt(buffer + n, capacity - (size_t)n, "{}", PROVEN_ARG(b->action));
                     /* RFC-0010 §4.8: a common key named so on a screen's own list */
-                    if (n > 0 && (size_t)n < capacity && b->context.size == 0 && keys_row_mode(app) != RUBRAVIEW_KEY_MODE_COUNT)
+                    if (n > 0 && (size_t)n < capacity && b->context.size == 0 && keys_screen(app) != RUBRAVIEW_KEYSCREEN_EVERYWHERE)
                         n += rubraview_fmt(buffer + n, capacity - (size_t)n, "  [{}]", PROVEN_ARG(T("everywhere")));
                     if (n > 0 && (size_t)n < capacity && e->hidden >= 0) {
                         const rubraview_key_binding_t *h = &app->keymap.bindings[e->hidden];
@@ -219,8 +440,13 @@ static bool keys_row_found(const rubraview_keyrow_entry_t *e, void *ctx) {
 
 void keymap_table_refresh(app_state_t *app) {
     g_key_row_count = 0;
+    if (g_keys_more != KEYS_MORE_NONE) {   /* R434 */
+        g_key_row_count = keys_more_refresh(app);
+        rubraview_settings_view_set_table_rows(&app->sw->view, (int32_t)g_key_row_count + 1);
+        return;
+    }
     if (g_keys_by_row) {   /* RV-303 */
-        g_key_row_count = rubraview_keymap_rows(&app->keymap, keys_row_mode(app), g_key_rows, KEY_ROWS_MAX);
+        g_key_row_count = keys_screen_rows(app);
         /* RFC-0010 §4.8: which combinations, and the letters looked for */
         int mods = (int)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("keys"), PROVEN_LIT("row_mods")));
         proven_u8str_view_t find = rubraview_settings_get_text(&app->settings, PROVEN_LIT("keys"), PROVEN_LIT("row_find"));
@@ -252,6 +478,7 @@ void keymap_table_refresh(app_state_t *app) {
 
 /* The binding a Keys row is, or -1 for a heading or a row of the by-key list. */
 int32_t keymap_row_binding(int32_t row) {
+    if (g_keys_more != KEYS_MORE_NONE) return -1;   /* R434: to read */
     if (g_keys_by_key || g_keys_layout || row < 1 || (size_t)row > g_key_row_count) return -1;
     if (g_keys_by_row) return g_key_rows[row - 1].heading ? -1 : g_key_rows[row - 1].binding;   /* RV-303 */
     return g_key_fn[row - 1].binding;
@@ -260,7 +487,7 @@ int32_t keymap_row_binding(int32_t row) {
 /* RV-388 (R418): which of its binding's keys a row by function holds, -1 for none (a heading, a binding without a
    key, another way of showing) */
 int32_t keymap_row_combo(int32_t row) {
-    if (g_keys_by_key || g_keys_layout || g_keys_by_row || row < 1 || (size_t)row > g_key_row_count) return -1;
+    if (g_keys_more != KEYS_MORE_NONE || g_keys_by_key || g_keys_layout || g_keys_by_row || row < 1 || (size_t)row > g_key_row_count) return -1;
     return g_key_fn[row - 1].combo;
 }
 
@@ -271,7 +498,8 @@ int32_t keymap_row_combo(int32_t row) {
 #define KL_CAPS_MAX 160
 #define KL_LINES_MAX 1600
 #define KL_WRAP 2                         /* a binding's words in two lines at most, the rest in the tip */
-typedef struct { uint8_t kind; bool first; char text[96]; } kl_line_t;
+#define KL_LINE_CAP 128
+typedef struct { uint8_t kind; bool first; char text[KL_LINE_CAP]; } kl_line_t;
 static kl_line_t g_kl_lines[KL_LINES_MAX];
 static size_t g_kl_line_count;
 static uint16_t g_kl_start[KL_CAPS_MAX], g_kl_count[KL_CAPS_MAX];   /* a cap's lines in g_kl_lines */
@@ -290,15 +518,45 @@ static int kl_kind_index(uint32_t mark) {
     return 0;
 }
 
-static double kl_measure(rubraview_renderer_t *r, const char *text, size_t n, double size) {
-    double w = 0.0;
-    if (r && rubraview_pal_render_measure_text(r, rubraview_bytes_view(text, (int)n), size, &w)) return w;
-    return (double)n * size * 0.55;
+typedef struct {
+    rubraview_renderer_t *renderer;
+    double                size;
+} kl_measure_ctx_t;
+
+static double kl_estimate_width(proven_u8str_view_t text, double size) {
+    size_t cells = 0, at = 0;
+    while (at < text.size) {
+        size_t used = 0;
+        uint32_t cp = rubraview_utf8_decode(rubraview_mem_view(text.ptr + at, text.size - at), &used);
+        if (used == 0) break;
+        if (cp == RUBRAVIEW_UTF8_INVALID) { cells += 1; at += used; continue; }
+        if ((cp >= 0x0300u && cp <= 0x036Fu) || (cp >= 0x064Bu && cp <= 0x065Fu) || cp == 0x0670u ||
+            (cp >= 0x200Bu && cp <= 0x200Fu) || (cp >= 0x2066u && cp <= 0x2069u)) {
+            /* zero-width */
+        } else if ((cp >= 0x1100u && cp <= 0x115Fu) || (cp >= 0x2E80u && cp <= 0xA4CFu) ||
+                   (cp >= 0xAC00u && cp <= 0xD7A3u) || (cp >= 0xF900u && cp <= 0xFAFFu) ||
+                   (cp >= 0xFE30u && cp <= 0xFE4Fu) || (cp >= 0xFF00u && cp <= 0xFF60u) ||
+                   (cp >= 0xFFE0u && cp <= 0xFFE6u) || cp >= 0x1F000u) {
+            cells += 2;
+        } else {
+            cells += 1;
+        }
+        at += used;
+    }
+    return (double)cells * size * 0.55;
+}
+
+static bool kl_measure_cb(void *ctx, proven_u8str_view_t text, double *out_width) {
+    kl_measure_ctx_t *m = (kl_measure_ctx_t *)ctx;
+    if (m->renderer && rubraview_pal_render_measure_text(m->renderer, text, m->size, out_width)) return true;
+    *out_width = kl_estimate_width(text, m->size);
+    return true;
 }
 
 /* What a binding's line says: the action's words in the reader's language, two or more modifiers named before them
    (alone, Shift, Ctrl and Alt are the dot's colour) */
 static size_t kl_words(app_state_t *app, const rubraview_keyrow_entry_t *e, char *out, size_t cap) {
+    if (!out || cap == 0) return 0;
     const rubraview_key_binding_t *b = &app->keymap.bindings[e->binding];
     const char *words = rubraview_action_words(b->action);
     int n = 0;
@@ -314,46 +572,20 @@ static size_t kl_words(app_state_t *app, const rubraview_keyrow_entry_t *e, char
         n = rubraview_fmt(out, cap, "{} ", PROVEN_ARG(rubraview_bytes_view((const char *)full.ptr, (int)mods)));
     }
     if (n < 0) n = 0;
-    int m = words ? rubraview_fmt(out + n, cap - (size_t)n, "{}", PROVEN_ARG(rubraview_tr(words)))
-                  : rubraview_fmt(out + n, cap - (size_t)n, "{}", PROVEN_ARG(rubraview_bytes_view((const char *)b->action.ptr, (int)b->action.size)));
-    if (m > 0) n += m;
-    return (size_t)n < cap ? (size_t)n : cap - 1;
+    size_t used = (size_t)n < cap ? (size_t)n : cap - 1;
+    int m = words ? rubraview_fmt(out + used, cap - used, "{}", PROVEN_ARG(rubraview_tr(words)))
+                  : rubraview_fmt(out + used, cap - used, "{}", PROVEN_ARG(rubraview_bytes_view((const char *)b->action.ptr, (int)b->action.size)));
+    size_t total = m > 0 ? used + (size_t)m : used;
+    if (total >= cap) total = cap - 1;
+    total = rubraview_utf8_floor(rubraview_bytes_view(out, total), total);
+    out[total] = '\0';
+    return total;
 }
 
-/* `text` in lines `width` wide at `size`, whole words, at most KL_WRAP; the last cut short with "...". How many. */
-static size_t kl_wrap(rubraview_renderer_t *r, const char *text, size_t n, double width, double size, char out[KL_WRAP][96]) {
-    size_t lines = 0, at = 0;
-    while (at < n && lines < KL_WRAP) {
-        while (at < n && text[at] == ' ') at++;
-        if (at >= n) break;
-        size_t end = at, fit = 0;
-        if (lines + 1 < KL_WRAP) {
-            while (end <= n) {   /* the longest run of whole words that fits */
-                size_t next = end;
-                while (next < n && text[next] == ' ') next++;
-                while (next < n && text[next] != ' ') next++;
-                if (next == end || kl_measure(r, text + at, next - at, size) > width) break;
-                fit = next;
-                end = next;
-                if (next >= n) break;
-            }
-        }
-        if (fit == 0) {   /* the last line, or a word wider than the line: the rest, cut to fit */
-            char cut[96];
-            proven_u8str_view_t got = fit_text_measured(r, cut, sizeof cut, rubraview_bytes_view(text + at, (int)(n - at)), width, size);
-            size_t k = got.size < 95 ? got.size : 95;
-            proven_sys_mem_copy(out[lines], got.ptr, k);
-            out[lines][k] = '\0';
-            lines++;
-            break;
-        }
-        size_t k = fit - at < 95 ? fit - at : 95;
-        proven_sys_mem_copy(out[lines], text + at, k);
-        out[lines][k] = '\0';
-        lines++;
-        at = fit;
-    }
-    return lines;
+/* `text` in lines `width` wide at `size`, whole words first, then UTF-8 clusters, at most KL_WRAP; the last cut short with "...". */
+static size_t kl_wrap(rubraview_renderer_t *r, const char *text, size_t n, double width, double size, char out[KL_WRAP][KL_LINE_CAP]) {
+    kl_measure_ctx_t ctx = { .renderer = r, .size = size };
+    return rubraview_utf8_wrap_measured(rubraview_bytes_view(text, (int)n), width, KL_WRAP, &out[0][0], KL_LINE_CAP, kl_measure_cb, &ctx);
 }
 
 /* The keyboard's room on the page, a key unit across, each key's lines, and the lines of keys' places: done again
@@ -391,7 +623,7 @@ static void keys_layout_compute(app_state_t *app) {
         size_t k = rubraview_keyboard_key_lines(g_key_rows, g_kl_entries, proven_u8str_view_from_cstr(caps[i].name), 0, idx, 32);
         double width = g_kl_unit * g_kl_w[i] - g_kl_unit * 0.08 - g_kl_text * 0.8;
         for (size_t j = 0; j < k; ++j) {
-            char words[160], wrapped[KL_WRAP][96];
+            char words[256], wrapped[KL_WRAP][KL_LINE_CAP];
             size_t n = kl_words(app, &g_key_rows[idx[j]], words, sizeof words);
             size_t lines = kl_wrap(app->sw->renderer, words, n, width * 0.9, g_kl_text, wrapped);   /* a margin: the drawing never wraps a line again */
             for (size_t l = 0; l < lines && g_kl_line_count < KL_LINES_MAX; ++l) {
@@ -439,7 +671,7 @@ void keys_layout_update(app_state_t *app) {
 
 /* The keyboard's lines for the screen chosen, the combinations shown (Keys › Keyboard and rows) */
 void keys_layout_rows_refresh(app_state_t *app) {
-    g_kl_entries = rubraview_keymap_rows(&app->keymap, keys_row_mode(app), g_key_rows, KEY_ROWS_MAX);
+    g_kl_entries = keys_screen_rows(app);
     int mods = (int)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("keys"), PROVEN_LIT("row_mods")));
     g_kl_entries = rubraview_keyrows_filter(g_key_rows, g_kl_entries, mods, NULL, NULL);
     g_kl_stale = true;
@@ -450,6 +682,9 @@ void keys_layout_rows_refresh(app_state_t *app) {
    keyboard's tip is for what the pointer rests on, keys_hover_text) */
 int32_t keys_tip_binding(app_state_t *app, int32_t row) {
     if (app->sw->view.page != RUBRAVIEW_TAB_KEYS || g_keys_layout || row < 1 || (size_t)row > g_key_row_count) return -1;
+    if (g_keys_more == KEYS_MORE_EFFECTIVE) return g_kv_effective[row - 1].binding;   /* R434 */
+    if (g_keys_more == KEYS_MORE_TREE) return g_kv_tree[row - 1].binding;
+    if (g_keys_more != KEYS_MORE_NONE) return -1;
     if (g_keys_by_key) return (int32_t)g_key_combo[row - 1].binding;
     int32_t b = keymap_row_binding(row);
     return b >= 0 && (size_t)b < app->keymap.count ? b : -1;
@@ -542,7 +777,10 @@ size_t keys_hover_text(app_state_t *app, int32_t hover, const char *sep, bool wi
     }
     if (lines == 0) n = rubraview_fmt(out, cap, k->name ? T("{}: nothing") : T("{}: a modifier, held with other keys"), PROVEN_ARG(k->label));
     if (n < 0) n = 0;
-    return (size_t)n < cap ? (size_t)n : cap - 1;
+    size_t len = (size_t)n < cap ? (size_t)n : cap - 1;
+    len = rubraview_utf8_floor(rubraview_bytes_view(out, len), len);
+    out[len] = '\0';
+    return len;
 }
 
 void keys_layout_draw(app_state_t *app) {

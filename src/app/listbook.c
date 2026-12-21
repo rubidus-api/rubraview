@@ -279,58 +279,8 @@ void draw_book_ask(app_state_t *app, double win_w, double win_h, double dpi) {
 
 /* ---- folders pasted or dropped into the list ---- */
 
-size_t folder_files_deep(app_state_t *app, proven_u8str_view_t dir, rubraview_fs_entry_t **out);
-
-/* The paths given, each folder among them in place of the files under it (folders walked down) that a list takes,
-   by folder and then by name; a file the list does not take is left out. In the working arena; how many. */
-size_t list_walk_paths(app_state_t *app, const proven_u8str_view_t *paths, size_t count, proven_u8str_view_t **out) {
-    *out = NULL;
-    size_t cap = count + 64, n = 0;
-    proven_u8str_view_t *all = (proven_u8str_view_t*)rubraview_malloc_product(cap, sizeof(proven_u8str_view_t), 1);
-    if (!all) return 0;
-    bool capped = false;
-    for (size_t i = 0; i < count && !capped; ++i) {
-        rubraview_fs_entry_t entry;
-        if (is_station_path(paths[i])) { all[n++] = paths[i]; continue; }
-        if (!rubraview_pal_fs_stat(app->arena, paths[i], &entry)) continue;
-        if (!entry.is_directory) {
-            if (n == cap) break;
-            if (path_is_list_row_kind(entry.path)) all[n++] = entry.path;
-            continue;
-        }
-        rubraview_fs_entry_t *under = NULL;
-        size_t m = folder_files_deep(app, entry.path, &under);
-        size_t from = n;
-        for (size_t k = 0; k < m; ++k) {
-            if (under[k].is_directory || !path_is_list_row_kind(under[k].path)) continue;
-            if (n >= LIST_WALK_MAX) { capped = true; break; }
-            if (n == cap) {
-                size_t grow = cap * 2;
-                proven_u8str_view_t *more = (proven_u8str_view_t*)rubraview_realloc(rubraview_mem_mut(all, grow * sizeof(*all)));
-                if (!more) { capped = true; break; }
-                all = more;
-                cap = grow;
-            }
-            all[n++] = under[k].path;
-        }
-        rubraview_free(under);
-        rubraview_sort_paths(all + from, n - from, RUBRAVIEW_SORT_PATH_NATURAL, true);   /* folder by folder, by name */
-    }
-    if (capped) {
-        char line[128];
-        rubraview_fmt(line, sizeof(line), T("only the first {} files are taken"), PROVEN_ARG((size_t)LIST_WALK_MAX));
-        osd_say(app, cstr(line));
-    }
-    proven_result_mem_mut_t res = rubraview_arena_alloc_array(app->arena, n ? n : 1, sizeof(proven_u8str_view_t));
-    if (!proven_is_ok(res.err)) { rubraview_free(all); return 0; }
-    *out = (proven_u8str_view_t*)(void*)res.value.ptr;
-    proven_sys_mem_copy(*out, all, n * sizeof(*all));
-    rubraview_free(all);
-    return n;
-}
-
 /* In a book of the list, files added go to the end of the list it came from (the book stays on screen). */
-bool book_add_paths(app_state_t *app, const proven_u8str_view_t *paths, size_t count) {
+bool book_add_entries(app_state_t *app, const rubraview_fs_entry_t *got, size_t count) {
     if (!app->book_active || !app->book_list) return false;
     size_t have = app->book_list_n;
     proven_result_mem_mut_t res = rubraview_arena_alloc_array(app->arena, have + count, sizeof(rubraview_fs_entry_t));
@@ -339,14 +289,12 @@ bool book_add_paths(app_state_t *app, const proven_u8str_view_t *paths, size_t c
     proven_sys_mem_copy(entries, app->book_list, have * sizeof(*entries));
     size_t n = have;
     for (size_t i = 0; i < count; ++i) {
-        if (!path_is_list_row_kind(paths[i])) continue;
+        if (!path_is_list_row_kind(got[i].path)) continue;
         bool there = false;
-        for (size_t k = 0; k < n && !there; ++k) there = rubraview_path_same(entries[k].path, paths[i]);
+        for (size_t k = 0; k < n && !there; ++k) there = rubraview_path_same(entries[k].path, got[i].path);
         if (there) continue;
-        proven_u8str_view_t kept = app_keep(app, paths[i]);
-        rubraview_fs_entry_t entry = { .name = rubraview_path_basename(kept), .path = kept };
-        rubraview_fs_entry_t st;
-        if (rubraview_pal_fs_stat(app->arena, kept, &st) && !st.is_directory) entry.size_bytes = st.size_bytes;
+        proven_u8str_view_t kept = app_keep(app, got[i].path);
+        rubraview_fs_entry_t entry = { .name = rubraview_path_basename(kept), .path = kept, .size_bytes = got[i].size_bytes };   /* walked: known */
         entries[n++] = entry;
     }
     if (n > have && list_showing_outer(app)) {
@@ -383,16 +331,47 @@ void list_paste(app_state_t *app) {
     const char *at = buf;
     for (size_t i = 0; i < count; ++i, at += proven_cstr_len(at) + 1) given[i] = app_keep(app, proven_u8str_view_from_cstr(at));
     rubraview_free(buf);
-    proven_u8str_view_t *paths = NULL;
-    size_t n = list_walk_paths(app, given, count, &paths);
-    if (n == 0) { osd_say(app, TU8("nothing there the viewer opens")); return; }
-    if (book_add_paths(app, paths, n)) return;
-    if (page_count(app) > 0 && app->source.archive_path.size == 0) list_insert_paths(app, paths, n, page_count(app));
-    else {   /* the order walked, not the folder's sort */
-        proven_result_mem_mut_t er = rubraview_arena_alloc_array(app->arena, n, sizeof(rubraview_fs_entry_t));
-        if (!proven_is_ok(er.err) || !subs_may_leave(app)) return;
-        rubraview_fs_entry_t *entries = (rubraview_fs_entry_t*)(void*)er.value.ptr;
-        for (size_t i = 0; i < n; ++i) entries[i] = (rubraview_fs_entry_t){ .name = rubraview_path_basename(paths[i]), .path = paths[i] };
-        open_set_ordered(app, entries, n, n == 1 ? TU8("file opened as a list") : TU8("files opened as a list"), true, PROVEN_LIT(""));
+    list_walk_then(app, given, count, &(list_then_t){ .what = LIST_THEN_PASTE });   /* RV-392 (R438): walked on a thread */
+}
+
+/* RV-392 (R438): what was walked (listwalk.c), the kinds a list takes, at most LIST_WALK_MAX, to what asked for it. */
+void list_then_entries(app_state_t *app, const rubraview_fs_entry_t *entries, size_t count, const list_then_t *then) {
+    size_t room = count < LIST_WALK_MAX ? count : LIST_WALK_MAX;
+    proven_result_mem_mut_t res = rubraview_arena_alloc_array(app->arena, room ? room : 1, sizeof(rubraview_fs_entry_t));
+    if (!proven_is_ok(res.err)) return;
+    rubraview_fs_entry_t *kept = (rubraview_fs_entry_t *)(void *)res.value.ptr;
+    size_t n = 0;
+    bool capped = then->capped;
+    for (size_t i = 0; i < count; ++i) {
+        if (entries[i].is_directory || !path_is_list_row_kind(entries[i].path)) continue;
+        if (n >= LIST_WALK_MAX) { capped = true; break; }
+        kept[n++] = entries[i];
+    }
+    if (capped) {
+        char line[128];
+        rubraview_fmt(line, sizeof(line), T("only the first {} files are taken"), PROVEN_ARG(n));
+        osd_say(app, cstr(line));
+    }
+    switch (then->what) {
+        case LIST_THEN_INSERT: list_insert_entries(app, kept, n, then->to); break;
+        case LIST_THEN_ADD:    list_add_entries(app, kept, n, then->show); break;
+        case LIST_THEN_PICKED:
+            if (n == 0) { osd_say(app, TU8("nothing in them to add")); break; }
+            if (app->picker_add_mode) { app->picker_open = false; app->picker_add_mode = false; }
+            listwin_sync(app);
+            list_insert_entries(app, kept, n, list_item_count(app));
+            break;
+        case LIST_THEN_PASTE:
+        default:
+            if (n == 0) { osd_say(app, TU8("nothing there the viewer opens")); break; }
+            if (book_add_entries(app, kept, n)) break;
+            if (page_count(app) > 0 && app->source.archive_path.size == 0) { list_insert_entries(app, kept, n, page_count(app)); break; }
+            if (!subs_may_leave(app)) break;
+            for (size_t i = 0; i < n; ++i) {   /* the order walked, not the folder's sort */
+                proven_u8str_view_t p = app_keep(app, kept[i].path);
+                kept[i] = (rubraview_fs_entry_t){ .name = rubraview_path_basename(p), .path = p };
+            }
+            open_set_ordered(app, kept, n, n == 1 ? TU8("file opened as a list") : TU8("files opened as a list"), true, PROVEN_LIT(""));
+            break;
     }
 }
