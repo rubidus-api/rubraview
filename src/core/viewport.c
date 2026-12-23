@@ -109,6 +109,23 @@ bool rubraview_fit_within_limits(int32_t width, int32_t height, int32_t max_side
     return true;
 }
 
+bool rubraview_preview_fit(int32_t width, int32_t height, int32_t max_side, int32_t *out_width, int32_t *out_height) {
+    *out_width = width;
+    *out_height = height;
+    if (width <= 0 || height <= 0 || max_side <= 0) return false;
+    double longest = width > height ? width : height, shortest = width > height ? height : width;
+    double pixels = (double)width * (double)height, square = (double)max_side * (double)max_side;
+    if (longest <= (double)max_side || pixels <= square) return false;
+    double k = (double)max_side / longest, readable = (double)max_side * 0.5 / shortest;
+    if (readable > k) k = readable;
+    if (pixels * k * k > square * 4.0) k = sqrt(square * 4.0 / pixels);
+    if (k >= 1.0) return false;
+    int32_t w = (int32_t)((double)width * k + 0.5), h = (int32_t)((double)height * k + 0.5);
+    *out_width = w < 1 ? 1 : w;
+    *out_height = h < 1 ? 1 : h;
+    return true;
+}
+
 static int quarter(int turns) { return ((turns % 4) + 4) % 4; }
 
 void rubraview_quarter_turn_size(int turns, double w, double h, double *out_w, double *out_h) {

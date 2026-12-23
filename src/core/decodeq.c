@@ -67,26 +67,40 @@ bool rubraview_decodeq_push(rubraview_decodeq_t *q, const rubraview_decode_req_t
     return false;
 }
 
+/* The place of the most urgent request; count when there is none. Stale ones go. */
+static size_t best_at(rubraview_decodeq_t *q) {
+    for (size_t i = 0; i < q->count; ) {
+        if (q->items[i].generation != q->generation) q->items[i] = q->items[--q->count];
+        else ++i;
+    }
+    size_t best = 0;
+    for (size_t i = 1; i < q->count; ++i) {
+        const rubraview_decode_req_t *a = &q->items[i];
+        const rubraview_decode_req_t *b = &q->items[best];
+        if (a->priority < b->priority ||
+            (a->priority == b->priority &&
+             page_dist(a->page_index, q->current_page) < page_dist(b->page_index, q->current_page))) {
+            best = i;
+        }
+    }
+    return best;
+}
+
+bool rubraview_decodeq_peek(rubraview_decodeq_t *q, rubraview_decode_req_t *out) {
+    if (!q || !out) return false;
+    size_t at = best_at(q);
+    if (at >= q->count) return false;
+    *out = q->items[at];
+    return true;
+}
+
 bool rubraview_decodeq_pop(rubraview_decodeq_t *q, rubraview_decode_req_t *out) {
     if (!q || !out) return false;
-    while (q->count > 0) {
-        size_t best = 0;
-        for (size_t i = 1; i < q->count; ++i) {
-            const rubraview_decode_req_t *a = &q->items[i];
-            const rubraview_decode_req_t *b = &q->items[best];
-            if (a->priority < b->priority ||
-                (a->priority == b->priority &&
-                 page_dist(a->page_index, q->current_page) < page_dist(b->page_index, q->current_page))) {
-                best = i;
-            }
-        }
-        rubraview_decode_req_t picked = q->items[best];
-        q->items[best] = q->items[--q->count];
-        if (picked.generation != q->generation) continue;
-        *out = picked;
-        return true;
-    }
-    return false;
+    size_t at = best_at(q);
+    if (at >= q->count) return false;
+    *out = q->items[at];
+    q->items[at] = q->items[--q->count];
+    return true;
 }
 
 static void emit_req(rubraview_decode_req_t *out, size_t cap, size_t *n,

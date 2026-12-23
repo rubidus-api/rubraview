@@ -196,3 +196,36 @@ bool rubraview_favorites_set_kind(rubraview_favorites_t *favorites, proven_u8str
     favorites->kinds[i] = (uint8_t)kind;
     return true;
 }
+
+rubraview_favorites_result_t rubraview_favorites_apply(rubraview_favorites_t *favorites, const rubraview_favorites_change_t *change) {
+    if (!favorites || !change) return RUBRAVIEW_FAVORITES_REFUSED;
+    if (change->what == RUBRAVIEW_FAVORITES_KINDS) {
+        bool any = false;
+        for (size_t i = 0; change->known && i < change->known->count; ++i) {
+            size_t at = rubraview_favorites_find(favorites, change->known->paths[i]);
+            if (at < favorites->count && favorites->kinds[at] == RUBRAVIEW_FAVORITE_KIND_UNKNOWN)
+                any |= rubraview_favorites_set_kind(favorites, change->known->paths[i], change->known->kinds[i]);
+        }
+        return any ? RUBRAVIEW_FAVORITES_CHANGED : RUBRAVIEW_FAVORITES_SAME;
+    }
+    size_t at = rubraview_favorites_find(favorites, change->path);
+    if (at >= favorites->count) return RUBRAVIEW_FAVORITES_GONE;
+    switch (change->what) {
+        case RUBRAVIEW_FAVORITES_REMOVE:
+            return rubraview_favorites_remove(favorites, at) ? RUBRAVIEW_FAVORITES_CHANGED : RUBRAVIEW_FAVORITES_GONE;
+        case RUBRAVIEW_FAVORITES_MOVE: {
+            size_t to = rubraview_favorites_find(favorites, change->to);
+            if (to >= favorites->count) to = favorites->count - 1;
+            if (to == at) return RUBRAVIEW_FAVORITES_SAME;
+            return rubraview_favorites_move(favorites, at, to) ? RUBRAVIEW_FAVORITES_CHANGED : RUBRAVIEW_FAVORITES_REFUSED;
+        }
+        case RUBRAVIEW_FAVORITES_RENAME:
+            return rubraview_favorites_rename(favorites, at, change->name) ? RUBRAVIEW_FAVORITES_CHANGED : RUBRAVIEW_FAVORITES_REFUSED;
+        case RUBRAVIEW_FAVORITES_EDIT:
+            return rubraview_favorites_edit(favorites, at, change->name, change->to) ? RUBRAVIEW_FAVORITES_CHANGED : RUBRAVIEW_FAVORITES_REFUSED;
+        case RUBRAVIEW_FAVORITES_KIND:
+            return rubraview_favorites_set_kind(favorites, change->path, change->kind) ? RUBRAVIEW_FAVORITES_CHANGED : RUBRAVIEW_FAVORITES_SAME;
+        default:
+            return RUBRAVIEW_FAVORITES_REFUSED;
+    }
+}

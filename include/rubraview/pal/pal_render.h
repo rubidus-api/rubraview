@@ -186,6 +186,9 @@ rubraview_texture_t *rubraview_pal_texture_create_pbgra(rubraview_renderer_t *re
                                                         int32_t width, int32_t height,
                                                         const uint8_t *pixels, int32_t stride);
 
+/** The longest side a texture may have on the device in use; 0 when it is not known. */
+int32_t rubraview_pal_render_max_bitmap_side(rubraview_renderer_t *renderer);
+
 /*
  * RV-062, a film decoded on the graphics card. The renderer lends its
  * device to the decoder (an opaque pointer here; D-1 keeps Win32 types out

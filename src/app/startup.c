@@ -128,23 +128,44 @@ static void precache_decode(void *ctx, size_t page_index) {
     }
 }
 
+/* The pages in the window now: the spread's, or the strip's from its top page down (as draw_strip goes). */
+#define VISIBLE_PAGES_MAX 16
+static size_t visible_pages(app_state_t *app, int32_t *out, size_t cap) {
+    size_t n = 0;
+    if (strip_active(app)) {
+        int32_t w = 0, h = 0;
+        rubraview_pal_window_get_size(app->window, &w, &h);
+        double y = content_top(app) - app->strip_offset;
+        for (size_t i = app->spread_index; i < page_count(app) && y < (double)h && n < cap; ++i) {
+            if (!app->pages[i].skipped) out[n++] = (int32_t)i;
+            y += strip_page_height(app, i);
+        }
+        return n;
+    }
+    if (app->spread_index >= app->layout.count) return 0;
+    const rubraview_spread_t *spread = &app->layout.spreads[app->spread_index];
+    const int32_t both[2] = { current_page_index(app), spread->left_index == current_page_index(app) ? spread->right_index : spread->left_index };
+    for (int k = 0; k < 2 && n < cap; ++k)
+        if (both[k] >= 0 && (size_t)both[k] < page_count(app)) out[n++] = both[k];
+    return n;
+}
+
 /* RV-393: trigger a full-res upgrade once a quick-preview page settles or is zoomed in,
    and keep non-folder (archive) fallback decoding. Ready folder decodes are uploaded
    before render_frame in frame_tick so they show on the exact same frame. */
 bool drain_one_pending_decode(app_state_t *app) {
     bool did = false;
 
-    /* Upgrade current quick-preview page once settled or zoomed. */
-    int32_t cur = current_page_index(app);
-    if (cur >= 0 && (size_t)cur < page_count(app) && app->source.kind == RUBRAVIEW_PAGE_SOURCE_FOLDER) {
-        app_page_t *pg = &app->pages[cur];
-        if (pg->loaded && pg->preview && !pg->preview_upgrading) {
-            double now = rubraview_pal_time_now_seconds();
-            if (app->zoom > 1.05 || (now - app->nav_last_at) >= 0.18) {
-                uint8_t up_prio = app->zoom > 1.05 ? 0u : 3u;
-                pg->preview_upgrading = decodepool_submit_one(app, (size_t)cur, 0, up_prio, true);
-                did = true;
-            }
+    /* Upgrade the quick previews on screen (both pages of a spread, all of the strip's) once settled or zoomed. */
+    if (app->source.kind == RUBRAVIEW_PAGE_SOURCE_FOLDER && !app->picker_open &&
+        (app->zoom > 1.05 || rubraview_pal_time_now_seconds() - app->nav_last_at >= 0.18)) {
+        int32_t seen[VISIBLE_PAGES_MAX];
+        size_t n = visible_pages(app, seen, VISIBLE_PAGES_MAX);
+        for (size_t i = 0; i < n; ++i) {
+            app_page_t *pg = &app->pages[seen[i]];
+            if (!pg->loaded || !pg->preview || pg->preview_upgrading || pg->upgrade_failed) continue;
+            pg->preview_upgrading = decodepool_submit_one(app, (size_t)seen[i], 0, app->zoom > 1.05 && i == 0 ? 0u : 3u, true);
+            did = did || pg->preview_upgrading;
         }
     }
 

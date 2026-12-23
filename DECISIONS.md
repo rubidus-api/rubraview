@@ -4854,3 +4854,12 @@ Do not store credentials, private infrastructure details, personal data, private
 - Decision: (1) finish RV-392 P1e (A14: a typed path, a favourite from the favourites box or window, a recent file opened, a network favourite shown as a file, off the UI thread), then release 1.78.0 (the owner's one-line yes before tag and push, as always), then P3 and P4. (2) the `proven_c_lib` re-vendor comes right after 1.78.0 and before P3/P4, under its own T3 plan shown to the owner first. (3) RV-322's screenshots are retaken with 1.78.0, as part of its release. (4) the sign-in dialog's Cancel and password stay NOT RUN (T696); nothing waits on them.
 - Alternatives: release now; finish P4 first; the toolbar requests or the playlist video lag first; re-vendor after RV-392 or later; screenshots now with 1.77.0 or later; the owner checking the sign-in by hand.
 - Consequences: the order is P1e -> 1.78.0 (with RV-322's shots and the README icon request) -> re-vendor plan -> P3 -> P4; the toolbar requests and the video lag after that unless the owner moves them.
+
+## D-445: The 24 Findings Of The 1.78.0 Review Are Recorded As RFC-0015 And All Fixed; Embedded Subtitles On A Network Drive Are Read When Chosen
+
+- Date: 2026-12-22
+- Status: Accepted (owner, 2026-12-22: "위에 찾은거 일단 rfc 문서로 남겨 주시고, 모두 처리해서 고쳐 주세요"); the point on embedded subtitles was the agent's choice, confirmed by the owner on 2026-12-23.
+- Context: a review of 1.78.0 found 24 defects (F1-F24), some in concurrency (decode pool, I/O governor). Choosing an embedded subtitle by itself reads the whole container on the UI thread; over a share that freezes the window.
+- Decision: all are fixed under RV-395 / R442. On a network drive a film's embedded subtitle is not turned on by itself: a notice says it is there, and the reader chooses it.
+- Alternatives: fix the severe ones only; turn the embedded track on and wait for it; read it off the UI thread (a longer change to the media host).
+- Consequences: choosing an embedded subtitle on a share still waits as before; reading it off the UI thread stays open in `BACKLOGS.md`.

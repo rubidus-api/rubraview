@@ -175,19 +175,28 @@ static bool wide_path(proven_u8str_view_t path, WCHAR *wide, int cap) {
 }
 
 /* A file's facts by media_head over `src` (the calling thread's own); its time too. False when it cannot be opened. */
+static void (*g_pace_wake)(void);
+
+void rubraview_pal_io_pace_set_wake(void (*wake_all)(void)) { g_pace_wake = wake_all; }
+
+/* Kept online only (a cloud drive's placeholder, a tape's): reading it would fetch it. */
+#define ATTR_NOT_HERE (FILE_ATTRIBUTE_OFFLINE | 0x00040000u /* RECALL_ON_OPEN */ | 0x00400000u /* RECALL_ON_DATA_ACCESS */)
+
 static bool head_facts(rubraview_head_src_t *src, proven_u8str_view_t path, rubraview_media_facts_t *out, int64_t *out_mtime) {
     *out = (rubraview_media_facts_t){0};
     WCHAR wide[MAX_PATH * 2];
     if (!wide_path(path, wide, MAX_PATH * 2)) return false;
     HANDLE file = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
-                              FILE_FLAG_RANDOM_ACCESS, NULL);   /* not sequential: the cache would read on far past 64 KB */
+                              FILE_FLAG_RANDOM_ACCESS | FILE_FLAG_OPEN_NO_RECALL, NULL);   /* not sequential: the cache would read on far past 64 KB */
     if (file == INVALID_HANDLE_VALUE) return false;
     BY_HANDLE_FILE_INFORMATION info;
     bool ok = GetFileInformationByHandle(file, &info) != 0;
     if (ok) {
         if (out_mtime) *out_mtime = unix_seconds(info.ftLastWriteTime);
-        rubraview_head_src_reset(src, handle_read, rubraview_mem_mut(file, ((uint64_t)info.nFileSizeHigh << 32) | info.nFileSizeLow));
-        (void)rubraview_media_head_read(src, rubraview_path_basename(path), out);
+        if (!(info.dwFileAttributes & ATTR_NOT_HERE)) {   /* R440.6: one kept online stays there, its facts not known */
+            rubraview_head_src_reset(src, handle_read, rubraview_mem_mut(file, ((uint64_t)info.nFileSizeHigh << 32) | info.nFileSizeLow));
+            (void)rubraview_media_head_read(src, rubraview_path_basename(path), out);
+        }
     }
     CloseHandle(file);
     return ok;
@@ -599,18 +608,17 @@ static DWORD WINAPI thumbs_thread(LPVOID param) {
         pb = t->pace_begin; pe = t->pace_end; pctx = t->pace_ctx;
         ReleaseSRWLockExclusive(&t->lock);
         bool paced = false;
-        double io_t0 = 0.0;
         if (pb) {
             if (!pb(pctx, true, &t->stop_atomic)) { rubraview_free(job.bytes); break; }
             paced = true;
-            io_t0 = rubraview_pal_time_now_seconds();
         }
         if (memory && com) {
             proven_arena_t scratch = proven_arena_create((proven_mem_mut_t){ .ptr = (proven_byte_t*)memory,
                                                                              .size = THUMB_SCRATCH_BYTES });
             result.bgra = make_one(t, &scratch, factory, &job, &result.width, &result.height, &result);
         }
-        if (paced && pe) pe(pctx, true, (rubraview_pal_time_now_seconds() - io_t0) * 1000.0, 0, result.bgra != NULL);
+        /* Not measured: the time is the shell's and the decoder's as much as the disk's, and no picture is no error. */
+        if (paced && pe) pe(pctx, true, -1.0, 0, true);
         rubraview_free(job.bytes);   /* taken: the thread's */
 
         AcquireSRWLockExclusive(&t->lock);
@@ -670,6 +678,7 @@ void rubraview_pal_thumbs_stop(rubraview_thumbs_t *t) {
     atomic_store(&t->stop_atomic, 1);
     ReleaseSRWLockExclusive(&t->lock);
     WakeAllConditionVariable(&t->wake_worker);
+    if (g_pace_wake) g_pace_wake();
     /* A shell or disk call may be in flight; it is waited for, briefly. */
     if (WaitForSingleObject(t->thread, 3000) == WAIT_OBJECT_0) {
         CloseHandle(t->thread);
@@ -838,12 +847,10 @@ static DWORD WINAPI sizes_thread(LPVOID param) {
             bool io_ok = true;
             if (s->expect && s->expect[i] && wide_path(path, wide, MAX_PATH * 2) &&
                 GetFileAttributesExW(wide, GetFileExInfoStandard, &attrs)) {
-                if (attrs.dwFileAttributes & (FILE_ATTRIBUTE_OFFLINE | 0x00040000u | 0x00400000u)) {
-                    io_ok = true; /* never recall offline cloud placeholder */
-                } else if (unix_seconds(attrs.ftLastWriteTime) == s->expect[i]) {
-                    mtime = s->expect[i];
-                    s->confirmed[i] = 1;
-                } else {
+                mtime = unix_seconds(attrs.ftLastWriteTime);
+                if (mtime == s->expect[i]) {
+                    s->confirmed[i] = 1;   /* what is kept holds, wherever the file is */
+                } else if (!(attrs.dwFileAttributes & ATTR_NOT_HERE)) {
                     io_ok = head_facts(&src, path, &facts, &mtime);
                 }
             } else {
@@ -967,6 +974,7 @@ void rubraview_pal_sizes_hurry(rubraview_sizes_t *s) {
 void rubraview_pal_sizes_stop(rubraview_sizes_t *s) {
     if (!s) return;
     atomic_store(&s->stop, 1);
+    if (g_pace_wake) g_pace_wake();
     /* A read may be in flight on each; they are waited for, briefly. */
     if (WaitForMultipleObjects(s->thread_count, s->threads, TRUE, 3000) == WAIT_OBJECT_0) {
         for (unsigned k = 0; k < s->thread_count; ++k) CloseHandle(s->threads[k]);

@@ -86,7 +86,10 @@ static void facts_load(app_state_t *app) {
 }
 
 static bool facts_kept_out(void *context, proven_u8str_view_t path) {
-    return recent_kept_out((const app_state_t *)context, path);   /* D-104: nothing of such a folder is written down */
+    const app_state_t *app = (const app_state_t *)context;
+    if (recent_kept_out(app, path)) return true;   /* D-104: nothing of such a folder is written down */
+    /* RV-395: a file nothing could be read from (kept online only, a share gone) is looked at again next time. */
+    return rubraview_shape_cache_knows_nothing(&app->shape_cache, path);
 }
 
 /* What was read since is written: merged with what other viewers wrote, the newest kept. Not when the reader

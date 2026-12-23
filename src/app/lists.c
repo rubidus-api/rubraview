@@ -1259,8 +1259,10 @@ bool favorite_is_folder(app_state_t *app, proven_u8str_view_t path) {
 
 /* R402.2: what a favourite was found to be when it was opened, kept (written at once) when it was not known. */
 void favorite_learn_kind(app_state_t *app, proven_u8str_view_t path, bool folder) {
-    if (rubraview_favorites_set_kind(&app->favorites, path, folder ? RUBRAVIEW_FAVORITE_KIND_FOLDER : RUBRAVIEW_FAVORITE_KIND_FILE))
-        favorites_save(app);
+    int kind = folder ? RUBRAVIEW_FAVORITE_KIND_FOLDER : RUBRAVIEW_FAVORITE_KIND_FILE;
+    size_t at = rubraview_favorites_find(&app->favorites, path);
+    if (at >= app->favorites.count || app->favorites.kinds[at] == kind) return;   /* known already: the file is left alone */
+    (void)favorites_change(app, &(rubraview_favorites_change_t){ .what = RUBRAVIEW_FAVORITES_KIND, .path = path, .kind = kind });
 }
 
 /* R402 ("클릭을 하면 로그인 여부를 확인하여 필요하면 로그인 창을 먼저"): a network favourite reached when it is clicked,
@@ -1281,27 +1283,23 @@ bool favorites_grouped(app_state_t *app) {
 void favorites_reload(app_state_t *app) {
     if (app->favorites_path.size == 0) return;
     bool locked = rubraview_pal_config_lock(CONFIG_LOCK_MS);
-    proven_u8str_view_t text = rubraview_pal_fs_read_file(app->arena, app->favorites_path, 64u * 1024u);
+    favorites_read_locked(app);
     if (locked) rubraview_pal_config_unlock();
-    rubraview_fs_entry_t st;
-    if (text.size > 0) app->favorites = rubraview_favorites_parse(app->arena, text);
-    else if (rubraview_pal_fs_stat(app->arena, app->favorites_path, &st) && st.size_bytes == 0) app->favorites = (rubraview_favorites_t){ 0 };   /* emptied there, not a failed read */
-    for (size_t i = 0; i < app->favorites.count; ++i)
-        app->favorites.paths[i] = rubraview_path_normalize_win(app->arena, app->favorites.paths[i]);
     app->favorites_learned = false;
     /* Keep user-chosen order across folders and files (no forced regrouping). */
     for (size_t i = 0; i < app->favorites.count && i < RUBRAVIEW_FAVORITES_MAX; ++i)
         (void)favorite_is_folder(app, app->favorites.paths[i]);
-    if (app->favorites_learned) favorites_save(app);   /* R402.2: a local one's kind, read once, kept */
+    if (app->favorites_learned) {   /* R402.2: a local one's kind, read once, kept: into the file as it is now */
+        rubraview_favorites_t known = app->favorites;
+        (void)favorites_change(app, &(rubraview_favorites_change_t){ .what = RUBRAVIEW_FAVORITES_KINDS, .known = &known });
+        app->favorites_learned = false;
+    }
 }
 
 bool favorite_toggle_path(app_state_t *app, proven_u8str_view_t path) {
     if (path.size == 0) return false;
     bool locked = rubraview_pal_config_lock(CONFIG_LOCK_MS);
-    if (app->favorites_path.size > 0) {
-        proven_u8str_view_t text = rubraview_pal_fs_read_file(app->arena, app->favorites_path, 64u * 1024u);
-        if (text.size > 0) app->favorites = rubraview_favorites_parse(app->arena, text);
-    }
+    favorites_read_locked(app);
     path = rubraview_path_normalize_win(app->arena, app_keep(app, path));
     bool was = rubraview_favorites_contains(&app->favorites, path);
     bool now = rubraview_favorites_toggle(app->arena, &app->favorites, path);
@@ -1489,8 +1487,9 @@ static void favwin_activate_row(app_state_t *app, size_t index) {
     if (kind == 1) {   /* a folder, drive, or SMB share: open browser directly there */
         if (app->picker_places.count == 0) app->picker_places = rubraview_pal_fs_list_places(app->arena);
         picker_navigate_then(app, path, &(picker_after_t){ .focus = PICKER_FOCUS_FIRST, .show = PICKER_SHOW_ON });
+    } else if (app->picker_open) {
+        picker_activate_file(app, path);   /* as one pressed in a folder: a window that chooses a file chooses it */
     } else {
-        app->picker_open = false;
         open_path_or_tree(app, path);
     }
 }
@@ -1542,13 +1541,7 @@ bool favwin_press(app_state_t *app, double x, double y, uint32_t modifiers) {
             bool up = rubraview_listwin_hit(lw, x, y, count, &index) == RUBRAVIEW_LISTWIN_ROW_UP;
             if (index >= count || (up && index == 0) || (!up && index + 1 >= count)) break;
             size_t to = up ? index - 1 : index + 1;
-            if (rubraview_favorites_move(&app->favorites, index, to)) {
-                bool c = app->fav_checked[index];
-                app->fav_checked[index] = app->fav_checked[to];
-                app->fav_checked[to] = c;
-                favorites_save(app);
-                favwin_build(app);
-            }
+            if (favorite_move_to(app, index, to)) favwin_build(app);
             break;
         }
         case RUBRAVIEW_LISTWIN_DEL: {
@@ -1625,11 +1618,9 @@ bool favwin_key(app_state_t *app, rubraview_key_combo_t combo) {
             favwin_build(app);
         } else if (app->fav_focus < count) {
             size_t f = app->fav_focus;
-            if (rubraview_favorites_remove(&app->favorites, f)) {
-                (void)favorites_save(app);
+            if (favorite_remove_at(app, f)) {
                 favwin_build(app);
                 app->fav_focus = app->favorites.count > 0 ? (f < app->favorites.count ? f : app->favorites.count - 1) : SIZE_MAX;
-                osd_say(app, TU8("removed from favourites"));
             }
         }
         return true;
@@ -1641,14 +1632,11 @@ bool favwin_key(app_state_t *app, rubraview_key_combo_t combo) {
         size_t from = app->fav_focus;
         if ((up && from > 0) || (!up && from + 1 < count)) {
             size_t to = up ? from - 1 : from + 1;
-            if (rubraview_favorites_move(&app->favorites, from, to)) {
-                bool c = app->fav_checked[from];
-                app->fav_checked[from] = app->fav_checked[to];
-                app->fav_checked[to] = c;
-                (void)favorites_save(app);
+            proven_u8str_view_t moved = app->favorites.paths[from];
+            if (favorite_move_to(app, from, to)) {
                 favwin_build(app);
-                app->fav_focus = to;
-                rubraview_listwin_reveal(&app->favwin, to, app->favorites.count);
+                app->fav_focus = rubraview_favorites_find(&app->favorites, moved);
+                rubraview_listwin_reveal(&app->favwin, app->fav_focus, app->favorites.count);
             }
         }
         return true;
@@ -1691,6 +1679,7 @@ bool favwin_release(app_state_t *app) {
 static struct {
     bool open;
     size_t index;
+    proven_u8str_view_t path;   /* the favourite's, when the box opened */
     int field;                  /* 0 = name, 1 = path */
     bool dragging;
     rubraview_card_t card;
@@ -1717,6 +1706,7 @@ void favedit_begin(app_state_t *app, size_t index) {
     if (app->rename_active) rename_end(app);
     FE.open = true;
     FE.index = index;
+    FE.path = app_keep(app, app->favorites.paths[index]);
     FE.field = 0;
     FE.dragging = false;
     FE.comp[0] = '\0';
@@ -1745,25 +1735,20 @@ static void favedit_commit(app_state_t *app) {
         editbox_text(&FE.ec[FE.field], proven_u8str_view_from_cstr(FE.comp), true);
         FE.comp[0] = '\0';
     }
-    if (FE.index >= app->favorites.count) { favedit_close(app); return; }
     proven_u8str_view_t name = app_keep(app, rubraview_textedit_text(&FE.ec[0].te));
     proven_u8str_view_t raw_path = rubraview_textedit_text(&FE.ec[1].te);
     while (raw_path.size > 0 && (raw_path.ptr[0] == ' ' || raw_path.ptr[0] == '\t')) { raw_path.ptr++; raw_path.size--; }
     while (raw_path.size > 0 && (raw_path.ptr[raw_path.size - 1] == ' ' || raw_path.ptr[raw_path.size - 1] == '\t')) raw_path.size--;
     if (raw_path.size == 0) { osd_say(app, TU8("enter a path")); FE.field = 1; return; }
     proven_u8str_view_t path = rubraview_path_normalize_win(app->arena, app_keep(app, raw_path));
-    if (!rubraview_favorites_edit(&app->favorites, FE.index, name, path)) {
-        osd_say(app, TU8("that path is already a favourite"));
-        FE.field = 1;
-        return;
-    }
-    if (!favorites_save(app)) {
-        if (app->favwin.open) favwin_build(app);
-        return;
-    }
+    /* found by the path it had when the box opened: its row may be another's now */
+    rubraview_favorites_result_t r = favorites_change(app, &(rubraview_favorites_change_t){ .what = RUBRAVIEW_FAVORITES_EDIT, .path = FE.path,
+                                                                                            .to = path, .name = name });
     if (app->favwin.open) favwin_build(app);
+    if (r == RUBRAVIEW_FAVORITES_REFUSED) { osd_say(app, TU8("that path is already a favourite")); FE.field = 1; return; }
+    if (r == RUBRAVIEW_FAVORITES_NOT_WRITTEN) { FE.path = path; return; }   /* changed here, not in the file: said; Save tries again */
     favedit_close(app);
-    osd_say(app, TU8("favourite updated"));
+    osd_say(app, r == RUBRAVIEW_FAVORITES_GONE ? TU8("that is no longer there") : TU8("favourite updated"));
 }
 
 void draw_favedit(app_state_t *app, double win_w, double win_h, double dpi) {

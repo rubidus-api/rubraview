@@ -380,6 +380,12 @@ static DWORD WINAPI apply_all_run(LPVOID param) {
                         rubraview_safesave_result_t sres;
                         rubraview_safesave_replace(&sfs, path, out, &sopts, &sres);
                         ok = sres.replaced;
+                        if ((!ok || sres.status == RUBRAVIEW_SAFESAVE_OK_BACKUP_KEPT) && job->said) {
+                            char line[RUBRAVIEW_LOG_LINE_MAX];
+                            (void)rubraview_safesave_message(&sres, out, false, false, line, sizeof line);
+                            char *kept = rubraview_strdup(line);
+                            if (kept) job->said[job->said_count++] = kept;
+                        }
                     }
                 } else if (ok) {
                     /* in its own format when it can be written, else PNG (RV-139: AVIF and JPEG XL when FFmpeg can) */
@@ -469,7 +475,7 @@ void apply_all_start(app_state_t *app, apply_all_job_t *job) {
     job->thread = CreateThread(NULL, 0, apply_all_run, job, 0, NULL);
     if (!job->thread) {
         for (size_t i = 0; i < job->count; ++i) rubraview_free(job->paths[i]);
-        rubraview_free(job->paths); rubraview_free(job);
+        rubraview_free(job->paths); rubraview_free(job->said); rubraview_free(job);
         osd_say(app, TU8("could not start applying"));
         return;
     }
@@ -519,6 +525,7 @@ void apply_all_originals(app_state_t *app) {
     }
     if (job->count == 0) { rubraview_free(job->paths); rubraview_free(job); return; }
     job->over = true;
+    job->said = (char**)rubraview_alloc_zero(job->count, sizeof(char*));
     apply_all_start(app, job);
 }
 
@@ -541,6 +548,15 @@ void apply_all_poll(app_state_t *app, bool quitting) {
     CloseHandle(job->thread);
     done = job->done; failed = job->failed;
     bool over = job->over;
+    /* R439.5: where the originals and the edited files are, each in the log; one alone is said on screen too */
+    char where[RUBRAVIEW_LOG_LINE_MAX] = "";
+    size_t left = job->said_count;
+    for (size_t i = 0; i < left; ++i) {
+        app_log(app, "file", cstr(job->said[i]));
+        if (left == 1) rubraview_fmt(where, sizeof where, "{}", PROVEN_ARG(cstr(job->said[i])));
+        rubraview_free(job->said[i]);
+    }
+    rubraview_free(job->said);
     for (size_t i = 0; i < job->count; ++i) rubraview_free(job->paths[i]);
     rubraview_free(job->paths);
     rubraview_free(job);
@@ -552,6 +568,8 @@ void apply_all_poll(app_state_t *app, bool quitting) {
           : failed ? rubraview_fmt(said, sizeof(said), T("{} copies made beside the pictures; {} could not be"), PROVEN_ARG((long)done), PROVEN_ARG((long)failed))
                    : rubraview_fmt(said, sizeof(said), T("{} copies made beside the pictures"), PROVEN_ARG((long)done));
     if (m > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)said, .size = (size_t)m });
+    if (left == 1) osd_say(app, cstr(where));
+    else if (left > 1) osd_say(app, TU8("some originals or edited files were left under other names: the log says where"));
     if (over && done > 0) {
         /* the pictures hold the changes now: shown again they would be made twice, and read again from their files */
         if (edit_panel_open(app)) {

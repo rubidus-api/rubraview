@@ -258,7 +258,12 @@ static void cut_arrived(app_state_t *app, const pick_t *p) {
 /* The archive written again without `c->entries` (`count` of them) on a thread; false when it could not start (c freed). */
 static bool cut_go(app_state_t *app, cut_job_t *c, const char *archive, proven_u8str_view_t dir, rubraview_codepage_t cp, size_t count) {
     rubraview_fmt(c->archive, sizeof c->archive, "{}", PROVEN_ARG(archive));
-    rubraview_fmt(c->out, sizeof c->out, "{}.rvnew", PROVEN_ARG(archive));
+    rubraview_safesave_fs_t names = pagesave_fs();   /* a name not in use: one left by a failed swap is somebody's only copy */
+    if (!rubraview_safesave_pick_staging(&names, cstr(archive), ".rvnew", PROVEN_LIT(""), c->out, sizeof c->out)) {
+        rubraview_free(c->entries); rubraview_free(c);
+        osd_say(app, TU8("moved out; the archive could not be written again"));
+        return false;
+    }
     rubraview_fmt(c->dir, sizeof c->dir, "{}", PROVEN_ARG(dir));
     c->job = (rubraview_arcedit_job_t){ .archive_path = c->archive, .codepage = cp, .op = RUBRAVIEW_ARCEDIT_DELETE, .entries = c->entries,
                                         .entry_count = count, .target = RUBRAVIEW_ARCEDIT_SAME, .out_path = c->out, .level = 6 };

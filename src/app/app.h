@@ -324,6 +324,7 @@ typedef struct app_page {
     uint32_t frame_count;              /* RV-393: frame count known from the single decode */
     bool preview;                      /* RV-393: quick-preview bitmap waiting for full-res upgrade */
     bool preview_upgrading;            /* RV-393: full-res upgrade already submitted */
+    bool upgrade_failed;               /* RV-395: the full picture could not be had; the preview stays, not asked again */
     bool meta_known;                   /* RV-393: frame_count & animated already determined */
     bool loaded;
     bool failed;
@@ -456,6 +457,8 @@ typedef struct apply_all_job {
     rubraview_window_t *wake;
     HANDLE thread;
     volatile LONG done, failed, finished, cancel;
+    char **said;            /* RV-395 (R439.5): of each original not replaced, or whose old file stayed: what is where (the worker's until it ends) */
+    size_t said_count;
 } apply_all_job_t;
 
 /* 1.24.0 (owner, 2026-10-19): the list a one-of-many choice opens, in the window where it was pressed. */
@@ -2465,7 +2468,11 @@ void ext_switch(app_state_t *app, int32_t row);
 void favorite_rename_begin(app_state_t *app, size_t index);
 void favorite_rename_commit(app_state_t *app);
 bool favorite_toggle_path(app_state_t *app, proven_u8str_view_t path);
-bool favorites_save(app_state_t *app);
+rubraview_favorites_result_t favorites_change(app_state_t *app, const rubraview_favorites_change_t *change);
+void favorites_read_locked(app_state_t *app);
+bool favorite_remove_at(app_state_t *app, size_t index);
+bool favorite_move_to(app_state_t *app, size_t index, size_t to);
+void picker_activate_file(app_state_t *app, proven_u8str_view_t path);
 void favorites_reload(app_state_t *app);
 bool favorite_is_folder(app_state_t *app, proven_u8str_view_t path);
 bool favorite_reach(app_state_t *app, proven_u8str_view_t path);
@@ -3627,7 +3634,8 @@ void iogov_rt_wake_all(void);
 void iogov_rt_limits(size_t *max_ahead, size_t *max_behind, bool *allow_bg_crawl,
                      int32_t *effective_tier, double *ewma_latency_ms);
 bool iogov_rt_allow_bg_crawl(void);
-bool iogov_rt_acquire(int32_t prio, volatile LONG *stop_flag);
+bool iogov_rt_try_acquire(int32_t prio, uint32_t *retry_ms);
+void iogov_rt_follow(app_state_t *app);
 void iogov_rt_release(int32_t prio, double latency_ms, uint64_t bytes, bool ok);
 bool iogov_rt_pace_begin(void *ctx, bool hurried, atomic_int *stop_flag);
 void iogov_rt_pace_end(void *ctx, bool hurried, double latency_ms, uint64_t bytes, bool ok);
@@ -3641,6 +3649,7 @@ void decodepool_plan(app_state_t *app, size_t current, int32_t direction, size_t
 bool decodepool_wait_brief(app_state_t *app, size_t page_index, uint32_t timeout_ms);
 bool decodepool_take(app_state_t *app, size_t max_uploads);
 bool decodepool_has_pending(void);
+int32_t decodepool_preview_side(app_state_t *app);
 void decodepool_remap_index(app_state_t *app, size_t old_index, size_t new_index);
 /* RV-393: instant single-file open, deferred recent, async remote subtitles, scrub seek */
 void folder_list_poll(app_state_t *app);

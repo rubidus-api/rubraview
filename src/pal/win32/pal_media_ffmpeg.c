@@ -1150,6 +1150,20 @@ static void ff_err_text(int err, char buf[96]) {
     rubraview_fmt(buf, 96, "err {}", PROVEN_ARG(err));
 }
 
+/* The short probe was not enough: no picture and no sound found, or one found whose size or rate is not known yet
+   (a transport stream, a film whose first keyframe is far in). */
+static bool probe_wants_more(AVFormatContext *format) {
+    int video = g_ff.av_find_best_stream(format, AVMEDIA_TYPE_VIDEO, -1, -1, NULL, 0);
+    int audio = g_ff.av_find_best_stream(format, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0);
+    if (video < 0 && audio < 0) return true;
+    for (unsigned i = 0; i < format->nb_streams; ++i) {
+        const AVCodecParameters *par = format->streams[i]->codecpar;
+        if (par->codec_type == AVMEDIA_TYPE_VIDEO && (par->width <= 0 || par->height <= 0)) return true;
+        if (par->codec_type == AVMEDIA_TYPE_AUDIO && (par->sample_rate <= 0 || par->ch_layout.nb_channels <= 0)) return true;
+    }
+    return false;
+}
+
 static bool open_input(ff_media_t *m, ff_decode_t *d) {
     if (m->station) {
         if (!open_station(m, d)) {
@@ -1184,9 +1198,8 @@ static bool open_input(ff_media_t *m, ff_decode_t *d) {
             m->failure = RUBRAVIEW_MEDIA_FAIL_CONTAINER;
             return false;
         }
-        if (!from_cache &&
-            g_ff.av_find_best_stream(d->format, AVMEDIA_TYPE_VIDEO, -1, -1, NULL, 0) < 0 &&
-            g_ff.av_find_best_stream(d->format, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0) < 0) {
+        if (!from_cache && probe_wants_more(d->format)) {
+            rubraview_pal_media_log("ffmpeg: the short probe left a stream unknown, probing further");
             d->format->probesize = 5 * 1024 * 1024;
             d->format->max_analyze_duration = 5000000;
             (void)g_ff.avformat_find_stream_info(d->format, NULL);
@@ -2222,6 +2235,16 @@ static void decode_packet(ff_media_t *m, ff_decode_t *d, AVPacket *packet, doubl
         double pkt_t = stream_time(d->format, packet->stream_index, packet->pts);
         if (pkt_t + 0.15 < *skip_audio) return;
     }
+    /* RV-393: non-reference pictures are dropped while catching up after the preview keyframe. Judged by the time of
+       the packet going in: the pictures coming out are behind it by as many as the decoder's threads hold. */
+    if (is_video && !d->landing) {
+        bool drop = false;
+        if (*skip_video >= 0.0 && d->skipped >= 1 && packet->pts != AV_NOPTS_VALUE) {
+            double lasts = packet->duration > 0 ? stream_seconds(d->format, m->video_stream, packet->duration) : 0.0;
+            drop = stream_time(d->format, packet->stream_index, packet->pts) + (lasts > 0.15 ? lasts : 0.15) < *skip_video;
+        }
+        d->video->skip_frame = drop ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
+    }
     if (g_ff.avcodec_send_packet(decoder, packet) < 0) return;
     while (g_ff.avcodec_receive_frame(decoder, d->frame) >= 0) {
         if (atomic_load_explicit(&m->seek_generation, memory_order_acquire) != generation) {
@@ -2243,12 +2266,6 @@ static void decode_packet(ff_media_t *m, ff_decode_t *d, AVPacket *packet, doubl
                 rubraview_pal_media_log("ffmpeg: landed on the keyframe at {:.3} s", PROVEN_ARG(pts));
             }
             bool before = *skip_video >= 0.0 && pts + duration <= *skip_video + 1e-4;
-            /* RV-393: drop non-reference B-frames while catching up after preview keyframe. */
-            if (before && d->skipped >= 1) {
-                d->video->skip_frame = (pts + 0.15 < *skip_video) ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
-            } else {
-                d->video->skip_frame = AVDISCARD_DEFAULT;
-            }
             /* RV-261: the first picture short of the target is shown at once, marked as a preview */
             if (before && ++d->skipped == 1) {
                 rubraview_pal_media_log("ffmpeg: keyframe at {:.3} s shown ahead of {:.3} s", PROVEN_ARG(pts), PROVEN_ARG(*skip_video));
@@ -2257,7 +2274,6 @@ static void decode_packet(ff_media_t *m, ff_decode_t *d, AVPacket *packet, doubl
             if (!before) {
                 if (*skip_video >= 0.0) rubraview_pal_media_log("ffmpeg: picture at {:.3} s decoded after the seek, {} passed over", PROVEN_ARG(pts), PROVEN_ARG(d->skipped));
                 *skip_video = -1.0;
-                d->video->skip_frame = AVDISCARD_DEFAULT;
                 if (!store_video(m, d, pts, duration, generation, false)) { g_ff.av_frame_unref(d->frame); break; }
             }
         } else {

@@ -105,13 +105,53 @@ void picker_toggle_favorite(app_state_t *app) {
     (void)favorite_toggle_path(app, app->picker_dir);
 }
 
-bool favorites_save(app_state_t *app) {
-    if (app->favorites_path.size == 0) return true;
+/* RV-395: one change to the favourites, made to favorites.ini as it is now: read again under the lock, the favourite
+   found by its path, the change made and written. What another window added since stays. The rows ticked in the
+   favourites window keep their ticks, by path. */
+rubraview_favorites_result_t favorites_change(app_state_t *app, const rubraview_favorites_change_t *change) {
+    proven_u8str_view_t ticked[RUBRAVIEW_FAVORITES_MAX];
+    size_t ticks = 0;
+    for (size_t i = 0; i < app->favorites.count && i < app->fav_checked_n && i < RUBRAVIEW_FAVORITES_MAX; ++i)
+        if (app->fav_checked[i]) ticked[ticks++] = app->favorites.paths[i];
     bool locked = rubraview_pal_config_lock(CONFIG_LOCK_MS);
-    bool written = rubraview_pal_fs_write_file_atomic(app->favorites_path, rubraview_favorites_serialize(app->arena, &app->favorites));
+    favorites_read_locked(app);
+    rubraview_favorites_result_t done = rubraview_favorites_apply(&app->favorites, change);
+    bool written = done != RUBRAVIEW_FAVORITES_CHANGED || app->favorites_path.size == 0 ||
+        rubraview_pal_fs_write_file_atomic(app->favorites_path, rubraview_favorites_serialize(app->arena, &app->favorites));
     if (locked) rubraview_pal_config_unlock();
-    if (!written) osd_say(app, TU8("could not write favorites.ini"));
-    return written;
+    for (size_t i = 0; i < RUBRAVIEW_FAVORITES_MAX; ++i) app->fav_checked[i] = false;
+    for (size_t t = 0; t < ticks; ++t) {
+        size_t at = rubraview_favorites_find(&app->favorites, ticked[t]);
+        if (at < app->favorites.count) app->fav_checked[at] = true;
+    }
+    app->fav_checked_n = app->favorites.count;
+    if (!written) { osd_say(app, TU8("could not write favorites.ini")); return RUBRAVIEW_FAVORITES_NOT_WRITTEN; }
+    return done;
+}
+
+/* favorites.ini as it is now, into memory; the lock is the caller's. One that cannot be read leaves what is known. */
+void favorites_read_locked(app_state_t *app) {
+    if (app->favorites_path.size == 0) return;
+    proven_u8str_view_t text = rubraview_pal_fs_read_file(app->arena, app->favorites_path, 64u * 1024u);
+    rubraview_fs_entry_t st;
+    if (text.size > 0) app->favorites = rubraview_favorites_parse(app->arena, text);
+    else if (rubraview_pal_fs_stat(app->arena, app->favorites_path, &st) && st.size_bytes == 0) app->favorites = (rubraview_favorites_t){ 0 };   /* emptied there, not a failed read */
+    for (size_t i = 0; i < app->favorites.count; ++i)
+        app->favorites.paths[i] = rubraview_path_normalize_win(app->arena, app->favorites.paths[i]);
+}
+
+/* The favourite in row `index` taken out, or moved to the place of row `to`. */
+bool favorite_remove_at(app_state_t *app, size_t index) {
+    if (index >= app->favorites.count) return false;
+    rubraview_favorites_result_t r = favorites_change(app, &(rubraview_favorites_change_t){ .what = RUBRAVIEW_FAVORITES_REMOVE, .path = app->favorites.paths[index] });
+    if (r == RUBRAVIEW_FAVORITES_CHANGED) osd_say(app, TU8("removed from favourites"));
+    return r != RUBRAVIEW_FAVORITES_NOT_WRITTEN;
+}
+
+bool favorite_move_to(app_state_t *app, size_t index, size_t to) {
+    if (index >= app->favorites.count || to >= app->favorites.count || index == to) return false;
+    return favorites_change(app, &(rubraview_favorites_change_t){ .what = RUBRAVIEW_FAVORITES_MOVE, .path = app->favorites.paths[index],
+                                                                  .to = app->favorites.paths[to] }) == RUBRAVIEW_FAVORITES_CHANGED;
 }
 
 /* RV-227, D-286: the basket's icon and its arrow side by side at Row 2's right end, as high as its buttons. */
@@ -248,10 +288,9 @@ void favorite_rename_commit(app_state_t *app) {
     size_t index = (size_t)app->rename_favorite;
     proven_u8str_view_t name = app_keep(app, rubraview_textedit_text(&app->rename_ec.te));
     rename_end(app);
-    if (rubraview_favorites_rename(&app->favorites, index, name)) {
-        favorites_save(app);
+    if (index < app->favorites.count &&
+        favorites_change(app, &(rubraview_favorites_change_t){ .what = RUBRAVIEW_FAVORITES_RENAME, .path = app->favorites.paths[index], .name = name }) == RUBRAVIEW_FAVORITES_CHANGED)
         osd_say(app, TU8("favourite renamed"));
-    }
 }
 
 /* The view asked for and the window as it is now, put into the picker's
@@ -810,11 +849,9 @@ bool favpop_press(app_state_t *app, double x, double y, bool right) {
             return true;
         }
         if (part == RUBRAVIEW_FAVCHIP_DELETE && idx < app->favorites.count) {
-            if (rubraview_favorites_remove(&app->favorites, idx)) {
-                favorites_save(app);
+            if (favorite_remove_at(app, idx)) {
                 favpop_clamp(app, (double)w, (double)h, dpi);
                 if (app->favwin.open) favwin_build(app);
-                osd_say(app, TU8("removed from favourites"));
             }
             return true;
         }
@@ -924,12 +961,7 @@ bool favpop_release(app_state_t *app) {
     app->favpop_drag_moved = false;
     if (app->favpop_open && pane == 1 && drag_idx < app->favorites.count) {
         if (moved) {
-            if (drop_idx < app->favorites.count && drop_idx != drag_idx) {
-                if (rubraview_favorites_move(&app->favorites, drag_idx, drop_idx)) {
-                    favorites_save(app);
-                    if (app->favwin.open) favwin_build(app);
-                }
-            }
+            if (favorite_move_to(app, drag_idx, drop_idx) && app->favwin.open) favwin_build(app);
         } else {
             favpop_activate_fav(app, drag_idx);
         }
@@ -999,9 +1031,10 @@ bool favpop_key(app_state_t *app, rubraview_key_combo_t combo) {
     if (dx != 0 || dy != 0) {
         size_t next = rubraview_favpop_chips_nav(chips, count, app->favpop_focus, dx, dy);
         if (alt && !(combo.modifiers & (RUBRAVIEW_MOD_CTRL | RUBRAVIEW_MOD_SHIFT))) {
-            if (next < count && next != app->favpop_focus && rubraview_favorites_move(&app->favorites, app->favpop_focus, next)) {
-                app->favpop_focus = next;
-                (void)favorites_save(app);
+            proven_u8str_view_t moved = app->favpop_focus < app->favorites.count ? app->favorites.paths[app->favpop_focus] : PROVEN_LIT("");
+            if (next < count && favorite_move_to(app, app->favpop_focus, next)) {
+                app->favpop_focus = rubraview_favorites_find(&app->favorites, moved);
+                count = app->favorites.count < RUBRAVIEW_FAVORITES_MAX ? app->favorites.count : RUBRAVIEW_FAVORITES_MAX;
                 if (app->favwin.open) favwin_build(app);
                 (void)favpop_chips_measure(app, chip_area, dpi, chips, &vis_rows);
                 favpop_reveal_focus(app, chips, count, vis_rows);
@@ -1021,11 +1054,9 @@ bool favpop_key(app_state_t *app, rubraview_key_combo_t combo) {
         return true;
     }
     if (no_mod && proven_u8str_view_eq(combo.key_name, PROVEN_LIT("Delete"))) {
-        if (rubraview_favorites_remove(&app->favorites, app->favpop_focus)) {
-            (void)favorites_save(app);
+        if (favorite_remove_at(app, app->favpop_focus)) {
             favpop_clamp(app, (double)w, (double)h, dpi);
             if (app->favwin.open) favwin_build(app);
-            osd_say(app, TU8("removed from favourites"));
         }
         return true;
     }
@@ -1701,12 +1732,9 @@ void picker_activate(app_state_t *app, size_t index) {
             }
         }
     }
+    if (!picker_in_archive(app) && !app->picker_in_book) { picker_activate_file(app, entry->path); return; }
     if (choose_activate(app, entry)) return;   /* RV-314: chosen, not opened */
     if (picker_in_archive(app)) { archive_open_entry(app, entry); return; }   /* RV-207 */
-    if (open_archive_tree(app, entry->path)) return;   /* D-256 */
-    /* D-254: a comic holding nothing the viewer shows, its tree too */
-    if (rubraview_shell_kind_of(rubraview_path_ext(entry->name)) == RUBRAVIEW_SHELL_COMICS &&
-        archive_has_nothing_to_show(app, entry->path) && picker_enter_archive(app, entry->path)) return;
     if (app->picker_in_book && app->picker_page_of && index >= app->picker_page_skip) {
         size_t page = app->picker_page_of[index - app->picker_page_skip];
         if (page != RUBRAVIEW_PICKER_NOT_A_PAGE && page < page_count(app)) {
@@ -1719,7 +1747,20 @@ void picker_activate(app_state_t *app, size_t index) {
         osd_say(app, TU8("not a page: Look inside the archive to extract it"));
         return;
     }
-    picker_open_file(app, entry->path);
+    picker_activate_file(app, entry->path);
+}
+
+/* A file of the disk pressed in the open-file screen, or reached from a favourite, a recent file or a typed path:
+   chosen when a file is being chosen, an archive's tree, or opened by what it is. */
+void picker_activate_file(app_state_t *app, proven_u8str_view_t path) {
+    path = app_keep(app, path);
+    rubraview_fs_entry_t entry = { .path = path, .name = rubraview_path_basename(path) };
+    if (choose_activate(app, &entry)) return;   /* RV-314: chosen, not opened */
+    if (open_archive_tree(app, path)) return;   /* D-256 */
+    /* D-254: a comic holding nothing the viewer shows, its tree too */
+    if (rubraview_shell_kind_of(rubraview_path_ext(entry.name)) == RUBRAVIEW_SHELL_COMICS &&
+        archive_has_nothing_to_show(app, path) && picker_enter_archive(app, path)) return;
+    picker_open_file(app, path);
 }
 
 /* D-258, RV-304: a file on disk chosen in the open-file screen: the viewer's own kinds in the viewer, any other in the

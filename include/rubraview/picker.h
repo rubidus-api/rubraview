@@ -568,6 +568,8 @@ size_t rubraview_shape_cache_parse(rubraview_shape_cache_t *cache, proven_u8str_
 /* The newest `max_entries` with a time, but those `kept_out` says (may be NULL), as the file's text (malloc'ed, ended by a NUL not counted in `*out_size`). */
 char *rubraview_shape_cache_serialize(const rubraview_shape_cache_t *cache, size_t max_entries,
                                       bool (*kept_out)(void *context, proven_u8str_view_t path), void *context, size_t *out_size);
+/* Kept for `path`, but with neither a size nor a length: nothing could be read from it. */
+bool rubraview_shape_cache_knows_nothing(const rubraview_shape_cache_t *cache, proven_u8str_view_t path);
 void rubraview_shape_cache_free(rubraview_shape_cache_t *cache);
 
 /* D-260: the bottom row by place and by what is picked. Cancel and Open (OK) always show; these the rest. Nothing

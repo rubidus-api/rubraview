@@ -1683,6 +1683,12 @@ rubraview_texture_t *rubraview_pal_texture_create_pbgra(rubraview_renderer_t *re
     return texture;
 }
 
+int32_t rubraview_pal_render_max_bitmap_side(rubraview_renderer_t *renderer) {
+    if (!renderer || !renderer->target) return 0;
+    UINT32 side = ID2D1RenderTarget_GetMaximumBitmapSize((ID2D1RenderTarget*)renderer->target);
+    return side > 0 && side <= INT32_MAX ? (int32_t)side : 0;
+}
+
 static uint16_t u8_to_half(uint8_t v);
 
 bool rubraview_pal_texture_upload_bgra(rubraview_texture_t *texture, const uint8_t *pixels, int32_t stride) {

@@ -80,6 +80,36 @@ size_t rubraview_favorites_find(const rubraview_favorites_t *favorites, proven_u
    when that changed the favourite. */
 bool rubraview_favorites_set_kind(rubraview_favorites_t *favorites, proven_u8str_view_t path, int kind);
 
+/*
+ * RV-395: one change, made to the list as favorites.ini holds it now: the favourite is found by its path, never by the
+ * row it had in an older copy, so what another window added meanwhile is neither lost nor hit in its place.
+ */
+typedef enum rubraview_favorites_what {
+    RUBRAVIEW_FAVORITES_REMOVE = 0,
+    RUBRAVIEW_FAVORITES_MOVE,     /* to the place of `to`; to the end when that one is gone */
+    RUBRAVIEW_FAVORITES_RENAME,   /* `name` */
+    RUBRAVIEW_FAVORITES_EDIT,     /* `name`, and `to` its new path */
+    RUBRAVIEW_FAVORITES_KIND,     /* `kind` */
+    RUBRAVIEW_FAVORITES_KINDS,    /* the kinds of `known`, for those not known yet; `path` unused */
+} rubraview_favorites_what_t;
+
+typedef struct rubraview_favorites_change {
+    rubraview_favorites_what_t what;
+    proven_u8str_view_t path, to, name;
+    int kind;
+    const rubraview_favorites_t *known;
+} rubraview_favorites_change_t;
+
+typedef enum rubraview_favorites_result {
+    RUBRAVIEW_FAVORITES_CHANGED = 0,
+    RUBRAVIEW_FAVORITES_SAME,          /* already so: nothing to write */
+    RUBRAVIEW_FAVORITES_GONE,          /* `path` is no favourite any more */
+    RUBRAVIEW_FAVORITES_REFUSED,       /* the new path is another favourite's, or none */
+    RUBRAVIEW_FAVORITES_NOT_WRITTEN,   /* the caller's: changed, but the file could not be written */
+} rubraview_favorites_result_t;
+
+rubraview_favorites_result_t rubraview_favorites_apply(rubraview_favorites_t *favorites, const rubraview_favorites_change_t *change);
+
 #ifdef __cplusplus
 }
 #endif

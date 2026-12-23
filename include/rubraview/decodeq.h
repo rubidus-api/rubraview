@@ -44,6 +44,9 @@ void rubraview_decodeq_init(rubraview_decodeq_t *q);
 uint32_t rubraview_decodeq_bump_gen(rubraview_decodeq_t *q, size_t current_page);
 bool rubraview_decodeq_push(rubraview_decodeq_t *q, const rubraview_decode_req_t *req);
 bool rubraview_decodeq_pop(rubraview_decodeq_t *q, rubraview_decode_req_t *out);
+/* What pop would give, left in the queue: a request waits for its turn at the disk there, where a page turned to
+   can still go before it. Requests of an earlier generation are dropped on the way. */
+bool rubraview_decodeq_peek(rubraview_decodeq_t *q, rubraview_decode_req_t *out);
 
 /**
  * Build an ordered decode plan around `current` honoring `direction` (+1 or -1),

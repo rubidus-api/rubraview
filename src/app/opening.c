@@ -374,6 +374,9 @@ void recent_note(app_state_t *app, proven_u8str_view_t path) {
     if (path.size == 0) return;
     if (rubraview_settings_get(&app->settings, PROVEN_LIT("recent"), PROVEN_LIT("keep")) < 0.5) return;
     if (recent_kept_out(app, path)) return;
+    if (app->recent_pending_len > 0 &&
+        !rubraview_path_same(path, rubraview_bytes_view(app->recent_pending_path, app->recent_pending_len)))
+        recent_flush(app, true);   /* one opened just before is not lost to this one */
     if (path.size < sizeof(app->recent_pending_path)) {
         proven_sys_mem_copy(app->recent_pending_path, path.ptr, path.size);
         app->recent_pending_path[path.size] = '\0';
@@ -405,6 +408,8 @@ void recent_note_shown(app_state_t *app) {
 void history_remember(app_state_t *app) {
     if (choose_mode_on()) return;   /* RV-314 */
     if (app->source_dir.size == 0 || page_count(app) == 0) return;
+    /* RV-395: the folder's files are not listed (yet): page 1 of 1 is no place in it, and what is kept stays */
+    if (app->source.archive_path.size == 0 && (app->source_folder_pending || app->source_folder_failed)) return;
     /* Settings › Files › Remember the page: off, nothing is written down. */
     if (rubraview_settings_get(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("reading_history")) < 0.5) return;
 
@@ -675,32 +680,15 @@ static void fl_job_release(folder_list_job_t *j) {
 static DWORD WINAPI fl_job_run(LPVOID arg) {
     folder_list_job_t *j = (folder_list_job_t*)arg;
     proven_u8str_view_t dir = rubraview_bytes_view(j->dir, j->dir_len);
-    bool remote = rubraview_pal_net_is_remote(dir);
-    bool paced = false;
-    double t0 = 0.0;
-    if (remote) {
-        if (!iogov_rt_pace_begin(NULL, true, &j->stop)) {
-            atomic_store(&j->done, 1);
-            if (j->hwnd) PostMessageW(j->hwnd, WM_NULL, 0, 0);
-            fl_job_release(j);
-            return 0;
-        }
-        paced = true;
-        t0 = rubraview_pal_time_now_seconds();
-    } else if (!iogov_rt_pace_begin(NULL, true, &j->stop)) {
-        /* Stage 1 basic folder listing yields while video startup/seek is active. */
+    /* The listing yields while a film starts or seeks, and to the page on screen on a share. */
+    if (!iogov_rt_pace_begin(NULL, true, &j->stop)) {
         atomic_store(&j->done, 1);
         if (j->hwnd) PostMessageW(j->hwnd, WM_NULL, 0, 0);
         fl_job_release(j);
         return 0;
-    } else {
-        paced = true;
-        t0 = rubraview_pal_time_now_seconds();
     }
     j->listing = rubraview_pal_fs_list_dir_watched(&j->arena, dir, &j->stop, NULL);
-    if (paced) {
-        iogov_rt_pace_end(NULL, true, (rubraview_pal_time_now_seconds() - t0) * 1000.0, 0, j->listing.count > 0);
-    }
+    iogov_rt_pace_end(NULL, true, -1.0, 0, true);   /* a whole folder's time is no measure of one read, an empty one no error */
     atomic_store(&j->done, 1);
     if (j->hwnd) PostMessageW(j->hwnd, WM_NULL, 0, 0);
     fl_job_release(j);
@@ -714,6 +702,7 @@ void folder_list_drop(app_state_t *app) {
     if (!j) return;
     app->folder_list_job = NULL;
     atomic_store(&j->stop, 1);
+    iogov_rt_wake_all();
     if (!atomic_load(&j->done) && j->thread) CancelSynchronousIo(j->thread);
     fl_job_release(j);
 }
@@ -897,6 +886,10 @@ static bool open_from_cached_picker(app_state_t *app, proven_u8str_view_t folder
     size_t cap = app->picker_listing.count;
     rubraview_fs_entry_t *filtered = (rubraview_fs_entry_t*)rubraview_malloc_product(cap, sizeof(*filtered), 1);
     if (!filtered) return false;
+    bool here = false;   /* a file made since the folder was listed: another would be shown in its place */
+    for (size_t i = 0; i < cap && !here; ++i)
+        here = !app->picker_listing.entries[i].is_directory && rubraview_path_same(app->picker_listing.entries[i].path, keep);
+    if (!here) { rubraview_free(filtered); return false; }
     size_t kept = 0;
     for (int pass = 0; pass < 2 && kept == 0; ++pass) {
         for (size_t i = 0; i < cap; ++i) {

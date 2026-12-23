@@ -139,6 +139,19 @@ static void dp_drop_results_locked(decode_pool_t *p, uint32_t min_serial) {
     p->result_bytes = new_bytes;
 }
 
+/* One worker is always left for the page on screen: the others never all read ahead. */
+static bool dp_worker_free_for_locked(const decode_pool_t *p, uint8_t priority) {
+    if (priority == 0u || p->thread_count < 2) return true;
+    int busy = 0;
+    for (int i = 0; i < DECODE_WORKERS_MAX; ++i) busy += p->in_flight_used[i] ? 1 : 0;
+    return busy + 1 < p->thread_count;
+}
+
+static int32_t dp_gpu_side(app_state_t *app) {
+    int32_t side = rubraview_pal_render_max_bitmap_side(app->renderer);
+    return side > 0 ? side : 16384;
+}
+
 static DWORD WINAPI dp_worker(LPVOID arg) {
     int slot = (int)(uintptr_t)arg;
     decode_pool_t *p = g_pool;
@@ -151,57 +164,54 @@ static DWORD WINAPI dp_worker(LPVOID arg) {
         int32_t max_gpu = 16384;
         bool have = false;
 
+        int32_t io_prio = 0;
         AcquireSRWLockExclusive(&p->lock);
         while (!InterlockedCompareExchange(&p->stop, 0, 0)) {
+            DWORD wait_ms = 100;
             if (p->result_count < DECODE_RESULTS_MAX && p->result_bytes < DECODE_RESULT_BUDGET &&
-                rubraview_decodeq_pop(&p->queue, &req)) {
-                if (dp_take_path_locked(p, req.generation, req.page_index, path_buf, &path_len)) {
-                    serial = p->source_serial;
-                    max_gpu = p->max_gpu_side;
-                    p->in_flight_pages[slot] = req.page_index;
-                    p->in_flight_upgrade[slot] = req.upgrade;
-                    p->in_flight_used[slot] = true;
-                    have = true;
-                    break;
+                rubraview_decodeq_peek(&p->queue, &req) && dp_worker_free_for_locked(p, req.priority)) {
+                /* The disk's turn is asked for with the request still queued: refused, it waits there, where a page
+                   turned to goes before it and a new plan can drop it; no worker is held by it. */
+                uint32_t retry_ms = 0;
+                io_prio = prio_to_iogov(req.priority);
+                if (iogov_rt_try_acquire(io_prio, &retry_ms)) {
+                    (void)rubraview_decodeq_pop(&p->queue, &req);
+                    if (dp_take_path_locked(p, req.generation, req.page_index, path_buf, &path_len)) {
+                        serial = p->source_serial;
+                        max_gpu = p->max_gpu_side;
+                        p->in_flight_pages[slot] = req.page_index;
+                        p->in_flight_upgrade[slot] = req.upgrade;
+                        p->in_flight_used[slot] = true;
+                        have = true;
+                        break;
+                    }
+                    iogov_rt_release(io_prio, -1.0, 0, true);
+                    continue;
                 }
-            } else {
-                SleepConditionVariableSRW(&p->wake_worker, &p->lock, 100, 0);
+                wait_ms = retry_ms < 10u ? 10u : retry_ms > 50u ? 50u : (DWORD)retry_ms;
             }
+            SleepConditionVariableSRW(&p->wake_worker, &p->lock, wait_ms, 0);
         }
         ReleaseSRWLockExclusive(&p->lock);
 
         if (!have) break;
 
-        int32_t io_prio = prio_to_iogov(req.priority);
-        bool acquired = iogov_rt_acquire(io_prio, &p->stop);
-        bool ran = false;
-        rubraview_decoded_image_t img = {0};
-        if (acquired) {
-            /* Drop stale work immediately before hitting disk! */
-            AcquireSRWLockExclusive(&p->lock);
-            bool stale = (p->source_serial != serial) ||
-                         (req.generation != p->queue.generation && req.page_index != p->queue.current_page);
-            ReleaseSRWLockExclusive(&p->lock);
-            if (!stale) {
-                proven_u8str_view_t pv = rubraview_bytes_view(path_buf, path_len);
-                img = rubraview_pal_image_decode_bgra(pv, (proven_mem_view_t){0}, true, req.max_side, max_gpu);
-                ran = true;
-                iogov_rt_release(io_prio, img.io_ms, img.io_bytes, img.ok);
-            } else {
-                iogov_rt_release(io_prio, -1.0, 0, true);
-            }
-        }
+        rubraview_decoded_image_t img = rubraview_pal_image_decode_bgra(rubraview_bytes_view(path_buf, path_len), (proven_mem_view_t){0},
+                                                                        true, req.max_side, max_gpu);
+        /* Bytes read that are no picture are no fault of the storage. */
+        iogov_rt_release(io_prio, img.io_ms, img.io_bytes, img.ok || img.io_bytes > 0);
 
         rubraview_window_t *wake = NULL;
         AcquireSRWLockExclusive(&p->lock);
+        size_t page_index = p->in_flight_pages[slot];   /* where the page is now: decodepool_remap_index may have moved it */
         p->in_flight_used[slot] = false;
         p->in_flight_upgrade[slot] = false;
-        if (ran && p->source_serial == serial && p->result_count < DECODE_RESULTS_MAX) {
+        if (!InterlockedCompareExchange(&p->stop, 0, 0) && p->source_serial == serial && p->result_count < DECODE_RESULTS_MAX) {
             size_t tail = (p->result_head + p->result_count) % DECODE_RESULTS_MAX;
             dp_result_t *slot_res = &p->results[tail];
             slot_res->source_serial = serial;
             slot_res->generation = req.generation;
-            slot_res->page_index = req.page_index;
+            slot_res->page_index = page_index;
             slot_res->upgrade = req.upgrade;
             slot_res->img = img;
             slot_res->path_len = path_len;
@@ -215,6 +225,7 @@ static DWORD WINAPI dp_worker(LPVOID arg) {
             rubraview_pal_image_decoded_free(&img);
         }
         WakeAllConditionVariable(&p->wake_ui_wait);
+        WakeAllConditionVariable(&p->wake_worker);   /* its turn at the disk is free */
         ReleaseSRWLockExclusive(&p->lock);
 
         if (wake) rubraview_pal_window_wake(wake);
@@ -234,7 +245,7 @@ static bool dp_ensure_started(app_state_t *app) {
     InitializeConditionVariable(&p->wake_ui_wait);
     rubraview_decodeq_init(&p->queue);
     p->window = app->window;
-    p->max_gpu_side = 16384;
+    p->max_gpu_side = dp_gpu_side(app);
     p->source_serial = app->source_serial;
     g_pool = p;
 
@@ -266,8 +277,14 @@ void decodepool_stop(void) {
     ReleaseSRWLockExclusive(&p->lock);
     iogov_rt_wake_all();
     if (p->thread_count > 0) {
-        WaitForMultipleObjects((DWORD)p->thread_count, p->threads, TRUE, 3000);
+        /* A read stuck on a share is cut short; asked again, as a worker may only now be starting one. */
+        bool ended = false;
+        for (int tries = 0; tries < 30 && !ended; ++tries) {
+            ended = WaitForMultipleObjects((DWORD)p->thread_count, p->threads, TRUE, 100) == WAIT_OBJECT_0;
+            for (int i = 0; !ended && i < p->thread_count; ++i) (void)CancelSynchronousIo(p->threads[i]);
+        }
         for (int i = 0; i < p->thread_count; ++i) CloseHandle(p->threads[i]);
+        if (!ended) { g_pool = NULL; return; }   /* a worker still holds `p`: left, not freed under it */
     }
     dp_drop_results_locked(p, UINT32_MAX);
     rubraview_free(p);
@@ -286,7 +303,7 @@ void decodepool_reset_source(app_state_t *app) {
     ReleaseSRWLockExclusive(&g_pool->lock);
 }
 
-static int32_t preview_side_for(app_state_t *app) {
+int32_t decodepool_preview_side(app_state_t *app) {
     int32_t w = 0, h = 0;
     rubraview_pal_window_get_size(app->window, &w, &h);
     int32_t m = w > h ? w : h;
@@ -303,7 +320,7 @@ static bool dp_query_full(void *ctx, size_t idx) {
     if (is_media_path(app->source.pages[idx].path)) return true;
     if (is_text_path(app->source.pages[idx].path) || is_text_path(app->source.pages[idx].name)) return true;
     if (list_row_is_book(app, idx)) return true;
-    return pg->loaded && !pg->preview;
+    return pg->loaded && (!pg->preview || pg->upgrade_failed);   /* RV-395: what is had is all there is */
 }
 
 static bool dp_query_preview(void *ctx, size_t idx) {
@@ -357,13 +374,18 @@ void decodepool_plan(app_state_t *app, size_t current, int32_t direction, size_t
     if (want_ahead > cap_ahead) want_ahead = cap_ahead;
     if (want_behind > cap_behind) want_behind = cap_behind;
 
-    int32_t pside = preview_side_for(app);
+    int32_t pside = decodepool_preview_side(app);
     /* Wait briefly before queuing current full-res upgrade while rapidly flipping */
     bool rapid = iogov_rt_rapid_nav();
 
     AcquireSRWLockExclusive(&g_pool->lock);
     g_pool->source_serial = app->source_serial;
     g_pool->window = app->window;
+    g_pool->max_gpu_side = dp_gpu_side(app);
+    for (size_t i = 0; i < g_pool->queue.count; ++i) {   /* an upgrade dropped with the old plan can be asked for again */
+        size_t idx = g_pool->queue.items[i].page_index;
+        if (g_pool->queue.items[i].upgrade && idx < page_count(app)) app->pages[idx].preview_upgrading = false;
+    }
     uint32_t gen = rubraview_decodeq_bump_gen(&g_pool->queue, current);
     for (int i = 0; i < RUBRAVIEW_DECODEQ_CAP; ++i) g_pool->paths[i].used = false;
 
@@ -441,9 +463,17 @@ bool decodepool_take(app_state_t *app, size_t max_uploads) {
 
         app_page_t *page = &app->pages[r.page_index];
         if (!r.img.ok || !r.img.bgra) {
+            bool moves = r.img.animated;
             if (!page->loaded) page->failed = true;
+            else page->upgrade_failed = true;
             page->preview_upgrading = false;
             rubraview_pal_image_decoded_free(&r.img);
+            if (moves && !page->loaded && (int32_t)r.page_index == current_page_index(app)) {
+                /* Windows has no codec for its first picture; the animation's own reader may. */
+                page->animated = true;
+                animation_prepare(app);
+                if (page->loaded) page->failed = false;
+            }
             continue;
         }
 
@@ -456,9 +486,13 @@ bool decodepool_take(app_state_t *app, size_t max_uploads) {
         rubraview_texture_t *tex = rubraview_pal_texture_create_pbgra(
             app->renderer, r.img.width, r.img.height, r.img.bgra, r.img.width * 4);
         if (!tex) {
+            /* The card would not take it: a smaller one once, and then no larger one is asked for. */
+            int32_t side = decodepool_preview_side(app);
+            bool smaller = !page->loaded && !page->upgrade_failed && (r.img.width > side || r.img.height > side);
             rubraview_pal_image_decoded_free(&r.img);
-            if (!page->loaded) page->failed = true;
+            page->upgrade_failed = true;
             page->preview_upgrading = false;
+            if (!page->loaded && !(smaller && decodepool_submit_one(app, r.page_index, side, 0u, false))) page->failed = true;
             continue;
         }
 

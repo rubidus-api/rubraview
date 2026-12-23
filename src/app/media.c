@@ -343,11 +343,12 @@ static void music_load(app_state_t *app, proven_u8str_view_t path) {
             app->cue_scan_paths = NULL;
             app->cue_scan_dir_len = 0;
             rubraview_fs_listing_t beside = {0};
-            if (!app->picker_in_book && !picker_in_archive(app) && !app->picker_filter[0] &&
-                app->picker_listing.count > 0 && rubraview_path_same(app->picker_dir, dir)) {
-                beside = app->picker_listing;
-            } else if (!rubraview_pal_net_is_remote(dir)) {
+            /* The disk is asked: the open-file screen's list may be old. On a share, only what that has is used. */
+            if (!rubraview_pal_net_is_remote(dir)) {
                 beside = rubraview_pal_fs_list_dir(app->arena, dir);
+            } else if (!app->picker_in_book && !picker_in_archive(app) && !app->picker_filter[0] &&
+                       app->picker_listing.count > 0 && rubraview_path_same(app->picker_dir, dir)) {
+                beside = app->picker_listing;
             }
             size_t sheets = 0;
             for (size_t i = 0; i < beside.count; ++i) {
@@ -525,17 +526,15 @@ static proven_u8str_view_t video_stem_prefix(proven_u8str_view_t path) {
 }
 
 static size_t subtitle_candidates(proven_arena_t *arena, proven_u8str_view_t video_path,
-                                  const rubraview_fs_listing_t *cached,
                                   rubraview_subtitle_candidate_t *out, size_t capacity,
                                   const char **out_why) {
     if (out_why) *out_why = T("no subtitle file beside the video");
-    /* RV-393: reuse matching in-memory picker listing if available, else prefix wildcard lookup. */
+    /* RV-393: the names that begin as the film's does, asked of the disk (the open-file screen's list may be old, or
+       hold only what the viewer opens). */
     proven_u8str_view_t dir = rubraview_path_dirname(video_path);
     proven_u8str_view_t stem = video_stem_prefix(video_path);
-    rubraview_fs_listing_t listing = (cached && cached->count > 0)
-        ? *cached
-        : (stem.size > 0 ? rubraview_pal_fs_list_prefix(arena, dir, stem)
-                         : rubraview_pal_fs_list_dir(arena, dir));
+    rubraview_fs_listing_t listing = stem.size > 0 ? rubraview_pal_fs_list_prefix(arena, dir, stem)
+                                                   : rubraview_pal_fs_list_dir(arena, dir);
     if (listing.count == 0) { if (out_why) *out_why = T("no subtitle file beside the video"); return 0; }
 
     proven_result_mem_mut_t res = rubraview_arena_alloc_array(arena, listing.count, sizeof(proven_u8str_view_t));
@@ -595,11 +594,81 @@ rubraview_subtitle_track_t subtitle_find(proven_arena_t *arena, proven_u8str_vie
     rubraview_subtitle_track_t empty = {0};
     if (out_name) *out_name = PROVEN_LIT("");
     rubraview_subtitle_candidate_t found[SUBTITLE_MAX_CANDIDATES];
-    size_t count = subtitle_candidates(arena, video_path, NULL, found, SUBTITLE_MAX_CANDIDATES, out_why);
+    size_t count = subtitle_candidates(arena, video_path, found, SUBTITLE_MAX_CANDIDATES, out_why);
     if (count == 0) return empty;
     rubraview_subtitle_track_t track = subtitle_read(arena, found[0], out_why);
     if (track.count > 0 && out_name) *out_name = rubraview_path_basename(found[0].path);
     return track;
+}
+
+/* One entry of the track list a subtitle file gives: a text file is one, a DVD index and a SAMI file one for each
+   language they hold, so `C` walks them like any other track. */
+typedef struct sub_entry {
+    rubraview_subtitle_candidate_t file;
+    int32_t which;                    /* the language's place in the file */
+    proven_u8str_view_t language;
+} sub_entry_t;
+
+/* The subtitle files beside the film, each looked into for its languages; the strings are `keep`'s. It touches nothing
+   of the viewer's, so it runs on the share's thread too. `song`: an .lrc is the song's lyrics, not a track (RV-369). */
+static size_t subtitle_entries(proven_arena_t *keep, proven_u8str_view_t video_path, bool song, const atomic_bool *stop,
+                               sub_entry_t out[SUBTITLE_MAX_CANDIDATES]) {
+    rubraview_subtitle_candidate_t found[SUBTITLE_MAX_CANDIDATES];
+    size_t found_count = subtitle_candidates(keep, video_path, found, SUBTITLE_MAX_CANDIDATES, NULL), n = 0;
+    void *mem = found_count ? rubraview_alloc(SUBTITLE_PARSE_BYTES) : NULL;
+    for (size_t i = 0; i < found_count && n < SUBTITLE_MAX_CANDIDATES; ++i) {
+        if (stop && atomic_load(stop)) break;
+        rubraview_subtitle_format_t format = found[i].format;
+        if (song && format == RUBRAVIEW_SUBTITLE_LRC) continue;
+        proven_u8str_view_t named = rubraview_subtitle_language_tag(video_path, found[i].path), tags[SUBTITLE_MAX_CANDIDATES];
+        size_t languages = 0;
+        if (mem && format != RUBRAVIEW_SUBTITLE_PGS) {   /* one `.sup` is one language, and it is not text */
+            proven_arena_t look = proven_arena_create((proven_mem_mut_t){ .ptr = (proven_byte_t *)mem, .size = SUBTITLE_PARSE_BYTES });
+            if (format == RUBRAVIEW_SUBTITLE_VOBSUB) {
+                languages = rubraview_vobsub_languages(rubraview_pal_fs_read_file(&look, found[i].path, VOBSUB_MAX_IDX_BYTES), tags, SUBTITLE_MAX_CANDIDATES);
+            } else {
+                rubraview_subtitle_track_t peek = subtitle_read(&look, found[i], NULL);
+                languages = rubraview_subtitle_languages(&peek, tags, SUBTITLE_MAX_CANDIDATES);
+            }
+        }
+        for (size_t k = 0; k < (languages ? languages : 1) && n < SUBTITLE_MAX_CANDIDATES; ++k) {
+            /* A DVD index names its own languages, a SAMI file too; the others go by the file's name. */
+            bool own = k < languages && tags[k].size > 0 &&
+                       (k > 0 || format == RUBRAVIEW_SUBTITLE_VOBSUB || format == RUBRAVIEW_SUBTITLE_SMI);
+            proven_u8str_view_t language = own ? tags[k] : named;
+            proven_result_mem_mut_t copy = proven_arena_alloc(keep, language.size + 1);
+            if (!proven_is_ok(copy.err)) language = PROVEN_LIT("");
+            else {
+                proven_sys_mem_copy(copy.value.ptr, language.ptr, language.size);
+                copy.value.ptr[language.size] = 0;
+                language.ptr = copy.value.ptr;
+            }
+            out[n++] = (sub_entry_t){ .file = found[i], .which = (int32_t)k, .language = language };
+        }
+    }
+    rubraview_free(mem);
+    return n;
+}
+
+/* They join the film's tracks; what is kept of them goes to the session's memory. */
+static void subtitle_entries_add(app_state_t *app, const sub_entry_t *entries, size_t count) {
+    static const char *const FORMAT_NAME[] = { "?", "srt", "smi", "vtt", "ass", "idx", "sup" };
+    for (size_t i = 0; i < count && app->subtitle_count < SUBTITLE_MAX_CANDIDATES; ++i) {
+        size_t at = app->subtitle_count++;
+        app->subtitle_files[at] = entries[i].file;
+        app->subtitle_files[at].path = app_keep(app, entries[i].file.path);
+        app->subtitle_vobsub_stream[at] = entries[i].which;
+        size_t format = (size_t)entries[i].file.format;
+        rubraview_track_t track = {
+            .kind = RUBRAVIEW_TRACK_SUBTITLE,
+            .is_external = true,          /* a file beside the video, not a stream in it */
+            .stream_index = (int32_t)at,  /* into app->subtitle_files, not the container */
+            .language = app_keep(app, entries[i].language),
+            .title = rubraview_path_basename(app->subtitle_files[at].path),
+            .codec = cstr(FORMAT_NAME[format < sizeof FORMAT_NAME / sizeof *FORMAT_NAME ? format : 0]),
+        };
+        rubraview_tracks_add(&app->tracks, track);
+    }
 }
 
 /* Puts the film's tracks — its own sound, and every subtitle file beside
@@ -609,91 +678,16 @@ rubraview_subtitle_track_t subtitle_find(proven_arena_t *arena, proven_u8str_vie
 void tracks_prepare(app_state_t *app, proven_u8str_view_t video_path) {
     app->tracks = rubraview_tracks_create();
     app->subtitle_last = -1;
+    app->subtitle_count = 0;
     if (app->media) rubraview_pal_media_tracks(app->media, &app->tracks);
 
-    /* RFC-0006: the folder listed and each file looked into, for the moment; what is
-       kept of them (their paths, their languages' names) goes to the session's memory. */
+    /* RFC-0006: the folder listed and each file looked into, for the moment. */
     rubraview_scratch_t sc;
     proven_arena_t *sa = scratch_begin(app, &sc, 4u << 20);
-    rubraview_subtitle_candidate_t found[SUBTITLE_MAX_CANDIDATES];
-    const rubraview_fs_listing_t *cached = NULL;
-    proven_u8str_view_t vdir = rubraview_path_dirname(video_path);
-    if (!app->picker_in_book && !picker_in_archive(app) && !app->picker_filter[0] &&
-        app->picker_listing.count > 0 && rubraview_path_same(app->picker_dir, vdir)) {
-        cached = &app->picker_listing;
-    }
-    size_t found_count = subtitle_candidates(sa, video_path, cached, found, SUBTITLE_MAX_CANDIDATES, NULL);
-    if (app->media && !app->media_info.has_video) {   /* RV-369: a song's .lrc is its lyrics, not a subtitle track */
-        size_t kept = 0;
-        for (size_t i = 0; i < found_count; ++i) if (found[i].format != RUBRAVIEW_SUBTITLE_LRC) found[kept++] = found[i];
-        found_count = kept;
-    }
-    /* kept before the block goes back: a block given back holds the pool's own links */
-    for (size_t i = 0; i < found_count; ++i) found[i].path = app_keep(app, found[i].path);
+    sub_entry_t entries[SUBTITLE_MAX_CANDIDATES];
+    size_t n = subtitle_entries(sa, video_path, app->media && !app->media_info.has_video, NULL, entries);
+    subtitle_entries_add(app, entries, n);   /* kept before the block goes back: a block given back holds the pool's own links */
     scratch_end(app, &sc);
-
-    /* One entry per track: a text file is one, a DVD index is one for
-       each language it lists, so `C` walks them like any other track. */
-    app->subtitle_count = 0;
-    for (size_t i = 0; i < found_count && app->subtitle_count < SUBTITLE_MAX_CANDIDATES; ++i) {
-        size_t languages = 1;
-        proven_u8str_view_t tags[SUBTITLE_MAX_CANDIDATES];
-        if (found[i].format == RUBRAVIEW_SUBTITLE_VOBSUB) {
-            proven_arena_t *pa = scratch_begin(app, &sc, VOBSUB_MAX_IDX_BYTES + 1024u);
-            proven_u8str_view_t idx_text = rubraview_pal_fs_read_file(pa, found[i].path, VOBSUB_MAX_IDX_BYTES);
-            size_t n = rubraview_vobsub_languages(idx_text, tags, SUBTITLE_MAX_CANDIDATES);
-            if (n > 0) languages = n;
-            scratch_end(app, &sc);
-        } else if (found[i].format == RUBRAVIEW_SUBTITLE_PGS) {
-            languages = 1;     /* one `.sup` is one language, and it is not text */
-        } else {
-            /* A SAMI file usually holds every language at once, a class
-               each (owner, 2026-09-23); the others hold one. */
-            proven_arena_t *pa = scratch_begin(app, &sc, SUBTITLE_PARSE_BYTES);
-            rubraview_subtitle_track_t peek = subtitle_read(pa, found[i], NULL);
-            size_t n = rubraview_subtitle_languages(&peek, tags, SUBTITLE_MAX_CANDIDATES);
-            if (n > 1) languages = n;
-            scratch_end(app, &sc);
-        }
-        for (size_t k = 0; k < languages && app->subtitle_count < SUBTITLE_MAX_CANDIDATES; ++k) {
-            app->subtitle_files[app->subtitle_count] = found[i];
-            app->subtitle_vobsub_stream[app->subtitle_count] = (int32_t)k;
-            app->subtitle_count++;
-        }
-    }
-
-    static const char *const FORMAT_NAME[] = { "?", "srt", "smi", "vtt", "ass", "idx", "sup" };
-    for (size_t i = 0; i < app->subtitle_count; ++i) {
-        proven_u8str_view_t language = rubraview_subtitle_language_tag(video_path, app->subtitle_files[i].path);
-        proven_u8str_view_t tags[SUBTITLE_MAX_CANDIDATES];
-        size_t which = (size_t)app->subtitle_vobsub_stream[i];
-        if (app->subtitle_files[i].format == RUBRAVIEW_SUBTITLE_VOBSUB) {
-            /* The index names its own languages; the file's name does not. */
-            proven_arena_t *pa = scratch_begin(app, &sc, VOBSUB_MAX_IDX_BYTES + 1024u);
-            proven_u8str_view_t idx_text = rubraview_pal_fs_read_file(pa, app->subtitle_files[i].path, VOBSUB_MAX_IDX_BYTES);
-            size_t n = rubraview_vobsub_languages(idx_text, tags, SUBTITLE_MAX_CANDIDATES);
-            if (which < n) language = app_keep(app, tags[which]);
-            scratch_end(app, &sc);
-        } else if (app->subtitle_files[i].format == RUBRAVIEW_SUBTITLE_PGS) {
-            /* Its name is all there is to go on, which `language` already has. */
-        } else if (which > 0 || app->subtitle_files[i].format == RUBRAVIEW_SUBTITLE_SMI) {
-            proven_arena_t *pa = scratch_begin(app, &sc, SUBTITLE_PARSE_BYTES);
-            rubraview_subtitle_track_t peek = subtitle_read(pa, app->subtitle_files[i], NULL);
-            size_t n = rubraview_subtitle_languages(&peek, tags, SUBTITLE_MAX_CANDIDATES);
-            if (which < n && tags[which].size > 0) language = app_keep(app, tags[which]);
-            scratch_end(app, &sc);
-        }
-        rubraview_track_t track = {
-            .kind = RUBRAVIEW_TRACK_SUBTITLE,
-            .is_external = true,          /* a file beside the video, not a stream in it */
-            .stream_index = (int32_t)i,   /* into app->subtitle_files, not the container */
-            .language = language,
-            .title = rubraview_path_basename(app->subtitle_files[i].path),
-            .codec = cstr(FORMAT_NAME[(size_t)app->subtitle_files[i].format < 7
-                                      ? (size_t)app->subtitle_files[i].format : 0]),
-        };
-        rubraview_tracks_add(&app->tracks, track);
-    }
 }
 
 /* Shows one subtitle track, or none when `index` is -1. */
@@ -831,6 +825,8 @@ void subtitle_select(app_state_t *app, int32_t index) {
     subtitle_restore_offset(app);
 }
 
+#define SUB_JOB_ARENA_BYTES (1u << 20)
+
 typedef struct sub_job {
     atomic_bool stop;
     atomic_int  done;
@@ -843,8 +839,9 @@ typedef struct sub_job {
     HANDLE     thread;
     void      *mem;
     proven_arena_t arena;
-    rubraview_subtitle_candidate_t cands[SUBTITLE_MAX_CANDIDATES];
-    size_t     cand_count;
+    bool       song;
+    sub_entry_t entries[SUBTITLE_MAX_CANDIDATES];
+    size_t     entry_count;
 } sub_job_t;
 
 static void sub_job_free(sub_job_t *j) {
@@ -862,10 +859,8 @@ static DWORD WINAPI sub_job_run(LPVOID arg) {
     sub_job_t *j = (sub_job_t*)arg;
     proven_u8str_view_t vp = rubraview_bytes_view(j->path, j->path_len);
     if (!atomic_load(&j->stop) && iogov_rt_pace_bg_atomic(&j->stop, 2)) {
-        double t0 = rubraview_pal_time_now_seconds();
-        j->cand_count = subtitle_candidates(&j->arena, vp, NULL, j->cands, SUBTITLE_MAX_CANDIDATES, NULL);
-        double ms = (rubraview_pal_time_now_seconds() - t0) * 1000.0;
-        iogov_rt_release(2, ms, 0, true);
+        j->entry_count = subtitle_entries(&j->arena, vp, j->song, &j->stop, j->entries);
+        iogov_rt_release(2, -1.0, 0, true);   /* a listing and some whole files: no measure of one read */
     }
     atomic_store(&j->done, 1);
     if (j->hwnd) PostMessageW(j->hwnd, WM_NULL, 0, 0);
@@ -878,6 +873,7 @@ void subtitle_job_drop(app_state_t *app) {
     if (!j) return;
     app->subtitle_job = NULL;
     atomic_store(&j->stop, 1);
+    iogov_rt_wake_all();
     if (!atomic_load(&j->done) && j->thread) CancelSynchronousIo(j->thread);
     sub_job_release(j);
 }
@@ -894,31 +890,17 @@ void subtitle_job_poll(app_state_t *app) {
     proven_u8str_view_t video_path = rubraview_bytes_view(j->path, j->path_len);
     bool same_page = app->media && app->media_page >= 0 && (size_t)app->media_page < page_count(app) &&
                      (j->page == app->media_page || rubraview_path_same(app->source.pages[app->media_page].path, video_path));
-    if (j->serial == app->source_serial && same_page && j->cand_count > 0) {
-        static const char *const FORMAT_NAME[] = { "?", "srt", "smi", "vtt", "ass", "idx", "sup" };
-        for (size_t i = 0; i < j->cand_count && app->subtitle_count < SUBTITLE_MAX_CANDIDATES; ++i) {
-            size_t sub_idx = app->subtitle_count++;
-            rubraview_subtitle_candidate_t c = j->cands[i];
-            c.path = app_keep(app, c.path);
-            app->subtitle_files[sub_idx] = c;
-            app->subtitle_vobsub_stream[sub_idx] = 0;
-            proven_u8str_view_t language = app_keep(app, rubraview_subtitle_language_tag(video_path, c.path));
-            proven_u8str_view_t title = rubraview_path_basename(c.path);
-            size_t fmt_idx = (size_t)c.format < 7 ? (size_t)c.format : 0;
-            rubraview_track_t t = {
-                .kind = RUBRAVIEW_TRACK_SUBTITLE,
-                .stream_index = (int32_t)sub_idx,
-                .language = language,
-                .title = title,
-                .codec = cstr(FORMAT_NAME[fmt_idx]),
-                .is_external = true,
-            };
-            (void)rubraview_tracks_add(&app->tracks, t);
-        }
+    if (j->serial == app->source_serial && same_page) {
+        subtitle_entries_add(app, j->entries, j->entry_count);
         /* Never override a manual subtitle pick or explicit off state with late discovery. */
         if (!app->subtitle_user_chose && app->tracks.current_subtitle < 0) {
-            subtitle_select(app, rubraview_tracks_choose(&app->tracks, RUBRAVIEW_TRACK_SUBTITLE,
-                                                         rubraview_settings_get_text(&app->settings, PROVEN_LIT("video"), PROVEN_LIT("subtitle_language"))));
+            int32_t want = rubraview_tracks_choose(&app->tracks, RUBRAVIEW_TRACK_SUBTITLE,
+                                                   rubraview_settings_get_text(&app->settings, PROVEN_LIT("video"), PROVEN_LIT("subtitle_language")));
+            /* One inside the film is read by walking the whole file: over a share that is minutes with the film
+               standing still, so it is said to be there and left to the reader. */
+            if (want >= 0 && (size_t)want < app->tracks.count && !app->tracks.tracks[want].is_external)
+                osd_say(app, TU8("this film has subtitles inside it; on a network drive they are read only when chosen"));
+            else subtitle_select(app, want);
             if (app->subtitle.count > 0) {
                 char line[256];
                 int n = rubraview_fmt(line, sizeof(line), T("subtitles: {}"),
@@ -944,15 +926,16 @@ static void subtitle_load(app_state_t *app, proven_u8str_view_t video_path) {
             }
         }
         sub_job_t *j = (sub_job_t*)rubraview_alloc_zero(1, sizeof(*j));
-        void *mem = j ? rubraview_alloc(64u * 1024u) : NULL;
+        void *mem = j ? rubraview_alloc(SUB_JOB_ARENA_BYTES) : NULL;
         if (j && mem) {
             j->mem = mem;
-            j->arena = proven_arena_create((proven_mem_mut_t){ .ptr = (proven_byte_t*)mem, .size = 64u * 1024u });
+            j->arena = proven_arena_create((proven_mem_mut_t){ .ptr = (proven_byte_t*)mem, .size = SUB_JOB_ARENA_BYTES });
             proven_sys_mem_copy(j->path, video_path.ptr, video_path.size);
             j->path[video_path.size] = '\0';
             j->path_len = video_path.size;
             j->serial = app->source_serial;
             j->page = app->media_page;
+            j->song = app->media && !app->media_info.has_video;
             j->hwnd = (HWND)rubraview_pal_window_native_handle(app->window);
             atomic_init(&j->refs, 2);
             j->thread = CreateThread(NULL, 0, sub_job_run, j, 0, NULL);

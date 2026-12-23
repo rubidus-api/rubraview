@@ -84,6 +84,13 @@ rubraview_mat3x2_t rubraview_viewport_matrix(double cx, double cy, double scale,
 bool rubraview_fit_within_limits(int32_t width, int32_t height, int32_t max_side, uint64_t max_pixels,
                                  int32_t *out_width, int32_t *out_height);
 
+/**
+ * The size of a quick preview: the long side at `max_side`, but a long strip (a webtoon's page) keeps its short side
+ * readable — at least half of `max_side`, within four times a square preview's pixels. False (and the picture's own
+ * size) when it is small enough to be shown as it is.
+ */
+bool rubraview_preview_fit(int32_t width, int32_t height, int32_t max_side, int32_t *out_width, int32_t *out_height);
+
 #ifdef __cplusplus
 }
 #endif

@@ -13,6 +13,7 @@
 #define IOGOV_SMB_FAST_MS         5.0
 #define IOGOV_SMB_FAST_MBPS       20.0
 #define IOGOV_SMB_SLOW_MBPS       3.0
+#define IOGOV_LATENCY_BYTES       (256.0 * 1024.0)   /* a longer read's time is taken for each so many bytes */
 
 static uint32_t clamp_u32(uint32_t v, uint32_t lo, uint32_t hi) {
     return v < lo ? lo : v > hi ? hi : v;
@@ -71,6 +72,7 @@ void rubraview_iogov_set_base_tier(rubraview_iogov_t *g, rubraview_io_tier_t bas
     g->consecutive_errors = 0;
     g->backoff_ms = 0;
     g->has_io_sample = false;
+    g->last_io_s = 0.0;
     g->effective_tier = next;
 }
 
@@ -88,9 +90,15 @@ bool rubraview_iogov_rapid_nav(const rubraview_iogov_t *g, double now_s) {
     return since >= 0.0 && since < IOGOV_RAPID_NAV_SECONDS;
 }
 
-void rubraview_iogov_note_io(rubraview_iogov_t *g, double latency_ms, uint64_t bytes, bool ok) {
+void rubraview_iogov_note_io(rubraview_iogov_t *g, double now_s, double latency_ms, uint64_t bytes, bool ok) {
     if (!g) return;
     if (latency_ms < 0.0) latency_ms = 0.0;
+    /* A sample got after the backoff speaks for the storage as it is now; what was measured before it is old. */
+    bool probed = g->effective_tier == RUBRAVIEW_IO_CONGESTED && g->backoff_ms > 0u &&
+                  (now_s - g->last_io_s) * 1000.0 >= (double)g->backoff_ms;
+    g->last_io_s = now_s;
+    double whole_ms = latency_ms;
+    if ((double)bytes > IOGOV_LATENCY_BYTES) latency_ms *= IOGOV_LATENCY_BYTES / (double)bytes;
     if (!ok) {
         g->consecutive_errors++;
         g->backoff_ms = next_backoff(g->backoff_ms);
@@ -98,14 +106,14 @@ void rubraview_iogov_note_io(rubraview_iogov_t *g, double latency_ms, uint64_t b
         return;
     }
     g->consecutive_errors = 0;
-    if (!g->has_io_sample) {
+    if (!g->has_io_sample || probed) {
         g->ewma_latency_ms = latency_ms;
         g->has_io_sample = true;
     } else {
         g->ewma_latency_ms = (g->ewma_latency_ms * 3.0 + latency_ms) * 0.25;
     }
-    if (bytes > 0 && latency_ms > 0.05) {
-        double mbps = ((double)bytes / (1024.0 * 1024.0)) / (latency_ms / 1000.0);
+    if (bytes > 0 && whole_ms > 0.05) {
+        double mbps = ((double)bytes / (1024.0 * 1024.0)) / (whole_ms / 1000.0);
         if (g->ewma_mbps <= 0.0) g->ewma_mbps = mbps;
         else g->ewma_mbps = (g->ewma_mbps * 3.0 + mbps) * 0.25;
     }
@@ -229,10 +237,21 @@ rubraview_iogov_decision_t rubraview_iogov_decide(const rubraview_iogov_t *g,
         }
     }
 
-    /* Congested: pause everything except P0. */
+    /* Congested: everything except P0 waits, but one read at a time is tried once the backoff is over. Without it
+       nothing would ever be measured again, and one slow read would hold everything back for good. */
     if (tier == RUBRAVIEW_IO_CONGESTED) {
+        double wait_ms = (double)(g->backoff_ms ? g->backoff_ms : 500u);
+        double since_ms = (now_s - g->last_io_s) * 1000.0;
+        if (since_ms >= wait_ms || since_ms < 0.0) {
+            d.max_ahead = 1u;
+            d.max_bg_workers = 1u;
+            d.allow = total == 0u;
+            d.pause_ms = d.allow ? 0u : 50u;
+            return d;
+        }
         d.allow = false;
-        d.pause_ms = g->backoff_ms ? g->backoff_ms : 500u;
+        double left = wait_ms - since_ms;
+        d.pause_ms = left < 1.0 ? 1u : (uint32_t)(left + 0.5);
         return d;
     }
 

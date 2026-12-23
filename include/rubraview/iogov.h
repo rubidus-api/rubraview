@@ -69,12 +69,16 @@ typedef struct rubraview_iogov {
     double              last_cpu_pct;
     uint32_t            cpu_cores;
     bool                has_io_sample;
+    double              last_io_s;      /* when the last sample came: CONGESTED tries again backoff_ms after it */
 } rubraview_iogov_t;
 
 void rubraview_iogov_init(rubraview_iogov_t *g, rubraview_io_tier_t base_tier, uint32_t cpu_cores);
 void rubraview_iogov_set_base_tier(rubraview_iogov_t *g, rubraview_io_tier_t base_tier);
 void rubraview_iogov_note_nav(rubraview_iogov_t *g, double now_s);
-void rubraview_iogov_note_io(rubraview_iogov_t *g, double latency_ms, uint64_t bytes, bool ok);
+/* One finished read at `now_s`. `latency_ms` is the time of the whole read of `bytes` (0: not counted in bytes);
+   it is judged for its size, so a large file on a healthy disk is not a slow disk. `ok` false: the storage failed,
+   not that what was read was no picture. */
+void rubraview_iogov_note_io(rubraview_iogov_t *g, double now_s, double latency_ms, uint64_t bytes, bool ok);
 bool rubraview_iogov_rapid_nav(const rubraview_iogov_t *g, double now_s);
 rubraview_io_tier_t rubraview_iogov_effective_tier(const rubraview_iogov_t *g);
 rubraview_iogov_decision_t rubraview_iogov_decide(const rubraview_iogov_t *g,

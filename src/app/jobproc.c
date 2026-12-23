@@ -783,6 +783,7 @@ static struct {
     rubraview_arcedit_job_t aj;
     int add_result;
     char made[RUBRAVIEW_ARCHIVE_PATH], backup[RUBRAVIEW_ARCHIVE_PATH];
+    char add_why[RUBRAVIEW_LOG_LINE_MAX];   /* RV-395 (R439.5): the swap failed: where the old and the new archive are */
     /* RV-378 (R411.12): every round's rows (what was made, recycled, written over), sent before ARCHIVE_DONE */
     rubraview_extract_row_t *rows;
     size_t rn, rcap;
@@ -827,6 +828,7 @@ static void archive_add(void) {
             rubraview_fmt(A.made, sizeof A.made, "{}", PROVEN_ARG(archive));
         } else {
             A.backup[0] = '\0';
+            (void)rubraview_safesave_message(&sres, cstr(A.output), true, false, A.add_why, sizeof A.add_why);
             A.add_result = RUBRAVIEW_ARCEDIT_UNWRITABLE;
         }
     }
@@ -1206,7 +1208,7 @@ static void archive_send_done(void) {
         d.made = cstr(A.made);
         d.set_name = cstr(A.backup);
         d.root = PROVEN_LIT("");
-        d.why = PROVEN_LIT("");
+        d.why = cstr(A.add_why);
         d.parked = 0;
     } else if (A.kind == RUBRAVIEW_JOBWIRE_COMPRESS) {
         d.result = (uint8_t)A.pk.result;
@@ -1297,6 +1299,8 @@ static void archive_summary(jp_win_t *pw) {
     if (A.kind == RUBRAVIEW_JOBWIRE_ADD) {
         if (A.add_result == RUBRAVIEW_ARCEDIT_OK)
             (void)rubraview_fmt(pw->summary, sizeof pw->summary, T("{} files put into {}"), PROVEN_ARG(A.n / 2), PROVEN_ARG(rubraview_path_basename(cstr(A.made))));
+        else if (A.add_why[0])
+            (void)rubraview_fmt(pw->summary, sizeof pw->summary, "{}", PROVEN_ARG(cstr(A.add_why)));
         else
             (void)rubraview_fmt(pw->summary, sizeof pw->summary, T("not put into the archive: {}"), PROVEN_ARG(rubraview_arcedit_result_text((rubraview_arcedit_result_t)A.add_result)));
         pw->dirty = true;

@@ -877,8 +877,11 @@ void picker_read_poll(app_state_t *app) {
         if (after->close_recentwin_on_ok) app->recentwin.open = false;
         if (after->target_mode == PICKER_TARGET_OPEN_VIEWER || (r->target_is_file && after->target_mode == PICKER_TARGET_OPEN_FILE)) {
             proven_u8str_view_t target = app_keep(app, r->dir);
+            int mode = (int)after->target_mode;
             picker_read_release(r);
             rubraview_free(after);
+            bool pick = mode == PICKER_TARGET_OPEN_FILE && app->picker_open;
+            if (pick) { picker_activate_file(app, target); return; }   /* RV-395: as one pressed in a folder: chosen, or in its own program */
             app->picker_open = false;
             open_path_or_tree(app, target);
             return;

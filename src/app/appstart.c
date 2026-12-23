@@ -106,6 +106,7 @@ bool app_start(app_state_t *app, rubraview_mem_t *mem) {
        arena, none of which may be used off this thread; the ring runs
        without one and precache_decode queues pages for the main loop. */
     app->jobs = NULL;
+    rubraview_pal_io_pace_set_wake(iogov_rt_wake_all);   /* RV-395: a reader told to stop does not sleep on in the governor */
     app->media_page = -1;
     /* §3.22 [video] decoder (D-9, D-391): resolved via settings_took_effect right after history_load. */
     app->media_decoder = RUBRAVIEW_DECODER_WINDOWS_FFMPEG;

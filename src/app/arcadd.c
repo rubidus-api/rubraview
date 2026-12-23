@@ -44,6 +44,7 @@ typedef struct arcadd {
     int32_t  job;
     bool     running;
     int      result;
+    char     why[RUBRAVIEW_LOG_LINE_MAX];   /* RV-395 (R439.5): the swap failed: where the old and the new archive are */
     bool     book;            /* the archive was open as a book: closed for the writing, opened again after */
     size_t   book_page;
     char     opened[RUBRAVIEW_ARCHIVE_PATH];
@@ -174,7 +175,14 @@ static void aa_start_round(app_state_t *app) {
         n++;
     }
     if (n == 0) { rubraview_free(pairs); rubraview_free(gone); a->result = RUBRAVIEW_ARCEDIT_OK; aa_round_ended(app); return; }
-    rubraview_fmt(a->out, sizeof a->out, "{}.rvnew", PROVEN_ARG(cstr(a->archive)));
+    a->why[0] = '\0';
+    rubraview_safesave_fs_t sfs = pagesave_fs();   /* a name not in use: one left by a failed swap is somebody's only copy */
+    if (!rubraview_safesave_pick_staging(&sfs, cstr(a->archive), ".rvnew", PROVEN_LIT(""), a->out, sizeof a->out)) {
+        rubraview_free(pairs); rubraview_free(gone);
+        a->result = RUBRAVIEW_ARCEDIT_UNWRITABLE;
+        aa_round_ended(app);
+        return;
+    }
     proven_u8str_view_t archive = cstr(a->archive);
     a->book = app->source.archive_path.size > 0 &&
               (rubraview_path_same(app->source.archive_path, archive) || rubraview_path_same(rubraview_page_source_first_volume(&app->source), archive));
@@ -201,6 +209,7 @@ static void aa_take(app_state_t *app, const uint8_t *fields, size_t len) {
     rubraview_jobwire_archive_done_t d;
     rubraview_jobwire_get_archive_done(&m, &d);
     a->result = m.bad ? RUBRAVIEW_ARCEDIT_UNWRITABLE : (int)d.result;
+    rubraview_fmt(a->why, sizeof a->why, "{}", PROVEN_ARG(m.bad ? PROVEN_LIT("") : d.why));
     if (a->result == RUBRAVIEW_ARCEDIT_OK && d.made.size) {
         if (a->convert) {   /* the new ZIP or 7z under its own name; RV-376: the old one to the bin (by the job), both one entry */
             uint32_t batch = a->batch;
@@ -219,7 +228,9 @@ static void aa_round_ended(app_state_t *app) {
     arcadd_t *a = g_aa;
     bool ok = a->result == RUBRAVIEW_ARCEDIT_OK;
     proven_u8str_view_t final = app_keep(app, cstr(a->archive));
-    if (a->book) { arc_reopen_at(app, ok ? final : app_keep(app, cstr(a->opened)), a->book_page); a->book = false; }
+    bool there = ok || rubraview_pal_fs_exists(cstr(a->archive));   /* a swap that failed half way may have left it under its backup's name */
+    if (a->book && there) arc_reopen_at(app, ok ? final : app_keep(app, cstr(a->opened)), a->book_page);
+    a->book = false;
     if (ok && app->picker_open && picker_enter_archive(app, final))
         picker_navigate(app, app_keep(app, cstr(a->picker_dir)));   /* the folder inside it, listed again */
     for (size_t i = 0; i < a->count; ++i) {
@@ -232,8 +243,9 @@ static void aa_round_ended(app_state_t *app) {
         if (it->state == AA_SAME) { it->state = AA_SKIPPED; it->answer = RUBRAVIEW_FILEOP_ANSWER_SAME_ONLY; a->same++; }
     }
     if (!ok) {
-        char line[300];
-        int w = rubraview_fmt(line, sizeof line, T("not put into the archive: {}"), PROVEN_ARG(rubraview_arcedit_result_text((rubraview_arcedit_result_t)a->result)));
+        char line[RUBRAVIEW_LOG_LINE_MAX];
+        int w = a->why[0] ? rubraview_fmt(line, sizeof line, "{}", PROVEN_ARG(cstr(a->why)))
+                          : rubraview_fmt(line, sizeof line, T("not put into the archive: {}"), PROVEN_ARG(rubraview_arcedit_result_text((rubraview_arcedit_result_t)a->result)));
         if (w > 0) osd_say(app, cstr(line));
         app_log(app, "archive", cstr(line));
     }
@@ -274,8 +286,10 @@ static void aa_finish(app_state_t *app) {
     }
     if (a->moving && recycled > 0) rubraview_pal_clipboard_clear(app->window);
     char line[260];
-    int w = rubraview_fmt(line, sizeof line, T("into the archive: {} put in, {} replaced, {} the same, {} could not be  (Ctrl+Z takes it back)"),
+    int w = rubraview_fmt(line, sizeof line, T("into the archive: {} put in, {} replaced, {} the same, {} could not be"),
                           PROVEN_ARG(a->added), PROVEN_ARG(a->replaced), PROVEN_ARG(a->same), PROVEN_ARG(a->failed));
+    if (w > 0 && a->added + a->replaced > 0)   /* nothing went in: nothing to take back */
+        (void)rubraview_fmt(line + w, sizeof line - (size_t)w, "{}", PROVEN_ARG(T("  (Ctrl+Z takes it back)")));
     if (w > 0) { osd_say(app, cstr(line)); app_log(app, "archive", cstr(line)); }
     aa_free(a);
     g_aa = NULL;

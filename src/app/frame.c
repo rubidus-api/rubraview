@@ -167,8 +167,9 @@ void frame_tick(app_state_t *app, frame_clock_t *fc, size_t handled) {
     /* RV-393: land ready decodes, spliced siblings, and remote subtitles before rendering this frame. */
     folder_list_poll(app);
     subtitle_job_poll(app);
-    bool took_decode = decodepool_take(app, 2);
-    (void)took_decode;
+    iogov_rt_follow(app);
+    /* The summary of the scene names the spread's pages only: a page further down the strip is drawn because it came. */
+    if (decodepool_take(app, 2)) app->media_new_picture = true;
     save_job_poll(app, false);
     apply_all_poll(app, false);
     if (app->edit_reopen_at > 0 && app->edit_after[0]) {
@@ -351,9 +352,7 @@ void frame_tick(app_state_t *app, frame_clock_t *fc, size_t handled) {
 
     /* Trigger settle full-res upgrades or non-folder archive fallback; sleep while workers run. */
     bool pool_busy = drain_one_pending_decode(app);
-    if (pool_busy && !settled) {
-        fc->last_busy_seconds = now;
-    } else if (settled && settings_pump(app) == 0 && !pool_busy) {
+    if (settled && settings_pump(app) == 0 && !pool_busy) {
         rubraview_pal_window_wait_event(app->window, 250);
     } else if (pool_busy && settled) {
         /* Workers call rubraview_pal_window_wake when pixels arrive; wait politely instead of spinning. */

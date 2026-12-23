@@ -176,110 +176,105 @@ bool iogov_rt_allow_bg_crawl(void) {
     return allow;
 }
 
-bool iogov_rt_acquire(int32_t prio, volatile LONG *stop_flag) {
-    if (prio < 0) prio = 0;
-    if (prio > 3) prio = 3;
-    AcquireSRWLockExclusive(&g_io.lock);
-    io_ensure_init_locked();
-    if (prio == RUBRAVIEW_IO_P0_CURRENT) {
-        g_io.in_flight[0]++;
-        ReleaseSRWLockExclusive(&g_io.lock);
-        return true;
-    }
-    for (;;) {
-        if (stop_flag && InterlockedCompareExchange(stop_flag, 0, 0) != 0) {
-            ReleaseSRWLockExclusive(&g_io.lock);
-            return false;
-        }
-        double now = rubraview_pal_time_now_seconds();
-        rubraview_iogov_sample_t s = io_make_sample_locked(now);
-        rubraview_iogov_decision_t d = rubraview_iogov_decide(&g_io.gov, (rubraview_io_prio_t)prio, &s);
-        if (d.allow) {
-            g_io.in_flight[prio]++;
-            ReleaseSRWLockExclusive(&g_io.lock);
-            return true;
-        }
-        DWORD wait_ms = d.pause_ms > 0 ? (DWORD)d.pause_ms : 25u;
-        if (wait_ms > 250u) wait_ms = 250u;
-        SleepConditionVariableSRW(&g_io.cv, &g_io.lock, wait_ms, 0);
-    }
+/* The governor asked once for `prio`, the lock held: counted in flight when it may read now. */
+static bool io_try_locked(int32_t prio, rubraview_iogov_decision_t *d, bool *media_playing) {
+    rubraview_iogov_sample_t s = io_make_sample_locked(rubraview_pal_time_now_seconds());
+    *d = rubraview_iogov_decide(&g_io.gov, (rubraview_io_prio_t)prio, &s);
+    if (media_playing) *media_playing = s.media_playing;
+    return d->allow;
 }
 
+static int32_t io_prio(int32_t prio) { return prio < 0 ? 0 : prio > 3 ? 3 : prio; }
+
+/* Never waits: false, and when to ask again, when `prio` may not read now. */
+bool iogov_rt_try_acquire(int32_t prio, uint32_t *retry_ms) {
+    prio = io_prio(prio);
+    AcquireSRWLockExclusive(&g_io.lock);
+    io_ensure_init_locked();
+    rubraview_iogov_decision_t d;
+    bool allow = io_try_locked(prio, &d, NULL);
+    if (allow) g_io.in_flight[prio]++;
+    if (retry_ms) *retry_ms = allow ? 0u : d.pause_ms > 0u ? d.pause_ms : 25u;
+    ReleaseSRWLockExclusive(&g_io.lock);
+    return allow;
+}
+
+/* `latency_ms` under 0: nothing was measured (no read of its own, or decoding and the shell in the same time). */
 void iogov_rt_release(int32_t prio, double latency_ms, uint64_t bytes, bool ok) {
-    if (prio < 0) prio = 0;
-    if (prio > 3) prio = 3;
+    prio = io_prio(prio);
+    double now = rubraview_pal_time_now_seconds();
     AcquireSRWLockExclusive(&g_io.lock);
     io_ensure_init_locked();
     if (g_io.in_flight[prio] > 0) g_io.in_flight[prio]--;
     if (latency_ms >= 0.0) {
-        rubraview_iogov_note_io(&g_io.gov, latency_ms, bytes, ok);
+        rubraview_iogov_note_io(&g_io.gov, now, latency_ms, bytes, ok);
     }
     WakeAllConditionVariable(&g_io.cv);
     ReleaseSRWLockExclusive(&g_io.lock);
 }
 
-bool iogov_rt_pace_begin(void *ctx, bool hurried, atomic_int *stop_flag) {
-    (void)ctx;
-    int32_t prio = hurried ? RUBRAVIEW_IO_P2_DEMAND : RUBRAVIEW_IO_P3_BG;
-    bool paced_delay = false;
-    for (;;) {
-        if (stop_flag && atomic_load(stop_flag) != 0) return false;
-        AcquireSRWLockExclusive(&g_io.lock);
-        io_ensure_init_locked();
-        double now = rubraview_pal_time_now_seconds();
-        rubraview_iogov_sample_t s = io_make_sample_locked(now);
-        rubraview_iogov_decision_t d = rubraview_iogov_decide(&g_io.gov, (rubraview_io_prio_t)prio, &s);
-        if (d.allow) {
-            if (!paced_delay && d.pause_ms > 0 && (prio == RUBRAVIEW_IO_P3_BG || s.media_playing)) {
+typedef bool (*io_stopped_fn)(void *flag);
+
+/* A background reader's turn waited for. The flag is looked at with the lock held, and who sets it calls
+   iogov_rt_wake_all after: a stop is never slept through. */
+static bool io_pace(int32_t prio, io_stopped_fn stopped, void *flag) {
+    prio = io_prio(prio);
+    bool paced_delay = false, got = false;
+    AcquireSRWLockExclusive(&g_io.lock);
+    io_ensure_init_locked();
+    while (!stopped(flag)) {
+        rubraview_iogov_decision_t d;
+        bool playing = false;
+        if (io_try_locked(prio, &d, &playing)) {
+            if (!paced_delay && d.pause_ms > 0 && (prio == RUBRAVIEW_IO_P3_BG || playing)) {
                 paced_delay = true;
-                DWORD sleep_ms = d.pause_ms > 500u ? 500u : (DWORD)d.pause_ms;
-                SleepConditionVariableSRW(&g_io.cv, &g_io.lock, sleep_ms, 0);
-                ReleaseSRWLockExclusive(&g_io.lock);
+                SleepConditionVariableSRW(&g_io.cv, &g_io.lock, d.pause_ms > 500u ? 500u : (DWORD)d.pause_ms, 0);
                 continue;
             }
             g_io.in_flight[prio]++;
-            ReleaseSRWLockExclusive(&g_io.lock);
-            return true;
+            got = true;
+            break;
         }
         DWORD wait_ms = d.pause_ms > 0 ? (DWORD)d.pause_ms : 25u;
-        if (wait_ms > 250u) wait_ms = 250u;
-        SleepConditionVariableSRW(&g_io.cv, &g_io.lock, wait_ms, 0);
-        ReleaseSRWLockExclusive(&g_io.lock);
+        SleepConditionVariableSRW(&g_io.cv, &g_io.lock, wait_ms > 250u ? 250u : wait_ms, 0);
     }
+    ReleaseSRWLockExclusive(&g_io.lock);
+    return got;
+}
+
+static bool stopped_int(void *flag)  { return flag && atomic_load((atomic_int *)flag) != 0; }
+static bool stopped_bool(void *flag) { return flag && atomic_load((atomic_bool *)flag); }
+
+bool iogov_rt_pace_begin(void *ctx, bool hurried, atomic_int *stop_flag) {
+    (void)ctx;
+    return io_pace(hurried ? RUBRAVIEW_IO_P2_DEMAND : RUBRAVIEW_IO_P3_BG, stopped_int, stop_flag);
 }
 
 void iogov_rt_pace_end(void *ctx, bool hurried, double latency_ms, uint64_t bytes, bool ok) {
     (void)ctx;
-    int32_t prio = hurried ? RUBRAVIEW_IO_P2_DEMAND : RUBRAVIEW_IO_P3_BG;
-    iogov_rt_release(prio, latency_ms, bytes, ok);
+    iogov_rt_release(hurried ? RUBRAVIEW_IO_P2_DEMAND : RUBRAVIEW_IO_P3_BG, latency_ms, bytes, ok);
 }
 
 bool iogov_rt_pace_bg_atomic(atomic_bool *stop_flag, int32_t prio) {
-    bool paced_delay = false;
-    for (;;) {
-        if (stop_flag && atomic_load(stop_flag)) return false;
-        AcquireSRWLockExclusive(&g_io.lock);
-        io_ensure_init_locked();
-        double now = rubraview_pal_time_now_seconds();
-        rubraview_iogov_sample_t s = io_make_sample_locked(now);
-        rubraview_iogov_decision_t d = rubraview_iogov_decide(&g_io.gov, (rubraview_io_prio_t)prio, &s);
-        if (d.allow) {
-            if (!paced_delay && d.pause_ms > 0 && (prio == RUBRAVIEW_IO_P3_BG || s.media_playing)) {
-                paced_delay = true;
-                DWORD sleep_ms = d.pause_ms > 500u ? 500u : (DWORD)d.pause_ms;
-                SleepConditionVariableSRW(&g_io.cv, &g_io.lock, sleep_ms, 0);
-                ReleaseSRWLockExclusive(&g_io.lock);
-                continue;
-            }
-            g_io.in_flight[prio]++;
-            ReleaseSRWLockExclusive(&g_io.lock);
-            return true;
-        }
-        DWORD wait_ms = d.pause_ms > 0 ? (DWORD)d.pause_ms : 25u;
-        if (wait_ms > 250u) wait_ms = 250u;
-        SleepConditionVariableSRW(&g_io.cv, &g_io.lock, wait_ms, 0);
-        ReleaseSRWLockExclusive(&g_io.lock);
+    return io_pace(prio, stopped_bool, stop_flag);
+}
+
+/* The storage judged is the one being read: the open-file screen's folder while it is up, else what is open. */
+void iogov_rt_follow(app_state_t *app) {
+    proven_u8str_view_t path = { 0 };
+    if (app->picker_open) {
+        if (app->picker_arc_path) path = cstr(app->picker_arc_path);
+        else if (!rubraview_picker_is_places(app->picker_dir) && !rubraview_picker_is_recent(app->picker_dir)) path = app->picker_dir;
+    } else if (app->source.archive_path.size > 0) {
+        path = app->source.archive_path;
+    } else {
+        path = current_file_path(app);
+        if (rubraview_stream_is_address(path)) return;
+        path = rubraview_path_dirname(path);
     }
+    if (path.size == 0 || path.size >= sizeof g_io.root_path) return;
+    if (path.size == g_io.root_len && proven_sys_mem_cmp(path.ptr, g_io.root_path, path.size) == 0) return;   /* the UI thread alone writes it */
+    iogov_rt_set_path(path);
 }
 
 uint32_t iogov_rt_bg_pause_ms(void) {

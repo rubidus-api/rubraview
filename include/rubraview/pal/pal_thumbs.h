@@ -63,6 +63,8 @@ void rubraview_pal_thumbs_keep_out(rubraview_thumbs_t *thumbs, proven_u8str_view
 /* RV-393: optional pacing hooks connecting background thumbs/sizes threads to iogov_rt. */
 typedef bool (*rubraview_io_pace_begin_fn)(void *ctx, bool hurried, atomic_int *stop);
 typedef void (*rubraview_io_pace_end_fn)(void *ctx, bool hurried, double latency_ms, uint64_t bytes, bool ok);
+/* RV-395: called after a reader is told to stop and before it is waited for: a reader asleep in `begin` wakes. */
+void rubraview_pal_io_pace_set_wake(void (*wake_all)(void));
 void rubraview_pal_thumbs_set_pacer(rubraview_thumbs_t *thumbs,
                                     rubraview_io_pace_begin_fn begin_fn,
                                     rubraview_io_pace_end_fn end_fn,

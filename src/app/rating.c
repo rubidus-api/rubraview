@@ -100,8 +100,10 @@ static DWORD WINAPI job_main(void *arg) {
         rubraview_wfmt(f, RT_PATH + 300, "{}\\*.xmp", PROVEN_ARG(rubraview_wide_view(w)));
         WIN32_FIND_DATAW d;
         HANDLE h = FindFirstFileExW(f, FindExInfoBasic, &d, FindExSearchNameMatch, NULL, FIND_FIRST_EX_LARGE_FETCH);
-        if (dir_paced) {
-            iogov_rt_release(3, (rubraview_pal_time_now_seconds() - dir_t0) * 1000.0, 0, h != INVALID_HANDLE_VALUE);
+        DWORD none = h == INVALID_HANDLE_VALUE ? GetLastError() : 0;
+        if (dir_paced) {   /* a folder with no sidecar in it is no error */
+            iogov_rt_release(3, (rubraview_pal_time_now_seconds() - dir_t0) * 1000.0, 0,
+                             h != INVALID_HANDLE_VALUE || none == ERROR_FILE_NOT_FOUND || none == ERROR_NO_MORE_FILES);
         }
         if (h != INVALID_HANDLE_VALUE) {
             do {
@@ -117,7 +119,7 @@ static DWORD WINAPI job_main(void *arg) {
                 bool missing;
                 double t0 = rubraview_pal_time_now_seconds();
                 char *text = text_read(f, &size, &missing);
-                iogov_rt_release(3, (rubraview_pal_time_now_seconds() - t0) * 1000.0, (uint64_t)size, text != NULL);
+                iogov_rt_release(3, (rubraview_pal_time_now_seconds() - t0) * 1000.0, (uint64_t)size, text != NULL || missing);
                 int32_t r;
                 bool ok = text && rubraview_xmpside_read(rubraview_bytes_view(text, size), &r) && r != RUBRAVIEW_RATING_NONE;
                 rubraview_free(text);
@@ -136,6 +138,7 @@ static DWORD WINAPI job_main(void *arg) {
 static void job_free(rt_job_t *j, bool with_items) {
     if (!j) return;
     atomic_store(&j->stop, true);
+    iogov_rt_wake_all();   /* one waiting for its turn at the disk ends now */
     if (j->thread) { WaitForSingleObject(j->thread, INFINITE); CloseHandle(j->thread); }
     if (with_items) items_free(j->items, j->n);
     rubraview_free(j);

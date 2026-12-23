@@ -1426,18 +1426,11 @@ static void target_fit(int32_t fw, int32_t fh, int32_t max_side, int32_t max_gpu
     int32_t gpu = max_gpu_side > 0 ? max_gpu_side : 16384;
     rubraview_fit_within_limits(fw, fh, gpu, PAGE_MAX_PIXELS, out_w, out_h);
     bool preview = false;
-    if (max_side > 0 && (fw > max_side || fh > max_side) &&
-        (uint64_t)fw * (uint64_t)fh > (uint64_t)max_side * (uint64_t)max_side) {
-        double k = (double)max_side / (double)(fw > fh ? fw : fh);
-        int32_t pw = (int32_t)((double)fw * k + 0.5);
-        int32_t ph = (int32_t)((double)fh * k + 0.5);
-        if (pw < 1) pw = 1;
-        if (ph < 1) ph = 1;
-        if (pw < *out_w || ph < *out_h) {
-            *out_w = pw;
-            *out_h = ph;
-            preview = true;
-        }
+    int32_t pw = 0, ph = 0;
+    if (rubraview_preview_fit(fw, fh, max_side, &pw, &ph) && (pw < *out_w || ph < *out_h)) {
+        *out_w = pw;
+        *out_h = ph;
+        preview = true;
     }
     *out_preview = preview;
     *out_reduced = (*out_w != fw || *out_h != fh);
@@ -1496,7 +1489,7 @@ rubraview_decoded_image_t rubraview_pal_image_decode_bgra(proven_u8str_view_t pa
             out.full_height = fh;
             out.frame_count = 1u;
             out.animated = false;
-            out.preview = (max_side > 0 && (fw > max_side || fh > max_side) && (tw < fw || th < fh));
+            out.preview = w < fw || h < fh;   /* scaled as it was decoded; held to the card's largest is no preview */
             out.reduced = (tw != fw || th != fh);
             out.ok = (px != NULL);
             rubraview_free(owned);
@@ -1635,7 +1628,7 @@ rubraview_decoded_image_t rubraview_pal_image_decode_bgra(proven_u8str_view_t pa
             (IsEqualGUID(&container, &GUID_ContainerFormatGif) || IsEqualGUID(&container, &WEBP_GUID))) {
             out.animated = true;
         }
-    } else if (rubraview_apng_is_png(mv) && rubraview_image_is_animated(mv)) {
+    } else if (rubraview_image_is_animated(mv)) {   /* WIC counts one frame of an APNG, an AVIF or a JPEG XL that moves */
         out.animated = true;
         if (out.frame_count < 2u) out.frame_count = 2u;
     }

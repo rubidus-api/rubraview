@@ -1,5 +1,6 @@
 #include "rubraview/core.h"
 #include "rubraview/webp_write.h"
+#include "rubraview/viewport.h"
 
 #include "src/webp/encode.h"
 #include "src/webp/decode.h"
@@ -223,14 +224,7 @@ bool rubraview_webp_decode_pbgra(const uint8_t *data, size_t size, int32_t max_s
     int32_t tw = (int32_t)features.width;
     int32_t th = (int32_t)features.height;
     bool scaled = false;
-    if (max_side > 0 && (tw > max_side || th > max_side)) {
-        double k = (double)max_side / (double)(tw > th ? tw : th);
-        tw = (int32_t)((double)tw * k + 0.5);
-        th = (int32_t)((double)th * k + 0.5);
-        if (tw < 1) tw = 1;
-        if (th < 1) th = 1;
-        scaled = true;
-    }
+    if (rubraview_preview_fit((int32_t)features.width, (int32_t)features.height, max_side, &tw, &th)) scaled = true;
 
     size_t row = (size_t)tw * 4u;
     size_t bytes = row * (size_t)th;

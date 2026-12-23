@@ -1503,6 +1503,12 @@ char *rubraview_shape_cache_serialize(const rubraview_shape_cache_t *cache, size
     return out;
 }
 
+bool rubraview_shape_cache_knows_nothing(const rubraview_shape_cache_t *cache, proven_u8str_view_t path) {
+    if (!cache || path.size == 0) return false;
+    const struct rubraview_shape_slot *s = shape_find(cache, path, shape_hash(path));
+    return s && s->path && s->width <= 0 && s->height <= 0 && s->seconds <= 0.0 && s->shape == RUBRAVIEW_SHAPE_UNKNOWN;
+}
+
 void rubraview_shape_cache_free(rubraview_shape_cache_t *cache) {
     if (!cache) return;
     for (size_t i = 0; i < cache->capacity; ++i) rubraview_free(cache->slots[i].path);

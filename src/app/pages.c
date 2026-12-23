@@ -164,11 +164,7 @@ app_page_t *ensure_page_loaded_how(app_state_t *app, int32_t index, bool on_scre
 
     /* RV-393: folder images decode off the UI thread with quick-preview for oversized photos. */
     if (app->source.kind == RUBRAVIEW_PAGE_SOURCE_FOLDER && app->source.pages[index].path.size > 0) {
-        int32_t w = 0, h = 0;
-        rubraview_pal_window_get_size(app->window, &w, &h);
-        int32_t pside = w > h ? w : h;
-        if (pside < 1280) pside = 1280;
-        if (pside > 1920) pside = 1920;
+        int32_t pside = decodepool_preview_side(app);
         if (!on_screen) {
             (void)decodepool_submit_one(app, (size_t)index, pside, 4u, false);
             return page;
@@ -240,7 +236,9 @@ static void page_take_bytes(app_state_t *app, app_page_t *page, size_t index, ru
     page->frame_count = loaded.frame_count;
     page->animated = loaded.animated;
     page->preview = loaded.preview;
-    page->meta_known = (loaded.frame_count > 0u) || loaded.animated;
+    /* Windows counts one frame of an APNG, an AVIF or a JPEG XL that moves: the bytes say (they are in hand). */
+    bool moves = !loaded.animated && loaded.frame_count <= 1u && page_moves(app, index, &bytes);
+    page->meta_known = (loaded.frame_count > 0u) || loaded.animated || moves;
     page->loaded = true;
     /* 1.25.0 (VM, 2026-10-20: a wide page read ahead stayed paired with the one before): a page whose shape
        is new to the layout — read for the first time, or not as it was taken — lays the pages out again */
@@ -248,7 +246,7 @@ static void page_take_bytes(app_state_t *app, app_page_t *page, size_t index, ru
         (page->seen_w != picture_w(page) || page->seen_h != picture_h(page))) app->needs_relayout = true;
 
     /* D-98: skip the second disk mmap when frame metadata was already determined during decode. */
-    if (!page->meta_known && page_moves(app, index, &bytes) && !page->animated) {
+    if (moves) {
         page->animated = true;
         if (app->layout_opts.mode != RUBRAVIEW_PAGE_LAYOUT_SINGLE) app->needs_relayout = true;
     } else if (page->animated && app->layout_opts.mode != RUBRAVIEW_PAGE_LAYOUT_SINGLE) {
