@@ -2580,7 +2580,7 @@ static void diag_add_args(proven_mem_mut_t buffer_view, size_t *used, const char
     char *buffer = (char *)buffer_view.ptr;
     size_t size = (size_t)buffer_view.size;
     if (*used + 1 >= size) return;
-    int n = rubraview_fmt_length(proven_fmt_to_internal(buffer + *used, size - *used, fmt, fmt_args, fmt_count));
+    int n = rubraview_fmt_args(buffer + *used, size - *used, fmt, fmt_args, fmt_count);
     if (n > 0) *used += (size_t)n;
     if (*used >= size) *used = size - 1;
 }

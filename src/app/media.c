@@ -394,22 +394,22 @@ static void music_load(app_state_t *app, proven_u8str_view_t path) {
 /* A `.cue` opened on its own (owner, 2026-10-01) plays the audio it
    names — beside it, or with another extension of that name when the
    record was converted after the sheet was written. "" when there is none. */
-proven_u8str_view_t cue_audio_path(app_state_t *app, proven_u8str_view_t cue_path) {
-    proven_u8str_view_t text = rubraview_pal_fs_read_file(app->arena, cue_path, 1024u * 1024u);
-    rubraview_cue_sheet_t sheet = rubraview_cue_parse(app->arena, text, 0.0);
+proven_u8str_view_t cue_audio_path(proven_arena_t *arena, proven_u8str_view_t cue_path) {
+    proven_u8str_view_t text = rubraview_pal_fs_read_file(arena, cue_path, 1024u * 1024u);
+    rubraview_cue_sheet_t sheet = rubraview_cue_parse(arena, text, 0.0);
     if (sheet.audio_file.size == 0) return PROVEN_LIT("");
     proven_u8str_view_t named = sheet.audio_file;
     for (size_t i = named.size; i > 0; --i) {
         if (named.ptr[i - 1] == '/' || named.ptr[i - 1] == '\\') { named = (proven_u8str_view_t){ named.ptr + i, named.size - i }; break; }
     }
     proven_u8str_view_t dir = rubraview_path_dirname(cue_path);
-    proven_u8str_view_t audio = rubraview_path_join(app->arena, dir, named);
+    proven_u8str_view_t audio = rubraview_path_join(arena, dir, named);
     rubraview_fs_entry_t found;
-    if (rubraview_pal_fs_stat(app->arena, audio, &found) && !found.is_directory) return audio;
+    if (rubraview_pal_fs_stat(arena, audio, &found) && !found.is_directory) return audio;
     /* RV-319: every sound file's extension, the lossless first */
     for (size_t i = 0; rubraview_tags_cue_sibling_ext(i) != NULL; ++i) {
-        proven_u8str_view_t other = rubraview_path_with_ext(app->arena, audio, rubraview_tags_cue_sibling_ext(i));
-        if (rubraview_pal_fs_stat(app->arena, other, &found) && !found.is_directory) return other;
+        proven_u8str_view_t other = rubraview_path_with_ext(arena, audio, rubraview_tags_cue_sibling_ext(i));
+        if (rubraview_pal_fs_stat(arena, other, &found) && !found.is_directory) return other;
     }
     return PROVEN_LIT("");
 }

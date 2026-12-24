@@ -16,9 +16,16 @@ extern "C" {
  * with the same filter, and the page's rectangle of that bitmap is then
  * copied 1:1 while the key stays the same. This file decides; the renderer
  * draws.
+ *
+ * RV-398: a page fading in or out is served too, its copy made at the first
+ * frame: a fade is drawn many times over, and drew two large pictures anew
+ * in each. On a graphics card a much larger picture than its place is copied
+ * as well (the reduction reads every pixel of it, every frame).
  */
 
-#define RUBRAVIEW_SCREENCOPY_SLOTS 2   /* a spread's two pages */
+#define RUBRAVIEW_SCREENCOPY_SLOTS 4   /* a spread's two pages, and the two of the spread it fades from or to (RV-398) */
+
+#define RUBRAVIEW_SCREENCOPY_CARD_PIXELS 6000000.0
 
 /* What a draw is, as far as its pixels go. Compared exactly. */
 typedef struct rubraview_screencopy_key {
@@ -50,9 +57,9 @@ typedef enum rubraview_screencopy_action {
     RUBRAVIEW_SCREENCOPY_USE,          /* copy the slot's copy 1:1 to its place */
 } rubraview_screencopy_action_t;
 
-/** May this draw be served by a copy at all? Only on a software adapter, never a film's texture or an HDR
- *  target, only at full opacity, with a smoothing filter (`smooth`), and only a reduction (the transform's
- *  area scale under 1). */
+/** May this draw be served by a copy at all? Never a film's texture or an HDR target, only with a smoothing
+ *  filter (`smooth`), and only a reduction (the transform's area scale under 1): any on a software adapter; on a
+ *  card, one of RUBRAVIEW_SCREENCOPY_CARD_PIXELS or more to a quarter of them or fewer. */
 bool rubraview_screencopy_eligible(const rubraview_screencopy_key_t *key, bool software, bool video, bool hdr,
                                    double opacity, bool smooth);
 
@@ -65,9 +72,10 @@ bool rubraview_screencopy_bounds(const rubraview_screencopy_key_t *key,
 void rubraview_screencopy_frame(rubraview_screencopy_t *sc, bool drop[RUBRAVIEW_SCREENCOPY_SLOTS]);
 
 /** What to do with an eligible draw. `*slot` is the slot it went to (-1 for none); `*evict` is true when that
- *  slot's old copy must be freed first. On MAKE, the caller calls rubraview_screencopy_made with the result. */
+ *  slot's old copy must be freed first. `fading`: drawn see-through, so the copy is made at once, unless the same
+ *  texture was drawn elsewhere in the frame before (it slides or zooms: no copy would be used twice). On MAKE, the caller calls rubraview_screencopy_made with the result. */
 rubraview_screencopy_action_t rubraview_screencopy_step(rubraview_screencopy_t *sc,
-                                                        const rubraview_screencopy_key_t *key,
+                                                        const rubraview_screencopy_key_t *key, bool fading,
                                                         int *slot, bool *evict);
 
 /** After MAKE: the copy was made and (x, y, w, h) is what is copied from it, or (ok false) it could not be. */

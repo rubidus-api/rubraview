@@ -51,8 +51,7 @@ void box_drag_motion(app_state_t *app, double x, double y) {
             bool forward = sx > app->nav_done_x;
             app->nav_done_x += forward ? 1 : -1;
             app->nav_done_y = sy;      /* what the hand did up or down while going sideways is not a file step */
-            bool opened = app->source.archive_path.size > 0 ? open_sibling_archive(app, forward) : open_sibling_folder(app, forward);
-            if (!opened) osd_say(app, forward ? TU8("nothing after this one") : TU8("nothing before this one"));
+            open_sibling(app, forward, true, forward ? TU8("nothing after this one") : TU8("nothing before this one"));
             return;
         }
         while (sy != app->nav_done_y) {

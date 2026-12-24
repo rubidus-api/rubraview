@@ -40,6 +40,7 @@ typedef struct rubraview_page_ref {
     proven_u8str_view_t name;         /* the page's display name, already UTF-8 */
     proven_u8str_view_t path;         /* folder sources: the file to open. Empty for archive pages. */
     size_t  entry_index;  /* archive sources: the index within the archive */
+    size_t  rank;         /* archive sources: its place by name, which the order chosen does not change (RV-399) */
 } rubraview_page_ref_t;
 
 typedef struct rubraview_page_source {
@@ -53,6 +54,7 @@ typedef struct rubraview_page_source {
     fulta_arc_t *arc;
     struct rubraview_page_source_io *io;
     proven_u8str_view_t archive_path;
+    bool     direct;      /* no entry of it leans on another (nothing solid): any page is read at the same cost (RV-398) */
 
     /* The ComicInfo.xml found in the archive, if any (§3.8.5). */
     bool     has_comicinfo;
@@ -75,6 +77,39 @@ rubraview_page_source_t rubraview_page_source_from_listing(proven_arena_t *arena
                                                             proven_u8str_view_t extension_filter,
                                                             rubraview_sort_mode_t mode,
                                                             bool ascending);
+
+/**
+ * R447: the page a book opened again starts on: the one of the archive's entry `entry` (SIZE_MAX: not asked), else the
+ * one named `name` (empty: not asked), else page `page`, or the last when there are fewer. 0 for a source with none.
+ */
+size_t rubraview_page_source_land(const rubraview_page_source_t *source, size_t entry, proven_u8str_view_t name, size_t page);
+
+/**
+ * R445: a folder's or a list's pages changed in place, after files were deleted, renamed, moved or brought back: the
+ * disk is not asked. `rubraview_page_source_at` is the page of that very path, -1 none.
+ * `..._place`: where a file of that path goes in an order by name; SIZE_MAX when the order is by something else.
+ * `..._drop`: the pages of those paths taken out, how many said; `*page` (a page before) becomes the same page, or when
+ * that one went the one after it, or the last.
+ * `..._put`: a page for `path` before page `at` (past the end: the last); the text is the caller's to keep.
+ */
+int32_t rubraview_page_source_at(const rubraview_page_source_t *source, proven_u8str_view_t path);
+/** RV-399: what an archive's pages are put in order by (Settings > Files > Sort archives by, in that order). */
+typedef enum rubraview_archive_sort {
+    RUBRAVIEW_ARCHIVE_SORT_NAME = 0,      /* folder by folder, natural: the book's own order */
+    RUBRAVIEW_ARCHIVE_SORT_EXTENSION,
+    RUBRAVIEW_ARCHIVE_SORT_SIZE,          /* unpacked */
+    RUBRAVIEW_ARCHIVE_SORT_MODIFIED,
+    RUBRAVIEW_ARCHIVE_SORT_COUNT
+} rubraview_archive_sort_t;
+/** An open archive's pages put in that order, in place; those alike stay in the order of their names either way.
+ *  False when it is no archive. Nothing may be reading it. */
+bool rubraview_page_source_sort(rubraview_page_source_t *source, rubraview_archive_sort_t by, bool descending);
+/** The page whose place by name is `rank`; `rank` itself in a folder or past the end. */
+size_t rubraview_page_source_at_rank(const rubraview_page_source_t *source, size_t rank);
+
+size_t rubraview_page_source_place(const rubraview_page_source_t *source, proven_u8str_view_t path, rubraview_sort_mode_t mode, bool ascending);
+size_t rubraview_page_source_drop(rubraview_page_source_t *source, const proven_u8str_view_t *paths, size_t count, size_t *page);
+bool rubraview_page_source_put(proven_arena_t *arena, rubraview_page_source_t *source, proven_u8str_view_t path, size_t at);
 
 /**
  * Build a source from a CBZ held in memory. Entries that are not images
@@ -114,6 +149,15 @@ rubraview_page_source_t rubraview_page_source_from_archive_password(proven_arena
                                                                      uint32_t max_entry_bytes,
                                                                      uint64_t max_block_bytes,
                                                                      proven_u8str_view_t password);
+
+/**
+ * R446: a source built in one memory (a reading thread's) made to live in `arena`: its pages, their names, its path and
+ * its ComicInfo copied there. The archive itself, open, goes on as it is. False when there is no room (nothing changed).
+ */
+bool rubraview_page_source_keep(proven_arena_t *arena, rubraview_page_source_t *source);
+
+/** The first volume's path of a set opened by a later one (malloc'd, rubraview_free); NULL when `path` is not one. */
+char *rubraview_page_source_first_of_set(proven_u8str_view_t path);
 
 /** A RAR volume after the first of its set (`x.part2.rar`, `x.r00`): it opens as its set, so lists skip it. */
 bool rubraview_page_source_is_later_volume(proven_u8str_view_t name);

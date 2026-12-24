@@ -96,7 +96,7 @@ void boxes_place(app_state_t *app) {
     rubraview_box_t *boxes[2] = { &app->toolbox, &app->menubox };
     for (int i = 0; i < 2; ++i) {
         rubraview_box_t *box = boxes[i];
-        if (box->state == RUBRAVIEW_BOX_DETACHED || app->box_drag == box || box->headless) continue;
+        if (box->state == RUBRAVIEW_BOX_DETACHED || app->box_drag == box || box->headless || box->bar) continue;
         /* RV-236: while the wheel over F sizes it, F's centre stays under the pointer even past the edge; after, it is
            brought inside as a box let go is */
         if (i == 0 && rubraview_pal_time_now_seconds() < app->widget_wheel_until) continue;
@@ -415,6 +415,7 @@ void history_remember(app_state_t *app) {
 
     int32_t current = current_page_index(app);
     if (current < 0) return;
+    if (app->source.arc) current = (int32_t)app->source.pages[current].rank;   /* RV-399 */
 
     /* An archive is remembered by its own path; a folder by the folder. */
     proven_u8str_view_t key = app->source.archive_path.size > 0 ? app->source.archive_path : app->source_dir;
@@ -429,7 +430,18 @@ void history_remember(app_state_t *app) {
 
 /* The source is let go of: a CB7's decoded block (heap), and the archive's
    mapping. Every way out of a source comes through here. */
+static void source_leave(app_state_t *app);
 void source_close(app_state_t *app) {
+    source_leave(app);
+    if (app->book_index) { rubraview_archive_index_free(app->book_index); rubraview_free(app->book_index); app->book_index = NULL; }
+    rubraview_page_source_close(&app->source);
+    rubraview_pal_fs_unmap(&app->archive_map);
+    app->archive_bytes = PROVEN_LIT("");
+}
+
+/* All that was made of the source and all that reads it gone; the source itself still open. */
+static void source_leave(app_state_t *app) {
+    unload_all_pages(app);   /* their pictures: the page table is made anew for what is opened next */
     app->source_serial++;   /* RV-392 P2: a walk asked for what was open is for nobody now */
     folder_list_drop(app);  /* RV-393: cancel pending sibling listing */
     app->source_folder_failed = false;
@@ -438,9 +450,34 @@ void source_close(app_state_t *app) {
     decodepool_reset_source(app); /* RV-393: drop queued/ready decodes for old source */
     text_forced_turn();   /* R398 */
     page_job_stop(app);   /* the thread reads this source */
-    rubraview_page_source_close(&app->source);
-    rubraview_pal_fs_unmap(&app->archive_map);
-    app->archive_bytes = PROVEN_LIT("");
+    decodepool_leave_archive(app);   /* RV-398: and so may the decode pool */
+}
+
+/* ---- RV-399 (owner, 2026-12-24: "압축파일 내부에서도 재생목록에서 정렬방식 오름차순 내림차순"): the order of an
+   archive's pages, kept for the archives opened after it. Where a book was left is written down by its place by name
+   (`rank`), so another order opens it at the same page. ---- */
+
+rubraview_archive_sort_t archive_sort_by(const app_state_t *app, bool *descending) {
+    *descending = rubraview_settings_get(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("archive_ascending")) < 0.5;
+    int by = (int)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("archive_sort")));
+    return by > 0 && by < RUBRAVIEW_ARCHIVE_SORT_COUNT ? (rubraview_archive_sort_t)by : RUBRAVIEW_ARCHIVE_SORT_NAME;
+}
+
+static void archive_order(app_state_t *app) {
+    bool descending = false;
+    rubraview_archive_sort_t by = archive_sort_by(app, &descending);
+    (void)rubraview_page_source_sort(&app->source, by, descending);   /* no memory: by name, as it was read */
+}
+
+/* The archive on screen in the order the settings name now, the page on screen kept. */
+void archive_resort(app_state_t *app) {
+    if (!app->source.arc || page_count(app) < 2 || app->arc_job) return;
+    int32_t current = current_page_index(app);
+    size_t entry = current >= 0 ? app->source.pages[current].entry_index : SIZE_MAX;
+    source_leave(app);
+    archive_order(app);
+    app->book_index_serial = app->source_serial;   /* the same archive's */
+    finish_open(app, rubraview_page_source_land(&app->source, entry, PROVEN_LIT(""), 0));
 }
 
 /* ---- the open archive's names, read again (owner, 2026-10-01) ---- */
@@ -456,23 +493,9 @@ void archive_names_reread(app_state_t *app, rubraview_codepage_t codepage) {
         osd_say(app, TU8("names: only an archive's can be read again"));
         return;
     }
-    proven_u8str_view_t path = app_keep(app, app->source.archive_path);
     int32_t current = current_page_index(app);
     size_t entry = current >= 0 && (size_t)current < page_count(app) ? app->source.pages[current].entry_index : SIZE_MAX;
-    app->names_codepage = (int32_t)codepage;
-    history_remember(app);
-    unload_all_pages(app);
-    if (!open_archive(app, path)) return;
-    size_t start = 0;
-    for (size_t i = 0; i < page_count(app); ++i) if (app->source.pages[i].entry_index == entry) { start = i; break; }
-    app->resume_offer = false;
-    finish_open(app, start);
-    char line[512];
-    proven_u8str_view_t label = rubraview_codepage_label(codepage);
-    proven_u8str_view_t name = page_count(app) > 0 ? app->source.pages[start].name : PROVEN_LIT("");
-    int n = rubraview_fmt(line, sizeof(line), T("names read as {}:  {}"), PROVEN_ARG(rubraview_bytes_view(label.ptr, (int)label.size)),
-                     PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)(name.size < 300 ? name.size : 300))));
-    if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)(n < (int)sizeof(line) ? n : (int)sizeof(line) - 1) });
+    view_read_again(app, app->source.archive_path, &(view_then_t){ .what = VIEW_THEN_NAMES, .entry = entry, .names = codepage });   /* R447 */
 }
 
 /* ---- a RAR's password (owner, 2026-10-01) ---- */
@@ -540,58 +563,84 @@ void password_commit(app_state_t *app) {
     secure_wipe(rubraview_mem_mut(typed, sizeof(typed)));
 }
 
-bool open_archive(app_state_t *app, proven_u8str_view_t archive_path) {
-    if (app->arc_job) return false;   /* D-88: the archive on screen is being written again */
-    /* Leaving one archive for another gives back what the old one held;
-       a CB7's decoded solid block is heap memory, not arena memory. */
-    source_close(app);
+/* An archive mapped and opened, its pages found, in `arena`, on whichever thread asks: 0, or VIEW_FAILED_* with nothing
+   kept. Mapped, not read into memory: an archive over about 60 MB did not open at all once (owner, 2026-09-28: comics of
+   several GB). Locked (owner, 2026-10-01): none, then the passwords that worked this session, or the one typed alone. */
+int archive_open_here(view_got_t *got, proven_arena_t *arena, proven_u8str_view_t path, proven_u8str_view_t kinds,
+                      rubraview_codepage_t names, const arc_keys_t *keys) {
+    got->key_given = keys->given;
+    if (!rubraview_pal_fs_map(path, &got->map)) return VIEW_FAILED_ARCHIVE;
+    if (got->map.size > (uint64_t)SIZE_MAX) { rubraview_pal_fs_unmap(&got->map); return VIEW_FAILED_ARCHIVE; }
+    for (size_t k = keys->given ? 1 : 0; k <= keys->n; ++k) {
+        proven_u8str_view_t key = k > 0 ? rubraview_bytes_view(keys->text[k - 1], keys->len[k - 1]) : PROVEN_LIT("");
+        rubraview_page_source_close(&got->source);
+        got->source = rubraview_page_source_from_archive_password(arena, rubraview_mem_view(got->map.data, (size_t)got->map.size), path, kinds,
+                                                                  names, MAX_PAGE_BYTES, PAGE_CACHE_BUDGET, key);
+        if (!got->source.needs_password) break;
+    }
+    int failed = got->source.needs_password ? VIEW_FAILED_LOCKED : !got->source.arc ? VIEW_FAILED_ARCHIVE
+               : got->source.page_count == 0 ? VIEW_FAILED_EMPTY : 0;
+    if (failed) {
+        rubraview_page_source_close(&got->source);
+        rubraview_pal_fs_unmap(&got->map);
+        got->source = (rubraview_page_source_t){ 0 };
+    }
+    return failed;
+}
 
-    /* Mapped, not read into the 64 MB working arena: an archive over
-       about 60 MB did not open at all, each one kept its bytes for the
-       rest of the session, and nothing over 2 GB was read (owner,
-       2026-09-28: comics of several GB). */
-    if (!rubraview_pal_fs_map(archive_path, &app->archive_map)) return false;
-    if (app->archive_map.size > (uint64_t)SIZE_MAX) { rubraview_pal_fs_unmap(&app->archive_map); return false; }
-    proven_u8str_view_t bytes = { .ptr = (const proven_byte_t *)(const char*)app->archive_map.data, .size = (size_t)app->archive_map.size };
+/* What was read of an archive and not taken, let go of. */
+void archive_got_drop(view_got_t *got) {
+    rubraview_page_source_close(&got->source);
+    got->source = (rubraview_page_source_t){ 0 };
+    rubraview_pal_fs_unmap(&got->map);
+    if (got->index) { rubraview_archive_index_free(got->index); rubraview_free(got->index); }
+    got->index = NULL;
+}
 
-    app->archive_bytes = bytes;
+/* An archive opened (archive_open_here) in place of what is open; `path` lasts. */
+bool archive_take(app_state_t *app, view_got_t *got, proven_u8str_view_t path) {
+    if (app->arc_job || got->source.page_count == 0) return false;   /* D-88: the archive on screen is being written again */
+    if (!rubraview_page_source_keep(app->arena, &got->source)) { osd_say(app, TU8("not enough memory to read the folder")); return false; }
+    source_close(app);   /* what the one before held (a solid block, its map) is not arena memory */
+    app->source = got->source;
+    archive_order(app);
+    app->archive_map = got->map;
+    app->archive_bytes = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)got->map.data, .size = (size_t)got->map.size };
+    app->book_index = got->index;
+    app->book_index_serial = app->source_serial;
     app->list_is_set = false;
-    static char kinds_buf[512];   /* lasting: the source may keep the kinds it was opened with */
-    proven_u8str_view_t given = proven_u8str_view_from_bytes(app->open_password ? app->open_password : "", app->open_password ? app->open_password_len : 0);
-    rubraview_codepage_t names = app->names_codepage >= 0 ? (rubraview_codepage_t)app->names_codepage : app->archive_codepage;
-    app->source = rubraview_page_source_from_archive_password(app->arena,
-                                                              rubraview_mem_view((const uint8_t*)bytes.ptr, bytes.size),
-                                                              archive_path, kinds_with_text(kinds_buf, sizeof(kinds_buf), IMAGE_FILTER),
-                                                              names, MAX_PAGE_BYTES,
-                                                              PAGE_CACHE_BUDGET, given);
-    /* Locked (owner, 2026-10-01): the passwords that worked this session
-       first, then the reader is asked. */
-    for (size_t i = 0; app->source.needs_password && given.size == 0 && i < app->password_count; ++i) {
-        rubraview_page_source_close(&app->source);
-        app->source = rubraview_page_source_from_archive_password(app->arena,
-                                                                  rubraview_mem_view((const uint8_t*)bytes.ptr, bytes.size),
-                                                                  archive_path, kinds_with_text(kinds_buf, sizeof(kinds_buf), IMAGE_FILTER),
-                                                                  names, MAX_PAGE_BYTES, PAGE_CACHE_BUDGET,
-                                                                  (proven_u8str_view_t){ .ptr = (const proven_byte_t *)app->passwords[i], .size = app->password_lens[i] });
-    }
-    app->source_dir = rubraview_path_dirname(archive_path);
-    if (app->source.needs_password) {
-        password_ask(app, archive_path, given.size > 0);
-        return false;
-    }
-    if (given.size > 0) password_remember(app, given);
-    return app->source.page_count > 0;
+    app->source_dir = rubraview_path_dirname(path);
+    got->source = (rubraview_page_source_t){ 0 };
+    got->map = (rubraview_fs_mapping_t){ 0 };
+    got->index = NULL;
+    return true;
+}
+
+/* R447: the archive that was open is read again (view_read_again): its book, where it was. What cannot be read leaves
+   the book as it is when only its names were asked again, and no page of it when it was written. */
+void view_reopened(app_state_t *app, view_got_t *got, const view_then_t *then, proven_u8str_view_t path) {
+    bool names = then->what == VIEW_THEN_NAMES;
+    if (app->arc_job) { osd_say(app, TU8("the archive is being written (Esc stops it)")); return; }
+    path = app_keep(app, path);
+    if (got->failed == VIEW_FAILED_LOCKED) { password_ask(app, path, false); return; }
+    if (got->failed) { if (got->failed != VIEW_FAILED_EMPTY) osd_say(app, TU8("that archive cannot be read")); return; }
+    if (names) history_remember(app);
+    int32_t before = app->names_codepage;
+    if (names) app->names_codepage = (int32_t)then->names;
+    if (!archive_take(app, got, path)) { app->names_codepage = before; return; }
+    if (names) app->resume_offer = false;
+    size_t start = rubraview_page_source_land(&app->source, names ? then->entry : SIZE_MAX, then->go, then->at > 0 ? (size_t)then->at : 0);
+    finish_open(app, start);
+    if (!names) return;
+    char line[512];
+    proven_u8str_view_t label = rubraview_codepage_label(then->names);
+    proven_u8str_view_t name = page_display_name(app, start);
+    int n = rubraview_fmt(line, sizeof(line), T("names read as {}:  {}"), PROVEN_ARG(rubraview_bytes_view(label.ptr, (int)label.size)),
+                     PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)(name.size < 300 ? name.size : 300))));
+    if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)(n < (int)sizeof(line) ? n : (int)sizeof(line) - 1) });
 }
 
 /* ---- RV-106: what a folder lists ---- */
-
-#define SUBFOLDER_DEPTH 8
-#define SUBFOLDER_FILES 200000
-
-typedef struct folder_files {
-    rubraview_fs_entry_t *entries;
-    size_t count, cap;
-} folder_files_t;
 
 /* Settings > Files > Show and Only names like: the kinds listed, and the names among them. */
 static bool folder_lists(const app_state_t *app, proven_u8str_view_t name, bool filtered) {
@@ -606,32 +655,6 @@ static bool folder_lists(const app_state_t *app, proven_u8str_view_t name, bool 
     if (!rubraview_glob_match_list(name, cstr(KINDS[show]))) return false;
     proven_u8str_view_t pattern = rubraview_settings_get_text(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("pattern"));
     return pattern.size == 0 || rubraview_glob_match_list(name, pattern);
-}
-
-/* The files of `dir` (and, with subfolders, of the folders under it), each
-   named by its path from `root` so that a sort by name goes folder by folder. */
-static void folder_gather(app_state_t *app, proven_u8str_view_t root, proven_u8str_view_t dir, int depth, bool deep, folder_files_t *out) {
-    rubraview_fs_listing_t listing = rubraview_pal_fs_list_dir(app->arena, dir);
-    for (size_t i = 0; i < listing.count && out->count < SUBFOLDER_FILES; ++i) {
-        rubraview_fs_entry_t e = listing.entries[i];
-        if (e.is_directory) {
-            if (deep && depth < SUBFOLDER_DEPTH) folder_gather(app, root, e.path, depth + 1, true, out);
-            continue;
-        }
-        if (out->count == out->cap) {
-            size_t cap = out->cap ? out->cap * 2 : 256;
-            rubraview_fs_entry_t *grown = (rubraview_fs_entry_t*)rubraview_realloc(rubraview_mem_mut(out->entries, cap * sizeof(*grown)));
-            if (!grown) return;
-            out->entries = grown;
-            out->cap = cap;
-        }
-        if (depth > 0 && e.path.size > root.size + 1) {
-            size_t skip = root.size;
-            if (e.path.ptr[skip] == '/' || e.path.ptr[skip] == '\\') skip++;
-            e.name = (proven_u8str_view_t){ .ptr = e.path.ptr + skip, .size = e.path.size - skip };
-        }
-        out->entries[out->count++] = e;
-    }
 }
 
 /* Another order each time: the fixed seed of the listing's shuffle is for tests. */
@@ -935,65 +958,152 @@ static bool open_single_instant(app_state_t *app, proven_u8str_view_t folder, co
     return app->source.page_count == 1u;
 }
 
-/* `keep` is a file listed whatever the filters say: the one that was opened by name. */
-static bool open_folder_keeping(app_state_t *app, proven_u8str_view_t dir, proven_u8str_view_t keep) {
-    if (app->arc_job) return false;   /* D-88 */
-    source_close(app);
-
-    bool deep = g_cli_subfolders || rubraview_settings_get(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("subfolders")) > 0.5;
-    bool waited = deep || rubraview_pal_net_is_remote(dir);
-    if (waited) app_wait_begin(app, T("Reading folder..."), dir);
-    folder_files_t all = {0};
-    folder_gather(app, dir, dir, 0, deep, &all);
-    if (waited) app_wait_end(app);
-    if (all.count == 0) { rubraview_free(all.entries); return false; }
-
-    /* The filters; when they leave nothing, the folder as it is — and a word about it. */
+/* The filters put to a folder's files, in place; when they leave nothing, the folder as it is, and `all` says so.
+   `keep` is a file listed whatever the filters say: the one that was opened by name. */
+static size_t folder_filter(const app_state_t *app, rubraview_fs_entry_t *entries, size_t count, proven_u8str_view_t keep, bool *all) {
     size_t kept = 0;
     for (int pass = 0; pass < 2 && kept == 0; ++pass) {
-        for (size_t i = 0; i < all.count; ++i) {
-            const rubraview_fs_entry_t *e = &all.entries[i];
+        for (size_t i = 0; i < count; ++i) {
+            const rubraview_fs_entry_t *e = &entries[i];
             if (folder_lists(app, e->name, pass == 0) ||
                 (keep.size > 0 && rubraview_path_same(e->path, keep) && folder_lists(app, e->name, false))) {
-                all.entries[kept++] = *e;
+                entries[kept++] = *e;
             }
         }
-        if (kept > 0 && pass == 1) osd_say(app, TU8("nothing here passes Settings > Files > Show: everything is shown"));
+        *all = pass == 1;
     }
-    proven_result_mem_mut_t res = rubraview_arena_alloc_array(app->arena, kept ? kept : 1, sizeof(rubraview_fs_entry_t));
-    if (kept == 0 || !proven_is_ok(res.err)) { rubraview_free(all.entries); return false; }
-    rubraview_fs_entry_t *entries = (rubraview_fs_entry_t*)(void*)res.value.ptr;
-    proven_sys_mem_copy(entries, all.entries, kept * sizeof(*entries));
-    rubraview_free(all.entries);
+    return kept;
+}
 
+/* The files kept of `dir` made what is open, in the order set: their texts copied where they last. */
+static bool folder_take(app_state_t *app, proven_u8str_view_t dir, rubraview_fs_entry_t *entries, size_t kept, bool all, bool deep) {
+    if (kept == 0) return false;
+    rubraview_fs_listing_t listing = rubraview_fs_listing_copy(app->arena, &(rubraview_fs_listing_t){ .entries = entries, .count = kept });
+    if (listing.count == 0) { osd_say(app, TU8("not enough memory to list the whole folder")); return false; }
+    dir = app_keep(app, dir);   /* it may be the reading's, or the source's about to be closed */
+    source_close(app);
+    if (all) osd_say(app, TU8("nothing here passes Settings > Files > Show: everything is shown"));
     app->archive_bytes = PROVEN_LIT("");
     bool ascending = true;
     rubraview_sort_mode_t mode = folder_sort_mode(app, &ascending);
     /* By name through folders: folder by folder, each in its own order. */
     if (deep && (mode == RUBRAVIEW_SORT_NAME_NATURAL || mode == RUBRAVIEW_SORT_NAME_LEXICAL)) mode = RUBRAVIEW_SORT_PATH_NATURAL;
     app->list_is_set = false;
-    rubraview_fs_listing_t listing = { .entries = entries, .count = kept };
     app->source = rubraview_page_source_from_listing(app->arena, &listing, PROVEN_LIT("*"), mode, ascending);
     if (mode == RUBRAVIEW_SORT_RANDOM) source_shuffle(app);
     app->source_dir = dir;
     return app->source.page_count > 0;
 }
 
-bool open_folder(app_state_t *app, proven_u8str_view_t dir) {
-    return open_folder_keeping(app, dir, PROVEN_LIT(""));
-}
-
 /* The folder being read, listed again — its order or its filters changed —
-   and back on the file it was on. A set of files and a book are left alone. */
+   and back on the file it was on. A set of files and a book are left alone. R444: read on a thread. */
 void folder_relist(app_state_t *app) {
     if (page_count(app) == 0 || app->list_is_set || app->source.archive_path.size > 0 ||
         app->source.kind != RUBRAVIEW_PAGE_SOURCE_FOLDER || app->source_dir.size == 0 || app->arc_job) return;
+    view_read_relist(app, app->source_dir, PROVEN_LIT(""));
+}
+
+/* The order the pages are in now: a list's is its own; a folder's with those under it, by its paths. */
+static rubraview_sort_mode_t pages_order(const app_state_t *app, bool *ascending) {
+    rubraview_sort_mode_t mode = folder_sort_mode(app, ascending);
+    if (app->list_is_set) return RUBRAVIEW_SORT_AS_GIVEN;
+    bool by_name = mode == RUBRAVIEW_SORT_NAME_NATURAL || mode == RUBRAVIEW_SORT_NAME_LEXICAL;
+    return by_name && view_deep(app) ? RUBRAVIEW_SORT_PATH_NATURAL : mode;
+}
+
+/* `then->go` is where to land unless the page was turned while it was read; a file not there any more, where it was. */
+void view_relisted(app_state_t *app, const view_got_t *got, const view_then_t *then) {
+    if (app->arc_job || (page_count(app) == 0 && then->go.size == 0)) return;
     int32_t at = current_page_index(app);
-    proven_u8str_view_t reading = at >= 0 ? app_keep(app, app->source.pages[at].path) : PROVEN_LIT("");
-    proven_u8str_view_t dir = app_keep(app, app->source_dir);
-    if (!open_folder_keeping(app, dir, reading)) return;
-    int32_t page = reading.size > 0 ? rubraview_page_source_find(&app->source, reading) : -1;
-    finish_open(app, page > 0 ? (size_t)page : 0);
+    proven_u8str_view_t reading = at >= 0 && (size_t)at < page_count(app) ? app->source.pages[at].path : PROVEN_LIT("");
+    if (then->go.size > 0 && at == then->at) reading = then->go;
+    reading = app_keep(app, reading);
+    bool all = false;
+    size_t kept = folder_filter(app, got->entries, got->n, reading, &all);
+    if (!folder_take(app, got->dir, got->entries, kept, all, got->deep)) return;
+    int32_t page = rubraview_page_source_at(&app->source, reading);
+    if (page < 0) {
+        bool ascending = true;
+        size_t place = rubraview_page_source_place(&app->source, reading, pages_order(app, &ascending), ascending);
+        page = (int32_t)(place != SIZE_MAX ? place : at > 0 ? (size_t)at : 0);
+        if ((size_t)page >= page_count(app)) page = (int32_t)page_count(app) - 1;
+    }
+    finish_open(app, (size_t)page);
+}
+
+/* The row a file had in the list on screen before it was deleted or moved from here; -1: it was none of its. */
+int32_t set_gone_at(const app_state_t *app, proven_u8str_view_t path) {
+    size_t kept = app->set_gone_n < 64 ? app->set_gone_n : 64;
+    for (size_t k = 1; app->list_is_set && k <= kept; ++k) {   /* the latest first */
+        size_t i = (app->set_gone_n - k) % 64;
+        if (rubraview_path_same(app->set_gone[i].path, path)) return (int32_t)app->set_gone[i].at;
+    }
+    return -1;
+}
+
+/* R445: what is open is files (a folder, a list), and files of it went (`gone`) or came (`came`): its pages changed in
+   memory and shown again, the disk not asked, so a slow share holds nothing up and a file gone is not on screen a
+   moment longer. What came is put in its place by name, else at `at` (SIZE_MAX: where what went was); `show` lands on
+   it, else the page on screen stays, or the one after it when that one went. Nothing given: the same pages, read
+   again. Several files back in a folder ordered by date or size, and a folder still being listed: listed again. */
+void pages_follow(app_state_t *app, const proven_u8str_view_t *gone, size_t gone_n, const proven_u8str_view_t *came, size_t came_n,
+                  size_t at, bool show) {
+    if (app->source.kind != RUBRAVIEW_PAGE_SOURCE_FOLDER || app->source.archive_path.size > 0 || app->arc_job) return;
+    bool listing = app->source_folder_pending || app->source_folder_failed;   /* page 1 of 1: the rest is not known yet */
+    int32_t here = current_page_index(app);
+    size_t page = here >= 0 ? (size_t)here : 0;
+    proven_u8str_view_t dir = app->source_dir;
+    uint32_t before = app->source_serial;
+
+    size_t first = SIZE_MAX, went = 0;
+    for (size_t i = 0; i < page_count(app); ++i) {
+        bool goes = false;
+        for (size_t k = 0; k < gone_n && !goes; ++k) goes = rubraview_path_same(app->source.pages[i].path, gone[k]);
+        if (goes && went++ == 0) first = i;
+        if (goes && app->list_is_set) {
+            size_t to = app->set_gone_n++ % 64;
+            app->set_gone[to].path = app->source.pages[i].path;
+            app->set_gone[to].at = i;
+        }
+    }
+    if (went == 0 && came_n == 0 && gone_n > 0) return;   /* none of them is here */
+    if (at == SIZE_MAX) at = first == SIZE_MAX ? page_count(app) : first;
+
+    media_close(app);   /* its page is of the pages as they were */
+    if (went == page_count(app) && came_n == 0) {
+        pages_empty(app);
+        if (listing && gone_n > 0) view_read_relist(app, dir, gone[0]);
+        return;
+    }
+    rubraview_page_source_t pages = app->source;
+    source_close(app);
+    app->source = pages;
+    (void)rubraview_page_source_drop(&app->source, gone, gone_n, &page);
+    app->shuffle_removed = went == 1 && came_n == 0 ? (int32_t)first : -1;   /* RV-288: the shuffle follows a page taken out */
+
+    bool ascending = true, again = listing;
+    rubraview_sort_mode_t mode = pages_order(app, &ascending);
+    for (size_t k = 0; k < came_n; ++k) {
+        if (!folder_lists(app, rubraview_path_basename(came[k]), false)) continue;   /* renamed to a kind not shown */
+        int32_t there = rubraview_page_source_at(&app->source, came[k]);
+        size_t place = there >= 0 ? (size_t)there : rubraview_page_source_place(&app->source, came[k], mode, ascending);
+        if (there < 0 && set_gone_at(app, came[k]) >= 0) place = (size_t)set_gone_at(app, came[k]);   /* its own row again */
+        if (place == SIZE_MAX) {
+            place = at + k < app->source.page_count ? at + k : app->source.page_count;
+            if (came_n > 1 && mode != RUBRAVIEW_SORT_AS_GIVEN && mode != RUBRAVIEW_SORT_RANDOM) again = true;
+        }
+        if (place > app->source.page_count) place = app->source.page_count;
+        if (there < 0) {
+            if (!rubraview_page_source_put(app->arena, &app->source, app_keep(app, came[k]), place)) break;
+            if (place <= page && app->source.page_count > 1) page++;
+        }
+        if (show) { page = place; show = false; }   /* the first of them */
+    }
+    if (page_count(app) == 0) { pages_empty(app); return; }
+    if (page >= page_count(app)) page = page_count(app) - 1;
+    finish_open(app, page);
+    if (again) view_read_relist(app, dir, app->source.pages[page].path);
+    else view_read_follow(app, before);
 }
 
 /* A playlist file (`.m3u8`, `.m3u`, `.rvlist`): its files, in its order.
@@ -1023,6 +1133,7 @@ char *list_text_decode(proven_u8str_view_t raw, size_t *len) {
 void open_playlist(app_state_t *app, proven_u8str_view_t path) {
     if (list_walk_adding(app)) osd_say(app, TU8("adding stopped: the list is as it was"));
     list_walk_drop(app);
+    view_read_drop(app);
     list_walk_then(app, &path, 1, &(list_then_t){ .what = LIST_THEN_LIST_FILE_OPEN, .close_picker = app->picker_open });
 }
 
@@ -1122,6 +1233,13 @@ void finish_open(app_state_t *app, size_t start_page) {
             rubraview_page_info_t *infos = (rubraview_page_info_t*)(void*)infos_res.value.ptr;
             proven_sys_mem_set(infos, 0, page_count(app) * sizeof(rubraview_page_info_t));
             rubraview_comicinfo_apply(&info, &app->layout_opts, infos, page_count(app));
+            /* RV-399: it speaks of the pages by name */
+            proven_result_mem_mut_t put_res = rubraview_arena_alloc_array(app->arena, page_count(app), sizeof(rubraview_page_info_t));
+            if (proven_is_ok(put_res.err)) {
+                rubraview_page_info_t *put = (rubraview_page_info_t*)(void*)put_res.value.ptr;
+                for (size_t i = 0; i < page_count(app); ++i) put[i] = infos[app->source.pages[i].rank];
+                infos = put;
+            }
             app->comic_page_flags = infos;
             rebuild_layout(app);
         }
@@ -1150,19 +1268,20 @@ void finish_open(app_state_t *app, size_t start_page) {
     book_after_open(app);   /* RV-276: a book of the list, or the list again */
 }
 
-void open_path(app_state_t *app, proven_u8str_view_t path) {
+void open_path(app_state_t *app, proven_u8str_view_t path) { open_path_then(app, path, &(view_then_t){ .what = VIEW_THEN_OPEN }); }
+
+/* R444: a file on a disk of this machine is opened at once (RV-393: its folder is listed behind it); a folder, an
+   archive (R446), anything on a share, and a file whose folder must be listed first are read on a thread
+   (viewread.c), what is open staying until view_opened takes the result. */
+void open_path_then(app_state_t *app, proven_u8str_view_t path, const view_then_t *then) {
     if (app->arc_job) { osd_say(app, TU8("the archive is being written (Esc stops it)")); return; }
     if (!subs_may_leave(app)) return;
     /* The path may be a picker listing's, which goes two folders later;
        the source keeps it (its folder, its archive's path). */
     path = app_keep(app, path);
     app_log(app, "open", path);   /* RV-256 */
-    app->names_codepage = -1;   /* a code page chosen for one archive's names stays with it */
-    if (rubraview_glob_match_list(rubraview_path_basename(path), PROVEN_LIT("*.cue"))) {
-        proven_u8str_view_t audio = cue_audio_path(app, path);
-        if (audio.size == 0) { osd_say(app, TU8("the cue sheet's audio file is not beside it")); return; }
-        path = app_keep(app, audio);
-    }
+    view_read_drop(app);   /* the newer opening overtakes it */
+    if (picker_read_opens(app)) picker_read_drop(app);
     if (is_station_path(path)) {   /* RV-157: an address given on its own (the command line): a list of one station */
         proven_result_mem_mut_t res = rubraview_arena_alloc_array(app->arena, 1, sizeof(rubraview_fs_entry_t));
         if (!proven_is_ok(res.err)) return;
@@ -1172,11 +1291,57 @@ void open_path(app_state_t *app, proven_u8str_view_t path) {
         return;
     }
     if (path_is_playlist(path)) { open_playlist(app, path); return; }   /* RV-106; R438.6: read on a thread, not asked about here */
-    bool waited = rubraview_pal_net_is_remote(path) ||
-                  rubraview_glob_match_list(rubraview_path_basename(path), PROVEN_LIT(ARCHIVE_FILTER));
-    if (waited) app_wait_begin(app, T("Opening..."), path);
-    rubraview_fs_entry_t entry;
-    if (!rubraview_pal_fs_stat(app->arena, path, &entry)) { if (waited) app_wait_end(app); return; }
+    bool archive = rubraview_glob_match_list(rubraview_path_basename(path), PROVEN_LIT(ARCHIVE_FILTER));
+    bool want_folder = view_deep(app) || app->launch_page > 0;
+    bool cue = rubraview_glob_match_list(rubraview_path_basename(path), PROVEN_LIT("*.cue"));
+    if (!archive && !want_folder && (cue || path_is_listed_kind(path)) && !rubraview_pal_net_is_remote(path)) {
+        if (cue) {
+            proven_u8str_view_t audio = cue_audio_path(app->arena, path);
+            if (audio.size == 0) { osd_say(app, TU8("the cue sheet's audio file is not beside it")); return; }
+            path = audio;
+        }
+        view_got_t got = { 0 };
+        if (!rubraview_pal_fs_stat(app->arena, path, &got.entry)) { osd_say(app, TU8("that is no longer there")); return; }
+        if (!got.entry.is_directory) { view_opened(app, &got, then); return; }
+    }
+    view_read_open(app, path, want_folder, then);
+}
+
+static void view_open_now(app_state_t *app, view_got_t *got);
+
+/* What was asked for is known (and its folder listed): opened, on the UI thread. */
+void view_opened(app_state_t *app, view_got_t *got, const view_then_t *then) {
+    /* the viewer stayed usable while it was read: what was asked first is asked again */
+    if (app->arc_job) { osd_say(app, TU8("the archive is being written (Esc stops it)")); return; }
+    if (!subs_may_leave(app)) return;
+    if (then->close_picker) app->picker_open = false;
+    if (got->failed == VIEW_FAILED_LOCKED) { password_ask(app, app_keep(app, got->entry.path), got->key_given); return; }   /* what is open stays under it */
+    if (got->failed == VIEW_FAILED_EMPTY) {   /* D-254: nothing in it the viewer shows as a page: its tree */
+        picker_places_ask(app);
+        struct rubraview_archive_index *index = got->index;
+        got->index = NULL;
+        picker_archive_show(app, got->entry.path, index, PROVEN_LIT(""), &(picker_after_t){ .focus = PICKER_FOCUS_TOP, .show = PICKER_SHOW_ON });
+        return;
+    }
+    uint32_t serial = app->source_serial;
+    view_open_now(app, got);
+    if (then->browse && app->source.archive_path.size > 0 && rubraview_path_same(app->source.archive_path, got->entry.path)) {
+        app->picker_dir = PROVEN_LIT("");
+        picker_open(app);
+    }
+    if (then->what != VIEW_THEN_SIBLING || app->source_serial == serial || page_count(app) == 0) return;
+    if (then->step < 0 && app->layout.count > 1) go_to_spread(app, app->layout.count - 1);   /* going back: its last page */
+    if (!got->entry.is_directory) return;
+    char line[400];
+    proven_u8str_view_t name = rubraview_path_basename(app->source_dir);
+    int m = rubraview_fmt(line, sizeof(line), then->step > 0 ? T("next folder: {}") : T("previous folder: {}"), PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)(name.size < 300 ? name.size : 300))));
+    if (m > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)m < sizeof(line) ? (size_t)m : sizeof(line) - 1 });
+}
+
+static void view_open_now(app_state_t *app, view_got_t *got) {
+    rubraview_fs_entry_t entry = got->entry;
+    entry.path = app_keep(app, entry.path);
+    app->names_codepage = -1;   /* a code page chosen for one archive's names stays with it */
 
     /* Remember where the reader was in whatever was open before. */
     history_remember(app);
@@ -1187,6 +1352,7 @@ void open_path(app_state_t *app, proven_u8str_view_t path) {
        with rubraview_path_same, never byte for byte. */
     proven_u8str_view_t key = entry.path;
 
+    int32_t kind_before = app->folder_opened_kind;
     app->folder_opened_kind = 0;
     iogov_rt_set_path(entry.path);
     iogov_rt_note_nav();
@@ -1194,10 +1360,13 @@ void open_path(app_state_t *app, proven_u8str_view_t path) {
     bool instant_single = false;
     proven_u8str_view_t instant_folder = PROVEN_LIT("");
     if (entry.is_directory) {
-        opened = open_folder(app, entry.path);
+        bool all = false;
+        size_t kept = folder_filter(app, got->entries, got->n, PROVEN_LIT(""), &all);
+        if (kept == 0) osd_say(app, TU8("nothing in this folder that Rubraview shows"));   /* what is open stays */
+        opened = folder_take(app, entry.path, got->entries, kept, all, got->deep);
         key = entry.path;
-    } else if (rubraview_glob_match_list(rubraview_path_basename(entry.path), PROVEN_LIT(ARCHIVE_FILTER))) {
-        opened = open_archive(app, entry.path);
+    } else if (got->source.arc) {   /* R446: opened by the reading */
+        opened = archive_take(app, got, entry.path);
     } else {
         /* `rubraview.exe test.jpg` has no directory part at all, and
            listing "" lists nothing. The folder it means is the one the
@@ -1210,21 +1379,27 @@ void open_path(app_state_t *app, proven_u8str_view_t path) {
                                 : rubraview_glob_match_list(base, PROVEN_LIT(VIDEO_FILTER)) ? 2
                                 : rubraview_glob_match_list(base, PROVEN_LIT(AUDIO_FILTER)) ? 3
                                 : rubraview_glob_match_list(base, PROVEN_LIT(TEXT_FILTER)) ? 4 : 0;   /* RV-253 */
-        bool deep = g_cli_subfolders || rubraview_settings_get(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("subfolders")) > 0.5;
-        if (!deep && app->launch_page == 0 && open_from_cached_picker(app, folder, entry.path)) {
+        if (got->listed) {
+            bool all = false;
+            size_t kept = folder_filter(app, got->entries, got->n, entry.path, &all);
+            opened = folder_take(app, folder, got->entries, kept, all, got->deep);
+        } else if (open_from_cached_picker(app, folder, entry.path)) {
             /* RV-393/M2: reuse valid unfiltered picker listing with zero extra enumeration. */
             opened = true;
-        } else if (!deep && app->launch_page == 0 && open_single_instant(app, folder, &entry)) {
+        } else if (open_single_instant(app, folder, &entry)) {
             /* RV-393: show this file on Frame 1; enumerate siblings on a background thread. */
             opened = true;
             instant_single = true;
             instant_folder = app_keep(app, folder);
-        } else {
-            opened = open_folder_keeping(app, folder, entry.path);
         }
         key = folder;
     }
-    if (!opened) { if (waited) app_wait_end(app); return; }
+    if (!opened) { app->folder_opened_kind = kind_before; return; }
+    if (got->capped) {
+        char capped[128];
+        rubraview_fmt(capped, sizeof(capped), T("only the first {} files are taken"), PROVEN_ARG(got->n));
+        osd_say(app, cstr(capped));
+    }
     recent_note(app, entry.path);
 
     /* §3.17.1: reopening something read before starts where it stopped,
@@ -1236,8 +1411,8 @@ void open_path(app_state_t *app, proven_u8str_view_t path) {
     if (seen && rubraview_history_should_offer_resume(seen)) {
         /* Settings › Files › Offer to resume: off, it simply opens there. */
         app->resume_offer = rubraview_settings_get(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("resume_prompt")) > 0.5;
-        app->resume_page = seen->page;
-        if ((size_t)seen->page < app->source.page_count) start_page = (size_t)seen->page;
+        app->resume_page = seen->page >= 0 ? (int32_t)rubraview_page_source_at_rank(&app->source, (size_t)seen->page) : seen->page;   /* RV-399 */
+        if ((size_t)app->resume_page < app->source.page_count) start_page = (size_t)app->resume_page;
     } else {
         app->resume_offer = false;
     }
@@ -1282,48 +1457,4 @@ void open_path(app_state_t *app, proven_u8str_view_t path) {
     if (instant_single) {
         (void)folder_list_start(app, instant_folder, entry.path);
     }
-    if (waited) app_wait_end(app);
-}
-
-/* §3.8.1 point 4: reaching the end of a volume continues into the next
-   archive in the same directory. */
-bool open_sibling_archive(app_state_t *app, bool forward) {
-    if (app->source.archive_path.size == 0 || app->source_dir.size == 0) return false;
-
-    rubraview_fs_listing_t listing = rubraview_pal_fs_list_dir(app->arena, app->source_dir);
-    proven_u8str_view_t next = rubraview_page_source_sibling_archive(app->arena, &listing,
-                                                          app->source.archive_path, forward);
-    if (next.size == 0) return false;
-    if (!subs_may_leave(app)) return true;   /* held: it said why */
-    open_path(app, next);
-    if (!forward && app->layout.count > 1) go_to_spread(app, app->layout.count - 1);   /* going back: its last page */
-    return true;
-}
-
-/* The folder beside this one, after or before it, that has something to show (owner, 2026-10-14). */
-bool open_sibling_folder(app_state_t *app, bool forward) {
-    proven_u8str_view_t dir = app->source_dir;
-    if (dir.size == 0) return false;
-    proven_u8str_view_t parent = rubraview_path_dirname(dir);
-    if (parent.size == 0 || rubraview_path_same(parent, dir)) return false;
-    rubraview_fs_listing_t listing = rubraview_pal_fs_list_dir(app->arena, parent);
-    proven_u8str_view_t beside[64];
-    size_t n = rubraview_page_source_sibling_folders(app->arena, &listing, dir, forward, beside, 64);
-    for (size_t i = 0; i < n; ++i) {
-        rubraview_fs_listing_t inside = rubraview_pal_fs_list_dir(app->arena, beside[i]);
-        bool shows = false;
-        for (size_t k = 0; k < inside.count && !shows; ++k) {
-            shows = !inside.entries[k].is_directory && path_is_listed_kind(inside.entries[k].path);
-        }
-        if (!shows) continue;   /* empty, or nothing the viewer opens: the one after it */
-        if (!subs_may_leave(app)) return true;
-        open_path(app, beside[i]);
-        if (!forward && app->layout.count > 1) go_to_spread(app, app->layout.count - 1);
-        char line[400];
-        proven_u8str_view_t name = rubraview_path_basename(beside[i]);
-        int m = rubraview_fmt(line, sizeof(line), forward ? T("next folder: {}") : T("previous folder: {}"), PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)(name.size < 300 ? name.size : 300))));
-        if (m > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)m < sizeof(line) ? (size_t)m : sizeof(line) - 1 });
-        return true;
-    }
-    return false;
 }

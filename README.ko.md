@@ -1,4 +1,4 @@
-**한국어** | [English](README.md) — **Rubraview v1.78.1** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.78.1/rubraview-v1.78.1.zip) · [설치 파일 MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.78.1/rubraview-v1.78.1.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.78.1/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE만](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
+**한국어** | [English](README.md) — **Rubraview v1.79.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.79.0/rubraview-v1.79.0.zip) · [설치 파일 MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.79.0/rubraview-v1.79.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.79.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE만](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
 
 # Rubraview
 
@@ -325,8 +325,10 @@
 | 툴바 `Fit` | 맞춤 순환: 창, 너비, 높이, 스마트, 늘이기, 다시 창 (툴바 버튼을 누르면 목록에서 고름) |
 | 툴바 `Send` | 보내기: 보고 있는 파일을 보낼 곳을 목록으로(지정한 폴더나 다른 폴더로 복사·이동, 분류) |
 | 툴바 `Notices` | 안내 메시지: 이번 실행의 메시지와 출력 시각 |
+| 툴바 `Bar` | 툴바를 하단 바로, 또는 플로팅 박스로 |
 | 툴바 `Hide` | 화면을 클릭할 때까지 타이틀바와 플로팅 박스 숨기기 |
 | 툴바 `Viz` | 분석기: 막대 / 파형 / 끔 (툴바 버튼을 누르면 목록에서 고름) |
+| 툴바 `Sort` | 정렬: 폴더나 압축 파일의 그림을 넘기는 순서(이름, 크기, 날짜 등), 오름차순·내림차순 |
 | 툴바 `Wheel strip` | 휠로 넘길 때 썸네일 |
 | 툴바 `Edit` | 텍스트: 설정 > 텍스트의 편집기로 파일 열기 (없으면 메모장) |
 | 툴바 `Delay` | 슬라이드 쇼 딜레이: 탭하면 1, 2, 3, 5, 10초 목록, 위에서 휠을 돌리거나 위아래로 끌면 0.5초씩 |

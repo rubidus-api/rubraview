@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 #include "proven_internal_crypto.h"
 #ifndef PROVEN_FREESTANDING
 #include "../platform/proven_sys_chacha.h"
@@ -267,7 +268,7 @@ void proven_crypto_poly1305_final(proven_crypto_poly1305_t *st, proven_byte_t ta
     proven_u64 g0 = h0 + 5; c = g0 >> 44; g0 &= M44;
     proven_u64 g1 = h1 + c; c = g1 >> 44; g1 &= M44;
     proven_u64 g2 = h2 + c - (1ull << 42);
-    proven_u64 mask = (g2 >> 63) - 1u;           /* all ones when g2 did not go negative */
+    proven_u64 mask = PROVEN_CT_OPAQUE((proven_u64)((g2 >> 63) - 1u));           /* all ones when g2 did not go negative */
     g0 &= mask; g1 &= mask; g2 &= mask;
     mask = ~mask;
     h0 = (h0 & mask) | g0; h1 = (h1 & mask) | g1; h2 = (h2 & mask) | g2;
@@ -293,7 +294,7 @@ void proven_crypto_poly1305_final(proven_crypto_poly1305_t *st, proven_byte_t ta
     proven_u32 g2 = h2 + c; c = g2 >> 26; g2 &= 0x3ffffffu;
     proven_u32 g3 = h3 + c; c = g3 >> 26; g3 &= 0x3ffffffu;
     proven_u32 g4 = h4 + c - (1u << 26);
-    proven_u32 mask = (g4 >> 31) - 1u;          /* all ones when g4 did not go negative */
+    proven_u32 mask = PROVEN_CT_OPAQUE((proven_u32)((g4 >> 31) - 1u));          /* all ones when g4 did not go negative */
     g0 &= mask; g1 &= mask; g2 &= mask; g3 &= mask; g4 &= mask;
     mask = ~mask;
     h0 = (h0 & mask) | g0; h1 = (h1 & mask) | g1; h2 = (h2 & mask) | g2; h3 = (h3 & mask) | g3; h4 = (h4 & mask) | g4;
@@ -329,6 +330,27 @@ static void cc_aead_tag(const proven_byte_t key[32], const proven_byte_t nonce[1
     for (int i = 0; i < 8; ++i) { lens[i] = (proven_byte_t)(a >> (8 * i)); lens[8 + i] = (proven_byte_t)(c >> (8 * i)); }
     proven_crypto_poly1305_update(&st, lens, 16);
     proven_crypto_poly1305_final(&st, tag);
+}
+
+/* HChaCha20 (draft-irtf-cfrg-xchacha section 2.2): the ChaCha20 rounds over the key and a
+ * 16-byte input, without the final addition of the input, keeping words 0..3 and 12..15. */
+void proven_crypto_hchacha20(const proven_byte_t key[32], const proven_byte_t in[16], proven_byte_t out[32]) {
+    proven_u32 x[16];
+    x[0] = 0x61707865u; x[1] = 0x3320646eu; x[2] = 0x79622d32u; x[3] = 0x6b206574u;
+    for (int i = 0; i < 8; ++i) x[4 + i] = cc_load32(key + 4 * i);
+    for (int i = 0; i < 4; ++i) x[12 + i] = cc_load32(in + 4 * i);
+    for (int i = 0; i < 10; ++i) {
+        CC_QR(x[0], x[4], x[8], x[12]);
+        CC_QR(x[1], x[5], x[9], x[13]);
+        CC_QR(x[2], x[6], x[10], x[14]);
+        CC_QR(x[3], x[7], x[11], x[15]);
+        CC_QR(x[0], x[5], x[10], x[15]);
+        CC_QR(x[1], x[6], x[11], x[12]);
+        CC_QR(x[2], x[7], x[8], x[13]);
+        CC_QR(x[3], x[4], x[9], x[14]);
+    }
+    for (int i = 0; i < 4; ++i) { cc_store32(out + 4 * i, x[i]); cc_store32(out + 16 + 4 * i, x[12 + i]); }
+    proven_mem_wipe((proven_mem_mut_t){ .ptr = (proven_byte_t *)x, .size = sizeof x });
 }
 
 void proven_crypto_chacha20poly1305_seal(const proven_byte_t key[32], const proven_byte_t nonce[12],

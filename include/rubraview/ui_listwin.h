@@ -85,6 +85,7 @@ typedef struct rubraview_listwin {
        sizes and closes it, so it has no R, no X and no title to drag */
     bool   own_window;
     bool   tools;              /* 1.25.0: the tools row under the bar (an editable list) */
+    bool   sort_only;          /* RV-399, a list not `editable`: a row with the sort and the order alone (a book's pages) */
     /* RV-197 (owner, 2026-10-30): maximized, it fills the view; the place it had is kept to go back to */
     bool   maximized;
     double restore_x, restore_y, restore_width, restore_height;

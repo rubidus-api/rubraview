@@ -38,6 +38,10 @@ typedef struct rvfb_fs_vtable {
     bool (*free_space)(void *ctx, proven_u8str_view_t path, uint64_t *out_bytes);
     bool (*copy_tree)(void *ctx, proven_u8str_view_t from, proven_u8str_view_t to);
     bool (*delete_tree)(void *ctx, proven_u8str_view_t path);
+    /* Many into one existing folder under a clash policy, each item on its own; NULL: rvfb_ops_copy_or_move does it by the
+       calls above. */
+    rvfb_ops_summary_t (*transfer)(void *ctx, const proven_u8str_view_t *sources, size_t count,
+                                   proven_u8str_view_t dest_dir, bool move, rvfb_clash_policy_t clash);
     bool (*trash)(void *ctx, proven_u8str_view_t path, bool *out_deleted_permanently);
     bool (*has_trash)(void *ctx, proven_u8str_view_t path);
     bool (*reach_remote)(void *ctx, proven_u8str_view_t path, char *why, size_t why_cap);

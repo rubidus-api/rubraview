@@ -215,27 +215,6 @@ rubraview_paste_check_t rubraview_paste_check(proven_u8str_view_t source, proven
  */
 size_t rubraview_paste_entry_name(proven_u8str_view_t inner, proven_u8str_view_t top, proven_u8str_view_t path, char *out, size_t cap);
 
-/* ---- §3.19.2 drops ---- */
-
-typedef enum rubraview_drop_kind {
-    RUBRAVIEW_DROP_NOTHING = 0,
-    RUBRAVIEW_DROP_OPEN_FILE,     /* one file: open it */
-    RUBRAVIEW_DROP_OPEN_FOLDER,   /* one directory: open it as a gallery */
-    RUBRAVIEW_DROP_PLAYLIST,      /* several: a temporary playlist of exactly those */
-} rubraview_drop_kind_t;
-
-typedef struct rubraview_drop_item {
-    proven_u8str_view_t path;
-    bool    is_directory;
-} rubraview_drop_item_t;
-
-/**
- * §3.19.2's routing rule, decided from the payload alone. A drop of one
- * folder plus one file is several things, so it becomes a playlist —
- * anything else would have to guess which one the reader meant.
- */
-rubraview_drop_kind_t rubraview_drop_classify(const rubraview_drop_item_t *items, size_t count);
-
 /* ---- §3.19.1 single instance ---- */
 
 typedef enum rubraview_instance_action {

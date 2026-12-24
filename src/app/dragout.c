@@ -15,7 +15,6 @@
 #include "rubraview/dragout.h"
 
 void arc_reopen_at(app_state_t *app, proven_u8str_view_t path, size_t page);
-bool picker_enter_archive(app_state_t *app, proven_u8str_view_t path);
 bool arc_temp_path(char *dst, size_t cap, const char *tag, proven_u8str_view_t leaf);
 
 /* ---- our folders under the temporary folder ---- */
@@ -230,29 +229,95 @@ static DWORD WINAPI cut_main(void *arg) {
 
 static bool cut_go(app_state_t *app, cut_job_t *c, const char *archive, proven_u8str_view_t dir, rubraview_codepage_t cp, size_t count);
 
+/* R447: what is to be taken out of an archive, while its entries are read. */
+typedef struct cut_ask {
+    char archive[RUBRAVIEW_ARCHIVE_PATH], dir[RUBRAVIEW_ARCHIVE_PATH];
+    rubraview_codepage_t cp;
+    char **names;                /* entries, each with what is under it */
+    size_t n, kept;
+    void (*told)(app_state_t *app, bool ok, void *ctx);
+    void *told_ctx;
+} cut_ask_t;
+
+static bool g_cut_asked;
+
+static void cut_ask_free(void *ctx) {
+    cut_ask_t *a = ctx;
+    for (size_t i = 0; a->names && i < a->n; ++i) rubraview_free(a->names[i]);
+    rubraview_free(a->names);
+    rubraview_free(a);
+}
+
+/* The archive's entries are known: it is written again without those, or `told` that it is as it was. */
+static void cut_known(app_state_t *app, void *ctx, rubraview_archive_result_t result, const rubraview_archive_index_t *ix) {
+    cut_ask_t *a = ctx;
+    g_cut_asked = false;
+    bool going = false;
+    if (g_cut || app->arc_job) osd_say(app, TU8("moved out; the archive is still being written, so they stay in it"));
+    else if (result != RUBRAVIEW_ARCHIVE_DONE) osd_say(app, TU8("moved out; the archive could not be read again"));
+    else {
+        proven_u8str_view_t *names = rubraview_alloc((a->n ? a->n : 1) * sizeof *names);
+        for (size_t i = 0; names && i < a->n; ++i) names[i] = cstr(a->names[i]);
+        size_t *entries = NULL, gone = 0;
+        bool locked = false;
+        size_t count = names ? rubraview_archive_index_pick(ix, names, a->n, &entries, &gone, &locked) : 0;
+        rubraview_free(names);
+        bool movable = rubraview_dragout_archive_movable(cstr(a->archive), locked);
+        cut_job_t *c = count && movable ? rubraview_alloc_zero(1, sizeof *c) : NULL;
+        if (!movable) osd_say(app, TU8("copied: this archive cannot be written again, so they stay in it"));
+        else if (count == 0) osd_say(app, TU8("copied; nothing left the folder, so the archive is as it was"));
+        if (c) {
+            c->entries = entries;
+            c->gone = gone;
+            c->kept = a->kept;
+            c->told = a->told;
+            c->told_ctx = a->told_ctx;
+            going = cut_go(app, c, a->archive, cstr(a->dir), a->cp, count);
+        } else rubraview_free(entries);
+    }
+    if (!going && a->told) a->told(app, false, a->told_ctx);
+    cut_ask_free(a);
+}
+
+static void cut_given_up(app_state_t *app, const void *ctx) {
+    const cut_ask_t *a = ctx;   /* its thread reads none of it */
+    g_cut_asked = false;
+    osd_say(app, TU8("moved out; the archive could not be read again"));
+    if (a->told) a->told(app, false, a->told_ctx);
+}
+
+/* `names` with what is under them out of `archive`, its entries read first on a thread. False: not begun, nothing told. */
+static bool cut_ask(app_state_t *app, const char *archive, const proven_u8str_view_t *names, size_t n, size_t kept,
+                    void (*told)(app_state_t *app, bool ok, void *ctx), void *ctx) {
+    cut_ask_t *a = rubraview_alloc_zero(1, sizeof *a);
+    if (!a) return false;
+    a->names = rubraview_alloc_zero(n, sizeof *a->names);
+    bool ok = a->names != NULL;
+    for (size_t i = 0; ok && i < n; ++i) { a->n = i + 1; ok = (a->names[i] = rubraview_strndup_view(names[i])) != NULL; }
+    if (!ok) { cut_ask_free(a); return false; }
+    rubraview_fmt(a->archive, sizeof a->archive, "{}", PROVEN_ARG(archive));
+    rubraview_fmt(a->dir, sizeof a->dir, "{}", PROVEN_ARG(app->picker_dir));
+    a->cp = app->archive_codepage;
+    a->kept = kept;
+    a->told = told;
+    a->told_ctx = ctx;
+    g_cut_asked = arc_fetch(app, &(arc_fetch_t){ .archive = cstr(a->archive), .names = a->cp, .entries = true, .ctx = a,
+                                             .took = cut_known, .given_up = cut_given_up, .gone = cut_ask_free });
+    return g_cut_asked;
+}
+
 /* Each tile whose file left our folder is taken out of the archive; one that is still there stays in it. */
 static void cut_arrived(app_state_t *app, const pick_t *p) {
     if (!p || !p->from_archive) return;
-    if (g_cut || app->arc_job) { osd_say(app, TU8("moved out; the archive is still being written, so they stay in it")); return; }
+    if (dragout_cut_busy(app)) { osd_say(app, TU8("moved out; the archive is still being written, so they stay in it")); return; }
     if (!p->movable) { osd_say(app, TU8("copied: this archive cannot be written again, so they stay in it")); return; }
-    rubraview_archive_index_t ix = { 0 };
-    rubraview_codepage_t cp = app->archive_codepage;
-    if (picker_index_read(app, p->archive, cp, &ix) != RUBRAVIEW_ARCHIVE_DONE) { osd_say(app, TU8("moved out; the archive could not be read again")); return; }
-    cut_job_t *c = rubraview_alloc_zero(1, sizeof *c);
-    if (c) c->entries = rubraview_alloc((ix.count ? ix.count : 1) * sizeof *c->entries);
-    size_t count = 0;
-    for (size_t i = 0; c && c->entries && i < p->count; ++i) {
-        if (rubraview_pal_fs_exists(proven_u8str_view_from_cstr(p->tops[i]))) { c->kept++; continue; }
-        c->gone++;
-        count += rubraview_archive_index_under(&ix, proven_u8str_view_from_cstr(p->rels[i]), c->entries + count, ix.count - count);
-    }
-    rubraview_archive_index_free(&ix);
-    if (!c || !c->entries || count == 0) {
-        if (c) { rubraview_free(c->entries); rubraview_free(c); }
-        if (count == 0) osd_say(app, TU8("copied; nothing left the folder, so the archive is as it was"));
-        return;
-    }
-    (void)cut_go(app, c, p->archive, app->picker_dir, cp, count);
+    proven_u8str_view_t *gone = rubraview_alloc((p->count ? p->count : 1) * sizeof *gone);
+    size_t n = 0;
+    for (size_t i = 0; gone && i < p->count; ++i)
+        if (!rubraview_pal_fs_exists(proven_u8str_view_from_cstr(p->tops[i]))) gone[n++] = proven_u8str_view_from_cstr(p->rels[i]);
+    if (n == 0) osd_say(app, TU8("copied; nothing left the folder, so the archive is as it was"));
+    else if (!cut_ask(app, p->archive, gone, n, p->count - n, NULL, NULL)) osd_say(app, TU8("moved out; the archive could not be read again"));
+    rubraview_free(gone);
 }
 
 /* The archive written again without `c->entries` (`count` of them) on a thread; false when it could not start (c freed). */
@@ -274,38 +339,13 @@ static bool cut_go(app_state_t *app, cut_job_t *c, const char *archive, proven_u
     return true;
 }
 
-bool dragout_cut_busy(const app_state_t *app) { return g_cut != NULL || app->arc_job != NULL; }
+bool dragout_cut_busy(const app_state_t *app) { return g_cut != NULL || g_cut_asked || app->arc_job != NULL; }
 
 /* RV-320 (D-402): a basket's move: `names` (entries of `archive`, each with what is under it) taken out of it, the
    archive written again and the old one kept for Ctrl+Z as a drag's move does; `told` whether the archive was replaced. */
 bool dragout_take_out(app_state_t *app, const char *archive, const proven_u8str_view_t *names, size_t n,
                       void (*told)(app_state_t *app, bool ok, void *ctx), void *ctx) {
-    if (dragout_cut_busy(app) || n == 0) return false;
-    rubraview_archive_index_t ix = { 0 };
-    rubraview_codepage_t cp = app->archive_codepage;
-    if (picker_index_read(app, archive, cp, &ix) != RUBRAVIEW_ARCHIVE_DONE) { osd_say(app, TU8("moved out; the archive could not be read again")); return false; }
-    cut_job_t *c = rubraview_alloc_zero(1, sizeof *c);
-    if (c) c->entries = rubraview_alloc((ix.count ? ix.count : 1) * sizeof *c->entries);
-    size_t count = 0;
-    bool locked = false;
-    for (size_t i = 0; c && c->entries && i < n; ++i) {
-        size_t got = rubraview_archive_index_under(&ix, names[i], c->entries + count, ix.count - count);
-        for (size_t j = 0; j < got; ++j) locked = locked || ix.items[c->entries[count + j]].encrypted;
-        if (got) c->gone++;
-        count += got;
-    }
-    rubraview_archive_index_free(&ix);
-    bool movable = rubraview_dragout_archive_movable(proven_u8str_view_from_cstr(archive), locked);
-    if (!c || !c->entries || count == 0 || !movable) {
-        if (c) { rubraview_free(c->entries); rubraview_free(c); }
-        if (!movable) osd_say(app, TU8("copied: this archive cannot be written again, so they stay in it"));
-        return false;
-    }
-    c->told = told;
-    c->told_ctx = ctx;
-    char dir[RUBRAVIEW_ARCHIVE_PATH];
-    rubraview_fmt(dir, sizeof dir, "{}", PROVEN_ARG(app->picker_dir));
-    return cut_go(app, c, archive, cstr(dir), cp, count);
+    return !dragout_cut_busy(app) && n > 0 && cut_ask(app, archive, names, n, 0, told, ctx);
 }
 
 /* The archive written without them takes the old one's place, the old one kept for Ctrl+Z (D-89). */
@@ -343,8 +383,8 @@ static bool cut_finish(app_state_t *app, cut_job_t *c) {
         }
     }
     if (book && reopen_book) arc_reopen_at(app, opened, page);
-    if (reopen_book && app->picker_open && app->picker_arc_path && rubraview_path_same(cstr(app->picker_arc_path), archive) && picker_enter_archive(app, archive))
-        picker_navigate(app, app_keep(app, cstr(c->dir)));   /* the listing keeps the view: ours goes with the job */
+    if (reopen_book && app->picker_open && app->picker_arc_path && rubraview_path_same(cstr(app->picker_arc_path), archive))
+        picker_archive_again(app, archive, cstr(c->dir));
     if (!done) {
         /* line already formatted with actual recovery paths */
     } else if (c->kept) {
@@ -654,7 +694,7 @@ bool dragout_stop(app_state_t *app) {
     return true;
 }
 
-bool dragout_busy(void) { return g_clip_job != NULL || g_cut != NULL || g_pending != NULL; }
+bool dragout_busy(void) { return g_clip_job != NULL || g_cut != NULL || g_cut_asked || g_pending != NULL; }
 
 /* Each pass: the writing out for the clipboard, a paste of a cut told back, the archive written without them. */
 void dragout_poll(app_state_t *app, bool quitting) {
@@ -711,7 +751,7 @@ void dragout_poll(app_state_t *app, bool quitting) {
             g_async_pick = NULL;
         }
     }
-    if (!g_cut) pending_poll(app, quitting);
+    if (!g_cut && (!g_cut_asked || quitting)) pending_poll(app, quitting);
     if (g_cut) {
         cut_job_t *c = g_cut;
         if (quitting) atomic_store(&c->job.cancel, true);

@@ -68,6 +68,7 @@ typedef struct rubraview_walk {
     rubraview_fs_entry_t  *entries;
     size_t                 n, cap;
     bool                   capped;
+    bool                   files_only;     /* rubraview_walk_paths: a folder given is left out, not walked (a drop of several) */
 } rubraview_walk_t;
 
 void rubraview_walk_paths(rubraview_walk_t *w, const proven_u8str_view_t *paths, size_t count);
@@ -80,6 +81,16 @@ void rubraview_walk_paths(rubraview_walk_t *w, const proven_u8str_view_t *paths,
  */
 void rubraview_walk_list(rubraview_walk_t *w, proven_u8str_view_t list_path, const rubraview_playlist_t *list,
                          size_t *missing, size_t *stations);
+/*
+ * RV-392 P3 (R444): what the viewer opens. rubraview_walk_folder: the files of `dir` and of the folders under it
+ * (`depth` levels), as listed, each one under a folder named by its path from `dir`, so that a sort by name goes
+ * folder by folder. rubraview_walk_sibling: the folder beside `dir`, after or before it by name, the first (of 64
+ * looked into) with a file of its own whose name `kinds` takes; its files are then the walk's as
+ * rubraview_walk_folder gives them, and its path is `found_dir`. False when there is none or the walk was stopped.
+ */
+void rubraview_walk_folder(rubraview_walk_t *w, proven_u8str_view_t dir);
+bool rubraview_walk_sibling(rubraview_walk_t *w, proven_u8str_view_t dir, bool forward, proven_u8str_view_t kinds,
+                            proven_u8str_view_t *found_dir);
 /* The entries freed; the walk can be used again. */
 void rubraview_walk_free(rubraview_walk_t *w);
 

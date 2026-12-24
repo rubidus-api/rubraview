@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 #ifndef PROVEN_INTERNAL_CRYPTO_H
 #define PROVEN_INTERNAL_CRYPTO_H
 
@@ -10,6 +11,7 @@
 #include "proven/types.h"
 #include "proven/memory.h"
 #include "proven/aead.h"
+#include "proven/mlkem.h"
 
 /* Where secret-derived data becomes public on purpose - a tag that matched, a signature, the
  * fact that a key is in range - the code says so with this. It does nothing in any build of
@@ -21,6 +23,19 @@
 #else
 #define PROVEN_CT_PUBLIC(p, n) ((void)(p), (void)(n))
 #endif
+
+/* RFC-0068 A-5: a value the compiler cannot see through. Given a mask it can tell is 0 or all ones
+ * (made from one secret bit), clang at -O2 turned a selection by it into a choice of address
+ * (cmov on two pointers, then a load) - a memory access that depends on the secret. A mask passed
+ * through this keeps its AND and OR as written. Every mask made from SECRET data goes through it. */
+#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(__i386__) || defined(__aarch64__) || defined(__arm__) || defined(__riscv))
+static inline proven_u64 proven_ct_opaque64_(proven_u64 x) { __asm__("" : "+r"(x)); return x; }
+static inline proven_u32 proven_ct_opaque32_(proven_u32 x) { __asm__("" : "+r"(x)); return x; }
+#else
+static inline proven_u64 proven_ct_opaque64_(proven_u64 x) { volatile proven_u64 v = x; return v; }
+static inline proven_u32 proven_ct_opaque32_(proven_u32 x) { volatile proven_u32 v = x; return v; }
+#endif
+#define PROVEN_CT_OPAQUE(x) _Generic((x), proven_u64: proven_ct_opaque64_, default: proven_ct_opaque32_)(x)
 
 #define PROVEN_CRYPTO_AEAD_KEY_MAX 32
 #define PROVEN_CRYPTO_AEAD_NONCE   12
@@ -67,6 +82,8 @@ void proven_crypto_poly1305_init(proven_crypto_poly1305_t *st, const proven_byte
 void proven_crypto_poly1305_update(proven_crypto_poly1305_t *st, const proven_byte_t *m, proven_size_t len);
 void proven_crypto_poly1305_final(proven_crypto_poly1305_t *st, proven_byte_t tag[16]);
 
+/* HChaCha20 (draft-irtf-cfrg-xchacha-03 section 2.2), for XChaCha20. */
+void proven_crypto_hchacha20(const proven_byte_t key[32], const proven_byte_t in[16], proven_byte_t out[32]);
 /* The AEAD of RFC 8439 section 2.8. `out` receives plain.size bytes and may be `plain.ptr`. */
 void proven_crypto_chacha20poly1305_seal(const proven_byte_t key[32], const proven_byte_t nonce[12],
                                          proven_mem_view_t aad, proven_mem_view_t plain,
@@ -116,6 +133,10 @@ typedef struct {
     proven_crypto_limb_t n[PROVEN_CRYPTO_MP_MAX];
     proven_crypto_limb_t rr[PROVEN_CRYPTO_MP_MAX]; /* R^2 mod n, R = 2^(limb bits * limbs) */
 } proven_crypto_mp_mod_t;
+
+/* For tests: the portable loops from now on, or the processor's rows (proven_sys_mp.h) again.
+ * Whether there are rows here. */
+bool proven_crypto_mp_force_portable(bool on);
 
 /* The modulus from big-endian bytes. False when it is even, below 3, or too large. */
 [[nodiscard]] bool proven_crypto_mp_mod_init(proven_crypto_mp_mod_t *mod, const proven_byte_t *be, proven_size_t len);
@@ -231,6 +252,27 @@ void proven_crypto_ed25519_sign(proven_byte_t sig[64], const proven_byte_t seed[
 [[nodiscard]] bool proven_crypto_ed25519_test_table(void);
 [[nodiscard]] bool proven_crypto_ed25519_test_base_mul(const proven_byte_t k_le[32]);
 [[nodiscard]] bool proven_crypto_ed25519_test_mul2(const proven_byte_t s_le[32], const proven_byte_t k_le[32], const proven_byte_t q_enc[32]);
+
+/* ---- ristretto255 (RFC 9496), for OPAQUE (RFC-0085): a group of prime order L ----
+ *
+ * Elements are their 32-byte encodings, scalars 32 bytes little-endian; two elements are equal
+ * when their encodings are. Outputs may be inputs. */
+
+/* An element from 64 uniformly random or hashed bytes (SECRET). */
+void proven_crypto_ristretto255_from_uniform(proven_byte_t out[32], const proven_byte_t b[64]);
+/* k times the generator, for any 256-bit k (SECRET). A multiple of L gives the identity, 32 zeros. */
+void proven_crypto_ristretto255_mul_base(proven_byte_t out[32], const proven_byte_t k[32]);
+/* k p, for any 256-bit k (SECRET). False, and zeros, when `p` is not the encoding of an element
+ * or the product is the identity: `p` was the identity, or k is a multiple of L. */
+[[nodiscard]] bool proven_crypto_ristretto255_mul(proven_byte_t out[32], const proven_byte_t k[32], const proven_byte_t p[32]);
+/* 64 bytes modulo L, and 1 / k modulo L (0 for a multiple of L). SECRET. */
+void proven_crypto_ristretto255_scalar_reduce(proven_byte_t out[32], const proven_byte_t b[64]);
+void proven_crypto_ristretto255_scalar_invert(proven_byte_t out[32], const proven_byte_t k[32]);
+/* For the suite: the constants against their definitions; SQRT_RATIO_M1 (r, and whether u / v
+ * is a square); every point of the element `s`, scaled by `z` (not zero) too, encodes to `s`. */
+[[nodiscard]] bool proven_crypto_ristretto255_test_constants(void);
+[[nodiscard]] bool proven_crypto_ristretto255_test_sqrt_ratio(proven_byte_t r[32], const proven_byte_t u[32], const proven_byte_t v[32]);
+[[nodiscard]] bool proven_crypto_ristretto255_test_coset(const proven_byte_t s[32], const proven_byte_t z[32]);
 
 /* The hash block functions tls_legacy.c's constant-time record MAC uses are public since v0.111.0:
  * proven_sha256_compress and proven_sha512_compress (hash.h), proven_sha1_compress and
@@ -386,5 +428,12 @@ typedef void (*proven_crypto_random_fn)(void *ctx, proven_byte_t *out, proven_si
                                                    proven_byte_t *out, proven_size_t *out_len);
 [[nodiscard]] bool proven_crypto_rsa_generate(proven_size_t bits, proven_crypto_random_fn random, void *ctx,
                                               proven_crypto_rsa_key_t *out, proven_byte_t *d);
+
+/* ---- ML-KEM (FIPS 203): mlkem.h's encapsulation with its 32 random bytes given ---- */
+
+/* For the published vectors, and for the TLS engine, whose random source can fail. `m` is SECRET
+ * and used once: a repeated one repeats the secret. Errors as proven_mlkem_encaps. */
+[[nodiscard]] proven_err_t proven_mlkem_encaps_derand_(proven_mlkem_set_t set, const proven_byte_t m[32], proven_mem_view_t ek,
+                                                       proven_mem_mut_t ct, proven_byte_t secret[32]);
 
 #endif

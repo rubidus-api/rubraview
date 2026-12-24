@@ -21,7 +21,7 @@ static double clampd(double v, double lo, double hi) {
 
 double rubraview_listwin_head_height(const rubraview_listwin_t *lw) {
     if (!lw) return 0.0;
-    return lw->title_height + (lw->editable ? lw->bar_height : 0.0) + (lw->editable && lw->tools ? lw->bar_height : 0.0);
+    return lw->title_height + (lw->editable ? lw->bar_height : 0.0) + ((lw->editable && lw->tools) || lw->sort_only ? lw->bar_height : 0.0);
 }
 
 void rubraview_listwin_place(rubraview_listwin_t *lw, double view_w, double view_h) {
@@ -138,6 +138,12 @@ rubraview_rect_t rubraview_listwin_bar_rect(const rubraview_listwin_t *lw, rubra
 
 /* 1.25.0: the tools row — .ext, the shape (RV-192), the filter (the widest), the sort, the order — under the bar. */
 rubraview_rect_t rubraview_listwin_tool_rect(const rubraview_listwin_t *lw, rubraview_listwin_part_t part) {
+    if (lw && lw->sort_only && !lw->editable) {   /* RV-399: a book's pages: the sort and the order alone, right under the title */
+        double w = lw->width * 0.7;
+        if (part == RUBRAVIEW_LISTWIN_SORT) return (rubraview_rect_t){ lw->x, lw->y + lw->title_height, w, lw->bar_height };
+        if (part == RUBRAVIEW_LISTWIN_ORDER) return (rubraview_rect_t){ lw->x + w, lw->y + lw->title_height, lw->width - w, lw->bar_height };
+        return (rubraview_rect_t){0};
+    }
     if (!lw || !lw->editable || !lw->tools) return (rubraview_rect_t){0};
     static const struct { rubraview_listwin_part_t part; double share; } TOOLS[] = {
         { RUBRAVIEW_LISTWIN_EXT, 0.14 }, { RUBRAVIEW_LISTWIN_SHAPE, 0.16 }, { RUBRAVIEW_LISTWIN_FILTER, 0.36 }, { RUBRAVIEW_LISTWIN_SORT, 0.20 },
@@ -251,7 +257,7 @@ rubraview_listwin_part_t rubraview_listwin_hit(const rubraview_listwin_t *lw, do
     if (py < lw->y + lw->title_height) return RUBRAVIEW_LISTWIN_TITLE;
     double head = rubraview_listwin_head_height(lw);
     if (py < lw->y + head) {
-        if (lw->tools && py >= lw->y + lw->title_height + lw->bar_height) {   /* 1.25.0: the tools row */
+        if ((lw->tools && py >= lw->y + lw->title_height + lw->bar_height) || !lw->editable) {   /* 1.25.0: the tools row */
             static const rubraview_listwin_part_t PARTS[] = { RUBRAVIEW_LISTWIN_EXT, RUBRAVIEW_LISTWIN_SHAPE, RUBRAVIEW_LISTWIN_FILTER,
                                                               RUBRAVIEW_LISTWIN_SORT, RUBRAVIEW_LISTWIN_ORDER };
             for (size_t i = 0; i < sizeof(PARTS) / sizeof(PARTS[0]); ++i) if (rubraview_rect_contains(rubraview_listwin_tool_rect(lw, PARTS[i]), px, py)) return PARTS[i];

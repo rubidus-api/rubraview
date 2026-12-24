@@ -2,6 +2,7 @@
 #include "rubraview/readjob.h"
 #include "rubraview/memory.h"
 #include "rubraview/path.h"
+#include "rubraview/pagesource.h"
 #include "rubraview/glob.h"
 #include "rubraview/sort.h"
 #include "rubraview/stream.h"
@@ -135,6 +136,7 @@ void rubraview_walk_paths(rubraview_walk_t *w, const proven_u8str_view_t *paths,
         }
         rubraview_fs_entry_t e;
         if (!rubraview_pal_fs_stat(w->arena, paths[i], &e)) continue;
+        if (e.is_directory && w->files_only) continue;
         if (!e.is_directory) { e.name = rubraview_path_basename(e.path); (void)walk_push(w, &e); continue; }
         size_t from = w->n;
         walk_folder(w, e.path, 0);
@@ -168,6 +170,57 @@ void rubraview_walk_list(rubraview_walk_t *w, proven_u8str_view_t list_path, con
     }
     if (missing) *missing = lost;
     if (stations) *stations = heard;
+}
+
+/* ---- RV-392 P3 (R444): what the viewer opens ---- */
+
+void rubraview_walk_folder(rubraview_walk_t *w, proven_u8str_view_t dir) {
+    if (!w || !w->arena || dir.size == 0) return;
+    size_t from = w->n;
+    walk_folder(w, dir, 0);
+    for (size_t i = from; i < w->n; ++i) {
+        rubraview_fs_entry_t *e = &w->entries[i];
+        size_t skip = dir.size;
+        if (e->path.size <= skip + 1) continue;
+        if (rubraview_path_is_sep(e->path.ptr[skip])) skip++;
+        e->name = (proven_u8str_view_t){ .ptr = e->path.ptr + skip, .size = e->path.size - skip };
+    }
+}
+
+#define SIBLINGS_LOOKED_INTO 64
+
+bool rubraview_walk_sibling(rubraview_walk_t *w, proven_u8str_view_t dir, bool forward, proven_u8str_view_t kinds,
+                            proven_u8str_view_t *found_dir) {
+    if (!w || !w->arena || !found_dir || dir.size == 0) return false;
+    proven_u8str_view_t parent = rubraview_path_dirname(dir);
+    if (parent.size == 0 || rubraview_path_same(parent, dir)) return false;
+    rubraview_fs_listing_t listing = rubraview_pal_fs_list_dir_watched(w->arena, parent, w->stop, NULL);
+    proven_u8str_view_t beside[SIBLINGS_LOOKED_INTO];
+    size_t n = rubraview_page_source_sibling_folders(w->arena, &listing, dir, forward, beside, SIBLINGS_LOOKED_INTO);
+    int32_t depth = w->depth;
+    size_t mark = w->arena->offset;
+    for (size_t i = 0; i < n && !walk_stopped(w); ++i) {
+        w->n = 0;
+        w->capped = false;
+        w->arena->offset = mark;   /* the folder passed over is not kept */
+        w->depth = 0;              /* its own files say whether it shows anything */
+        rubraview_walk_folder(w, beside[i]);
+        w->depth = depth;
+        bool shows = false;
+        for (size_t k = 0; k < w->n && !shows; ++k) shows = rubraview_glob_match_list(rubraview_path_basename(w->entries[k].path), kinds);
+        if (!shows || walk_stopped(w)) continue;
+        if (depth > 0) {
+            w->n = 0;
+            w->capped = false;
+            w->arena->offset = mark;
+            rubraview_walk_folder(w, beside[i]);
+            if (walk_stopped(w)) break;
+        }
+        *found_dir = beside[i];
+        return true;
+    }
+    w->n = 0;
+    return false;
 }
 
 void rubraview_walk_free(rubraview_walk_t *w) {

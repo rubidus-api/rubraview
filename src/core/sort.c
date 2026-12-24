@@ -211,6 +211,10 @@ static int compare_items(const rubraview_sort_item_t *a, const rubraview_sort_it
     return (a->tag < b->tag) ? -1 : (a->tag > b->tag ? 1 : 0);
 }
 
+int rubraview_sort_name_cmp(proven_u8str_view_t a, proven_u8str_view_t b, rubraview_sort_mode_t mode, bool ascending) {
+    return compare_items(&(rubraview_sort_item_t){ .name = a }, &(rubraview_sort_item_t){ .name = b }, mode, ascending);
+}
+
 /* proven's comparator takes no context, so each mode and direction has
    its own; the sort runs on the main thread only. */
 #define RV_SORT_CMP(fn, mode, asc) \

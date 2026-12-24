@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 #ifndef PROVEN_PLATFORM_SYS_TIME_H
 #define PROVEN_PLATFORM_SYS_TIME_H
 
@@ -28,6 +29,10 @@ static inline unsigned long long proven_sys_time_monotonic_ns(void) {
     return 0;
 }
 
+static inline long long proven_sys_time_process_ns(void) {
+    return -1;
+}
+
 static inline void proven_sys_time_now_local(proven_sys_datetime_t *out_dt) {
     if (out_dt) {
         out_dt->year = 1970;
@@ -38,6 +43,14 @@ static inline void proven_sys_time_now_local(proven_sys_datetime_t *out_dt) {
         out_dt->sec = 0;
         out_dt->ms = 0;
     }
+}
+
+static inline int proven_sys_time_utc_to_local(long long sec, int ms, proven_sys_datetime_t *out_dt, int *out_offset_min) {
+    (void)sec;
+    (void)ms;
+    (void)out_dt;
+    (void)out_offset_min;
+    return -1;
 }
 
 static inline void proven_sys_time_sleep_ms(unsigned int ms) {
@@ -70,10 +83,21 @@ unsigned long long proven_sys_time_now_ns(void);
  */
 unsigned long long proven_sys_time_monotonic_ns(void);
 
+/** @brief Processor time this process has used, user and system, in nanoseconds; -1 when not known. */
+long long proven_sys_time_process_ns(void);
+
 /**
  * @brief Get the current local wall-clock time broken down.
  */
 void proven_sys_time_now_local(proven_sys_datetime_t *out_dt);
+
+/**
+ * @brief Convert UTC seconds since Unix epoch (+ milliseconds [0, 999]) to local wall-clock
+ *        time and UTC offset in minutes east of UTC (DST applied).
+ *
+ * Returns 0 on success, -1 on failure or unsupported target. Outputs are untouched on failure.
+ */
+int proven_sys_time_utc_to_local(long long sec, int ms, proven_sys_datetime_t *out_dt, int *out_offset_min);
 
 /**
  * @brief Sleep the current thread.

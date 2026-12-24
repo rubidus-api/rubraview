@@ -26,10 +26,13 @@ void app_end(app_state_t *app) {
     extractwin_window_close(app);   /* RV-272 */
     clashwin_close(app);     /* RV-258: the questions window */
     filejob_shutdown(app);   /* RV-258: the worker stopped after its item */
+    arc_fetch_quit();   /* R447 */
     arcadd_quit();   /* RV-260: a writing into an archive stopped, the archive as it was */
     dupwin_close(app);   /* RV-351 */
     picker_read_drop(app);   /* RV-392: a reading left to end by itself */
     list_walk_drop(app);
+    view_read_drop(app);
+    if (app->book_index) { rubraview_archive_index_free(app->book_index); rubraview_free(app->book_index); app->book_index = NULL; }
     folder_list_drop(app);   /* RV-393 */
     subtitle_job_drop(app);
     recent_flush(app, true);

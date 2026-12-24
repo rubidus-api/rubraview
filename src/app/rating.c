@@ -239,7 +239,10 @@ void rating_pump(app_state_t *app) {
         job_free(j, false);
         if (app->picker_open && rubraview_path_same(app->picker_dir, cstr(d->dir))) rating_changed(app);
         else update_window_title(app);
-        app->picker_thumbs_arrived = true;   /* drawn again */
+        /* Drawn again, once. The browser's own flag is let go only while the browser is up: set for the viewer it kept
+           every pass drawing for as long as the program ran (RV-398). */
+        if (app->picker_open) app->picker_thumbs_arrived = true;
+        else app->media_new_picture = true;
     }
 }
 

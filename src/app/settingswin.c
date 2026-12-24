@@ -1163,6 +1163,11 @@ void settings_took_effect(app_state_t *app) {
         if (here.size > 0 && !app->media) open_path(app, here);
     }
     sorted = order;
+    static int arc_sorted = -1;   /* RV-399: the same of an archive's pages */
+    bool falling = false;
+    int arc_order = (int)archive_sort_by(app, &falling) * 2 + (falling ? 1 : 0);
+    if (arc_sorted >= 0 && arc_order != arc_sorted) archive_resort(app);
+    arc_sorted = arc_order;
 
     settings_apply_rest(app);
     audio_chain_update(app);   /* the equaliser, ReplayGain and night mode (owner, 2026-09-30) */

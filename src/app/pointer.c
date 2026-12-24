@@ -239,6 +239,7 @@ bool handle_chrome_click(app_state_t *app, double x, double y) {
     /* The pins at the boxes' top-left (owner, 2026-09-22). */
     if (rubraview_box_pin_click(&app->menubox, &metrics, x, y)) return true;
     if (toolbox_here && rubraview_box_pin_click(&app->toolbox, &metrics, x, y)) return true;
+    if (toolbox_here && app->toolbox.state != RUBRAVIEW_BOX_COLLAPSED && strip_name_press(app, false, x, y)) return true;   /* RV-400 */
     /* The strip's seek bar: a click puts the film there. */
     if (toolbox_here && play_duration(app) > 0.0) {
         rubraview_rect_t bar = rubraview_box_timeline_rect(&app->toolbox, &metrics);

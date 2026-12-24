@@ -391,8 +391,10 @@ static void job_ended(app_state_t *app, fj_job_t *job) {
         bool gone = it->did == RUBRAVIEW_FILEOP_DID_MOVE || it->did == RUBRAVIEW_FILEOP_DID_RECYCLE_SOURCE || it->did == RUBRAVIEW_FILEOP_DID_DELETE_SOURCE;
         int32_t now = current_page_index(app);
         if (moving && gone && now >= 0 && (size_t)job->viewer_page < page_count(app) && job->viewer_path &&
-            rubraview_path_same(app->source.pages[job->viewer_page].path, cstr(job->viewer_path)))
-            reopen_after_removal(app, (size_t)job->viewer_page);
+            rubraview_path_same(app->source.pages[job->viewer_page].path, cstr(job->viewer_path))) {
+            proven_u8str_view_t went = cstr(job->viewer_path);
+            pages_follow(app, &went, 1, NULL, 0, SIZE_MAX, false);
+        }
     }
 }
 

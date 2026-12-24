@@ -13,10 +13,11 @@ static bool same_key(const rubraview_screencopy_key_t *x, const rubraview_screen
 
 bool rubraview_screencopy_eligible(const rubraview_screencopy_key_t *key, bool software, bool video, bool hdr,
                                    double opacity, bool smooth) {
-    if (!key || !key->texture || !software || video || hdr || !smooth || opacity < 1.0) return false;
+    if (!key || !key->texture || video || hdr || !smooth || !(opacity > 0.0)) return false;
     if (key->src_w <= 0.0 || key->src_h <= 0.0 || key->target_w <= 0 || key->target_h <= 0) return false;
     double area = fabs(key->a * key->d - key->b * key->c);   /* target pixels per texture pixel */
-    return isfinite(area) && area > 0.0 && area < 1.0;
+    if (!isfinite(area) || area <= 0.0 || area >= 1.0) return false;
+    return software || (area <= 0.25 && key->src_w * key->src_h >= RUBRAVIEW_SCREENCOPY_CARD_PIXELS);
 }
 
 bool rubraview_screencopy_bounds(const rubraview_screencopy_key_t *key,
@@ -61,18 +62,20 @@ void rubraview_screencopy_frame(rubraview_screencopy_t *sc, bool drop[RUBRAVIEW_
 }
 
 rubraview_screencopy_action_t rubraview_screencopy_step(rubraview_screencopy_t *sc,
-                                                        const rubraview_screencopy_key_t *key,
+                                                        const rubraview_screencopy_key_t *key, bool fading,
                                                         int *slot, bool *evict) {
     *slot = -1;
     *evict = false;
+    bool moving = false;
     for (int i = 0; i < RUBRAVIEW_SCREENCOPY_SLOTS; ++i) {
         rubraview_screencopy_slot_t *s = &sc->slots[i];
+        if (s->used && s->key.texture == key->texture && !same_key(&s->key, key)) moving = true;
         if (!s->used || !same_key(&s->key, key)) continue;
         if (s->touched) return RUBRAVIEW_SCREENCOPY_DIRECT;   /* the same draw twice in a frame: the first has it */
         s->touched = true;
         *slot = i;
         if (s->made) return RUBRAVIEW_SCREENCOPY_USE;
-        if (s->failed || !s->seen_before) return RUBRAVIEW_SCREENCOPY_DIRECT;
+        if (s->failed || (!s->seen_before && !fading)) return RUBRAVIEW_SCREENCOPY_DIRECT;
         return RUBRAVIEW_SCREENCOPY_MAKE;
     }
     /* A new key: a free slot, else one not drawn in this frame. */
@@ -86,7 +89,7 @@ rubraview_screencopy_action_t rubraview_screencopy_step(rubraview_screencopy_t *
     s->used = true;
     s->touched = true;
     *slot = pick;
-    return RUBRAVIEW_SCREENCOPY_DIRECT;
+    return fading && !moving ? RUBRAVIEW_SCREENCOPY_MAKE : RUBRAVIEW_SCREENCOPY_DIRECT;
 }
 
 void rubraview_screencopy_made(rubraview_screencopy_t *sc, int slot, bool ok,

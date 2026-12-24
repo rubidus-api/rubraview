@@ -434,6 +434,6 @@ const char *rubraview_g_text(char *buf, double value, int sig) {
                                        "{:.10g}", "{:.11g}", "{:.12g}", "{:.13g}", "{:.14g}", "{:.15g}", "{:.16g}", "{:.17g}" };
     if (sig < 1) sig = 1;
     if (sig > 17) sig = 17;
-    (void)proven_fmt_to(buf, 32, G[sig - 1], PROVEN_ARG(value));
+    (void)rubraview_fmt(buf, 32, G[sig - 1], PROVEN_ARG(value));
     return buf;
 }

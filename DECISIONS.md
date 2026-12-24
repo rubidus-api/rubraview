@@ -4863,3 +4863,39 @@ Do not store credentials, private infrastructure details, personal data, private
 - Decision: all are fixed under RV-395 / R442. On a network drive a film's embedded subtitle is not turned on by itself: a notice says it is there, and the reader chooses it.
 - Alternatives: fix the severe ones only; turn the embedded track on and wait for it; read it off the UI thread (a longer change to the media host).
 - Consequences: choosing an embedded subtitle on a share still waits as before; reading it off the UI thread stays open in `BACKLOGS.md`.
+
+## D-446: proven_c_lib v0.142.0 Alone, Without proven_fs Or A Release Of Its Own; The NUL Is Ours
+
+- Date: 2026-12-23
+- Status: Accepted (owner, 2026-12-23: "추천대로 다 진행해 주세요" on the RV-396 plan's Q1-Q3).
+- Context: D-444 put the re-vendor before RV-392 P3/P4. Upstream has reached v0.147.0. Since v0.137.0 proven's strings and formatted text end in no NUL (its RFC-0077); about 1,480 uses of `rubraview_fmt` read theirs as C strings, and nothing warns: with the NUL lost, 21 of 138 host tests failed in a trial.
+- Decision: (Q1) v0.142.0, the version decided and tried; what we take of v0.143-v0.147 only adds functions we do not call and a fix of a call we do not make. (Q2) rvfb moves to `proven_fs` (RV-390 phase 3) under a plan of its own, which changes D-441's "together". (Q3) no release for this alone; it goes with the next. Our wrappers add the NUL, so callers keep their contract, and `check-proven-ways.py` refuses proven's own calls elsewhere.
+- Alternatives: v0.147.0 (the trial's tests again for nothing used); every caller rewritten to views and lengths (about 1,480 places, no gain seen); rvfb in the same change (two possible causes for one fault); 1.78.2 at once.
+- Consequences: R443, T702, T703; a new function that formats takes `RUBRAVIEW_FMT_ARGS` and calls `rubraview_fmt_args`; RV-390 phase 3 stays in `BACKLOGS.md`.
+
+## D-447: proven_c_lib v0.148.0; Copying Many And Links Are Asked Of proven_fs, And rvfb Waits For It
+
+- Date: 2026-12-24
+- Status: Accepted (owner, 2026-12-24: "프로븐 새로 벤더링하고 q2와 q3는 proven 쪽에 요청해서 처리하게 해 주세요 인박스로요", on the RV-390 phase 3 plan's Q1-Q3).
+- Context: the plan proposed to stay on v0.142.0, to give rvfb's file calls a clash policy and an error that says why (Q2: rvfb's overwrite deletes what is there before it copies), and to copy links as links (Q3).
+- Decision: (Q1) `vendor/proven` goes to v0.148.0 now (RV-397). (Q2, Q3) solved in `proven_fs`, not in rvfb: asked of proven_c_lib's inbox (2026-12-24): many items copied or moved into a folder with a result for each, and a link policy for Windows without the right to make links; with them a listing that goes on past a name that is not text.
+- Alternatives: rvfb's own loop with the policies (every program with a file list would write it again); v0.142.0 kept.
+- Consequences: RV-390 phase 3 waits for proven_c_lib's answer and is planned again on the version that carries it; until then rvfb's overwrite keeps its fault, which Rubraview does not reach (it calls only `rvfb_ops_mkdir`).
+
+## D-448: rvfb Stands On The Public proven_fs v0.149.0; Many Items Go By One Optional Call; Links Are Copied Or Left Out And Counted
+
+- Date: 2026-12-24
+- Status: Accepted (owner, 2026-12-24: "proven c lib 쪽은 처리가 끝났으니 새 릴리즈로 벤더링해서 기존 코드 다듬어 주세요").
+- Context: proven_c_lib v0.149.0 answered D-447's request: `proven_fs_copy_each` / `_move_each`, `PROVEN_FS_LINKS_COPY_OR_SKIP`, `PROVEN_FS_DIR_OPT_SKIP_BAD_NAMES`.
+- Decision: `src/fb/fb_fs_proven.c` calls only the public `proven_fs`, and `check-proven-ways.py` refuses its private layer in rvfb. In place of the plan's slice B (a clash policy in `copy_file`, `copy_tree` and `move`) the vtable gets one optional call, `transfer`, for many items into one folder: a backend that has none keeps its calls as they are, and there an overwrite sets the old file aside until the new one is whole, and refuses folders. Links are copied where the system lets them be made, else left out and counted.
+- Alternatives: the clash policy in three calls (every backend changed, the loop written again in rvfb); links refused.
+- Consequences: a move no longer replaces a taken name; read-only files are refused, not replaced or removed. On Windows names that differ only in case are one name for relative paths too.
+
+## D-449: The Toolbar's Bar Is The Same Box Without Its Anchor; Archives Have A Sort Of Their Own
+
+- Date: 2026-12-24
+- Status: Accepted (owner, 2026-12-18 and 2026-12-24, the requests in R449 and R450); the details below are the agent's choice.
+- Context: the owner asked for the Toolbar as a bar at the bottom or as the floating box, with a button on it, and for the order of files and archive pages to be chosen from the Toolbar and the playlist.
+- Decision: the bar is a state of the box (`rubraview_box_set_bar`), not a second toolbar: same buttons, groups and pin. Chosen, it is pinned; its pin off, it folds and opens at the window's bottom edge. The archive order (`files.archive_sort`) is kept apart from the folder's (`files.sort_mode`), and the page on screen stays when the order changes; the place in a book is remembered by name order, so another order does not lose it. Choosing an order ends the shuffle.
+- Alternatives: a bar of its own with fewer buttons; one order for folders and archives.
+- Consequences: a new Toolbar feature works in both without more code; `Tile` and `Type` have no meaning in an archive and are not offered there.

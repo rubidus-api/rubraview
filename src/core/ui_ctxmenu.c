@@ -191,7 +191,7 @@ static const struct { const char *action; int category; } MENUCAT_OF[] = {
     { "picker_add_to_list", RUBRAVIEW_MENUCAT_OPEN }, { "picker_make_playlist", RUBRAVIEW_MENUCAT_OPEN }, { "list_open", RUBRAVIEW_MENUCAT_OPEN },
     { "list_take_out", RUBRAVIEW_MENUCAT_OPEN }, { "recent_clear", RUBRAVIEW_MENUCAT_OPEN },
     { "next_page", RUBRAVIEW_MENUCAT_MOVE }, { "prev_page", RUBRAVIEW_MENUCAT_MOVE }, { "first_page", RUBRAVIEW_MENUCAT_MOVE },
-    { "last_page", RUBRAVIEW_MENUCAT_MOVE }, { "next_archive", RUBRAVIEW_MENUCAT_MOVE }, { "prev_archive", RUBRAVIEW_MENUCAT_MOVE },
+    { "last_page", RUBRAVIEW_MENUCAT_MOVE }, { "next_archive", RUBRAVIEW_MENUCAT_MOVE }, { "sort_pages", RUBRAVIEW_MENUCAT_MOVE }, { "prev_archive", RUBRAVIEW_MENUCAT_MOVE },
     { "page_over_back", RUBRAVIEW_MENUCAT_MOVE }, { "subpage_next", RUBRAVIEW_MENUCAT_MOVE }, { "subpage_prev", RUBRAVIEW_MENUCAT_MOVE },
     { "anim_step_back", RUBRAVIEW_MENUCAT_MOVE }, { "anim_step_forward", RUBRAVIEW_MENUCAT_MOVE },
     { "copy_to_folder", RUBRAVIEW_MENUCAT_FILES }, { "move_to_folder", RUBRAVIEW_MENUCAT_FILES }, { "copy_to_other_folder", RUBRAVIEW_MENUCAT_FILES },
@@ -210,7 +210,7 @@ static const struct { const char *action; int category; } MENUCAT_OF[] = {
     { "open_batch", RUBRAVIEW_MENUCAT_EDIT }, { "print", RUBRAVIEW_MENUCAT_EDIT }, { "find_duplicates", RUBRAVIEW_MENUCAT_EDIT }, { "copy_frame", RUBRAVIEW_MENUCAT_EDIT },
     { "save_frame", RUBRAVIEW_MENUCAT_EDIT }, { "open_edit", RUBRAVIEW_MENUCAT_EDIT }, { "pick_colour", RUBRAVIEW_MENUCAT_EDIT }, { "set_wallpaper", RUBRAVIEW_MENUCAT_EDIT }, { "quick_export", RUBRAVIEW_MENUCAT_EDIT },
     { "picker_look_inside", RUBRAVIEW_MENUCAT_ARCHIVES },
-    { "align_widget", RUBRAVIEW_MENUCAT_WIDGETS }, { "open_settings", RUBRAVIEW_MENUCAT_WIDGETS }, { "open_log", RUBRAVIEW_MENUCAT_WIDGETS },
+    { "align_widget", RUBRAVIEW_MENUCAT_WIDGETS }, { "toggle_toolbox_bar", RUBRAVIEW_MENUCAT_WIDGETS }, { "open_settings", RUBRAVIEW_MENUCAT_WIDGETS }, { "open_log", RUBRAVIEW_MENUCAT_WIDGETS },
     { "toggle_help", RUBRAVIEW_MENUCAT_WIDGETS }, { "quit", RUBRAVIEW_MENUCAT_WIDGETS },
 };
 static const struct { const char *prefix; int category; } MENUCAT_PREFIX[] = {

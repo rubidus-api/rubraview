@@ -247,8 +247,9 @@ void archwork_extract_dest_browse(app_state_t *app) {
 }
 
 static void extract_go(app_state_t *app, archwork_t *w) {
-    /* the passwords that worked this session first */
-    if (app->password_count > 0 && rubraview_archive_wants_password(w->archives[0], app->archive_codepage) == 1)
+    /* the password that worked last this session goes with it: an archive that asks none is not given it (R447: whether
+       it asks was read here first, on the UI thread) */
+    if (app->password_count > 0)
         rubraview_fmt(w->password, sizeof w->password, "{}", PROVEN_ARG(rubraview_bytes_view(app->passwords[app->password_count - 1], (int)app->password_lens[app->password_count - 1])));
     work_start(app, w);
 }

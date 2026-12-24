@@ -19,7 +19,7 @@ static rubraview_window_t *chooser_window(const app_state_t *app, int where) {
 
 static void chooser_word_args(chooser_t *c, double value, const char *fmt, const proven_arg_t *fmt_args, size_t fmt_count) {
     if (c->count >= CHOOSE_MAX) return;
-    rubraview_fmt_length(proven_fmt_to_internal(c->words[c->count], sizeof(c->words[0]), fmt, fmt_args, fmt_count));
+    (void)rubraview_fmt_args(c->words[c->count], sizeof(c->words[0]), fmt, fmt_args, fmt_count);
     c->values[c->count++] = value;
 }
 #define chooser_word(c, value, fmt, ...) chooser_word_args(c, value, fmt, RUBRAVIEW_FMT_ARGS(__VA_ARGS__))
@@ -86,6 +86,10 @@ bool chooser_open_tile(app_state_t *app, proven_u8str_view_t action, double x, d
     if (action.size >= sizeof(c->action)) return false;
     proven_sys_mem_copy(c->action, action.ptr, action.size);
     const char *title = NULL;
+    if (proven_u8str_view_eq(action, PROVEN_LIT("sort_pages"))) {   /* RV-399 */
+        chooser_open_listsort(app, CHOOSE_IN_MAIN, x, y, above_y, true);
+        return true;
+    }
     if (proven_u8str_view_eq(action, PROVEN_LIT("zoom_cycle"))) {
         title = T("Zoom");
         chooser_word(c, 0.0, "{}", PROVEN_ARG(T("Real size")));
@@ -274,7 +278,7 @@ static void chooser_pick_tile(app_state_t *app, size_t i) {
 /* 1.25.0: the wheel over a one-of-many tile: the choice before or after the one in force, round. */
 bool chooser_wheel_tile(app_state_t *app, proven_u8str_view_t action, double notches) {
     if (proven_u8str_view_eq(action, PROVEN_LIT("next_audio_track")) || proven_u8str_view_eq(action, PROVEN_LIT("send_file")) ||
-        proven_u8str_view_eq(action, PROVEN_LIT("audio_device")) ||
+        proven_u8str_view_eq(action, PROVEN_LIT("audio_device")) || proven_u8str_view_eq(action, PROVEN_LIT("sort_pages")) ||
         notches == 0.0) return false;   /* tracks: the list; Send: never by the wheel (RV-232) */
     bool was_open = app->chooser.open;
     chooser_t keep = app->chooser;
@@ -670,15 +674,95 @@ const char *list_sort_word(int key) {
         case 4: return T("Modified");
         case 5: return T("Created");
         case 6: return T("Length");   /* RV-202: a film's or a song's */
+        case LIST_SORT_SHUFFLE: return T("Shuffle");   /* RV-399 */
         default: return T("Sort");
     }
 }
 
-void chooser_open_listsort(app_state_t *app, int where, double x, double y, double above_y) {
+/* ---- RV-399: the order the pages are turned in, whatever is open. `pages`: what is on screen even while the list
+   shows the playlist a book was opened from. ---- */
+#define LIST_SORT_RISING  20
+#define LIST_SORT_FALLING 21
+
+static bool sorts_archive(const app_state_t *app, bool pages) { return app->source.archive_path.size > 0 && (pages || !list_showing_outer(app)); }
+/* a folder as it was listed, its order the settings' own; put in order by hand it is a list. A film plays on: its folder
+   is not listed again under it. */
+static bool sorts_folder(const app_state_t *app, bool pages) {
+    return app->source.kind == RUBRAVIEW_PAGE_SOURCE_FOLDER && app->source.archive_path.size == 0 && !app->list_is_set && !app->media && (pages || !list_showing_outer(app));
+}
+static bool shuffled(const app_state_t *app) { return repeat_mode(app) == RUBRAVIEW_REPEAT_SHUFFLE; }
+
+/* The key in force (list_sort_word's; 0: none) and its direction, the shuffle not looked at. */
+int list_sort_state(const app_state_t *app, bool pages, bool *out_desc) {
+    int key = app->list_sort_key;
+    *out_desc = app->list_sort_desc;
+    if (sorts_archive(app, pages)) {
+        key = (int)archive_sort_by(app, out_desc) + 1;
+    } else if (sorts_folder(app, pages)) {
+        bool rising = true;
+        switch (folder_sort_mode(app, &rising)) {
+            case RUBRAVIEW_SORT_FILE_SIZE:     key = 3; break;
+            case RUBRAVIEW_SORT_DATE_MODIFIED: key = 4; break;
+            case RUBRAVIEW_SORT_DATE_CREATED:  key = 5; break;
+            case RUBRAVIEW_SORT_RANDOM:        key = LIST_SORT_SHUFFLE; break;
+            default:                           key = 1; break;
+        }
+        *out_desc = !rising;
+    }
+    return key;
+}
+
+const char *list_sort_label(const app_state_t *app) {
+    bool desc = false;
+    return list_sort_word(shuffled(app) ? LIST_SORT_SHUFFLE : list_sort_state(app, false, &desc));
+}
+
+static void list_sort_say(app_state_t *app, int key, bool desc) {
+    char line[96];
+    rubraview_fmt(line, sizeof(line), T("the list by {}, {}"), PROVEN_ARG(list_sort_word(key)), PROVEN_ARG(desc ? T("falling") : T("rising")));
+    osd_say(app, cstr(line));
+}
+
+static void list_sort_rows(app_state_t *app, int key, bool desc);
+void pages_sort(app_state_t *app, int key, bool desc, bool pages) {
+    if (key < 1 || key > 6) key = 1;
+    if (shuffled(app)) handle_action(app, PROVEN_LIT("toggle_shuffle"));   /* an order asked for is the order turned in */
+    if (sorts_archive(app, pages)) {
+        if (key > (int)RUBRAVIEW_ARCHIVE_SORT_COUNT) key = 1;
+        rubraview_settings_set(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("archive_sort"), (double)(key - 1));
+        rubraview_settings_set(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("archive_ascending"), desc ? 0.0 : 1.0);
+        settings_took_effect(app);
+        list_sort_say(app, key, desc);
+    } else if (sorts_folder(app, pages) && key != 2 && key != 6) {
+        folder_sort_choose(app, key == 3 ? 3 : key == 4 ? 2 : key == 5 ? 4 : 1, !desc);
+        list_sort_say(app, key, desc);
+    } else {
+        list_sort_rows(app, key, desc);
+    }
+}
+
+static void list_sort_pick(app_state_t *app, int value, bool pages) {
+    bool desc = false;
+    int key = list_sort_state(app, pages, &desc);
+    if (value == LIST_SORT_SHUFFLE) handle_action(app, PROVEN_LIT("toggle_shuffle"));
+    else if (value == LIST_SORT_RISING || value == LIST_SORT_FALLING) pages_sort(app, key, value == LIST_SORT_FALLING, pages);
+    else pages_sort(app, value, desc, pages);
+}
+
+void chooser_open_listsort(app_state_t *app, int where, double x, double y, double above_y, bool pages) {
     chooser_t *c = &app->chooser;
-    *c = (chooser_t){ .kind = CHOOSE_LISTSORT, .current = app->list_sort_key - 1 };
+    bool desc = false, book = sorts_archive(app, pages);
+    int key = shuffled(app) ? LIST_SORT_SHUFFLE : list_sort_state(app, pages, &desc);
+    if (key == LIST_SORT_SHUFFLE) (void)list_sort_state(app, pages, &desc);
+    *c = (chooser_t){ .kind = CHOOSE_LISTSORT, .current = -1, .row = pages ? 1 : 0 };
     rubraview_fmt(c->title, sizeof(c->title), "{}", PROVEN_ARG(T("Sort the list by")));
-    for (int k = 1; k <= 6; ++k) chooser_word(c, (double)k, "{}", PROVEN_ARG(list_sort_word(k)));
+    for (int k = 1; k <= LIST_SORT_SHUFFLE; ++k) {
+        if (book && (k == 5 || k == 6)) continue;   /* an archive keeps neither */
+        if (k == key) c->current = (int32_t)c->count;
+        chooser_word(c, (double)k, "{} {}", PROVEN_ARG(k == key ? "\xE2\x97\x8F" : "\xE2\x97\x8B"), PROVEN_ARG(list_sort_word(k)));
+    }
+    chooser_word(c, LIST_SORT_RISING, "{} \xE2\x96\xB2 {}", PROVEN_ARG(desc ? "\xE2\x97\x8B" : "\xE2\x97\x8F"), PROVEN_ARG(T("rising")));
+    chooser_word(c, LIST_SORT_FALLING, "{} \xE2\x96\xBC {}", PROVEN_ARG(desc ? "\xE2\x97\x8F" : "\xE2\x97\x8B"), PROVEN_ARG(T("falling")));
     chooser_show(app, where, x, y, above_y);
 }
 
@@ -707,7 +791,9 @@ static int list_sort_cmp(const void *pa, const void *pb) {
     return g_list_desc ? -r : r;
 }
 
-void list_sort(app_state_t *app, int key, bool desc) {
+void list_sort(app_state_t *app, int key, bool desc) { pages_sort(app, key, desc, false); }
+
+static void list_sort_rows(app_state_t *app, int key, bool desc) {
     size_t count = list_item_count(app);
     if (count < 2 || !list_editable(app)) return;
     /* RV-202: by length, the films' and songs' lengths read first (on the size reader's thread); sorted when they are */
@@ -814,7 +900,7 @@ static void chooser_pick(app_state_t *app, int32_t index) {
             chooser_open_listext(app, where, f.x, f.y, f.y);
             break;
         }
-        case CHOOSE_LISTSORT: list_sort(app, (int)lround(c->values[index]), app->list_sort_desc); break;
+        case CHOOSE_LISTSORT: list_sort_pick(app, (int)lround(c->values[index]), c->row == 1); break;
         case CHOOSE_WALLPAPER: {   /* RV-332 */
             int v = (int)lround(c->values[index]);
             wallpaper_set(app, v == 10 ? 0 : v, v == 10);

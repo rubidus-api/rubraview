@@ -61,7 +61,7 @@ static void say_args(const char *format, const proven_arg_t *fmt_args, size_t fm
     if (n == 0 || n >= MAX_PATH) return;
     char line[512];
     int head = rubraview_fmt(line, sizeof line, "{} ", PROVEN_ARG((unsigned long)GetCurrentProcessId()));
-    int body = rubraview_fmt_length(proven_fmt_to_internal(line + head, sizeof line - (size_t)head - 1, format, fmt_args, fmt_count));
+    int body = rubraview_fmt_args(line + head, sizeof line - (size_t)head - 1, format, fmt_args, fmt_count);
     if (head < 0 || body < 0) return;
     size_t len = proven_cstr_len(line);
     line[len++] = '\n';

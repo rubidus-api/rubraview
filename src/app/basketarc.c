@@ -14,7 +14,7 @@ typedef struct ba_group {
     bool arrived;          /* written out whole: nothing failed, skipped or asked */
 } ba_group_t;
 
-enum { BA_NEXT, BA_EXTRACTING, BA_CUT_DUE, BA_CUTTING };
+enum { BA_NEXT, BA_READING, BA_READ, BA_EXTRACTING, BA_CUT_DUE, BA_CUTTING };
 
 static struct {
     bool on, moving;
@@ -22,6 +22,7 @@ static struct {
     char dest[RUBRAVIEW_ARCHIVE_PATH];
     ba_group_t *g;
     size_t ng, at;
+    size_t *only, only_n;  /* BA_READ: the group's entries, found (R447) */
     size_t cut_from;       /* the first group of the archive whose cut is due */
     size_t moved, stayed;  /* entries taken out of their archives, entries left in them (a move) */
 } B;
@@ -34,6 +35,7 @@ static void ba_free(void) {
         rubraview_free(B.g[i].names);
     }
     rubraview_free(B.g);
+    rubraview_free(B.only);
     B = (typeof(B)){ 0 };
 }
 
@@ -133,15 +135,31 @@ static void start_cut(app_state_t *app) {
     }
 }
 
+/* R447: the group's archive is read on a thread, then extracted from once nothing else is at work. */
+static void group_read(app_state_t *app, void *ctx, rubraview_archive_result_t result, const rubraview_archive_index_t *ix) {
+    (void)app; (void)ctx;
+    if (!B.on || B.phase != BA_READING) return;
+    const ba_group_t *g = &B.g[B.at];
+    proven_u8str_view_t *names = result == RUBRAVIEW_ARCHIVE_DONE && g->n ? rubraview_alloc(g->n * sizeof *names) : NULL;
+    for (size_t i = 0; names && i < g->n; ++i) names[i] = cstr(g->names[i]);
+    B.only_n = names ? rubraview_archive_index_pick(ix, names, g->n, &B.only, NULL, NULL) : 0;
+    rubraview_free(names);
+    B.phase = BA_READ;
+}
+
+static void group_given_up(app_state_t *app, const void *ctx) { group_read(app, NULL, RUBRAVIEW_ARCHIVE_CANCELLED, NULL); (void)ctx; }
+
+static void read_group(app_state_t *app) {
+    B.phase = BA_READING;
+    if (!arc_fetch(app, &(arc_fetch_t){ .archive = cstr(B.g[B.at].archive), .names = app->archive_codepage, .entries = true,
+                                    .took = group_read, .given_up = group_given_up })) B.phase = BA_READ;
+}
+
 static void start_group(app_state_t *app) {
     ba_group_t *g = &B.g[B.at];
-    rubraview_archive_index_t ix = { 0 };
-    size_t *only = NULL, k = 0;
-    if (picker_index_read(app, g->archive, app->archive_codepage, &ix) == RUBRAVIEW_ARCHIVE_DONE && ix.count > 0 &&
-        (only = rubraview_alloc(ix.count * sizeof *only)) != NULL) {
-        for (size_t i = 0; i < g->n; ++i) k += rubraview_archive_index_under(&ix, cstr(g->names[i]), only + k, ix.count - k);
-    }
-    rubraview_archive_index_free(&ix);
+    size_t *only = B.only, k = B.only_n;
+    B.only = NULL;
+    B.only_n = 0;
     B.phase = BA_EXTRACTING;
     if (k == 0 || !archwork_extract_into(app, g->archive, g->inner, only, k, B.dest, group_told, NULL)) {
         proven_u8str_view_t name = rubraview_path_basename(cstr(g->archive));
@@ -159,10 +177,11 @@ static void start_group(app_state_t *app) {
 void basketarc_poll(app_state_t *app, bool quitting) {
     if (!B.on) return;
     if (quitting) { ba_free(); return; }
-    if (B.phase == BA_EXTRACTING || B.phase == BA_CUTTING) return;   /* told when they end */
+    if (B.phase == BA_READING || B.phase == BA_EXTRACTING || B.phase == BA_CUTTING) return;   /* told when they end */
     if (app->archwork || dragout_cut_busy(app)) return;
     if (B.phase == BA_CUT_DUE) { start_cut(app); return; }
-    if (B.at < B.ng) { start_group(app); return; }
+    if (B.phase == BA_READ) { start_group(app); return; }
+    if (B.at < B.ng) { read_group(app); return; }
     if (B.moving) {
         char line[260];
         rubraview_fmt(line, sizeof line, T("basket {}: {} taken out of their archives, {} left in them"), PROVEN_ARG(B.which + 1),

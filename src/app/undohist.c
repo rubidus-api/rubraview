@@ -19,10 +19,10 @@
 void history_remember(app_state_t *app);
 void unload_all_pages(app_state_t *app);
 void source_close(app_state_t *app);
-void reopen_after_removal(app_state_t *app, size_t removed_index);
-void reopen_on_path(app_state_t *app, proven_u8str_view_t path, size_t fallback);
+void pages_follow(app_state_t *app, const proven_u8str_view_t *gone, size_t gone_n, const proven_u8str_view_t *came, size_t came_n,
+                  size_t at, bool show);
+bool view_deep(const app_state_t *app);
 void arc_reopen_at(app_state_t *app, proven_u8str_view_t path, size_t page);
-bool picker_enter_archive(app_state_t *app, proven_u8str_view_t path);
 bool dragout_busy(void);
 void info_local_time(char *buf, size_t cap, int64_t unix_seconds);
 
@@ -447,31 +447,48 @@ static bool busy(app_state_t *app) {
     return false;
 }
 
+/* A file at `path` is one of the folder on screen, or of those under it when they are listed too; of a list, one that went from it. */
+static bool in_the_list(const app_state_t *app, proven_u8str_view_t path) {
+    if (app->list_is_set) return set_gone_at(app, path) >= 0;
+    proven_u8str_view_t dir = rubraview_path_dirname(path);
+    if (rubraview_path_same(dir, app->source_dir)) return true;
+    while (view_deep(app) && dir.size > app->source_dir.size) {
+        dir = rubraview_path_dirname(dir);
+        if (rubraview_path_same(dir, app->source_dir)) return true;
+    }
+    return false;
+}
+
 /* The screen after: the open-file screen listed again; else the file on screen followed. */
 static void follow(app_state_t *app, const rubraview_fhist_entry_t *e, bool redo, const reopen_t *r) {
     if (r->book) arc_reopen_at(app, app_keep(app, cstr(r->archive)), r->page);
     if (app->picker_open) {
-        if (r->listed && picker_enter_archive(app, app_keep(app, cstr(r->archive)))) picker_navigate(app, app_keep(app, cstr(r->dir)));
+        if (r->listed) picker_archive_again(app, cstr(r->archive), cstr(r->dir));
         else picker_navigate(app, app->picker_dir);
         return;
     }
     if (r->book || !e || e->count == 0 || app->source_dir.size == 0) return;
-    bool touches = false;   /* the folder on screen is listed again only when the entry changed something in it */
-    for (size_t i = 0; i < e->count && !touches; ++i) {
-        const rubraview_fhist_step_t *t = &e->steps[i];
-        touches = (t->from && rubraview_path_same(rubraview_path_dirname(cstr(t->from)), app->source_dir)) ||
-                  (t->to && rubraview_path_same(rubraview_path_dirname(cstr(t->to)), app->source_dir));
+    /* R445: what went from the pages and what came to them, the disk not asked */
+    proven_u8str_view_t *gone = (proven_u8str_view_t *)rubraview_malloc_product(e->count, sizeof *gone, 2);
+    if (!gone) return;
+    proven_u8str_view_t *came = gone + e->count;
+    size_t ng = 0, nc = 0;
+    for (size_t i = 0; i < e->count; ++i) {
+        const rubraview_fhist_step_t *s = &e->steps[i];
+        if (s->sidecar || s->state != (redo ? RUBRAVIEW_FHIST_STEP_DONE : RUBRAVIEW_FHIST_STEP_UNDONE)) continue;
+        bool takes = s->op == RUBRAVIEW_FHIST_MOVE || s->op == RUBRAVIEW_FHIST_RECYCLE || s->op == RUBRAVIEW_FHIST_PURGE;
+        bool makes = s->op == RUBRAVIEW_FHIST_MOVE || s->op == RUBRAVIEW_FHIST_COPY || s->op == RUBRAVIEW_FHIST_MADE;
+        const char *left = redo ? (takes ? s->from : NULL) : (makes ? s->to : NULL);
+        const char *back = redo ? (makes ? s->to : NULL) : (takes ? s->from : NULL);
+        if (left) gone[ng++] = cstr(left);
+        bool rename = left && back && rubraview_path_same(rubraview_path_dirname(cstr(left)), rubraview_path_dirname(cstr(back))) &&
+                      rubraview_page_source_at(&app->source, cstr(left)) >= 0;   /* its row is there under the other name */
+        if (back && (rename || in_the_list(app, cstr(back)))) came[nc++] = cstr(back);
     }
-    if (!touches) return;
-    const rubraview_fhist_step_t *s = &e->steps[0];
-    const char *now = NULL;   /* where its first file is now */
-    if (s->op == RUBRAVIEW_FHIST_MOVE) now = redo ? s->to : s->from;
-    else if (s->op == RUBRAVIEW_FHIST_RECYCLE && !redo) now = s->from;
-    int32_t here = current_page_index(app);
-    size_t at = here >= 0 ? (size_t)here : e->playlist_index;
-    if (now && rubraview_path_same(rubraview_path_dirname(cstr(now)), app->source_dir))
-        reopen_on_path(app, app_keep(app, cstr(now)), e->playlist_index);
-    else reopen_after_removal(app, at);
+    bool renamed = ng == 1 && nc == 1 && rubraview_page_source_at(&app->source, gone[0]) >= 0;   /* it stays in its place */
+    if (ng + nc > 0) pages_follow(app, gone, ng, came, nc, renamed ? SIZE_MAX : e->playlist_index,
+                                  e->steps[0].op == RUBRAVIEW_FHIST_MOVE || e->steps[0].op == RUBRAVIEW_FHIST_RECYCLE);   /* a copy made again is not jumped to */
+    rubraview_free(gone);
 }
 
 static void say_result(app_state_t *app, bool redo, rubraview_fhist_result_t res, const rubraview_fhist_report_t *rep) {

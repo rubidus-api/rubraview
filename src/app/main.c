@@ -58,7 +58,6 @@ void tiles_reset(app_state_t *app);
 /* The workbench and the two dialogs are defined further down, next to
    the drawing they belong with; the key handler above needs to name
    them. */
-bool open_folder(app_state_t *app, proven_u8str_view_t dir);
 void folder_relist(app_state_t *app);
 void open_paths_as_set(app_state_t *app, const proven_u8str_view_t *paths, size_t count, const char *what);
 bool path_is_listed_kind(proven_u8str_view_t path);
@@ -105,8 +104,6 @@ bool popups_key(app_state_t *app, rubraview_key_combo_t combo);
 bool hint_shown(const app_state_t *app);
 bool slide_ready(const app_state_t *app);
 void takeout_begin(app_state_t *app);
-void reopen_after_removal(app_state_t *app, size_t removed_index);
-void reopen_on_path(app_state_t *app, proven_u8str_view_t path, size_t fallback);
 void files_close(app_state_t *app);
 void draw_rename_box(app_state_t *app, int32_t host, double win_w, double win_h, double dpi);
 void draw_eqwin(app_state_t *app, double win_w, double win_h);
@@ -124,7 +121,6 @@ bool crop_point_to_image(app_state_t *app, double px, double py, int32_t *out_x,
 bool point_in_curve_widget(const app_state_t *app, double px, double py);
 void append_number(char *buf, size_t cap, size_t *pos, size_t value);
 void history_remember(app_state_t *app);
-bool open_archive(app_state_t *app, proven_u8str_view_t archive_path);
 void archive_names_reread(app_state_t *app, rubraview_codepage_t codepage);
 void append_text(char *buf, size_t cap, size_t *pos, const char *text);
 void osd_say(app_state_t *app, proven_u8str_view_t text);
@@ -202,7 +198,7 @@ void chooser_open_sort(app_state_t *app, double x, double y, double above_y);
 void chooser_close(app_state_t *app);
 bool chooser_press(app_state_t *app, int where, double x, double y);
 void chooser_open_listext(app_state_t *app, int where, double x, double y, double above_y);
-void chooser_open_listsort(app_state_t *app, int where, double x, double y, double above_y);
+void chooser_open_listsort(app_state_t *app, int where, double x, double y, double above_y, bool pages);
 void list_sort(app_state_t *app, int key, bool desc);
 const char *list_sort_word(int key);
 bool chooser_key(app_state_t *app, int where, rubraview_key_combo_t combo);
@@ -280,6 +276,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command_line, 
         }
         if (wargv && argc == 6 && rubraview_wcmp(wargv[1], L"--shell-menu-host") == 0) {   /* RV-279: Explorer's own menus, away from the viewer */
             int code = rubraview_pal_shellmenu_host_main(wargv[2], wargv[3], wargv[4], wargv[5]);
+            LocalFree(wargv);
+            return code;
+        }
+        if (wargv && argc == 4 && rubraview_wcmp(wargv[1], L"--arc-list") == 0) {   /* R446: an archive's entries, away from the viewer */
+            int code = arclist_main(wargv[2], wargv[3]);
             LocalFree(wargv);
             return code;
         }

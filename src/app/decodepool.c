@@ -52,6 +52,8 @@ typedef struct decode_pool {
     size_t              in_flight_pages[DECODE_WORKERS_MAX];
     bool                in_flight_upgrade[DECODE_WORKERS_MAX];
     bool                in_flight_used[DECODE_WORKERS_MAX];
+    bool                in_flight_arc[DECODE_WORKERS_MAX];   /* RV-398: reading the open archive (its source, under its lock) */
+    app_state_t        *app;                                 /* for that archive alone */
 
     dp_result_t results[DECODE_RESULTS_MAX];
     size_t      result_head;
@@ -85,7 +87,7 @@ static bool dp_page_in_results_locked(const decode_pool_t *p, size_t page_index,
 }
 
 static void dp_store_path_locked(decode_pool_t *p, uint32_t gen, size_t page_index, proven_u8str_view_t path) {
-    if (path.size == 0 || path.size >= sizeof(p->paths[0].path)) return;
+    if (path.size >= sizeof(p->paths[0].path)) return;   /* empty: a page of the open archive */
     int free_slot = -1;
     for (int i = 0; i < RUBRAVIEW_DECODEQ_CAP; ++i) {
         if (p->paths[i].used && p->paths[i].generation == gen && p->paths[i].page_index == page_index) {
@@ -99,7 +101,7 @@ static void dp_store_path_locked(decode_pool_t *p, uint32_t gen, size_t page_ind
         }
     }
     if (free_slot < 0) return;
-    proven_sys_mem_copy(p->paths[free_slot].path, path.ptr, path.size);
+    if (path.size > 0) proven_sys_mem_copy(p->paths[free_slot].path, path.ptr, path.size);
     p->paths[free_slot].path[path.size] = '\0';
     p->paths[free_slot].path_len = path.size;
     p->paths[free_slot].generation = gen;
@@ -182,6 +184,7 @@ static DWORD WINAPI dp_worker(LPVOID arg) {
                         p->in_flight_pages[slot] = req.page_index;
                         p->in_flight_upgrade[slot] = req.upgrade;
                         p->in_flight_used[slot] = true;
+                        p->in_flight_arc[slot] = path_len == 0;
                         have = true;
                         break;
                     }
@@ -196,10 +199,30 @@ static DWORD WINAPI dp_worker(LPVOID arg) {
 
         if (!have) break;
 
-        rubraview_decoded_image_t img = rubraview_pal_image_decode_bgra(rubraview_bytes_view(path_buf, path_len), (proven_mem_view_t){0},
-                                                                        true, req.max_side, max_gpu);
-        /* Bytes read that are no picture are no fault of the storage. */
-        iogov_rt_release(io_prio, img.io_ms, img.io_bytes, img.ok || img.io_bytes > 0);
+        rubraview_decoded_image_t img = { .exif_orientation = 1 };
+        if (path_len > 0) {
+            img = rubraview_pal_image_decode_bgra(rubraview_bytes_view(path_buf, path_len), (proven_mem_view_t){0},
+                                                  true, req.max_side, max_gpu);
+            /* Bytes read that are no picture are no fault of the storage. */
+            iogov_rt_release(io_prio, img.io_ms, img.io_bytes, img.ok || img.io_bytes > 0);
+        } else {
+            /* RV-398: a page of the archive: its bytes taken out here, then the source let go before they are decoded.
+               Unpacking is in that time, so it says nothing of the storage. */
+            void *mem = NULL;
+            rubraview_page_bytes_t bytes = page_read_owned(&p->app->source, &p->app->source_lock, req.page_index, &mem);
+            iogov_rt_release(io_prio, -1.0, 0, true);
+            AcquireSRWLockExclusive(&p->lock);
+            p->in_flight_arc[slot] = false;
+            WakeAllConditionVariable(&p->wake_ui_wait);
+            ReleaseSRWLockExclusive(&p->lock);
+            if (bytes.ok) {
+                proven_mem_view_t data = rubraview_mem_view((const uint8_t *)bytes.data.ptr, bytes.data.size);
+                img = rubraview_pal_image_decode_bgra(PROVEN_LIT(""), data, true, req.max_side, max_gpu);
+                /* Windows counts one frame of an APNG, an AVIF or a JPEG XL that moves: the bytes say (D-98). */
+                if (!img.animated && img.frame_count <= 1u) img.animated = rubraview_image_is_animated(data);
+            }
+            rubraview_free(mem);
+        }
 
         rubraview_window_t *wake = NULL;
         AcquireSRWLockExclusive(&p->lock);
@@ -245,6 +268,7 @@ static bool dp_ensure_started(app_state_t *app) {
     InitializeConditionVariable(&p->wake_ui_wait);
     rubraview_decodeq_init(&p->queue);
     p->window = app->window;
+    p->app = app;
     p->max_gpu_side = dp_gpu_side(app);
     p->source_serial = app->source_serial;
     g_pool = p;
@@ -303,6 +327,32 @@ void decodepool_reset_source(app_state_t *app) {
     ReleaseSRWLockExclusive(&g_pool->lock);
 }
 
+/* RV-398: no worker reads the open archive any more. Called with its queue emptied (decodepool_reset_source), before
+   the archive is closed; a read under way is cut short, a chunk at most. */
+void decodepool_leave_archive(app_state_t *app) {
+    decode_pool_t *p = g_pool;
+    if (!p) return;
+    bool told = false;
+    AcquireSRWLockExclusive(&p->lock);
+    for (;;) {
+        bool busy = false;
+        for (int i = 0; i < DECODE_WORKERS_MAX; ++i) busy = busy || p->in_flight_arc[i];
+        if (!busy) break;
+        if (!told) { rubraview_page_source_cancel(&app->source, true); told = true; }
+        SleepConditionVariableSRW(&p->wake_ui_wait, &p->lock, 50, 0);
+    }
+    ReleaseSRWLockExclusive(&p->lock);
+    if (told) rubraview_page_source_cancel(&app->source, false);
+}
+
+/* RV-398: a quick preview with half as many pixels again a side as it covers on screen is as good as the whole picture
+   there: the whole one is read when it is shown larger. Not drawn yet: nothing says it is wanted. */
+bool preview_suffices(const app_state_t *app, int32_t index) {
+    if (index < 0 || (size_t)index >= page_count(app)) return true;
+    const app_page_t *pg = &app->pages[index];
+    return pg->preview && pg->drawn_scale * 1.5 <= 1.0;
+}
+
 int32_t decodepool_preview_side(app_state_t *app) {
     int32_t w = 0, h = 0;
     rubraview_pal_window_get_size(app->window, &w, &h);
@@ -333,7 +383,7 @@ static bool dp_query_preview(void *ctx, size_t idx) {
 bool decodepool_submit_one(app_state_t *app, size_t page_index, int32_t max_side, uint8_t priority, bool upgrade) {
     if (page_index >= page_count(app)) return false;
     proven_u8str_view_t path = app->source.pages[page_index].path;
-    if (path.size == 0 || path.size >= sizeof(g_pool->paths[0].path)) return false;
+    if (!page_pooled(app, page_index) || path.size >= sizeof(((decode_pool_t *)0)->paths[0].path)) return false;
     if (is_media_path(path) || is_text_path(path) || is_text_path(app->source.pages[page_index].name)) return false;
     if (list_row_is_book(app, page_index)) return false;
     if (!dp_ensure_started(app)) return false;
@@ -365,7 +415,7 @@ bool decodepool_submit_one(app_state_t *app, size_t page_index, int32_t max_side
 
 void decodepool_plan(app_state_t *app, size_t current, int32_t direction, size_t want_ahead, size_t want_behind) {
     if (page_count(app) == 0 || current >= page_count(app)) return;
-    if (app->source.kind != RUBRAVIEW_PAGE_SOURCE_FOLDER) return;
+    if (!source_pooled(app)) return;
     if (!dp_ensure_started(app)) return;
 
     size_t cap_ahead = want_ahead, cap_behind = want_behind;
@@ -396,9 +446,9 @@ void decodepool_plan(app_state_t *app, size_t current, int32_t direction, size_t
                                            plan, RUBRAVIEW_DECODEQ_CAP);
     for (size_t i = 0; i < n; ++i) {
         size_t idx = plan[i].page_index;
-        if (plan[i].upgrade && rapid && app->zoom <= 1.05) continue;
+        if (plan[i].upgrade && ((rapid && app->zoom <= 1.05) || preview_suffices(app, (int32_t)idx))) continue;
         proven_u8str_view_t path = app->source.pages[idx].path;
-        if (path.size == 0 || path.size >= sizeof(g_pool->paths[0].path)) continue;
+        if (!page_pooled(app, idx) || path.size >= sizeof(g_pool->paths[0].path)) continue;
         if (is_media_path(path) || is_text_path(path) || is_text_path(app->source.pages[idx].name)) continue;
         if (list_row_is_book(app, idx)) continue;
         if (dp_page_in_flight_locked(g_pool, idx, plan[i].upgrade) ||
@@ -456,7 +506,8 @@ bool decodepool_take(app_state_t *app, size_t max_uploads) {
             rubraview_pal_image_decoded_free(&r.img);
             continue;
         }
-        if (r.path_len == 0 || !rubraview_path_same(app->source.pages[r.page_index].path, rubraview_bytes_view(r.path, r.path_len))) {
+        bool of_archive = app->source.kind != RUBRAVIEW_PAGE_SOURCE_FOLDER;   /* the serial says it is this one */
+        if (of_archive ? r.path_len != 0 : r.path_len == 0 || !rubraview_path_same(app->source.pages[r.page_index].path, rubraview_bytes_view(r.path, r.path_len))) {
             rubraview_pal_image_decoded_free(&r.img);
             continue;
         }
@@ -468,6 +519,8 @@ bool decodepool_take(app_state_t *app, size_t max_uploads) {
             else page->upgrade_failed = true;
             page->preview_upgrading = false;
             rubraview_pal_image_decoded_free(&r.img);
+            if (of_archive && rubraview_pal_fs_mapping_lost(&app->archive_map))
+                osd_say(app, TU8("the archive is no longer there (its drive went away)"));
             if (moves && !page->loaded && (int32_t)r.page_index == current_page_index(app)) {
                 /* Windows has no codec for its first picture; the animation's own reader may. */
                 page->animated = true;

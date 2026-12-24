@@ -1879,8 +1879,12 @@ void draw_list_bar(app_state_t *app, rubraview_renderer_t *rr, const rubraview_l
 /* 1.25.0: ... the tools row under it: .ext, the filter (its words, a caret while typed in
    the file window, an X to clear it), the sort and the order ... */
 void draw_list_tools(app_state_t *app, rubraview_renderer_t *rr, const rubraview_listwin_t *lw, double px, double py, bool in_files) {
-    if (!lw->editable || !lw->tools) return;
     double small = lw->row_height * 0.5 * place_size(app, PF_LIST);
+    bool sort_desc = false;
+    int sort_key = list_sort_state(app, false, &sort_desc);
+    list_button(rr, px, py, list_part_rect(app, lw, RUBRAVIEW_LISTWIN_SORT), list_sort_label(app), small, sort_key > 0, COLOR_TEXT);
+    list_button(rr, px, py, list_part_rect(app, lw, RUBRAVIEW_LISTWIN_ORDER), sort_desc ? "\xE2\x96\xBC" : "\xE2\x96\xB2", small, false, COLOR_TEXT);
+    if (!lw->editable || !lw->tools) return;   /* a book's pages: put in order, nothing else (RV-399) */
     char ext[32];
     if (app->list_ext_off_n > 0) rubraview_fmt(ext, sizeof(ext), ".ext (-{})", PROVEN_ARG((size_t)app->list_ext_off_n)); else rubraview_fmt(ext, sizeof(ext), ".ext");
     list_button(rr, px, py, list_part_rect(app, lw, RUBRAVIEW_LISTWIN_EXT), ext, small, app->list_ext_off_n > 0, COLOR_TEXT);
@@ -1903,10 +1907,6 @@ void draw_list_tools(app_state_t *app, rubraview_renderer_t *rr, const rubraview
         }
         if (!empty) list_button(rr, px, py, (rubraview_rect_t){ f.x + f.width - f.height, f.y, f.height, f.height }, "\xC3\x97", small, false, COLOR_TEXT);
     }
-    list_button(rr, px, py, list_part_rect(app, lw, RUBRAVIEW_LISTWIN_SORT), list_sort_word(app->list_sort_key), small,
-                app->list_sort_key > 0, COLOR_TEXT);
-    list_button(rr, px, py, list_part_rect(app, lw, RUBRAVIEW_LISTWIN_ORDER),
-                app->list_sort_desc ? "\xE2\x96\xBC" : "\xE2\x96\xB2", small, false, COLOR_TEXT);
 }
 
 /* ... the four buttons at a row's left ... */
@@ -2036,9 +2036,9 @@ static void draw_listwin_in(app_state_t *app, double win_w, double win_h) {
     draw_listwin_maximize(app, app->renderer, lw);
 
     double small = lw->row_height * 0.5 * place_size(app, PF_LIST);   /* 1.25.0 */
-    if (lw->editable) {
+    if (lw->editable || lw->sort_only) {
         /* D-111: the bar acts on the list. */
-        draw_list_bar(app, app->renderer, lw, app->pointer_x, app->pointer_y);
+        if (lw->editable) draw_list_bar(app, app->renderer, lw, app->pointer_x, app->pointer_y);
         draw_list_tools(app, app->renderer, lw, app->pointer_x, app->pointer_y, false);
     }
 

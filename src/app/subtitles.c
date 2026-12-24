@@ -609,12 +609,12 @@ static void putin_swap(app_state_t *app) {
     int32_t page = current_page_index(app);
     if (!rubraview_pal_fs_move(film, kept)) {
         if (on_screen) media_close(app);                         /* the player may hold it: let go and try again */
-        if (!rubraview_pal_fs_move(film, kept)) { putin_fail(app, T("the film could not be renamed")); if (on_screen) reopen_after_removal(app, page >= 0 ? (size_t)page : 0); return; }
+        if (!rubraview_pal_fs_move(film, kept)) { putin_fail(app, T("the film could not be renamed")); if (on_screen) pages_follow(app, NULL, 0, NULL, 0, 0, false); return; }
     }
     if (!rubraview_pal_fs_move(putin_temp(app), film)) {
         (void)rubraview_pal_fs_move(kept, film);                /* put it back */
         putin_fail(app, T("the new film could not take the film's name"));
-        if (on_screen) reopen_after_removal(app, page >= 0 ? (size_t)page : 0);
+        if (on_screen) pages_follow(app, NULL, 0, NULL, 0, 0, false);
         return;
     }
     putin_end(app, true);
@@ -622,7 +622,7 @@ static void putin_swap(app_state_t *app) {
     proven_u8str_view_t kept_name = rubraview_path_basename(kept);
     int n = rubraview_fmt(line, sizeof(line), T("the subtitle is in the film now; the film as it was is {}"), PROVEN_ARG(rubraview_bytes_view(kept_name.ptr, (int)(kept_name.size < 300 ? kept_name.size : 300))));
     if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n < sizeof(line) ? (size_t)n : sizeof(line) - 1 });
-    if (on_screen) reopen_on_path(app, film, page >= 0 ? (size_t)page : 0);
+    if (on_screen) pages_follow(app, NULL, 0, &kept, 1, page >= 0 ? (size_t)page + 1 : 0, false);   /* the film as it was, beside it */
 }
 
 void putin_step(app_state_t *app) {

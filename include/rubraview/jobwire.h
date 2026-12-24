@@ -30,6 +30,7 @@ typedef enum rubraview_jobwire_type {
     RUBRAVIEW_JOBWIRE_UNDO = 6,       /* RV-378: an entry of the undo history undone (redone) here: rubraview_jobwire_undo_t,
                                          then its steps in STEPS messages */
     RUBRAVIEW_JOBWIRE_STEPS = 7,      /* RV-378, either way: a u32 count, then steps (rubraview_jobwire_put_steps) */
+    RUBRAVIEW_JOBWIRE_LIST = 8,       /* RV-392 P4: an archive's entries asked for: rubraview_jobwire_put_list */
     /* the job to the viewer */
     RUBRAVIEW_JOBWIRE_PROGRESS = 16,
     RUBRAVIEW_JOBWIRE_ITEMS = 17,     /* a u32 count, then items */
@@ -41,6 +42,8 @@ typedef enum rubraview_jobwire_type {
     RUBRAVIEW_JOBWIRE_UNDO_DONE = 23,      /* RV-378: after the entry's STEPS back: rubraview_jobwire_undo_done_t */
     RUBRAVIEW_JOBWIRE_PACK_CHOICES = 21,   /* RV-294: the Compress window's choices, for the viewer's settings: u8 7z, i32 level,
                                               i32 codec, u8 file by file, u64 split bytes, u8 hidden names */
+    RUBRAVIEW_JOBWIRE_LISTED = 24,         /* RV-392 P4: some of the archive's entries, in its order: many messages */
+    RUBRAVIEW_JOBWIRE_LISTED_END = 25,     /* and how it went: u8 rubraview_archive_result_t, u32 how many entries in all */
 } rubraview_jobwire_type_t;
 
 /* ---- writing ---- */
@@ -259,6 +262,36 @@ typedef struct rubraview_jobwire_undo_done {
 
 void rubraview_jobwire_put_undo_done(rubraview_jobwire_out_t *out, const rubraview_jobwire_undo_done_t *d);
 void rubraview_jobwire_get_undo_done(rubraview_jobwire_msg_t *msg, rubraview_jobwire_undo_done_t *d);
+
+/* ---- RV-392 P4 (R446): an archive's entries listed in a process of their own ---- */
+
+#include "rubraview/archive_job.h"
+
+#define RUBRAVIEW_JOBWIRE_LISTED_ROWS 2000u           /* entries a LISTED message at most */
+#define RUBRAVIEW_JOBWIRE_LISTED_BYTES (4u << 20)     /* and a message closed past this many bytes */
+#define RUBRAVIEW_JOBWIRE_LISTED_MOST 8000000u        /* entries in all: more is no archive of ours */
+#define RUBRAVIEW_JOBWIRE_LIST_KEYS 16u               /* passwords tried at most */
+
+/** LIST: the archive, the code page its names are read in, and the passwords to try, in turn, when its names are locked. */
+void rubraview_jobwire_put_list(rubraview_jobwire_out_t *out, proven_u8str_view_t archive, int32_t codepage,
+                                const proven_u8str_view_t *keys, size_t count);
+/** LIST's fields; how many passwords into `keys` (views into the message), the rest left out. False when it is not one. */
+bool rubraview_jobwire_get_list(rubraview_jobwire_msg_t *msg, proven_u8str_view_t *archive, int32_t *codepage,
+                                proven_u8str_view_t keys[RUBRAVIEW_JOBWIRE_LIST_KEYS], size_t *count);
+
+/** LISTED messages for the entries of `ix` from `*at` on, until `bytes` are written or all are; `*at` where it stopped. */
+bool rubraview_jobwire_put_listed(rubraview_jobwire_out_t *out, const rubraview_archive_index_t *ix, size_t *at, size_t bytes);
+void rubraview_jobwire_put_listed_end(rubraview_jobwire_out_t *out, rubraview_archive_result_t result, size_t count);
+
+/** What came back, taken message by message (zeroed at first; `ix` is the taker's to free, whatever happened). */
+typedef struct rubraview_jobwire_listing {
+    rubraview_archive_index_t ix;
+    size_t cap;
+    bool ended;                           /* LISTED_END came, and its count is what came */
+    rubraview_archive_result_t result;
+} rubraview_jobwire_listing_t;
+/** A LISTED or LISTED_END message added; false when it is neither, or not one a listing of ours could have sent. */
+bool rubraview_jobwire_take_listed(rubraview_jobwire_msg_t *msg, rubraview_jobwire_listing_t *l);
 
 #ifdef __cplusplus
 }

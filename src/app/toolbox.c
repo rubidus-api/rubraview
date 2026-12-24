@@ -246,6 +246,7 @@ void toolbox_window_pump(app_state_t *app) {
                 app->toolbox_window_pointer_x = event.mouse.x;
                 app->toolbox_window_pointer_y = event.mouse.y;
                 app->toolbox_window_drawn = 0.0;
+                if (strip_name_drag(app, true, event.mouse.x, event.mouse.y)) break;   /* RV-400 */
                 if (app->seekfan_detached) seekfan_pointer(app, event.mouse.x, event.mouse.y);
                 speed_tile_move(app, event.mouse.y, true);
                 if (app->toolbox_win_seek_drag) {
@@ -275,6 +276,8 @@ void toolbox_window_pump(app_state_t *app) {
                     }
                     break;
                 }
+                strip_name_let_go(app);
+                if (strip_name_press(app, true, event.mouse.x, event.mouse.y)) { app->toolbox_window_drawn = 0.0; break; }   /* RV-400 */
                 rubraview_toolbox_layout_t l = toolbox_window_layout(app, &m);
                 if (play_duration(app) > 0.0 && l.timeline.width > 0.0 &&
                     event.mouse.x >= l.timeline.x && event.mouse.x < l.timeline.x + l.timeline.width &&
@@ -323,6 +326,7 @@ void toolbox_window_pump(app_state_t *app) {
                 break;
             }
             case RUBRAVIEW_WINDOW_EVENT_MOUSE_UP:
+                if (strip_name_release(app)) break;
                 if (app->toolbox_win_seek_drag) {
                     app->toolbox_win_seek_drag = false;
                     rubraview_toolbox_layout_t l = toolbox_window_layout(app, &m);

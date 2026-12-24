@@ -21,40 +21,6 @@ proven_u8str_view_t current_file_path(app_state_t *app) {
     return app->source.pages[page].path;
 }
 
-/* After a file leaves the sequence the viewer has to land somewhere.
-   §3.18.1: the next item, or the one before when the last was removed. */
-void reopen_after_removal(app_state_t *app, size_t removed_index) {
-    proven_u8str_view_t dir = app->source_dir;
-    if (dir.size == 0) return;
-
-    size_t target = removed_index;
-    bool asc = true;   /* RV-288: the shuffle follows a page taken out (not a list sorted at random: that is a new order) */
-    app->shuffle_removed = folder_sort_mode(app, &asc) == RUBRAVIEW_SORT_RANDOM ? -1 : (int32_t)removed_index;
-    open_folder(app, dir);
-    if (page_count(app) == 0) { update_window_title(app); return; }   /* RV-296: the last one gone: an empty list, its caption too */
-    if (target >= page_count(app)) target = page_count(app) - 1;
-
-    finish_open(app, target);
-}
-
-/* D-128: the folder again, on a file by its path — a file was added beside it,
-   so its place in the order (by date, say) may not be what it was. */
-void reopen_on_path(app_state_t *app, proven_u8str_view_t path, size_t fallback) {
-    proven_u8str_view_t dir = app->source_dir;
-    if (dir.size == 0) return;
-    char kept[1024];
-    if (path.size >= sizeof(kept)) { reopen_after_removal(app, fallback); return; }
-    proven_sys_mem_copy(kept, path.ptr, path.size);                 /* the list it may point into is about to be made again */
-    proven_u8str_view_t want = { .ptr = (const proven_byte_t *)kept, .size = path.size };
-    open_folder(app, dir);
-    if (page_count(app) == 0) return;
-    size_t target = fallback < page_count(app) ? fallback : page_count(app) - 1;
-    for (size_t i = 0; i < page_count(app); ++i) {
-        if (proven_u8str_view_eq(app->source.pages[i].path, want)) { target = i; break; }
-    }
-    finish_open(app, target);
-}
-
 void osd_say(app_state_t *app, proven_u8str_view_t text) {
     app_log(app, "say", text);   /* RV-256 */
     size_t n = text.size < sizeof(app->notice) - 1 ? text.size : sizeof(app->notice) - 1;
@@ -91,7 +57,7 @@ void triage_delete(app_state_t *app, bool permanent) {
     sidecar_removed(app, path, permanent, app->undo_batch);   /* RV-333 */
 
     osd_say(app, gone ? (permanent ? TU8("deleted permanently") : TU8("deleted for good: there is no Recycle Bin there")) : TU8("moved to the recycle bin"));
-    reopen_after_removal(app, (size_t)page);
+    pages_follow(app, &path, 1, NULL, 0, SIZE_MAX, false);   /* §3.18.1: the next one, or the one before */
 }
 
 void triage_curate(app_state_t *app, int32_t digit) {
@@ -131,7 +97,7 @@ void triage_curate(app_state_t *app, int32_t digit) {
     /* §3.18.3: a move takes the file out of the sequence, so the viewer
        advances; a copy leaves it, so it stays put. */
     if (rubraview_curation_advances(&app->curation)) {
-        reopen_after_removal(app, (size_t)page);
+        pages_follow(app, &path, 1, NULL, 0, SIZE_MAX, false);
     }
 }
 
@@ -376,7 +342,7 @@ static void picker_path_commit(app_state_t *app) {
     if (found.is_directory) {
         picker_navigate_then(app, path, &(picker_after_t){ .focus = PICKER_FOCUS_TOP });
     } else {
-        if (open_archive_tree(app, path)) return;
+        if (open_archive_tree(app, path, true)) return;
         picker_open_file(app, path);   /* D-258 */
     }
 }
@@ -775,40 +741,23 @@ void rename_commit(app_state_t *app) {
     sidecar_moved(app, path, target, app->undo_batch);   /* RV-333 */
 
     osd_say(app, TU8("renamed"));
-    if (elsewhere) reopen_on_path(app, on_screen, (size_t)(current_page_index(app) >= 0 ? current_page_index(app) : 0));
-    else reopen_after_removal(app, page >= 0 ? (size_t)page : 0);
+    if (rubraview_page_source_at(&app->source, path) >= 0) pages_follow(app, &path, 1, &target, 1, SIZE_MAX, !elsewhere);
 }
 
-/* §3.19.2: what to do with what was dropped. */
-/* §3.19.2: the files that were dropped, in natural name order, as a
-   source of their own. They may come from different folders; the page
-   list holds full paths, so that costs nothing. Directories among them
-   are left out — rubraview_drop_classify sends a lone folder down the
-   other path, and a folder dropped together with files has no obvious
-   place in a sequence of pages. */
-static void open_dropped_files(app_state_t *app, const rubraview_drop_item_t *items, size_t count) {
-    if (count == 0) return;
-
-    proven_result_mem_mut_t res = rubraview_arena_alloc_array(app->arena, count, sizeof(rubraview_fs_entry_t));
-    if (!proven_is_ok(res.err)) return;
-    rubraview_fs_entry_t *entries = (rubraview_fs_entry_t*)(void*)res.value.ptr;
-
-    size_t n = 0;
-    for (size_t i = 0; i < count; ++i) {
-        if (items[i].is_directory) continue;
-        rubraview_fs_entry_t entry;
-        if (!rubraview_pal_fs_stat(app->arena, items[i].path, &entry)) continue;
-        if (entry.is_directory) continue;
-        entries[n++] = entry;
-    }
-    if (n == 0) return;
-
+/* §3.19.2: the files that were dropped, in natural name order, as a source of their own. They may come from different
+   folders; the page list holds full paths, so that costs nothing. Directories among them are left out: a folder dropped
+   together with files has no obvious place in a sequence of pages. R444: asked about on the walk's thread. */
+void open_dropped_files(app_state_t *app, const rubraview_fs_entry_t *got, size_t n) {
+    rubraview_fs_listing_t kept = rubraview_fs_listing_copy(app->arena, &(rubraview_fs_listing_t){ .entries = (rubraview_fs_entry_t *)got, .count = n });
+    if (kept.count == 0) { osd_say(app, TU8("none of those files is a picture or a film")); return; }
+    if (app->arc_job) { osd_say(app, TU8("the archive is being written (Esc stops it)")); return; }
+    if (!subs_may_leave(app)) return;
     char line[96];
     size_t pos = 0;
     line[0] = '\0';
     append_number(line, sizeof(line), &pos, n);
     append_text(line, sizeof(line), &pos, " dropped files opened as one set");
-    open_set_from_entries(app, entries, n, cstr(line));
+    open_set_from_entries(app, kept.entries, kept.count, cstr(line));
     recent_note_shown(app);
 }
 
@@ -822,6 +771,14 @@ rubraview_sort_mode_t folder_sort_mode(const app_state_t *app, bool *out_ascendi
     if (g_cli_sort >= 0) return (rubraview_sort_mode_t)g_cli_sort;
     return rubraview_sort_mode_for_setting(
         (int32_t)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("sort_mode"))));
+}
+
+/* RV-399: that order chosen from the Toolbar or the list (`choice`: files.sort_mode's), the folder listed again in it. */
+void folder_sort_choose(app_state_t *app, int choice, bool ascending) {
+    g_cli_sort = g_cli_descending = -1;   /* what the command line asked for was for the start */
+    rubraview_settings_set(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("sort_mode"), (double)choice);
+    rubraview_settings_set(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("sort_ascending"), ascending ? 1.0 : 0.0);
+    settings_took_effect(app);
 }
 
 /* `as_given` keeps the entries in the order they come in (a list a file
@@ -838,6 +795,7 @@ void open_set_ordered(app_state_t *app, rubraview_fs_entry_t *entries, size_t co
     bool ascending = true;
     rubraview_sort_mode_t mode = folder_sort_mode(app, &ascending);
     if (as_given) mode = RUBRAVIEW_SORT_AS_GIVEN;
+    app->set_gone_n = 0;
     app->list_is_set = true;   /* a playlist or picked files: the playlist window says so */
     char kinds_buf[1024];   /* 1.25.0: text files too while the text viewer is on (a sorted folder kept them out) */
     /* RV-276: comics and archives are rows of a list too, read in their place (listbook.c) */
@@ -1145,11 +1103,7 @@ static void shell_request_act(app_state_t *app, rubraview_shell_verb_t verb, con
                 picker_navigate(app, paths[0]);
                 break;
             }
-            open_path(app, paths[0]);
-            if (app->source.archive_path.size > 0 && rubraview_path_same(app->source.archive_path, paths[0])) {
-                app->picker_dir = PROVEN_LIT("");
-                picker_open(app);
-            }
+            open_path_then(app, paths[0], &(view_then_t){ .what = VIEW_THEN_OPEN, .browse = true });
             break;
         }
         case RUBRAVIEW_SHELL_VERB_CONVERT: {
@@ -1187,10 +1141,13 @@ static void shell_request_act(app_state_t *app, rubraview_shell_verb_t verb, con
    input — a text box or a card, the ☰ pull-down, a chooser, the volume typed, an archive being written — a request
    from Explorer, another launch or a drop waits, and is worked through one a pass once it is free (D-308). The
    open-file screen alone holds nothing: it is a screen of the window's own (D-304). */
-bool window_taking_input(const app_state_t *app) {
-    return app->rename_active || app->extract_done || app->pack_ask || app->basket_move_ask || app->playlist_ask || app->book_ask || app->arc_ask != ARC_ASK_NONE ||
+bool window_asks(const app_state_t *app, bool text) {
+    return (text && app->rename_active) || app->extract_done || app->pack_ask || app->basket_move_ask || app->playlist_ask || app->book_ask || app->arc_ask != ARC_ASK_NONE ||
            app->confirm_purge || app->list_del_ask || arcadd_asking() || app->tmenu_open || app->chooser.open || app->arc_job != NULL;
 }
+
+/* R444: what is being read to be opened, too: what comes after it keeps its turn. */
+bool window_taking_input(const app_state_t *app) { return window_asks(app, true) || view_read_pending(app) || picker_read_opens(app); }
 
 static void heldq_said(app_state_t *app) {
     char line[96];
@@ -1312,35 +1269,16 @@ void handle_drop(app_state_t *app, const rubraview_window_event_t *event) {
     handle_drop_paths(app, given, count);
 }
 
-/* A drop's paths opened: one file or folder in place, several as a set of exactly those (§3.19.2). */
+/* A drop's paths opened. */
 static void handle_drop_paths(app_state_t *app, const proven_u8str_view_t *paths, size_t count) {
-    rubraview_drop_item_t items[16];
     if (count > 16) count = 16;
     if (count > 0) app_log(app, "drop", paths[0]);   /* RV-256 */
     if (app->picker_open && picker_in_archive(app)) { arcadd_paths(app, paths, count, false); return; }   /* RV-260: into the archive shown */
-    for (size_t i = 0; i < count; ++i) {
-        items[i].path = paths[i];
-        /* A directory has no extension and does list: asking the
-           filesystem is cheaper than guessing from the name. */
-        rubraview_fs_listing_t probe = rubraview_pal_fs_list_dir(app->arena, items[i].path);
-        items[i].is_directory = probe.count > 0;
-    }
-
-    switch (rubraview_drop_classify(items, count)) {
-        case RUBRAVIEW_DROP_OPEN_FILE:
-        case RUBRAVIEW_DROP_OPEN_FOLDER:
-            open_path_or_tree(app, items[0].path);
-            break;
-        case RUBRAVIEW_DROP_PLAYLIST:
-            /* §3.19.2: several things dropped together become a sequence
-               of exactly those things — not the folder they came from,
-               which would show files the reader did not drop. */
-            open_dropped_files(app, items, count);
-            break;
-        case RUBRAVIEW_DROP_NOTHING:
-        default:
-            break;
-    }
+    /* R444: what each one is, is asked on a thread, not here: one alone is a file or a folder opened as any is, and
+       several (§3.19.2) become a sequence of exactly those things, not the folder they came from, which would show
+       files the reader did not drop. */
+    if (count == 1) open_path_or_tree(app, paths[0]);
+    else if (count > 1) list_walk_then(app, paths, count, &(list_then_t){ .what = LIST_THEN_DROPPED });
 }
 
 /* ---- the workbench and the two dialogs (§3.13, §3.10, §3.11) ---- */
@@ -1429,7 +1367,8 @@ void classify_mark(app_state_t *app, int32_t digit) {
 static void classify_run(app_state_t *app, bool moving) {
     rubraview_classify_t *c = app->classify;
     if (!c || c->count == 0) { osd_say(app, TU8("nothing is set aside")); return; }
-    size_t done = 0, failed = 0;
+    size_t done = 0, failed = 0, went = 0;
+    proven_u8str_view_t *gone = moving ? (proven_u8str_view_t *)rubraview_malloc_product(c->count, sizeof *gone, 1) : NULL;
     for (size_t i = 0; i < c->count;) {
         proven_u8str_view_t path = c->paths[i];
         proven_u8str_view_t dir = rubraview_curation_target(&app->curation, c->folders[i]);
@@ -1442,6 +1381,7 @@ static void classify_run(app_state_t *app, bool moving) {
                 if (ok) app_undo_push(app, (rubraview_file_action_t){
                     .op = moving ? RUBRAVIEW_FILE_OP_MOVE : RUBRAVIEW_FILE_OP_COPY,
                     .source_path = path, .target_path = target, .playlist_index = 0, .batch = ++app->undo_batch });
+                if (ok && gone) gone[went++] = app_keep(app, path);
                 if (ok && moving) sidecar_moved(app, path, target, app->undo_batch);   /* RV-333 */
                 else if (ok) sidecar_copied(app, path, target, app->undo_batch);
             }
@@ -1453,10 +1393,8 @@ static void classify_run(app_state_t *app, bool moving) {
     int n = failed ? rubraview_fmt(said, sizeof(said), moving ? T("moved {}; {} could not be put there and are still set aside") : T("copied {}; {} could not be put there and are still set aside"), PROVEN_ARG((size_t)done), PROVEN_ARG((size_t)failed))
                    : rubraview_fmt(said, sizeof(said), moving ? T("moved {}") : T("copied {}"), PROVEN_ARG((size_t)done));
     osd_say(app, (proven_u8str_view_t){ (const proven_byte_t *)said, n > 0 ? (size_t)n : 0 });
-    if (moving && done > 0) {
-        int32_t page = current_page_index(app);
-        reopen_after_removal(app, page > 0 ? (size_t)page : 0);
-    }
+    if (went > 0) pages_follow(app, gone, went, NULL, 0, SIZE_MAX, false);
+    rubraview_free(gone);
     classify_build(app);
 }
 
@@ -1958,7 +1896,9 @@ void print_archive_page(app_state_t *app) {
         ok = false;
         if (mem) {
             proven_arena_t arena = proven_arena_create((proven_mem_mut_t){ .ptr = (proven_byte_t*)mem, .size = budget });
+            AcquireSRWLockExclusive(&app->source_lock);   /* RV-398: the decode pool reads it too */
             rubraview_page_bytes_t bytes = rubraview_page_source_read(&arena, &app->source, (size_t)page, MAX_PAGE_BYTES);
+            ReleaseSRWLockExclusive(&app->source_lock);
             ok = bytes.ok && bytes.data.size > 0 && rubraview_pal_fs_write_file(cstr(app->print_temp), bytes.data);
             rubraview_free(mem);
         }

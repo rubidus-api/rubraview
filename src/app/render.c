@@ -349,6 +349,108 @@ void strip_title_plan(app_state_t *app) {
     app->toolbox.title_lines = app->strip_title_lines;
 }
 
+/* ---- RV-400 (owner, 2026-12-18: "툴바에서 제목이나 파일명 텍스트에 대해 블럭 설정하거나 Ctrl + A C"): the strip's name
+   pressed and dragged over, all of it by a second press or Ctrl+A, copied by Ctrl+C; Esc or a press elsewhere lets go. ---- */
+
+/* The name as the block that knows where each letter is, laid out as draw_text lays it. */
+static rubraview_text_block_t *strip_name_block(rubraview_renderer_t *r, proven_u8str_view_t label, double width, double size) {
+    double w = 0.0, row = 0.0;
+    if (!rubraview_pal_render_measure_text_wrapped(r, PROVEN_LIT("Ag"), size, width, &w, &row) || row <= 0.0) row = size * 1.33;
+    return rubraview_pal_text_block_make(r, label, &(rubraview_text_style_t){ .size = size, .line_spacing = row / size, .width = width, .wrap = true });
+}
+
+/* Where the name is noted for the press, and drawn with its selection; false: nothing selected, drawn as ever. */
+static bool strip_name_draw(app_state_t *app, rubraview_renderer_t *r, proven_u8str_view_t label, rubraview_pal_rect_t rect, double size) {
+    strip_sel_t *s = &app->strip_sel;
+    if (label.size >= sizeof(s->shown)) { s->rect.width = 0.0; s->on = false; return false; }
+    if (label.size != s->shown_len || proven_sys_mem_cmp(s->shown, label.ptr, label.size) != 0) {   /* another file: nothing of it is selected */
+        s->on = s->dragging = false;
+        proven_sys_mem_copy(s->shown, label.ptr, label.size);
+        s->shown_len = label.size;
+    }
+    s->rect = (rubraview_rect_t){ rect.x, rect.y, rect.width, rect.height };
+    s->size = size;
+    if (!s->on || rect.width <= 0.0) return false;
+    rubraview_text_block_t *b = strip_name_block(r, label, rect.width, size);
+    if (!b) return false;
+    double w = 0.0, h = 0.0;
+    rubraview_pal_text_block_size(b, &w, &h);
+    size_t from = s->a < s->b ? s->a : s->b, to = s->a < s->b ? s->b : s->a;
+    rubraview_text_mark_t mark = { .start = from, .len = to - from, .argb = THEMED(SELECTION, 0xA05B9BD5u) };
+    rubraview_pal_text_block_draw(r, b, rect.x, rect.y + (rect.height - h) * 0.5, COLOR_TEXT, &mark, 1);
+    rubraview_pal_text_block_free(b);
+    return true;
+}
+
+static size_t strip_name_at(app_state_t *app, rubraview_renderer_t *r, double x, double y) {
+    strip_sel_t *s = &app->strip_sel;
+    int before = place_font_begin(app, PF_NAME, NULL);
+    rubraview_text_block_t *b = strip_name_block(r, rubraview_bytes_view(s->shown, s->shown_len), s->rect.width, s->size);
+    place_font_end(app, before);
+    if (!b) return 0;
+    double w = 0.0, h = 0.0;
+    rubraview_pal_text_block_size(b, &w, &h);
+    size_t at = rubraview_pal_text_block_hit(b, x - s->rect.x, y - s->rect.y - (s->rect.height - h) * 0.5);
+    rubraview_pal_text_block_free(b);
+    return at;
+}
+
+bool strip_name_press(app_state_t *app, bool detached, double x, double y) {
+    strip_sel_t *s = &app->strip_sel;
+    rubraview_renderer_t *r = detached ? app->toolbox_renderer : app->renderer;
+    if (!r || s->shown_len == 0 || !rubraview_rect_contains(s->rect, x, y)) return false;
+    double now = rubraview_pal_time_now_seconds();
+    bool again = now - s->pressed_at < 0.4;
+    s->pressed_at = now;
+    s->on = true;
+    s->detached = detached;
+    s->dragging = !again;
+    s->a = again ? 0 : strip_name_at(app, r, x, y);
+    s->b = again ? s->shown_len : s->a;
+    note_activity(app);
+    return true;
+}
+
+bool strip_name_drag(app_state_t *app, bool detached, double x, double y) {
+    strip_sel_t *s = &app->strip_sel;
+    rubraview_renderer_t *r = detached ? app->toolbox_renderer : app->renderer;
+    if (!s->dragging || s->detached != detached || !r) return false;
+    s->b = strip_name_at(app, r, x, y);
+    note_activity(app);
+    return true;
+}
+
+bool strip_name_release(app_state_t *app) {
+    bool was = app->strip_sel.dragging;
+    app->strip_sel.dragging = false;
+    return was;
+}
+
+void strip_name_let_go(app_state_t *app) { app->strip_sel.on = app->strip_sel.dragging = false; }
+
+bool strip_name_key(app_state_t *app, rubraview_key_combo_t combo) {
+    strip_sel_t *s = &app->strip_sel;
+    if (!s->on || app->rename_active || app->picker_open || app->toolbox.state == RUBRAVIEW_BOX_COLLAPSED) return false;
+    if (combo.modifiers == 0 && key_is(combo, "Escape")) { strip_name_let_go(app); note_activity(app); return true; }
+    if (combo.modifiers != RUBRAVIEW_MOD_CTRL) return false;
+    if (key_is(combo, "A")) {
+        s->a = 0;
+        s->b = s->shown_len;
+        note_activity(app);
+        return true;
+    }
+    if (!key_is(combo, "C")) return false;
+    bool all = s->a == s->b;   /* only pressed: the whole name */
+    proven_u8str_view_t name = page_count(app) > 0 ? page_display_name(app, (size_t)current_page_index(app)) : PROVEN_LIT("");
+    proven_u8str_view_t took = rubraview_strip_selected(rubraview_bytes_view(s->shown, s->shown_len), name, all ? 0 : s->a, all ? s->shown_len : s->b);
+    if (took.size == 0) return true;
+    char line[320];
+    if (!rubraview_pal_clipboard_set_text(app->window, took)) { osd_say(app, TU8("the clipboard is in use by another program")); return true; }
+    int n = rubraview_fmt(line, sizeof(line), T("copied: {}"), PROVEN_ARG(rubraview_bytes_view(took.ptr, (int)(took.size < 240 ? took.size : 240))));
+    if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n < sizeof(line) ? (size_t)n : sizeof(line) - 1 });
+    return true;
+}
+
 void draw_strip_head(app_state_t *app, rubraview_renderer_t *r, const rubraview_toolbox_layout_t *l,
                             double ox, double oy, int32_t hovered, double opacity) {
     /* Each group in a frame of its own (owner, 2026-10-15): a rounded
@@ -399,14 +501,17 @@ void draw_strip_head(app_state_t *app, rubraview_renderer_t *r, const rubraview_
         else name.width -= w + line * 0.5;
     }
     int before_name = place_font_begin(app, PF_NAME, NULL);   /* 1.25.0: file names in their own face */
-    rubraview_pal_render_draw_text(r, label, name, line * 0.72 * name_scale(app), COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
+    if (hovered >= 0 || !strip_name_draw(app, r, label, name, line * 0.72 * name_scale(app)))
+        rubraview_pal_render_draw_text(r, label, name, line * 0.72 * name_scale(app), COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
     place_font_end(app, before_name);
 }
 
 /* A strip button's face: its icon, or a short caption where the icon font is missing. */
 void draw_strip_button(app_state_t *app, rubraview_renderer_t *r, rubraview_pal_rect_t tile, int32_t i,
                               const rubraview_action_facts_t *facts, bool hovered, uint32_t fill, uint32_t border) {
-    rubraview_pal_render_fill_rect(r, tile, hovered ? THEMED(SURFACE_RAISED, 0xE0343434u) : fill, 3.0);
+    /* RV-401: a shuffle that is on is seen without pointing at it: left on unseen, the order looks broken */
+    bool lit = facts->repeat_mode == (int32_t)RUBRAVIEW_REPEAT_SHUFFLE && proven_u8str_view_eq(app->toolbox_tiles[i].action, PROVEN_LIT("toggle_shuffle"));
+    rubraview_pal_render_fill_rect(r, tile, lit ? TITLEBAR_ON : hovered ? THEMED(SURFACE_RAISED, 0xE0343434u) : fill, 3.0);
     rubraview_pal_render_stroke_rect(r, tile, hovered ? COLOR_TILE_CURRENT : border, 1.0, 3.0);
     bool enabled = true;
     proven_u8str_view_t caption = toolbox_caption(app, &app->toolbox_tiles[i], &enabled);
@@ -513,7 +618,8 @@ void draw_box(app_state_t *app, const rubraview_box_t *box, const rubraview_tile
 static void draw_box_in(app_state_t *app, const rubraview_box_t *box, const rubraview_tile_metrics_t *metrics,
                         const char *const *captions, int32_t caption_count, const rubraview_menu_state_t *menu) {
     /* The menu opened from the title bar has no anchor: nothing to draw while it is folded. */
-    if (box->headless && box->state == RUBRAVIEW_BOX_COLLAPSED) return;
+    bool anchored = !box->headless && !rubraview_box_is_bar(box);   /* RV-400 */
+    if (!anchored && box->state == RUBRAVIEW_BOX_COLLAPSED) return;
     rubraview_rect_t bounds = rubraview_box_bounds(box, metrics);
     rubraview_pal_rect_t body = { bounds.x, bounds.y, bounds.width, bounds.height };
 
@@ -525,7 +631,7 @@ static void draw_box_in(app_state_t *app, const rubraview_box_t *box, const rubr
 
     rubraview_pal_render_fill_rect(app->renderer, body, box_fill, 2.0);
     rubraview_pal_render_stroke_rect(app->renderer, body, box_border, 1.0, 2.0);
-    if (box->state != RUBRAVIEW_BOX_COLLAPSED && !box->headless) {
+    if (box->state != RUBRAVIEW_BOX_COLLAPSED && anchored) {
         /* Open, the grid sits beside the anchor, which keeps its own ground. */
         rubraview_rect_t a = rubraview_box_anchor_rect(box, metrics);
         rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ a.x, a.y, a.width, a.height }, box_fill, 2.0);
@@ -540,7 +646,7 @@ static void draw_box_in(app_state_t *app, const rubraview_box_t *box, const rubr
     rubraview_pal_rect_t left = { click_half.x, click_half.y, click_half.width, click_half.height };
     rubraview_pal_rect_t right = { hover_half.x, hover_half.y, hover_half.width, hover_half.height };
 
-    if (!box->headless) {
+    if (anchored) {
         /* 1.25.0: F and T at the Floating Icon Group's own opacity (Settings › Display) */
         double wo = rubraview_settings_get(&app->settings, PROVEN_LIT("ui"), PROVEN_LIT("widget_opacity"));
         rubraview_pal_render_fill_rect(app->renderer, left, rubraview_box_fade(COLOR_BOX_FILL, wo), 2.0);
@@ -2016,7 +2122,7 @@ static void draw_start_guide(app_state_t *app, double win_w, double win_h) {
             }
         }
     }
-    if (!app->chrome_hidden && app->toolbox.state != RUBRAVIEW_BOX_DETACHED) {   /* ▶ beside the floating tools, on their open side */
+    if (!app->chrome_hidden && app->toolbox.state != RUBRAVIEW_BOX_DETACHED && !rubraview_box_is_bar(&app->toolbox)) {   /* ▶ beside the floating tools, on their open side */
         rubraview_tile_metrics_t m = tile_metrics(dpi);
         rubraview_rect_t tb = rubraview_box_bounds(&app->toolbox, &m);
         proven_u8str_view_t words = TU8("Floating tools: point at them to open, drag the handle to move");
@@ -2219,6 +2325,7 @@ uint64_t scene_signature(const app_state_t *app) {
     for (int r = 0; r < RUBRAVIEW_ROLE_COUNT; ++r) SIG(&h, g_theme.builtin_dark ? 0u : g_theme.rgb[r]);   /* RV-375: a theme changed redraws */
     SIG(&h, app->zoom); SIG(&h, app->pan_x); SIG(&h, app->pan_y); SIG(&h, (int)app->fit_mode);
     SIG(&h, app->titlebar.shown); SIG(&h, (int)app->toolbox.state); SIG(&h, (int)app->menubox.state);
+    SIG(&h, app->toolbox.bar); SIG(&h, (int64_t)app->strip_sel.a); SIG(&h, (int64_t)app->strip_sel.b); SIG(&h, app->strip_sel.on);   /* RV-400 */
     SIG(&h, app->toolbox.tile_count); SIG(&h, app->menubox.tile_count);
     SIG(&h, (int)(rubraview_osd_opacity(&app->osd) * 20.0)); SIG(&h, app->osd.always_on);
     SIG(&h, app->notice_seconds > 0.0);

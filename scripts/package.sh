@@ -57,8 +57,10 @@ cp THIRD_PARTY_NOTICES.md "$out/"
 [ -f CHANGELOG.md ] && cp CHANGELOG.md "$out/" || true
 [ -f LICENSE ] && cp LICENSE "$out/" || true
 
-cp vendor/proven/LICENSE "$out/licences/proven_c_lib-LICENSE.txt"
-cp vendor/rubrapack/LICENSE "$out/licences/rubrapack-LICENSE.txt"
+# The owner's address as the README writes it (2026-12-23); gen-notices.py does the same for the help window.
+own_licence() { sed 's/rubidus@gmail\.com/rubidus [at] gmail.com/' "$1" > "$2"; }
+own_licence vendor/proven/LICENSE "$out/licences/proven_c_lib-LICENSE.txt"
+own_licence vendor/rubrapack/LICENSE "$out/licences/rubrapack-LICENSE.txt"
 cp vendor/fultaarc/LICENSE "$out/licences/fultaarc-LICENSE.txt"
 cp vendor/fultaarc/THIRD_PARTY_NOTICES.md "$out/licences/fultaarc-THIRD_PARTY_NOTICES.md"
 cp vendor/fultaarc/vendor/lzma/LICENSE.txt "$out/licences/lzma-sdk-LICENSE.txt"

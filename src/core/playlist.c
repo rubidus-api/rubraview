@@ -128,7 +128,7 @@ proven_u8str_view_t rubraview_playlist_serialize_rvlist(proven_arena_t *arena, c
         rubraview_text_append(arena, &buf, rubraview_mem_view((pl->entries[i].path).ptr, (pl->entries[i].path).size));
         rubraview_text_append(arena, &buf, rubraview_mem_view("\n", 1));
     }
-    return rubraview_text_view(&buf);
+    return rubraview_text_done(arena, &buf);
 }
 
 proven_u8str_view_t rubraview_playlist_serialize_m3u8(proven_arena_t *arena, const rubraview_playlist_t *pl) {
@@ -152,7 +152,7 @@ proven_u8str_view_t rubraview_playlist_serialize_m3u8(proven_arena_t *arena, con
         rubraview_text_append(arena, &buf, rubraview_mem_view("\n", 1));
     }
 
-    return rubraview_text_view(&buf);
+    return rubraview_text_done(arena, &buf);
 }
 
 /* ---- RV-157: .pls and .asx, read only ---- */

@@ -337,7 +337,7 @@ void animation_prepare(app_state_t *app) {
         app->pages[page_index].frame_count <= 1u) return;
     /* RV-395: a folder's picture not here yet is on its way in the decode pool; looking for its frames now would read
        the whole file on this thread. decodepool_take calls again when it came and has more than one. */
-    if (app->source.kind == RUBRAVIEW_PAGE_SOURCE_FOLDER && app->source.pages[page_index].path.size > 0 &&
+    if (page_pooled(app, (size_t)page_index) &&
         !app->pages[page_index].loaded && !app->pages[page_index].failed) return;
     proven_u8str_view_t path = app->source.pages[page_index].path;
     /* A film or a track is no picture to look for frames in. Looking read

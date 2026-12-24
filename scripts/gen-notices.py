@@ -35,6 +35,11 @@ SOURCES = [
 ]
 
 
+def shown(text: str) -> str:
+    """The owner's address as the README writes it (owner, 2026-12-23); vendored files themselves stay as their tags."""
+    return text.replace("rubidus@gmail.com", "rubidus [at] gmail.com")
+
+
 def c_string(line: str) -> str:
     out = []
     for ch in line:
@@ -60,7 +65,7 @@ def render() -> str:
     for rel in SOURCES:
         path = ROOT / rel
         lines.append(f"==== {rel} ====")
-        lines.extend(path.read_text(encoding="utf-8", errors="replace").splitlines())
+        lines.extend(shown(path.read_text(encoding="utf-8", errors="replace")).splitlines())
         lines.append("")
     body = []
     for line in lines:

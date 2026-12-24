@@ -37,7 +37,7 @@ void rubraview_pal_media_log_args(const char *format, const proven_arg_t *fmt_ar
     char line[768];
     int head = rubraview_fmt(line, sizeof line, "{:.1} {} ", PROVEN_ARG(ms), PROVEN_ARG((unsigned long)GetCurrentProcessId()));
     if (head < 0) return;
-    int body = rubraview_fmt_length(proven_fmt_to_internal(line + head, sizeof line - (size_t)head - 1, format, fmt_args, fmt_count));
+    int body = rubraview_fmt_args(line + head, sizeof line - (size_t)head - 1, format, fmt_args, fmt_count);
     if (body < 0) return;
     size_t len = proven_cstr_len(line);
     line[len++] = '\n';

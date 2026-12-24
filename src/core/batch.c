@@ -125,7 +125,7 @@ proven_u8str_view_t rubraview_batch_format_name_facts(proven_arena_t *arena, pro
         i = close + 1;
     }
 
-    return rubraview_text_view(&buf);
+    return rubraview_text_done(arena, &buf);
 }
 
 /* ---- RV-194 ---- */
@@ -163,7 +163,7 @@ proven_u8str_view_t rubraview_batch_compose_pattern(proven_arena_t *arena, const
     rubraview_text_append(arena, &buf, rubraview_mem_view((const char *)parts->after.ptr, parts->after.size));
     if (!any && parts->before.size == 0 && parts->after.size == 0) return PROVEN_LIT("{name}.{ext}");
     rubraview_text_append(arena, &buf, rubraview_mem_view(".{ext}", 6));
-    return rubraview_text_view(&buf);
+    return rubraview_text_done(arena, &buf);
 }
 
 /* ---- RV-129 ---- */
@@ -183,7 +183,7 @@ proven_u8str_view_t rubraview_batch_replace_all(proven_arena_t *arena, proven_u8
         }
     }
     if (!any) return text;
-    return rubraview_text_view(&buf);
+    return rubraview_text_done(arena, &buf);
 }
 
 void rubraview_batch_resize_target(const rubraview_batch_resize_params_t *r, int32_t src_w, int32_t src_h,

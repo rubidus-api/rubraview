@@ -1563,7 +1563,7 @@ void picker_open(app_state_t *app) {
         proven_u8str_view_t folder = rubraview_path_dirname(app->source.pages[reading].name);
         dir = folder.size > 0 ? rubraview_path_join(app->arena, app->source.archive_path, folder) : app->source.archive_path;
     }
-    if (app->picker_places.count == 0) app->picker_places = rubraview_pal_fs_list_places(app->arena);
+    picker_places_ask(app);
     picker_navigate_then(app, dir, &(picker_after_t){ .focus = PICKER_FOCUS_BOOK_PAGE, .show = PICKER_SHOW_ON, .page = reading,
                                                       .add_mode = app->picker_open_adding });
     app->picker_open_adding = false;
@@ -1571,31 +1571,16 @@ void picker_open(app_state_t *app) {
 
 /* RV-207: into an archive, its whole tree listed as folders and files, without reading it (owner: "압축파일 열기";
    right-click Look inside, or Shift+Enter). A picture or a film in it opens the book there. */
-bool picker_enter_archive(app_state_t *app, proven_u8str_view_t path) {
-    char *p = rubraview_alloc(path.size + 1);
-    rubraview_archive_index_t *ix = rubraview_alloc_zero(1, sizeof *ix);
-    if (!p || !ix) { rubraview_free(p); rubraview_free(ix); return false; }
-    proven_sys_mem_copy(p, path.ptr, path.size);
-    p[path.size] = '\0';
-    rubraview_archive_result_t r = (rubraview_archive_result_t)picker_index_read(app, p, app->archive_codepage, ix);   /* names locked: the session's passwords */
-    if (r != RUBRAVIEW_ARCHIVE_DONE) {
-        rubraview_free(p); rubraview_free(ix);
-        osd_say(app, r == RUBRAVIEW_ARCHIVE_PASSWORD_NEEDED || r == RUBRAVIEW_ARCHIVE_PASSWORD_WRONG
-                     ? TU8("its names are locked: extract it, and its password is asked") : TU8("that archive cannot be read"));
-        return false;
-    }
-    picker_leave_archive(app);
-    app->picker_arc_path = p;
-    app->picker_arc_index = ix;
-    picker_navigate_then(app, proven_u8str_view_from_cstr(p), &(picker_after_t){ .focus = PICKER_FOCUS_TOP, .show = PICKER_SHOW_ON });
-    return true;
+void picker_enter_archive(app_state_t *app, proven_u8str_view_t path) {
+    picker_archive_read(app, path, PROVEN_LIT(""), &(picker_after_t){ .focus = PICKER_FOCUS_TOP, .show = PICKER_SHOW_ON });
 }
 
 bool picker_enter_book(app_state_t *app, size_t index) {
     if (index >= app->picker_listing.count || picker_in_archive(app)) return false;
     const rubraview_fs_entry_t *entry = &app->picker_listing.entries[index];
     if (entry->is_directory || !rubraview_glob_match_list(entry->name, PROVEN_LIT(ARCHIVE_FILTER_ALL))) return false;
-    return picker_enter_archive(app, entry->path);
+    picker_enter_archive(app, entry->path);
+    return true;
 }
 
 /* R386 (owner, 2026-11-29: "뒤로가기/위로/다음 화살표키 앞에 새로고침 버튼 ... F5키랑 같은 역할"): what is listed, read again
@@ -1604,17 +1589,8 @@ bool picker_enter_book(app_state_t *app, size_t index) {
 void picker_refresh(app_state_t *app) {
     proven_u8str_view_t dir = app->picker_dir;
     if (!app->picker_open || app->picker_in_book || dir.size == 0) return;
-    if (picker_in_archive(app)) {
-        rubraview_archive_index_t *ix = rubraview_alloc_zero(1, sizeof *ix);
-        if (!ix) return;
-        if (picker_index_read(app, app->picker_arc_path, app->archive_codepage, ix) != RUBRAVIEW_ARCHIVE_DONE) {
-            rubraview_free(ix);
-            osd_say(app, TU8("that archive cannot be read"));
-            return;
-        }
-        if (app->picker_arc_index) { rubraview_archive_index_free(app->picker_arc_index); rubraview_free(app->picker_arc_index); }
-        app->picker_arc_index = ix;
-    } else if (!rubraview_picker_is_places(dir) && !rubraview_picker_is_recent(dir) && !rubraview_picker_is_desktop(dir) &&
+    bool in_arc = picker_in_archive(app);
+    if (!in_arc && !rubraview_picker_is_places(dir) && !rubraview_picker_is_recent(dir) && !rubraview_picker_is_desktop(dir) &&
                rubraview_path_unc(dir, NULL, NULL) == RUBRAVIEW_UNC_NONE && !rubraview_pal_fs_exists(dir)) {
         osd_say(app, TU8("this folder is not there any more"));
         return;
@@ -1632,26 +1608,11 @@ void picker_refresh(app_state_t *app) {
     if (at.size < sizeof after->text) rubraview_fmt(after->text, sizeof after->text, "{}", PROVEN_ARG(at));
     after->scroll = app->picker.scroll_offset;
     after->chosen = app->picker_focus_set;
-    picker_navigate_then(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)here, .size = dir.size }, after);
+    dir = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)here, .size = dir.size };
+    if (in_arc) picker_archive_read(app, proven_u8str_view_from_cstr(app->picker_arc_path), dir, after);   /* its entries read again */
+    else picker_navigate_then(app, dir, after);
     rubraview_free(after);
     rubraview_free(here);
-}
-
-/* An archive with nothing the viewer shows (no picture, film, song or text): its tree, not a book of no pages. */
-static bool archive_has_nothing_to_show(app_state_t *app, proven_u8str_view_t path) {
-    char p[RUBRAVIEW_ARCHIVE_PATH];
-    if (path.size >= sizeof p) return false;
-    proven_sys_mem_copy(p, path.ptr, path.size);
-    p[path.size] = '\0';
-    rubraview_archive_index_t ix;
-    if (rubraview_archive_index_read(p, app->archive_codepage, NULL, &ix) != RUBRAVIEW_ARCHIVE_DONE) return false;
-    char kinds_buf[1024];
-    proven_u8str_view_t kinds = kinds_with_text(kinds_buf, sizeof(kinds_buf), IMAGE_FILTER ";" MEDIA_FILTER);
-    bool none = true;
-    for (size_t i = 0; i < ix.count && none; ++i)
-        if (!ix.items[i].is_dir && rubraview_glob_match_list(rubraview_path_basename(proven_u8str_view_from_cstr(ix.items[i].name)), kinds)) none = false;
-    rubraview_archive_index_free(&ix);
-    return none;
 }
 
 /* A file inside the archive looked into: a page opens the book there; anything else is extracted first. */
@@ -1674,27 +1635,29 @@ static void archive_open_entry(app_state_t *app, const rubraview_fs_entry_t *ent
     rubraview_free(app->open_wanted_entry);
     app->open_wanted_archive = rubraview_strdup(app->picker_arc_path);
     app->open_wanted_entry = rubraview_strdup(rel);
-    app->picker_open = false;
-    open_path(app, archive);
+    open_path_then(app, archive, &(view_then_t){ .what = VIEW_THEN_OPEN, .close_picker = true });
 }
 
 /* D-256 (owner, 2026-11-02: "cbz cb7 cbr 같은건 만화보기로, zip 7z rar 같은건 압축파일 보기로"; "위에 것들도 다
    압축파일로 ... 다음 압축파일은 만화로"): an archive that is not a comic, opened by the reader, lists its tree in the
-   open-file screen; a comic (CBZ, CB7, CBR) is left to open_path, a book. False when it is not such an archive or its
-   tree cannot be read (its names locked): the caller opens it as a book, which asks the password. */
-bool open_archive_tree(app_state_t *app, proven_u8str_view_t path) {
+   open-file screen; a comic (CBZ, CB7, CBR) is left to open_path, a book. False when it is not such an archive. Its
+   tree is listed on a thread (R446); one that cannot be (its names locked) is opened as a book, which asks the password,
+   the browser closing for it with `close_picker`. */
+bool open_archive_tree(app_state_t *app, proven_u8str_view_t path, bool close_picker) {
     proven_u8str_view_t name = rubraview_path_basename(path);
     if (!rubraview_glob_match_list(name, PROVEN_LIT(ARCHIVE_FILTER_ALL)) ||
         rubraview_shell_kind_of(rubraview_path_ext(name)) == RUBRAVIEW_SHELL_COMICS) return false;
     if (rubraview_page_source_is_later_volume(name)) return false;   /* D-258: a RAR set's later volume, the book from its first */
-    if (app->picker_places.count == 0) app->picker_places = rubraview_pal_fs_list_places(app->arena);
-    return picker_enter_archive(app, app_keep(app, path));
+    picker_places_ask(app);
+    picker_archive_read(app, path, PROVEN_LIT(""), &(picker_after_t){ .focus = PICKER_FOCUS_TOP, .show = PICKER_SHOW_ON,
+                                                                      .else_book = true, .else_close = close_picker });
+    return true;
 }
 
 /* What the reader opens (Explorer, a drop, the Open box, Recent, a favourite, a typed path): an archive's tree or
    open_path. The next archive, a book's own reopening and the start's last file stay open_path. */
 void open_path_or_tree(app_state_t *app, proven_u8str_view_t path) {
-    if (!open_archive_tree(app, path)) open_path(app, path);
+    if (!open_archive_tree(app, path, false)) open_path(app, path);
 }
 
 /* Activating a tile enters a folder or opens a file. */
@@ -1756,10 +1719,7 @@ void picker_activate_file(app_state_t *app, proven_u8str_view_t path) {
     path = app_keep(app, path);
     rubraview_fs_entry_t entry = { .path = path, .name = rubraview_path_basename(path) };
     if (choose_activate(app, &entry)) return;   /* RV-314: chosen, not opened */
-    if (open_archive_tree(app, path)) return;   /* D-256 */
-    /* D-254: a comic holding nothing the viewer shows, its tree too */
-    if (rubraview_shell_kind_of(rubraview_path_ext(entry.name)) == RUBRAVIEW_SHELL_COMICS &&
-        archive_has_nothing_to_show(app, path) && picker_enter_archive(app, path)) return;
+    if (open_archive_tree(app, path, true)) return;   /* D-256; D-254: a comic of no pages shows its tree too (view_opened) */
     picker_open_file(app, path);
 }
 
@@ -1770,8 +1730,7 @@ void picker_open_file(app_state_t *app, proven_u8str_view_t path) {
     /* RV-255: a playlist asks how: as text, added to the list, or in place of it */
     if (rubraview_shell_kind_of(rubraview_path_ext(name)) == RUBRAVIEW_SHELL_PLAYLISTS) { playlist_ask_open(app, path); return; }
     if (picker_viewer_opens(name)) {
-        if (!path_is_playlist(path)) app->picker_open = false;   /* R438.6: a list (.asx) closes it once it is read */
-        open_path(app, path);
+        open_path_then(app, path, &(view_then_t){ .what = VIEW_THEN_OPEN, .close_picker = true });   /* it closes once that is read (R438.6, R444) */
         return;
     }
     /* RV-304 (owner, 2026-11-19, D-369): a program or a script is run, a document opened in its program, each a

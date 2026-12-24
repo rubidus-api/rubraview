@@ -345,7 +345,7 @@ static void info_gather(app_state_t *app) {
                 rubraview_info_add(a, &info, T("Details"), TU8("not read: far inside a solid 7z block"));
             }
             const app_page_t *page = &app->pages[index];
-            if (page->loaded && page->reduced) {
+            if (page->loaded && page->reduced && !page->preview) {   /* a quick preview is not the card's limit (RV-398) */
                 rubraview_info_addf(a, &info, T("On screen"), T("reduced to {} x {} (the graphics card's limit)"), PROVEN_ARG((int)page->width), PROVEN_ARG((int)page->height));
             }
             if (page->loaded && page->width > 0 && page->height > 0) {

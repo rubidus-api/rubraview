@@ -583,9 +583,9 @@ void apply_all_poll(app_state_t *app, bool quitting) {
             app->edit_preview_tries = 0;
         }
     }
-    /* the folder again, the picture on screen kept */
-    int32_t page = current_page_index(app);
-    if (page >= 0 && done > 0) reopen_on_path(app, app_keep(app, app->source.pages[page].path), (size_t)page);
+    /* the pictures written over shown from their files; the folder listed again for the copies and the new dates */
+    if (done > 0 && over) pages_follow(app, NULL, 0, NULL, 0, 0, false);
+    if (done > 0) folder_relist(app);
 }
 
 /* ---- the owner's edit (2026-10-17): one window, steps on a selection ---- */

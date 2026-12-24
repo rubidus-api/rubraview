@@ -7,9 +7,9 @@ A viewer for images, comic archives and (later) video, for Windows.
 A build puts everything under `dist/`:
 
 ```
-dist/rubraview-v1.78.1.exe              the viewer, as built
-dist/rubraview-v1.78.1.zip              the release bundle, zipped — the download
-dist/rubraview-v1.78.1.msi              the Windows installer
+dist/rubraview-v1.79.0.exe              the viewer, as built
+dist/rubraview-v1.79.0.zip              the release bundle, zipped — the download
+dist/rubraview-v1.79.0.msi              the Windows installer
 dist/rubraview.exe                      the viewer on its own — the other download
 ```
 
@@ -858,6 +858,18 @@ cannot be stopped with `Esc`. Filters that would open files or addresses
 (`movie`, `amovie`), listen on the network (`zmq`, `azmq`) or load other
 code (`frei0r`, `ladspa`, `lv2`) are refused wherever they appear in a graph.
 
+## The order of the files and pages
+
+The Toolbar's **Sort** button lists the orders for what is on screen, the one
+in use marked: a folder's files by name, size, date modified or created (and
+by extension or length, until the folder is opened again); an
+archive's pages by name, extension, size or date; and **rising** or
+**falling**. The playlist window has the same in the row under its title,
+for an archive too. The page on screen stays while its order changes, and the
+choice is kept (Settings › Files). **Shuffle** (`Ctrl+R`) is shown there as
+well; choosing an order ends it. The Toolbar has a **Shuffle** button
+beside **Sort** too: lit, Next picks at random; pressed again, the list's order.
+
 ## Sorting your files
 
 `Delete` sends the file to the recycle bin (`Shift+Delete` deletes for good,
@@ -1507,8 +1519,13 @@ do. What the Toolbar has no button for is in the right click, on a key
 Settings window's **Keys** page. The Toolbar's last group has
 **Settings**, **Bar pin**, **Info bar** (`Shift+I`) and **Hide** (the
 struck-through eye: the title bar and the boxes go until you click the
-picture, as the title bar's H does); a picture's
-Toolbar also has **Centre** (the picture's middle on the window's, as a
+picture, as the title bar's H does). **Bar** makes the Toolbar a bar along
+the bottom of the window, or the floating box again (also Settings › Display
+› Toolbar): the bar is pinned when chosen; with its pin off it folds, and
+opens when the pointer reaches the bottom edge. The file name on the Toolbar
+can be selected: drag over it, or double click it for all of it (`Ctrl+A`
+does that too once it is pressed), and `Ctrl+C` copies it; `Esc` lets go.
+A picture's Toolbar also has **Centre** (the picture's middle on the window's, as a
 double click does) and **Wheel strip**: off, turning pages with the wheel
 brings up no thumbnails.
 
@@ -2803,8 +2820,10 @@ listed under a later heading only means that while that is on screen.
 | Toolbar `Fit` | Fit round: window, width, height, smart, stretch, window again; a tap on its button lists them to choose from |
 | Toolbar `Send` | Send: where the file on screen goes, in a list (copy or move to the folder set or another, or Classify) |
 | Toolbar `Notices` | Notices: this run's messages with when they were said |
+| Toolbar `Bar` | The Toolbar as a bar along the bottom, or as the floating box |
 | Toolbar `Hide` | Hide the title bar and the Floating Icon Group until the picture is clicked |
 | Toolbar `Viz` | The analyser: bars, the wave, or none; a tap on its button lists them to choose from |
+| Toolbar `Sort` | Sort: the order the pictures or pages are turned in, in a folder or an archive (name, size, date ...), rising or falling |
 | Toolbar `Wheel strip` | Thumbnails while the wheel turns pages |
 | Toolbar `Edit` | Text: open the file in the editor Settings > Text names (Notepad without one) |
 | Toolbar `Delay` | The slide show's delay: a tap lists 1, 2, 3, 5 and 10 seconds; the wheel over it, or a drag up or down, moves it half a second |

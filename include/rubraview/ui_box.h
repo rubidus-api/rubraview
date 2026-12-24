@@ -115,6 +115,11 @@ typedef struct rubraview_box {
        title bar's ☰): the box is opened and folded by its owner, and its
        grid's top-left is the anchor's place itself, kept inside the view. */
     bool headless;
+    /* RV-400 (owner, 2026-12-18): the toolbox as a bar along the bottom instead of a box by its anchor: no anchor and no
+       grip, as wide as its buttons and the window let it, `bar_gap` above the view's bottom. Pinned it stays; let go
+       it folds as the box does and opens for a pointer at the bottom edge. Detached it is a window as ever. */
+    bool   bar;
+    double bar_gap;
     bool timeline;               /* toolbox: a seek bar in the header row (a film or music) */
     /* D-124: the strip in groups. The name's rows (0 is 1), and how many
        buttons each group holds, in order (group_count 0: all in one). */
@@ -206,6 +211,15 @@ rubraview_box_t rubraview_box_create(rubraview_box_kind_t kind, double anchor_x,
  * `anchor_size` wide and one `anchor_size` tall.
  */
 rubraview_rect_t rubraview_box_anchor_rect(const rubraview_box_t *box, const rubraview_tile_metrics_t *metrics);
+
+/** RV-400: is the box a bar along the bottom now (asked for, and not in a window of its own)? */
+bool rubraview_box_is_bar(const rubraview_box_t *box);
+/** RV-400: a bar or a box from now on: a bar is pinned at first (it is there to be seen), a box folds again. */
+void rubraview_box_set_bar(rubraview_box_t *box, bool bar);
+
+/** RV-400: what a selection [a, b) of the name as the strip shows it copies, `shown` being `whole` or its beginning and
+ *  an ellipsis: up to where it was cut the name's own bytes, past it the rest of the name too. */
+proven_u8str_view_t rubraview_strip_selected(proven_u8str_view_t shown, proven_u8str_view_t whole, size_t a, size_t b);
 
 /** One half of that bar, for painting the two buttons. */
 rubraview_rect_t rubraview_box_anchor_half_rect(const rubraview_box_t *box,

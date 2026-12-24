@@ -40,7 +40,7 @@ void rubraview_info_add(proven_arena_t *arena, rubraview_info_t *info, const cha
 
 void rubraview_info_addf_args(proven_arena_t *arena, rubraview_info_t *info, const char *label, const char *format, const proven_arg_t *fmt_args, size_t fmt_count) {
     char buf[512];
-    int n = rubraview_fmt_length(proven_fmt_to_internal(buf, sizeof(buf), format, fmt_args, fmt_count));
+    int n = rubraview_fmt_args(buf, sizeof(buf), format, fmt_args, fmt_count);
     if (n <= 0) return;
     size_t len = (size_t)n < sizeof(buf) ? (size_t)n : sizeof(buf) - 1;
     rubraview_info_add(arena, info, label, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)buf, .size = len });

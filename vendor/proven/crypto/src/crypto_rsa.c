@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 #include "proven_internal_crypto.h"
 #include "proven/hash.h"
 #include "proven/hmac.h"
@@ -33,7 +34,11 @@ static proven_size_t rsa_public(proven_mem_view_t n, proven_mem_view_t e, proven
     if ((ex[0] & 1u) == 0 || (e.size == 1 && e.ptr[0] < 3)) return 0;      /* e has no leading zero byte here */
     if (sig.size != n.size) return 0;
     if (!proven_crypto_mp_load_be(s, mod.limbs, sig.ptr, sig.size)) return 0;
-    if (!proven_crypto_mp_lt(s, mod.n, mod.limbs)) return 0;
+    /* Whether the input is below n is public: a signature is, and a message to encrypt is below
+     * n by its 00 02 front (RFC-0068 A-4: the comparison was a branch on the premaster's bits). */
+    proven_crypto_limb_t below = proven_crypto_mp_lt(s, mod.n, mod.limbs);
+    PROVEN_CT_PUBLIC(&below, sizeof below);
+    if (!below) return 0;
     proven_crypto_mp_to_mont(&mod, s, s);
     proven_crypto_mp_pow(&mod, s, s, ex, RSA_E_LIMBS);
     proven_crypto_mp_from_mont(&mod, s, s);
@@ -84,6 +89,11 @@ bool proven_crypto_rsa_verify_pkcs1(proven_mem_view_t n, proven_mem_view_t e, in
     return diff == 0;
 }
 
+/* PSS and MGF1 are defined here over the SHA family only; rsa_hash below has no other branch. */
+static bool rsa_hash_known(int hash) {
+    return hash == PROVEN_HMAC_SHA1 || hash == PROVEN_HMAC_SHA256 || hash == PROVEN_HMAC_SHA384 || hash == PROVEN_HMAC_SHA512;
+}
+
 static void rsa_hash(int hash, proven_mem_view_t a, proven_mem_view_t b, proven_mem_view_t c, proven_byte_t out[PROVEN_HMAC_MAX_SIZE]) {
     if (hash == PROVEN_HMAC_SHA1) {
         proven_sha1_t h;
@@ -108,7 +118,7 @@ bool proven_crypto_rsa_verify_pss(proven_mem_view_t n, proven_mem_view_t e, int 
     proven_byte_t em_full[RSA_MAX_BYTES], db[RSA_MAX_BYTES], h2[PROVEN_HMAC_MAX_SIZE], block[PROVEN_HMAC_MAX_SIZE];
     proven_size_t bits = 0;
     proven_size_t hlen = proven_hmac_size((proven_hmac_hash_t)hash);
-    if (hlen == 0 || !digest.ptr || digest.size != hlen || salt_len > RSA_MAX_BYTES) return false;
+    if (hlen == 0 || !rsa_hash_known(hash) || !digest.ptr || digest.size != hlen || salt_len > RSA_MAX_BYTES) return false;
     proven_size_t k = rsa_public(n, e, sig, em_full, &bits);
     if (k == 0) return false;
     /* EM is emLen = ceil((bits - 1) / 8) bytes: one shorter than the modulus when bits = 1 mod 8. */
@@ -414,7 +424,7 @@ bool proven_crypto_rsa_sign_pss(const proven_crypto_rsa_key_t *k, const proven_c
                                 proven_mem_view_t digest, proven_mem_view_t salt, proven_byte_t *sig) {
     proven_byte_t em_full[RSA_SIGN_BYTES], h[PROVEN_HMAC_MAX_SIZE], block[PROVEN_HMAC_MAX_SIZE];
     proven_size_t hlen = proven_hmac_size((proven_hmac_hash_t)hash);
-    if (!k || !sig || !digest.ptr || hlen == 0 || digest.size != hlen || (salt.size > 0 && !salt.ptr)) return false;
+    if (!k || !sig || !digest.ptr || hlen == 0 || !rsa_hash_known(hash) || digest.size != hlen || (salt.size > 0 && !salt.ptr)) return false;
     const proven_size_t len = k->n_len;
     if (len > RSA_SIGN_BYTES || len == 0) return false;
     /* The encoding is one bit shorter than the modulus. */
@@ -493,7 +503,11 @@ bool proven_crypto_rsa_encrypt_pkcs1(proven_mem_view_t n, proven_mem_view_t e, p
     /* 00 02 | at least eight bytes, none of them zero | 00 | the message */
     const proven_size_t ps = k - 3 - msg.size;
     em[0] = 0; em[1] = 2;
-    for (proven_size_t i = 0; i < ps; ++i) em[2 + i] = random[i] ? random[i] : (proven_byte_t)(0x80 | (i & 0x7f) | 1);
+    /* A zero random byte becomes one that is not, without a branch on the random bytes (RFC-0068 A-4). */
+    for (proven_size_t i = 0; i < ps; ++i) {
+        const proven_byte_t r = random[i], zero = (proven_byte_t)(((proven_u32)r - 1u) >> 8);   /* FF when r is 0 */
+        em[2 + i] = (proven_byte_t)(r | (zero & (proven_byte_t)(0x80 | (i & 0x7f) | 1)));
+    }
     em[2 + ps] = 0;
     for (proven_size_t i = 0; i < msg.size; ++i) em[3 + ps + i] = msg.ptr[i];
     const proven_size_t made = rsa_public(n, e, (proven_mem_view_t){ .ptr = em, .size = k }, out, &bits);

@@ -53,6 +53,7 @@ rubraview_action_state_t rubraview_action_state(proven_u8str_view_t action, cons
         { "toggle_osd",            offsetof(rubraview_action_facts_t, osd) },
         { "toggle_notices",        offsetof(rubraview_action_facts_t, notices) },
         { "toggle_toolbox_pin",    offsetof(rubraview_action_facts_t, toolbox_pinned) },
+        { "toggle_toolbox_bar",    offsetof(rubraview_action_facts_t, toolbox_bar) },
         { "toggle_toolbox_detach", offsetof(rubraview_action_facts_t, toolbox_detached) },
         { "toggle_fullscreen",     offsetof(rubraview_action_facts_t, fullscreen) },
         { "toggle_nearest",        offsetof(rubraview_action_facts_t, nearest) },
@@ -230,6 +231,8 @@ uint32_t rubraview_action_icon(proven_u8str_view_t action, const rubraview_actio
         { "toggle_classify", 0xE8EC },       /* Tag */
         { "move_to_folder", 0xE8DE },        /* MoveToFolder */
         { "send_file", 0xE724 },             /* Send: where the file goes, a list (RV-232) */
+        { "toggle_toolbox_bar", 0xE90E },    /* DockBottom (RV-400) */
+        { "sort_pages", 0xE8CB },            /* Sort (RV-399) */
         { "audio_device", 0xE7F5 },          /* Speakers: where the sound goes (RV-237) */
         { "toggle_maximize", 0xE922 },       /* Maximize (RV-234) */
         { "hide_boxes", RUBRAVIEW_ICON_HIDE },   /* RV-203: the Toolbar's last tile, as the title bar's H */

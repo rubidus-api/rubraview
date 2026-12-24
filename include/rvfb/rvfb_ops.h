@@ -14,20 +14,6 @@ extern "C" {
  * reversible history ring over `rvfb_fs_vtable_t`.
  */
 
-typedef enum rvfb_clash_policy {
-    RVFB_CLASH_FAIL = 0,
-    RVFB_CLASH_SKIP,
-    RVFB_CLASH_OVERWRITE,
-    RVFB_CLASH_RENAME_FREE
-} rvfb_clash_policy_t;
-
-typedef struct rvfb_ops_summary {
-    size_t     succeeded;
-    size_t     skipped;
-    size_t     failed;
-    rvfb_err_t last_err;
-} rvfb_ops_summary_t;
-
 /** Generate an unused sibling path under `dir` matching `base_name` (e.g. `name (2).ext`). */
 size_t rvfb_ops_free_name(const rvfb_fs_vtable_t *fs, proven_u8str_view_t dir, proven_u8str_view_t base_name,
                           char *out, size_t cap);
@@ -43,6 +29,9 @@ rvfb_err_t rvfb_ops_rename(const rvfb_fs_vtable_t *fs, proven_arena_t *scratch,
 rvfb_ops_summary_t rvfb_ops_delete(const rvfb_fs_vtable_t *fs, const proven_u8str_view_t *paths, size_t count,
                                    bool use_trash);
 
+/** Copy or move each source into `dest_dir` (made when missing), going on past a failure. OVERWRITE never loses the old
+ *  file to a copy that fails. A folder over a folder: a copy merges, a move is refused (a backend without `transfer`
+ *  refuses both: RVFB_ERR_UNSUPPORTED). */
 rvfb_ops_summary_t rvfb_ops_copy_or_move(const rvfb_fs_vtable_t *fs, proven_arena_t *scratch,
                                          const proven_u8str_view_t *sources, size_t count,
                                          proven_u8str_view_t dest_dir, bool move, rvfb_clash_policy_t clash);

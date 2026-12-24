@@ -35,6 +35,32 @@ rubraview_box_t rubraview_box_create(rubraview_box_kind_t kind, double anchor_x,
     };
 }
 
+bool rubraview_box_is_bar(const rubraview_box_t *box) {
+    return box && box->bar && box->kind == RUBRAVIEW_BOX_TOOLBOX && box->state != RUBRAVIEW_BOX_DETACHED;
+}
+
+void rubraview_box_set_bar(rubraview_box_t *box, bool bar) {
+    if (!box || box->bar == bar) return;
+    box->bar = bar;
+    box->open_side = 0;
+    if (box->state == RUBRAVIEW_BOX_DETACHED) return;
+    rubraview_box_set_pinned(box, bar);
+    box->state = bar ? RUBRAVIEW_BOX_LOCKED_OPEN : RUBRAVIEW_BOX_EXPANDED;
+}
+
+proven_u8str_view_t rubraview_strip_selected(proven_u8str_view_t shown, proven_u8str_view_t whole, size_t a, size_t b) {
+    if (a > b) { size_t t = a; a = b; b = t; }
+    size_t same = 0;   /* how much of the name is shown */
+    while (same < shown.size && same < whole.size && shown.ptr[same] == whole.ptr[same]) same++;
+    if (b > same) b = whole.size;
+    if (a > same) a = same;
+    if (b > whole.size) b = whole.size;
+    return a < b ? (proven_u8str_view_t){ .ptr = whole.ptr + a, .size = b - a } : PROVEN_LIT("");
+}
+
+/* No anchor bar: the menu under the title bar, the toolbox as a bar. */
+static bool anchorless(const rubraview_box_t *box) { return box->headless || rubraview_box_is_bar(box); }
+
 rubraview_tile_metrics_t rubraview_box_metrics(const rubraview_box_t *box, const rubraview_tile_metrics_t *base) {
     rubraview_tile_metrics_t m = *base;
     if (!box || base->sized) return m;
@@ -53,12 +79,16 @@ rubraview_tile_metrics_t rubraview_box_metrics(const rubraview_box_t *box, const
         rubraview_toolbox_shape_t shape = rubraview_box_toolbox_shape(box);
         double room_w = box->view_width - 2.0 * base->padding, room_h = box->view_height - base->anchor_size - 3.0 * base->gutter;
         int32_t want = m.strip_columns > 0 ? m.strip_columns : 8;
+        if (rubraview_box_is_bar(box)) want = box->tile_count > 2 ? box->tile_count : 2;   /* RV-400: one row when there is room */
         double shrink = 1.0;
         for (int round = 0; round < 8; ++round) {
             rubraview_tile_metrics_t t = m;
             t.tile_size = m.tile_size * shrink;
             t.button_size = m.button_size * shrink;
-            int32_t c = want;
+            /* no more than could fit without any frame round them: a wide bar is not tried a button at a time */
+            double step = t.button_size + m.gutter / 2.0;
+            int32_t c = want, most = step > 0.0 && room_w > 0.0 ? (int32_t)(room_w / step) + 1 : 2;
+            if (c > most) c = most > 2 ? most : 2;
             rubraview_toolbox_layout_t l = {0};
             for (; c >= 2; --c) {
                 t.strip_columns = c;
@@ -113,6 +143,7 @@ static int32_t grid_rows(const rubraview_box_t *box, const rubraview_tile_metric
    button, side by side. */
 rubraview_rect_t rubraview_box_anchor_rect(const rubraview_box_t *box, const rubraview_tile_metrics_t *metrics) {
     if (!box || !metrics) return (rubraview_rect_t){0};
+    if (rubraview_box_is_bar(box)) return (rubraview_rect_t){ .x = box->view_width / 2.0, .y = box->view_height };
     if (box->headless) return (rubraview_rect_t){ .x = box->anchor_x, .y = box->anchor_y };
     return (rubraview_rect_t){
         .x = box->anchor_x, .y = box->anchor_y,
@@ -123,7 +154,7 @@ rubraview_rect_t rubraview_box_anchor_rect(const rubraview_box_t *box, const rub
 rubraview_rect_t rubraview_box_anchor_half_rect(const rubraview_box_t *box,
                                                 const rubraview_tile_metrics_t *metrics,
                                                 rubraview_anchor_half_t half) {
-    if (!box || !metrics || half == RUBRAVIEW_ANCHOR_NONE || box->headless) return (rubraview_rect_t){0};
+    if (!box || !metrics || half == RUBRAVIEW_ANCHOR_NONE || anchorless(box)) return (rubraview_rect_t){0};
     return (rubraview_rect_t){
         .x = box->anchor_x + (half == RUBRAVIEW_ANCHOR_HOVER ? metrics->anchor_size : 0.0),
         .y = box->anchor_y,
@@ -135,7 +166,7 @@ rubraview_rect_t rubraview_box_anchor_half_rect(const rubraview_box_t *box,
 rubraview_anchor_half_t rubraview_box_anchor_half_at(const rubraview_box_t *box,
                                                       const rubraview_tile_metrics_t *metrics,
                                                       double px, double py) {
-    if (!box || !metrics || box->headless) return RUBRAVIEW_ANCHOR_NONE;
+    if (!box || !metrics || anchorless(box)) return RUBRAVIEW_ANCHOR_NONE;
 
     /* The anchor stays where it is while the box is open, so the two
        buttons remain reachable — closing by leaving is what the hover
@@ -153,6 +184,16 @@ rubraview_anchor_half_t rubraview_box_anchor_half_at(const rubraview_box_t *box,
 bool rubraview_box_pointer(rubraview_box_t *box, const rubraview_tile_metrics_t *metrics,
                            double px, double py) {
     if (!box || !metrics) return false;
+
+    if (rubraview_box_is_bar(box) && box->state == RUBRAVIEW_BOX_COLLAPSED) {   /* RV-400: the bottom edge, where it was */
+        rubraview_box_t open = *box;
+        open.state = RUBRAVIEW_BOX_EXPANDED;
+        rubraview_rect_t b = rubraview_box_bounds(&open, metrics);
+        double top = box->view_height - box->bar_gap - metrics->anchor_size;
+        if (px < b.x || px >= b.x + b.width || py < top || py >= box->view_height) return false;
+        rubraview_box_hover_enter(box);
+        return true;
+    }
 
     rubraview_anchor_half_t half = rubraview_box_anchor_half_at(box, metrics, px, py);
     bool inside_body = rubraview_rect_contains(rubraview_box_bounds(box, metrics), px, py) ||
@@ -253,6 +294,13 @@ static void grid_origin(const rubraview_box_t *box, const rubraview_tile_metrics
     *out_x = box->anchor_x;
     *out_y = box->anchor_y;
     if (box->view_width <= 0.0 || box->view_height <= 0.0) return;
+    if (rubraview_box_is_bar(box)) {
+        *out_x = floor((box->view_width - width) / 2.0);
+        *out_y = box->view_height - box->bar_gap - metrics->gutter - height;
+        if (*out_x < 0.0) *out_x = 0.0;
+        if (*out_y < 0.0) *out_y = 0.0;
+        return;
+    }
     if (box->headless) {
         if (*out_x + width > box->view_width) *out_x = box->view_width - width;
         if (*out_x < 0.0) *out_x = 0.0;
@@ -411,7 +459,7 @@ rubraview_rect_t rubraview_box_bounds(const rubraview_box_t *box, const rubravie
 
 void rubraview_box_keep_side(rubraview_box_t *box, const rubraview_tile_metrics_t *metrics) {
     if (!box || !metrics) return;
-    if (!is_open(box) || box->state == RUBRAVIEW_BOX_DETACHED || box->tile_count <= 0 ||
+    if (!is_open(box) || box->state == RUBRAVIEW_BOX_DETACHED || rubraview_box_is_bar(box) || box->tile_count <= 0 ||
         box->view_width <= 0.0 || box->view_height <= 0.0) {
         box->open_side = 0;
         return;
@@ -631,6 +679,10 @@ static rubraview_rect_t body_relative(const rubraview_box_t *box, const rubravie
 rubraview_rect_t rubraview_box_pin_rect(const rubraview_box_t *box, const rubraview_tile_metrics_t *m) {
     if (!box || !m || !is_open(box) || box->state == RUBRAVIEW_BOX_DETACHED || box->headless) return (rubraview_rect_t){0};
     double a = m->anchor_size;
+    if (rubraview_box_is_bar(box)) {   /* on the bar's right shoulder */
+        rubraview_rect_t body = rubraview_box_bounds(box, m);
+        return (rubraview_rect_t){ body.x + body.width - a, body.y - a > 0.0 ? body.y - a : 0.0, a, a };
+    }
     double x = box->anchor_x + a * 2.0;
     if (box->view_width > 0.0 && x + a > box->view_width && box->anchor_x - a >= 0.0) x = box->anchor_x - a;
     return (rubraview_rect_t){ x, box->anchor_y, a, a };
@@ -640,7 +692,7 @@ rubraview_rect_t rubraview_box_pin_rect(const rubraview_box_t *box, const rubrav
    left of it when the pin had to go left or the window has no room. */
 rubraview_rect_t rubraview_box_grip_rect(const rubraview_box_t *box, const rubraview_tile_metrics_t *m) {
     rubraview_rect_t pin = rubraview_box_pin_rect(box, m);
-    if (pin.width <= 0.0) return (rubraview_rect_t){0};
+    if (pin.width <= 0.0 || rubraview_box_is_bar(box)) return (rubraview_rect_t){0};
     double a = m->anchor_size;
     double x = pin.x > box->anchor_x ? pin.x + a : pin.x - a;
     if (box->view_width > 0.0 && x + a > box->view_width) x = (pin.x > box->anchor_x ? box->anchor_x : pin.x) - a;

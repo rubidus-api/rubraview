@@ -798,7 +798,7 @@ static void draw_region_opacity(rubraview_renderer_t *renderer,
     ID2D1RenderTarget_SetTransform(rt, &identity);
 }
 
-/* RV-166 (D-199): on a software adapter, a page drawn the same way two frames running is drawn once into a
+/* RV-166 (D-199), RV-398: on a software adapter, or a large picture on a card, a page drawn the same way two frames running is drawn once into a
    bitmap the size of the target, at its own place with the same filter, and from then on the page's rectangle
    of that bitmap is copied 1:1 (Direct2D's high-quality cubic reduction of a 12-megapixel picture took some
    180 ms of CPU a frame on the VM). True when the copy drew it. */
@@ -815,7 +815,7 @@ static bool draw_from_copy(rubraview_renderer_t *renderer, const rubraview_textu
                                        interpolation != RUBRAVIEW_INTERP_NEAREST)) return false;
     int slot = -1;
     bool evict = false;
-    rubraview_screencopy_action_t action = rubraview_screencopy_step(&renderer->screencopy, &key, &slot, &evict);
+    rubraview_screencopy_action_t action = rubraview_screencopy_step(&renderer->screencopy, &key, opacity < 1.0, &slot, &evict);
     if (evict && slot >= 0 && renderer->copies[slot]) {
         ID2D1Bitmap_Release((ID2D1Bitmap*)renderer->copies[slot]);
         renderer->copies[slot] = NULL;
@@ -866,7 +866,7 @@ static bool draw_from_copy(rubraview_renderer_t *renderer, const rubraview_textu
     ID2D1RenderTarget_SetTransform(rt, &identity);
     /* Only the page's own rectangle is copied, 1:1. */
     D2D1_RECT_F rect = { (FLOAT)held->x, (FLOAT)held->y, (FLOAT)(held->x + held->w), (FLOAT)(held->y + held->h) };
-    renderer->target->lpVtbl->DrawBitmap(renderer->target, (ID2D1Bitmap*)copy, &rect, 1.0f,
+    renderer->target->lpVtbl->DrawBitmap(renderer->target, (ID2D1Bitmap*)copy, &rect, (FLOAT)opacity,
                                          D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, &rect, NULL);
     return true;
 }

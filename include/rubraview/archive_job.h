@@ -178,6 +178,12 @@ size_t rubraview_archive_index_level(const rubraview_archive_index_t *index, pro
 /* The entries at `path` and under it ("a/b": a/b itself and a/b/...). Returns how many; stored up to `cap`. */
 size_t rubraview_archive_index_under(const rubraview_archive_index_t *index, proven_u8str_view_t path, size_t *out, size_t cap);
 
+/* The entries at and under each of `names`, each entry once however many of them it is under, in the archive's order.
+   `*out` is malloc'd (NULL when there are none, or no memory); `*found` how many names had any, `*locked` whether one
+   of the entries is encrypted (each may be NULL). */
+size_t rubraview_archive_index_pick(const rubraview_archive_index_t *index, const proven_u8str_view_t *names, size_t n,
+                                    size_t **out, size_t *found, bool *locked);
+
 typedef enum rubraview_pack_format { RUBRAVIEW_PACK_ZIP = 0, RUBRAVIEW_PACK_7Z } rubraview_pack_format_t;
 
 /* D-260: the Compress window's codec. DEFAULT is FultaArc's (ZIP Deflate, 7z LZMA); a level of 0 stores. */

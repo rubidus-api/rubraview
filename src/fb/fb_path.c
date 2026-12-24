@@ -116,10 +116,15 @@ proven_u8str_view_t rvfb_path_join(proven_arena_t *arena, proven_u8str_view_t di
 }
 
 static bool fb_path_fold_case(proven_u8str_view_t a, proven_u8str_view_t b) {
+#ifdef _WIN32
+    (void)a; (void)b;
+    return true;   /* a path from the current folder too: `a.txt` made `A.txt` is not a name that is taken */
+#else
     if ((a.size >= 2 && a.ptr[1] == ':') || (b.size >= 2 && b.ptr[1] == ':')) return true;
     if ((a.size >= 2 && fb_sep(a.ptr[0]) && fb_sep(a.ptr[1])) ||
         (b.size >= 2 && fb_sep(b.ptr[0]) && fb_sep(b.ptr[1]))) return true;
     return false;
+#endif
 }
 
 bool rvfb_path_same(proven_u8str_view_t a, proven_u8str_view_t b) {

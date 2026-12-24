@@ -456,6 +456,31 @@ size_t rubraview_archive_index_under(const rubraview_archive_index_t *index, pro
     return n;
 }
 
+size_t rubraview_archive_index_pick(const rubraview_archive_index_t *index, const proven_u8str_view_t *names, size_t n,
+                                    size_t **out, size_t *found, bool *locked) {
+    *out = NULL;
+    if (found) *found = 0;
+    if (locked) *locked = false;
+    if (!index || index->count == 0 || n == 0) return 0;
+    bool *in = rubraview_alloc_zero(index->count, sizeof *in);
+    size_t *under = rubraview_malloc_product(index->count, sizeof *under, 1);
+    size_t count = 0;
+    for (size_t k = 0; in && under && k < n; ++k) {
+        size_t got = rubraview_archive_index_under(index, names[k], under, index->count);
+        for (size_t i = 0; i < got; ++i) in[under[i]] = true;
+        if (got && found) ++*found;
+    }
+    for (size_t i = 0; in && under && i < index->count; ++i) {
+        if (!in[i]) continue;
+        under[count++] = i;
+        if (locked && index->items[i].encrypted) *locked = true;
+    }
+    rubraview_free(in);
+    if (count) *out = under;
+    else rubraview_free(under);
+    return count;
+}
+
 /* RV-370 (R409.4): an entry that could not be written, kept to be asked about; counted as failed either way. */
 static void failed_at(rubraview_extract_job_t *job, size_t *cap, size_t index, const fulta_arc_entry_t *e, const char *path, const char *reason) {
     job->failed++;

@@ -27,10 +27,12 @@ static inline bool rubraview_text_append(proven_arena_t *arena, proven_u8str_t *
     return size == 0 || proven_is_ok(proven_u8str_append_grow(proven_arena_as_allocator(arena), text, proven_u8str_view_from_bytes(bytes, size)));
 }
 
-/* What was built, NUL-terminated in the arena; "" when nothing was. */
-static inline proven_u8str_view_t rubraview_text_view(const proven_u8str_t *text) {
-    proven_u8str_view_t v = proven_u8str_as_view(text);
-    return v.size > 0 ? v : PROVEN_LIT("");
+/* The finished text, NUL-terminated in the arena, the NUL not counted; "" when nothing was built or no room was left for
+   the NUL. The NUL is ours to add: proven's strings are counted and end in none (RV-396). Nothing is appended after. */
+static inline proven_u8str_view_t rubraview_text_done(proven_arena_t *arena, proven_u8str_t *text) {
+    proven_size_t size = proven_u8str_as_view(text).size;
+    if (size == 0 || !rubraview_text_append(arena, text, (proven_mem_view_t){ .ptr = (const proven_byte_t *)"", .size = 1 })) return PROVEN_LIT("");
+    return (proven_u8str_view_t){ .ptr = proven_u8str_as_view(text).ptr, .size = size };
 }
 
 /* RV-160: proven v0.76.0 has what D-191 asked of it (ASCII case set aside: `proven_u8str_view_eq_ascii_ci`,
@@ -89,13 +91,22 @@ static inline void *rubraview_malloc_product(proven_size_t a, proven_size_t b, p
 
 /*
  * RV-220: formatting is proven's (`{}` placeholders, `{:.2}`, `{:02x}`, `{:<8}`, `{0}` ...). rubraview_fmt is
- * snprintf's shape over proven_fmt_to: the length the whole would need (so `n < cap` still says it fitted), or -1 when
+ * snprintf's shape over proven's formatter: the length the whole would need (so `n < cap` still says it fitted), or -1 when
  * the format or its arguments were refused. Each argument goes in as PROVEN_ARG(x), cast to the type it is meant as.
  */
 static inline int rubraview_fmt_length(proven_fmt_result_t r) {
     return r.err == PROVEN_OK || r.err == PROVEN_ERR_OUT_OF_BOUNDS ? (int)r.required : -1;
 }
-#define rubraview_fmt(buf, cap, fmt, ...) rubraview_fmt_length(proven_fmt_to((char *)(buf), (cap), (fmt) __VA_OPT__(,) __VA_ARGS__))
+/* RV-396: the one place our text meets proven's formatter: `buf` always ends in a NUL (cap 0 only measures).
+   scripts/check-proven-ways.py refuses proven's own calls elsewhere. */
+static inline int rubraview_fmt_args(char *buf, proven_size_t cap, const char *fmt, const proven_arg_t *args, proven_size_t count) {
+    if (!buf || cap == 0) return rubraview_fmt_length(proven_fmt_to_v2_internal(buf, cap, fmt, args, count));
+    proven_fmt_result_t r = proven_fmt_to_v2_internal(buf, cap - 1, fmt, args, count);   /* the last byte is the NUL's */
+    int n = rubraview_fmt_length(r);
+    buf[n >= 0 && r.written < cap ? r.written : 0] = 0;
+    return n;
+}
+#define rubraview_fmt(buf, cap, fmt, ...) rubraview_fmt_args((char *)(buf), (cap), (fmt), RUBRAVIEW_FMT_ARGS(__VA_ARGS__))
 /* A function of ours taking a format and its arguments takes them as proven does: RUBRAVIEW_FMT_ARGS(...) at the call. */
 #define RUBRAVIEW_FMT_ARGS(...) \
     ((const proven_arg_t[]){ proven_arg_none() __VA_OPT__(,) __VA_ARGS__ }), \

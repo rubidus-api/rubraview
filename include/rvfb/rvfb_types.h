@@ -87,16 +87,43 @@ typedef enum rvfb_err {
     RVFB_ERR_DENIED,
     RVFB_ERR_IO,
     RVFB_ERR_CANCELLED,
-    RVFB_ERR_UNSUPPORTED
+    RVFB_ERR_UNSUPPORTED,
+    RVFB_ERR_NO_SPACE
 } rvfb_err_t;
+
+typedef enum rvfb_clash_policy {
+    RVFB_CLASH_FAIL = 0,
+    RVFB_CLASH_SKIP,
+    RVFB_CLASH_OVERWRITE,
+    RVFB_CLASH_RENAME_FREE
+} rvfb_clash_policy_t;
+
+typedef struct rvfb_ops_summary {
+    size_t     succeeded;
+    size_t     skipped;
+    size_t     failed;
+    rvfb_err_t last_err;
+    size_t     links_left_out;   /* links inside a copied folder the system would not make */
+} rvfb_ops_summary_t;
 
 static inline int rvfb_fmt_len(proven_fmt_result_t r) {
     if (!proven_is_ok(r.err) && r.err != PROVEN_ERR_OUT_OF_BOUNDS) return -1;
     return r.required <= (proven_size_t)INT_MAX ? (int)r.required : -1;
 }
 
+/* RV-396: rvfb's one way to proven's formatter; `buf` always ends in a NUL (cap 0 only measures). */
+static inline int rvfb_fmt_args(char *buf, proven_size_t cap, const char *fmt, const proven_arg_t *args, proven_size_t count) {
+    if (!buf || cap == 0) return rvfb_fmt_len(proven_fmt_to_v2_internal(buf, cap, fmt, args, count));
+    proven_fmt_result_t r = proven_fmt_to_v2_internal(buf, cap - 1, fmt, args, count);   /* the last byte is the NUL's */
+    int n = rvfb_fmt_len(r);
+    buf[n >= 0 && r.written < cap ? r.written : 0] = 0;
+    return n;
+}
+
 #define rvfb_fmt(buf, cap, fmt, ...) \
-    rvfb_fmt_len(proven_fmt_to((char *)(buf), (cap), (fmt) __VA_OPT__(,) __VA_ARGS__))
+    rvfb_fmt_args((char *)(buf), (cap), (fmt), \
+                  ((const proven_arg_t[]){ proven_arg_none() __VA_OPT__(,) __VA_ARGS__ }), \
+                  (sizeof((proven_arg_t[]){ proven_arg_none() __VA_OPT__(,) __VA_ARGS__ }) / sizeof(proven_arg_t)))
 
 static inline proven_result_mem_mut_t rvfb_arena_array(proven_arena_t *arena, size_t count, size_t elem_size) {
     if (!arena || elem_size == 0) return (proven_result_mem_mut_t){ .err = PROVEN_ERR_INVALID_ARG };

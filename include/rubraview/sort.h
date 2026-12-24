@@ -67,6 +67,9 @@ typedef struct rubraview_sort_item {
                             so give it the listing order */
 } rubraview_sort_item_t;
 
+/** Two names in an order by name (natural, lexical, by path), its ties and direction as rubraview_sort_items has them. */
+int rubraview_sort_name_cmp(proven_u8str_view_t a, proven_u8str_view_t b, rubraview_sort_mode_t mode, bool ascending);
+
 /**
  * A shuffle seed, held by the caller across a slideshow session so that
  * `Previous` can step back through the shuffled order without

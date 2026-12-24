@@ -13,7 +13,7 @@ static size_t clip(int n, size_t cap) {
 /* More text after what `buf` holds up to `at`; returns the new end. */
 static size_t append_args(char *buf, size_t cap, size_t at, const char *format, const proven_arg_t *fmt_args, size_t fmt_count) {
     if (at + 1 >= cap) return at;
-    int n = rubraview_fmt_length(proven_fmt_to_internal(buf + at, cap - at, format, fmt_args, fmt_count));
+    int n = rubraview_fmt_args(buf + at, cap - at, format, fmt_args, fmt_count);
     return at + clip(n, cap - at);
 }
 #define append(buf, cap, at, format, ...) append_args(buf, cap, at, format, RUBRAVIEW_FMT_ARGS(__VA_ARGS__))
@@ -22,7 +22,7 @@ void rubraview_details_heading_args(rubraview_details_t *d, const char *format, 
     if (!d || !format || d->count >= RUBRAVIEW_DETAIL_MAX) return;
     rubraview_detail_t *line = &d->lines[d->count];
     *line = (rubraview_detail_t){ .heading = true };
-    int n = rubraview_fmt_length(proven_fmt_to_internal(line->label, sizeof(line->label), format, fmt_args, fmt_count));
+    int n = rubraview_fmt_args(line->label, sizeof(line->label), format, fmt_args, fmt_count);
     if (n > 0) d->count++;
 }
 
@@ -31,7 +31,7 @@ void rubraview_details_add_args(rubraview_details_t *d, const char *label, const
     rubraview_detail_t *line = &d->lines[d->count];
     *line = (rubraview_detail_t){ .heading = false };
     rubraview_fmt(line->label, sizeof(line->label), "{}", PROVEN_ARG(label));
-    int n = rubraview_fmt_length(proven_fmt_to_internal(line->value, sizeof(line->value), format, fmt_args, fmt_count));
+    int n = rubraview_fmt_args(line->value, sizeof(line->value), format, fmt_args, fmt_count);
     if (n <= 0) return;
     /* A value cut short must not end inside a UTF-8 character. */
     if ((size_t)n >= sizeof(line->value)) {

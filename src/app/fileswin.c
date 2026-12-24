@@ -41,6 +41,7 @@ void draw_files_window(app_state_t *app) {
     listwin_sync(app);
     size_t shown = list_rows(app);   /* 1.25.0: the rows the filter and .ext leave */
     app->files_list.editable = list_editable(app);   /* RV-117: changed as the floating list is, or only looked at */
+    app->files_list.sort_only = !app->files_list.editable;   /* RV-399 */
     files_bar_layout(app);
     const rubraview_listwin_t *lw = &app->files_list;
     double dpi = rubraview_pal_window_dpi_scale(app->files_window);
@@ -75,8 +76,8 @@ void draw_files_window(app_state_t *app) {
                                              COLOR_BOX_BORDER, 1.0, 2.0);
         }
     }
-    if (lw->editable) {
-        draw_list_bar(app, r, lw, app->files_px, app->files_py);
+    if (lw->editable || lw->sort_only) {
+        if (lw->editable) draw_list_bar(app, r, lw, app->files_px, app->files_py);
         draw_list_tools(app, r, lw, app->files_px, app->files_py, true);
     }
 
@@ -310,7 +311,7 @@ size_t files_pump(app_state_t *app) {
                     }
                     if (!(combo.modifiers & (RUBRAVIEW_MOD_CTRL | RUBRAVIEW_MOD_ALT))) break;   /* letters come as text */
                 }
-                if (key_is(combo, "Escape") && list_walk_cancel(app)) break;   /* RV-392 P2: what is being added, first */
+                if (key_is(combo, "Escape") && (view_read_cancel(app) || list_walk_cancel(app) || arc_fetch_cancel(app))) break;   /* RV-392 P2: what is being added, first */
                 if (key_is(combo, "Escape")) { files_close(app); return handled; }
                 if ((combo.modifiers & RUBRAVIEW_MOD_CTRL) && !(combo.modifiers & (RUBRAVIEW_MOD_SHIFT | RUBRAVIEW_MOD_ALT)) &&
                     key_is(combo, "A") && list_editable(app) && app->list_checked) {

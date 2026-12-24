@@ -303,9 +303,6 @@ void arc_delete_ask(app_state_t *app, bool purge) {
 static void arc_delete_whole(app_state_t *app) {
     proven_u8str_view_t path = app_keep(app, app->source.archive_path);
     proven_u8str_view_t dir = app_keep(app, app->source_dir.size ? app->source_dir : rubraview_path_dirname(path));
-    rubraview_fs_listing_t listing = rubraview_pal_fs_list_dir(app->arena, dir);
-    proven_u8str_view_t next = rubraview_page_source_sibling_archive(app->arena, &listing, path, true);
-    if (next.size == 0) next = rubraview_page_source_sibling_archive(app->arena, &listing, path, false);
     history_remember(app);
     unload_all_pages(app);
     source_close(app);   /* Windows deletes nothing that is mapped */
@@ -325,13 +322,11 @@ static void arc_delete_whole(app_state_t *app) {
         .op = purge ? RUBRAVIEW_FILE_OP_PURGE : RUBRAVIEW_FILE_OP_RECYCLE,
         .source_path = path,
     });
-    if (next.size > 0) open_path(app, next);
-    else {   /* nothing beside it: its folder, as a file removed leaves it, and the open-file screen there */
-        open_folder(app, dir);
-        picker_open(app);
-        picker_navigate(app, dir);
-    }
+    app->source_dir = dir;
+    update_window_title(app);
+    app->needs_relayout = true;
     osd_say(app, purge ? TU8("the archive was deleted for good") : TU8("the archive went to the recycle bin"));
+    view_read_after_archive(app, path);   /* the one beside it, else its folder in the open-file screen (R445) */
 }
 
 static void arc_delete_choose(app_state_t *app, int32_t which) {
@@ -412,17 +407,9 @@ static proven_u8str_view_t arc_free_name(app_state_t *app, proven_u8str_view_t w
     return PROVEN_LIT("");
 }
 
-/* The book again, on the page named or numbered. */
+/* The book again, on the page named or numbered: read on a thread (R447). */
 static void arc_reopen(app_state_t *app, proven_u8str_view_t path, const char *land, size_t page) {
-    if (!open_archive(app, path)) return;
-    size_t start = page < page_count(app) ? page : page_count(app) - 1;
-    if (land && land[0]) {
-        for (size_t i = 0; i < page_count(app); ++i) {
-            proven_u8str_view_t name = page_display_name(app, i);
-            if (name.size == proven_cstr_len(land) && proven_sys_mem_cmp(name.ptr, land, name.size) == 0) { start = i; break; }
-        }
-    }
-    finish_open(app, start);
+    view_read_again(app, path, &(view_then_t){ .what = VIEW_THEN_REOPEN, .go = land ? cstr(land) : PROVEN_LIT(""), .at = (int32_t)page });
 }
 
 /* RV-223: the book again after its archive was written again from the open-file screen. */
@@ -862,7 +849,9 @@ void panel_write_archive_page(app_state_t *app, bool over) {
         ok = false;
         if (mem) {
             proven_arena_t arena = proven_arena_create((proven_mem_mut_t){ .ptr = (proven_byte_t*)mem, .size = budget });
+            AcquireSRWLockExclusive(&app->source_lock);   /* RV-398: the decode pool reads it too */
             rubraview_page_bytes_t bytes = rubraview_page_source_read(&arena, &app->source, (size_t)page, MAX_PAGE_BYTES);
+            ReleaseSRWLockExclusive(&app->source_lock);
             ok = bytes.ok && bytes.data.size > 0 && rubraview_pal_fs_write_file(cstr(job->source), bytes.data);
             rubraview_free(mem);
         }

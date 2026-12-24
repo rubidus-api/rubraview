@@ -1,4 +1,4 @@
-[한국어](README.ko.md) | **English** — **Rubraview v1.78.1** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.78.1/rubraview-v1.78.1.zip) · [MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.78.1/rubraview-v1.78.1.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.78.1/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE only](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
+[한국어](README.ko.md) | **English** — **Rubraview v1.79.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.79.0/rubraview-v1.79.0.zip) · [MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.79.0/rubraview-v1.79.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.79.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE only](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
 
 # Rubraview
 
@@ -326,8 +326,10 @@ ships with, so it cannot drift from them.
 | Toolbar `Fit` | Fit round: window, width, height, smart, stretch, window again; a tap on its button lists them to choose from |
 | Toolbar `Send` | Send: where the file on screen goes, in a list (copy or move to the folder set or another, or Classify) |
 | Toolbar `Notices` | Notices: this run's messages with when they were said |
+| Toolbar `Bar` | The Toolbar as a bar along the bottom, or as the floating box |
 | Toolbar `Hide` | Hide the title bar and the Floating Icon Group until the picture is clicked |
 | Toolbar `Viz` | The analyser: bars, the wave, or none; a tap on its button lists them to choose from |
+| Toolbar `Sort` | Sort: the order the pictures or pages are turned in, in a folder or an archive (name, size, date ...), rising or falling |
 | Toolbar `Wheel strip` | Thumbnails while the wheel turns pages |
 | Toolbar `Edit` | Text: open the file in the editor Settings > Text names (Notepad without one) |
 | Toolbar `Delay` | The slide show's delay: a tap lists 1, 2, 3, 5 and 10 seconds; the wheel over it, or a drag up or down, moves it half a second |

@@ -96,7 +96,7 @@ rvfb_ops_summary_t rvfb_ops_delete(const rvfb_fs_vtable_t *fs, const proven_u8st
             bool perm = false;
             if (fs->trash(fs->ctx, paths[i], &perm)) { s.succeeded++; continue; }
             s.failed++;
-            s.last_err = RVFB_ERR_IO;
+            s.last_err = fs->has_trash && !fs->has_trash(fs->ctx, paths[i]) ? RVFB_ERR_UNSUPPORTED : RVFB_ERR_IO;
             continue;
         }
         rvfb_entry_t st = {0};
@@ -121,6 +121,7 @@ rvfb_ops_summary_t rvfb_ops_copy_or_move(const rvfb_fs_vtable_t *fs, proven_aren
     if (!fs->exists(fs->ctx, dest_dir) && !fs->mkdir_p(fs->ctx, dest_dir)) {
         s.failed = count; s.last_err = RVFB_ERR_IO; return s;
     }
+    if (fs->transfer) return fs->transfer(fs->ctx, sources, count, dest_dir, move, clash);
 
     for (size_t i = 0; i < count; ++i) {
         proven_u8str_view_t src = sources[i];
@@ -135,37 +136,46 @@ rvfb_ops_summary_t rvfb_ops_copy_or_move(const rvfb_fs_vtable_t *fs, proven_aren
             if (clash != RVFB_CLASH_RENAME_FREE) { s.failed++; s.last_err = RVFB_ERR_EXISTS; continue; }
         }
 
+        proven_u8str_view_t aside = PROVEN_LIT("");   /* the file there, kept until the new one is whole */
         if (fs->exists(fs->ctx, dst)) {
             if (clash == RVFB_CLASH_SKIP) { s.skipped++; continue; }
             if (clash == RVFB_CLASH_FAIL) { s.failed++; s.last_err = RVFB_ERR_EXISTS; continue; }
-            if (clash == RVFB_CLASH_RENAME_FREE) {
+            if (clash == RVFB_CLASH_OVERWRITE) {
+                rvfb_entry_t dst_st = {0};
+                if (st.is_dir || !fs->stat(fs->ctx, scratch, dst, &dst_st) || dst_st.is_dir) {
+                    s.failed++; s.last_err = RVFB_ERR_UNSUPPORTED; continue;
+                }
+            }
+            {
                 char free_buf[RVFB_PATH_MAX];
                 size_t fl = rvfb_ops_free_name(fs, dest_dir, base, free_buf, sizeof free_buf);
                 if (fl == 0) { s.failed++; s.last_err = RVFB_ERR_IO; continue; }
                 proven_result_mem_mut_t r = proven_arena_alloc(scratch, fl + 1);
                 if (!proven_is_ok(r.err)) { s.failed++; s.last_err = RVFB_ERR_NOMEM; continue; }
                 proven_sys_mem_copy(r.value.ptr, free_buf, fl + 1);
-                dst = (proven_u8str_view_t){ (const proven_byte_t *)r.value.ptr, fl };
-            } else if (clash == RVFB_CLASH_OVERWRITE) {
-                rvfb_entry_t dst_st = {0};
-                if (fs->stat(fs->ctx, scratch, dst, &dst_st) && !fb_remove_one(fs, dst, dst_st.is_dir)) {
-                    s.failed++; s.last_err = RVFB_ERR_IO; continue;
-                }
+                proven_u8str_view_t free_name = { (const proven_byte_t *)r.value.ptr, fl };
+                if (clash == RVFB_CLASH_RENAME_FREE) dst = free_name;
+                else if (fs->move(fs->ctx, dst, free_name)) aside = free_name;
+                else { s.failed++; s.last_err = RVFB_ERR_IO; continue; }
             }
         }
 
-        if (move) {
-            if (fs->move(fs->ctx, src, dst)) { s.succeeded++; continue; }
-            /* Cross-device fallback: copy then remove source */
-            if (fb_copy_one(fs, src, dst, st.is_dir) && fb_remove_one(fs, src, st.is_dir)) {
-                s.succeeded++;
-            } else {
-                s.failed++; s.last_err = RVFB_ERR_IO;
-            }
-        } else {
-            if (fb_copy_one(fs, src, dst, st.is_dir)) s.succeeded++;
-            else { s.failed++; s.last_err = RVFB_ERR_IO; }
+        bool there = move && fs->move(fs->ctx, src, dst);
+        bool ok = there;
+        if (!there) {   /* a copy, or a move to another volume: copied, then the source removed */
+            there = fb_copy_one(fs, src, dst, st.is_dir);
+            ok = there && (!move || fb_remove_one(fs, src, st.is_dir));
         }
+        if (aside.size > 0) {
+            if (there) {
+                (void)fs->remove_file(fs->ctx, aside);
+            } else {
+                if (fs->exists(fs->ctx, dst)) (void)fs->remove_file(fs->ctx, dst);   /* half a copy, ours */
+                (void)fs->move(fs->ctx, aside, dst);
+            }
+        }
+        if (ok) s.succeeded++;
+        else { s.failed++; s.last_err = RVFB_ERR_IO; }
     }
     return s;
 }

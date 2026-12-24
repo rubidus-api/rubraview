@@ -216,6 +216,11 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
                     panel_apply_row(app, dragged);
                 }
             }
+            if (strip_name_drag(app, false, event->mouse.x, event->mouse.y)) {   /* RV-400 */
+                app->pointer_x = event->mouse.x;
+                app->pointer_y = event->mouse.y;
+                break;
+            }
             if (app->toolbox_seek_drag) {
                 int32_t ww = 0, wh = 0;
                 rubraview_pal_window_get_size(app->window, &ww, &wh);
@@ -337,6 +342,7 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
             if (foldercard_open(app)) break;   /* RV-296: nothing under the card is pressed */
             if (chooser_press(app, CHOOSE_IN_MAIN, event->mouse.x, event->mouse.y)) break;   /* 1.24.0 */
             if (rename_field_press(app, event->mouse.x, event->mouse.y, event->mouse.button, event->mouse.modifiers)) break;   /* RV-293 */
+            if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT) strip_name_let_go(app);   /* RV-400: a press on it takes it again */
             if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT && progress_card_press(app, event->mouse.x, event->mouse.y)) break;   /* RV-268 */
             if (volpop_press(app, event->mouse.x, event->mouse.y)) break;   /* RV-237 */
             if (tmenu_press(app, event->mouse.x, event->mouse.y)) break;   /* 1.25.0: the ☰ pull-down */
@@ -790,6 +796,7 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
                 edit_sel_sync(app);
                 break;
             }
+            if (strip_name_release(app)) break;   /* RV-400 */
             if (app->toolbox_seek_drag) {
                 app->toolbox_seek_drag = false;
                 rubraview_tile_metrics_t wm = tile_metrics(rubraview_pal_window_dpi_scale(app->window));

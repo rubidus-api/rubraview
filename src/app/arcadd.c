@@ -23,6 +23,7 @@ typedef struct aa_item {
     int64_t  emtime;
     int      state;
     rubraview_fileop_answer_t answer;
+    bool     compared, same;   /* SAME_ONLY: whether it is the archive's own is known, and is */
     size_t   top;        /* which of the paths given it came from */
 } aa_item_t;
 
@@ -49,6 +50,7 @@ typedef struct arcadd {
     size_t   book_page;
     char     opened[RUBRAVIEW_ARCHIVE_PATH];
     bool     same_recycles_copy;
+    bool     taken_out, moved; /* the writing takes entries out; their numbers may no longer be those read */
     size_t   added, replaced, same, failed, rounds;
     uint64_t since;          /* RV-376: when it began (the bin's time), to find what the job recycled */
     uint32_t batch;          /* RV-376: the whole paste one entry of the history (R412.4) */
@@ -56,11 +58,13 @@ typedef struct arcadd {
 
 static arcadd_t *g_aa;
 static uint32_t  g_aa_version;
+static bool      g_aa_reading;         /* R447: what is given and the archive being read: not g_aa yet */
+static bool      g_aa_waiting;       /* and what a round needs known of it first */
 static bool      g_aa_asking_format;   /* the card: ZIP, 7z or leave it */
 static rubraview_pal_rect_t g_aa_btn[3];
 
 uint32_t arcadd_version(void) { return g_aa_version; }
-bool arcadd_busy(void) { return g_aa != NULL; }
+bool arcadd_busy(void) { return g_aa != NULL || g_aa_reading; }
 
 static bool name_same(const char *a, const char *b) {
     for (;; ++a, ++b) {
@@ -81,6 +85,9 @@ static void aa_free(arcadd_t *a) {
     rubraview_free(a->names_taken);
     rubraview_free(a);
 }
+
+#define AA_ARENA_BYTES (128u * 1024u * 1024u)
+#define AA_ARENA_SPARE (64u * 1024u)
 
 static bool push_item(arcadd_t *a, const char *path, const char *name, uint64_t size, int64_t mtime, size_t top) {
     if (a->count == a->cap) {
@@ -103,9 +110,9 @@ static bool push_item(arcadd_t *a, const char *path, const char *name, uint64_t 
 /* A file, or a folder's files with their places under it, as items. */
 /* RV-377 (R412.3): an entry's name is the folder shown, the picked item's own name, and what is under it: nothing above
    the folder it was picked in (core rubraview_paste_entry_name, T641). */
-static bool gather(app_state_t *app, arcadd_t *a, proven_u8str_view_t path, size_t top, int depth) {
+static bool gather(proven_arena_t *arena, atomic_int *stop, atomic_int *found, arcadd_t *a, proven_u8str_view_t path, size_t top, int depth) {
     rubraview_fs_entry_t st;
-    if (depth > 32 || !rubraview_pal_fs_stat(app->arena, path, &st)) return false;
+    if (atomic_load(stop) || depth > 32 || !rubraview_pal_fs_stat(arena, path, &st)) return false;
     char name[2048];
     if (!rubraview_paste_entry_name(cstr(a->inner), cstr(a->tops[top]), path, name, sizeof name)) return false;
     if (!st.is_directory) {
@@ -115,9 +122,11 @@ static bool gather(app_state_t *app, arcadd_t *a, proven_u8str_view_t path, size
         p[path.size] = '\0';
         return push_item(a, p, name, st.size_bytes, st.mtime, top);
     }
-    rubraview_fs_listing_t list = rubraview_pal_fs_list_dir(app->arena, path);
+    rubraview_fs_listing_t list = rubraview_pal_fs_list_dir_watched(arena, path, stop, found);
+    /* a listing cut short is not all of the folder: nothing goes in, as a cut would then take the folder from the disk */
+    if (atomic_load(stop) || !proven_is_ok(proven_arena_alloc(arena, AA_ARENA_SPARE).err)) return false;
     bool ok = true;
-    for (size_t i = 0; i < list.count && ok; ++i) ok = gather(app, a, list.entries[i].path, top, depth + 1);
+    for (size_t i = 0; i < list.count && ok; ++i) ok = gather(arena, stop, found, a, list.entries[i].path, top, depth + 1);
     return ok;
 }
 
@@ -151,7 +160,117 @@ static void aa_round_ended(app_state_t *app);
    (by unpacking) and the names kept beside one another made free; the writing itself, and the new archive taking the
    old one's place (the old one kept as name.rvold in the same step), are a job's process's, so the viewer gone does not
    leave the archive half done. An archive open as a book is closed first and opened again after. */
+static void aa_start_round(app_state_t *app);
+
+/* R447: whether each file answered "only the same ones" is the archive's, by unpacking it, on a thread. */
+typedef struct aa_same {
+    char archive[RUBRAVIEW_ARCHIVE_PATH];
+    rubraview_codepage_t codepage;
+    size_t n;
+    struct { size_t item, entry; char *path; int same; } *of;
+} aa_same_t;
+
+static void same_free(void *ctx) {
+    aa_same_t *c = ctx;
+    for (size_t i = 0; i < c->n; ++i) rubraview_free(c->of[i].path);
+    rubraview_free(c->of);
+    rubraview_free(c);
+}
+
+static bool same_read(void *ctx, atomic_int *stop, atomic_int *found) {
+    aa_same_t *c = ctx;
+    for (size_t i = 0; i < c->n && !atomic_load(stop); ++i) {
+        c->of[i].same = rubraview_arcedit_entry_same(c->archive, c->codepage, c->of[i].entry, c->of[i].path);
+        atomic_fetch_add(found, 1);
+    }
+    return true;
+}
+
+static void same_known(app_state_t *app, void *ctx, rubraview_archive_result_t result, const rubraview_archive_index_t *ix) {
+    aa_same_t *c = ctx;
+    (void)result; (void)ix;
+    g_aa_waiting = false;
+    for (size_t i = 0; g_aa && i < c->n; ++i) { g_aa->items[c->of[i].item].compared = true; g_aa->items[c->of[i].item].same = c->of[i].same == 1; }
+    same_free(c);
+    if (g_aa) aa_start_round(app);
+}
+
+/* Given up: which are the same is not known, so those are left out, and their files where they are. */
+static void same_given_up(app_state_t *app, const void *ctx) {
+    (void)app; (void)ctx;
+    g_aa_waiting = false;
+    for (size_t i = 0; g_aa && i < g_aa->count; ++i) {
+        aa_item_t *it = &g_aa->items[i];
+        if (it->state == AA_PENDING && it->answer == RUBRAVIEW_FILEOP_ANSWER_SAME_ONLY && !it->compared) { it->state = AA_FAILED; g_aa->failed++; }
+    }
+}
+
+/* True: they are being compared, and the round starts after that. */
+static bool aa_compare(app_state_t *app) {
+    arcadd_t *a = g_aa;
+    size_t n = 0;
+    for (size_t i = 0; i < a->count; ++i) {
+        aa_item_t *it = &a->items[i];
+        if (it->state != AA_PENDING || it->answer != RUBRAVIEW_FILEOP_ANSWER_SAME_ONLY || it->compared) continue;
+        if (it->existing == RUBRAVIEW_ARCHIVE_NO_ITEM) it->compared = true;
+        else n++;
+    }
+    if (n == 0) return false;
+    aa_same_t *c = rubraview_alloc_zero(1, sizeof *c);
+    if (c) c->of = rubraview_alloc_zero(n, sizeof *c->of);
+    bool ok = c && c->of;
+    if (ok) {
+        rubraview_fmt(c->archive, sizeof c->archive, "{}", PROVEN_ARG(cstr(a->archive)));
+        c->codepage = a->codepage;
+        for (size_t i = 0; ok && i < a->count; ++i) {
+            const aa_item_t *it = &a->items[i];
+            if (it->state != AA_PENDING || it->answer != RUBRAVIEW_FILEOP_ANSWER_SAME_ONLY || it->compared) continue;
+            c->of[c->n].item = i;
+            c->of[c->n].entry = it->existing;
+            ok = (c->of[c->n].path = rubraview_strdup(it->path)) != NULL;
+            c->n++;
+        }
+    }
+    if (!ok) { if (c) same_free(c); }
+    else g_aa_waiting = arc_fetch(app, &(arc_fetch_t){ .archive = cstr(a->archive), .names = a->codepage, .ctx = c, .first = same_read,
+                                                     .took = same_known, .given_up = same_given_up, .gone = same_free });
+    if (!g_aa_waiting) same_given_up(app, NULL);   /* no thread to be had */
+    return g_aa_waiting;
+}
+
+/* A writing that took entries out, or made the archive another format, may have moved the others: what is still to be
+   written over is found again by its name, as by the number it had another file could be taken out in its place. The
+   clashes window answers every row at once, so none is known to come after such a writing; this is so that none can harm. */
+static void entries_again(app_state_t *app, void *ctx, rubraview_archive_result_t result, const rubraview_archive_index_t *ix) {
+    (void)ctx;
+    g_aa_waiting = false;
+    for (size_t i = 0; g_aa && i < g_aa->count; ++i) {
+        aa_item_t *it = &g_aa->items[i];
+        if (it->state != AA_PENDING && it->state != AA_PARKED) continue;
+        if (result != RUBRAVIEW_ARCHIVE_DONE) {   /* what is answered cannot be done; what is still asked, asked on */
+            if (it->state == AA_PENDING) { it->state = AA_FAILED; g_aa->failed++; }
+            continue;
+        }
+        if (it->existing == RUBRAVIEW_ARCHIVE_NO_ITEM) continue;
+        it->existing = RUBRAVIEW_ARCHIVE_NO_ITEM;
+        for (size_t e = 0; e < ix->count && it->existing == RUBRAVIEW_ARCHIVE_NO_ITEM; ++e)
+            if (!ix->items[e].is_dir && name_same(it->name, ix->items[e].name)) it->existing = e;
+    }
+    if (!g_aa || result != RUBRAVIEW_ARCHIVE_DONE) return;
+    g_aa->moved = false;
+    aa_start_round(app);
+}
+
+static void entries_given_up(app_state_t *app, const void *ctx) { (void)ctx; entries_again(app, NULL, RUBRAVIEW_ARCHIVE_CANCELLED, NULL); }
+
 static void aa_start_round(app_state_t *app) {
+    if (g_aa->moved) {
+        g_aa_waiting = arc_fetch(app, &(arc_fetch_t){ .archive = cstr(g_aa->archive), .names = g_aa->codepage, .entries = true,
+                                                      .took = entries_again, .given_up = entries_given_up });
+        if (!g_aa_waiting) entries_given_up(app, NULL);
+        return;
+    }
+    if (aa_compare(app)) return;
     arcadd_t *a = g_aa;
     bool any = false;
     for (size_t i = 0; i < a->count; ++i) if (a->items[i].state == AA_PENDING) { a->items[i].state = AA_QUEUED; any = true; }
@@ -165,8 +284,7 @@ static void aa_start_round(app_state_t *app) {
         aa_item_t *it = &a->items[i];
         if (it->state != AA_QUEUED) continue;
         if (it->answer == RUBRAVIEW_FILEOP_ANSWER_SAME_ONLY) {
-            int same = it->existing != RUBRAVIEW_ARCHIVE_NO_ITEM ? rubraview_arcedit_entry_same(a->archive, a->codepage, it->existing, it->path) : 0;
-            if (same == 1) { it->state = AA_SAME; continue; }
+            if (it->same) { it->state = AA_SAME; continue; }
             if (!keep_beside(a, i)) { it->state = AA_FAILED; continue; }
         }
         if (it->answer == RUBRAVIEW_FILEOP_ANSWER_OVERWRITE && it->existing != RUBRAVIEW_ARCHIVE_NO_ITEM) gone[ngone++] = it->existing;
@@ -175,6 +293,7 @@ static void aa_start_round(app_state_t *app) {
         n++;
     }
     if (n == 0) { rubraview_free(pairs); rubraview_free(gone); a->result = RUBRAVIEW_ARCEDIT_OK; aa_round_ended(app); return; }
+    a->taken_out = ngone > 0;
     a->why[0] = '\0';
     rubraview_safesave_fs_t sfs = pagesave_fs();   /* a name not in use: one left by a failed swap is somebody's only copy */
     if (!rubraview_safesave_pick_staging(&sfs, cstr(a->archive), ".rvnew", PROVEN_LIT(""), a->out, sizeof a->out)) {
@@ -210,6 +329,7 @@ static void aa_take(app_state_t *app, const uint8_t *fields, size_t len) {
     rubraview_jobwire_get_archive_done(&m, &d);
     a->result = m.bad ? RUBRAVIEW_ARCEDIT_UNWRITABLE : (int)d.result;
     rubraview_fmt(a->why, sizeof a->why, "{}", PROVEN_ARG(m.bad ? PROVEN_LIT("") : d.why));
+    if (a->result == RUBRAVIEW_ARCEDIT_OK) a->moved = a->convert || a->taken_out;
     if (a->result == RUBRAVIEW_ARCEDIT_OK && d.made.size) {
         if (a->convert) {   /* the new ZIP or 7z under its own name; RV-376: the old one to the bin (by the job), both one entry */
             uint32_t batch = a->batch;
@@ -231,8 +351,7 @@ static void aa_round_ended(app_state_t *app) {
     bool there = ok || rubraview_pal_fs_exists(cstr(a->archive));   /* a swap that failed half way may have left it under its backup's name */
     if (a->book && there) arc_reopen_at(app, ok ? final : app_keep(app, cstr(a->opened)), a->book_page);
     a->book = false;
-    if (ok && app->picker_open && picker_enter_archive(app, final))
-        picker_navigate(app, app_keep(app, cstr(a->picker_dir)));   /* the folder inside it, listed again */
+    if (ok && app->picker_open) picker_archive_again(app, final, cstr(a->picker_dir));   /* the folder inside it, listed again */
     for (size_t i = 0; i < a->count; ++i) {
         aa_item_t *it = &a->items[i];
         if (it->state == AA_QUEUED) {
@@ -307,10 +426,69 @@ static bool writable_as_is(const char *archive) {
     return rubraview_glob_match_list(rubraview_path_basename(cstr(archive)), PROVEN_LIT("*.zip;*.cbz;*.7z;*.cb7"));
 }
 
+/* R447: the files given, those in folders with them, found on the thread that reads the archive's entries next. */
+static bool aa_gather(void *ctx, atomic_int *stop, atomic_int *found) {
+    arcadd_t *a = ctx;
+    void *mem = rubraview_alloc(AA_ARENA_BYTES);
+    if (!mem) return false;
+    proven_arena_t arena = proven_arena_create((proven_mem_mut_t){ .ptr = (proven_byte_t *)mem, .size = AA_ARENA_BYTES });
+    bool ok = true;
+    for (size_t i = 0; i < a->ntops && ok; ++i) {
+        /* the archive itself, or a folder holding it, never goes into it */
+        if (rubraview_path_same(cstr(a->tops[i]), cstr(a->archive)) || rubraview_paste_check(cstr(a->archive), cstr(a->tops[i]), false) == RUBRAVIEW_PASTE_INTO_ITSELF) continue;
+        ok = gather(&arena, stop, found, a, cstr(a->tops[i]), i, 0);
+    }
+    rubraview_free(mem);
+    return ok;
+}
+
+static void aa_gone(void *ctx) { aa_free(ctx); }
+
+static void aa_given_up(app_state_t *app, const void *ctx) {
+    (void)ctx;
+    g_aa_reading = false;
+    osd_say(app, TU8("nothing put into the archive"));
+}
+
+/* Both are known: the names already there parked for the clashes window, the rest written. */
+static void aa_known(app_state_t *app, void *ctx, rubraview_archive_result_t result, const rubraview_archive_index_t *ix) {
+    arcadd_t *a = ctx;
+    g_aa_reading = false;
+    if (app->arc_job) { aa_free(a); osd_say(app, TU8("the archive is still being written: try again when it is done")); return; }
+    bool ok = result == RUBRAVIEW_ARCHIVE_DONE;
+    if (ok) {
+        a->names_taken = (char **)rubraview_alloc_zero(ix->count + 1, sizeof *a->names_taken);
+        ok = a->names_taken != NULL;
+        for (size_t e = 0; ok && e < ix->count; ++e) {
+            if (ix->items[e].is_dir || !ix->items[e].name) continue;
+            ok = (a->names_taken[a->ntaken] = rubraview_strdup(ix->items[e].name)) != NULL;
+            if (!ok) break;
+            a->ntaken++;
+            for (size_t i = 0; i < a->count; ++i)
+                if (a->items[i].existing == RUBRAVIEW_ARCHIVE_NO_ITEM && name_same(a->items[i].name, ix->items[e].name)) {
+                    a->items[i].existing = e;
+                    a->items[i].esize = ix->items[e].size;
+                    a->items[i].emtime = ix->items[e].mtime;
+                    a->items[i].state = AA_PARKED;
+                }
+        }
+    }
+    if (!ok || a->count == 0) { aa_free(a); osd_say(app, ok ? TU8("nothing to put into the archive") : TU8("the files or the archive could not be read")); return; }
+    g_aa = a;
+    char where[RUBRAVIEW_ARCHIVE_PATH * 2 + 8];   /* RV-374: what, and the archive's whole path and folder */
+    int w = rubraview_fmt(where, sizeof where, "{}/{}", PROVEN_ARG(cstr(a->archive)), PROVEN_ARG(cstr(a->inner)));
+    proven_u8str_view_t *paths = rubraview_alloc(a->ntops * sizeof *paths);
+    for (size_t i = 0; paths && i < a->ntops; ++i) paths[i] = cstr(a->tops[i]);
+    if (paths) app_log_paths(app, "archive", T("into an archive: {} -> {}"), paths, a->ntops, w > 0 && (size_t)w < sizeof where ? cstr(where) : cstr(a->archive));
+    rubraview_free(paths);
+    if (!writable_as_is(a->archive)) { g_aa_asking_format = true; return; }   /* RAR, ALZ, EGG ...: asked */
+    aa_begin(app, RUBRAVIEW_ARCEDIT_SAME);
+}
+
 /* RV-260: paths pasted or dropped while the open-file screen shows a folder inside an archive. */
 void arcadd_paths(app_state_t *app, const proven_u8str_view_t *paths, size_t n, bool moving) {
     if (n == 0 || !picker_in_archive(app)) return;
-    if (g_aa || app->arc_job) { osd_say(app, TU8("the archive is still being written: try again when it is done")); return; }
+    if (arcadd_busy() || app->arc_job) { osd_say(app, TU8("the archive is still being written: try again when it is done")); return; }
     arcadd_t *a = (arcadd_t *)rubraview_alloc_zero(1, sizeof *a);
     if (!a) return;
     rubraview_fmt(a->archive, sizeof a->archive, "{}", PROVEN_ARG(cstr(app->picker_arc_path)));
@@ -329,35 +507,11 @@ void arcadd_paths(app_state_t *app, const proven_u8str_view_t *paths, size_t n, 
         a->tops[i] = rubraview_strndup_view(paths[i]);
         if (!a->tops[i]) { ok = false; break; }
         a->ntops++;
-        /* the archive itself, or a folder holding it, never goes into it */
-        if (rubraview_path_same(paths[i], cstr(a->archive)) || rubraview_paste_check(cstr(a->archive), paths[i], false) == RUBRAVIEW_PASTE_INTO_ITSELF) continue;
-        ok = gather(app, a, paths[i], i, 0);
     }
-    rubraview_archive_index_t ix = { 0 };
-    if (ok && picker_index_read(app, a->archive, a->codepage, &ix) != RUBRAVIEW_ARCHIVE_DONE) ok = false;
-    if (ok) {
-        a->names_taken = (char **)rubraview_alloc_zero(ix.count + 1, sizeof *a->names_taken);
-        ok = a->names_taken != NULL;
-        for (size_t e = 0; ok && e < ix.count; ++e) {
-            if (ix.items[e].is_dir || !ix.items[e].name) continue;
-            a->names_taken[a->ntaken++] = rubraview_strdup(ix.items[e].name);
-            for (size_t i = 0; i < a->count; ++i)
-                if (a->items[i].existing == RUBRAVIEW_ARCHIVE_NO_ITEM && name_same(a->items[i].name, ix.items[e].name)) {
-                    a->items[i].existing = e;
-                    a->items[i].esize = ix.items[e].size;
-                    a->items[i].emtime = ix.items[e].mtime;
-                    a->items[i].state = AA_PARKED;
-                }
-        }
-    }
-    rubraview_archive_index_free(&ix);
-    if (!ok || a->count == 0) { aa_free(a); osd_say(app, ok ? TU8("nothing to put into the archive") : TU8("the files or the archive could not be read")); return; }
-    g_aa = a;
-    char where[RUBRAVIEW_ARCHIVE_PATH * 2 + 8];   /* RV-374: what, and the archive's whole path and folder */
-    int w = rubraview_fmt(where, sizeof where, "{}/{}", PROVEN_ARG(cstr(a->archive)), PROVEN_ARG(cstr(inner)));
-    app_log_paths(app, "archive", T("into an archive: {} -> {}"), paths, n, w > 0 && (size_t)w < sizeof where ? cstr(where) : cstr(a->archive));
-    if (!writable_as_is(a->archive)) { g_aa_asking_format = true; return; }   /* RAR, ALZ, EGG ...: asked */
-    aa_begin(app, RUBRAVIEW_ARCEDIT_SAME);
+    if (!ok) aa_free(a);
+    else ok = g_aa_reading = arc_fetch(app, &(arc_fetch_t){ .archive = cstr(a->archive), .names = a->codepage, .entries = true, .ctx = a, .first = aa_gather,
+                                                        .took = aa_known, .given_up = aa_given_up, .gone = aa_gone });
+    if (!ok) osd_say(app, TU8("the files or the archive could not be read"));
 }
 
 /* ---- the clashes window's rows and answers ---- */
@@ -391,7 +545,7 @@ void arcadd_answer_all(app_state_t *app, rubraview_fileop_answer_t answer) {
 
 /* Once a pass: a writing that ended handled; the answered ones written next; the end when nothing is left. */
 void arcadd_poll(app_state_t *app) {
-    if (!g_aa || g_aa_asking_format) return;
+    if (!g_aa || g_aa_asking_format || g_aa_waiting) return;
     if (g_aa->running) {
         const uint8_t *fields = NULL;
         size_t len = 0;

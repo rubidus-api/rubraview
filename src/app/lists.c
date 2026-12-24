@@ -111,6 +111,7 @@ static double list_view_toggle_width(rubraview_renderer_t *r, double font, doubl
 /* The window's shape for what is open, and a check mark for every page. */
 void listwin_sync(app_state_t *app) {
     app->listwin.editable = list_editable(app);
+    app->listwin.sort_only = !app->listwin.editable;   /* RV-399 */
     app->listwin.has_view_toggle = list_has_book_switch(app);
     if (app->listwin.has_view_toggle) {
         double dpi = rubraview_pal_window_dpi_scale(app->window);
@@ -365,8 +366,8 @@ void list_apply(app_state_t *app, const size_t *order, size_t n, const rubraview
 }
 
 /* RV-276: every row out of the list: nothing open, as at the start; the files stay on the disk. */
-void list_empty(app_state_t *app) {
-    size_t had = list_item_count(app);
+/* Nothing open: no pages, no list, the folder it was kept for the open-file screen. */
+void pages_empty(app_state_t *app) {
     media_close(app);
     text_close(app);   /* a text page on screen is one of the rows */
     history_remember(app);
@@ -390,6 +391,11 @@ void list_empty(app_state_t *app) {
     list_view_changed(app);
     update_window_title(app);
     app->needs_relayout = true;
+}
+
+void list_empty(app_state_t *app) {
+    size_t had = list_item_count(app);
+    pages_empty(app);
     char line[96];
     rubraview_fmt(line, sizeof(line), T("the list emptied ({} out of it); the files are where they were"), PROVEN_ARG(had));
     osd_say(app, cstr(line));
@@ -655,7 +661,7 @@ void list_delete_answer(app_state_t *app, bool yes) {
     sidecar_removed(app, gone, false, 0);   /* RV-333: no undo of its own here, as the file has none */
     if (count <= 1) {
         if (outer) list_empty(app);
-        else reopen_after_removal(app, 0);
+        else pages_follow(app, &gone, 1, NULL, 0, SIZE_MAX, false);
     } else {
         bool *one = (bool*)rubraview_alloc_zero(count, sizeof(bool));
         if (one) {
@@ -691,6 +697,7 @@ bool list_press(app_state_t *app, rubraview_listwin_t *lw, double x, double y, b
     size_t row = 0, count = list_item_count(app);
     listwin_sync(app);
     lw->editable = list_editable(app);
+    lw->sort_only = !lw->editable;
     lw->tools = true;
     if (in_files) files_bar_layout(app);
     if (!right && scrollbar_press(app, in_files ? RVSB_FILES : RVSB_LIST, x, y)) {   /* RV-170: its scroll bar moves it */
@@ -716,8 +723,8 @@ bool list_press(app_state_t *app, rubraview_listwin_t *lw, double x, double y, b
         rubraview_rect_t t = list_part_rect(app, lw, part);
         int where = in_files ? CHOOSE_IN_FILES : CHOOSE_IN_MAIN;
         if (part == RUBRAVIEW_LISTWIN_EXT) chooser_open_listext(app, where, t.x, t.y + t.height, t.y);
-        else if (part == RUBRAVIEW_LISTWIN_SORT) chooser_open_listsort(app, where, t.x, t.y + t.height, t.y);
-        else if (part == RUBRAVIEW_LISTWIN_ORDER) list_sort(app, app->list_sort_key > 0 ? app->list_sort_key : 1, !app->list_sort_desc);
+        else if (part == RUBRAVIEW_LISTWIN_SORT) chooser_open_listsort(app, where, t.x, t.y + t.height, t.y, false);
+        else if (part == RUBRAVIEW_LISTWIN_ORDER) { bool desc = false; int key = list_sort_state(app, false, &desc); list_sort(app, key, !desc); }
         else if (rubraview_rect_contains((rubraview_rect_t){ t.x + t.width - t.height, t.y, t.height, t.height }, x, y) && app->list_filter[0])
             list_filter_set(app, PROVEN_LIT(""));   /* its X */
         else list_filter_begin(app, in_files);
@@ -1485,7 +1492,7 @@ static void favwin_activate_row(app_state_t *app, size_t index) {
     if (!kind) { osd_say(app, TU8("that is no longer there")); return; }
     app->favwin.open = false;
     if (kind == 1) {   /* a folder, drive, or SMB share: open browser directly there */
-        if (app->picker_places.count == 0) app->picker_places = rubraview_pal_fs_list_places(app->arena);
+        picker_places_ask(app);
         picker_navigate_then(app, path, &(picker_after_t){ .focus = PICKER_FOCUS_FIRST, .show = PICKER_SHOW_ON });
     } else if (app->picker_open) {
         picker_activate_file(app, path);   /* as one pressed in a folder: a window that chooses a file chooses it */
@@ -2006,9 +2013,11 @@ void files_bar_layout(app_state_t *app) {
     y += (double)brows * bh + (double)(brows - 1) * gap_y;
     if (lw->tools) {
         y += 4.0 * dpi;
+        bool sort_desc = false;
+        (void)list_sort_state(app, false, &sort_desc);
         proven_u8str_view_t tlabels[5] = {
-            cstr(ext), cstr(shape), cstr(T("Filter")), cstr(list_sort_word(app->list_sort_key)),
-            cstr(app->list_sort_desc ? "\xE2\x96\xBC" : "\xE2\x96\xB2"),
+            cstr(ext), cstr(shape), cstr(T("Filter")), cstr(list_sort_label(app)),
+            cstr(sort_desc ? "\xE2\x96\xBC" : "\xE2\x96\xB2"),
         };
         double twv[5] = {0}, tx[5] = {0};
         uint32_t trow[5] = {0};
@@ -2052,6 +2061,7 @@ void files_layout(app_state_t *app) {
     app->files_preview_rect = rubraview_filewin_layout(&app->files_list, (double)w, (double)h,
                                                        rubraview_pal_window_dpi_scale(app->files_window));
     app->files_list.editable = list_editable(app);
+    app->files_list.sort_only = !app->files_list.editable;
     app->files_list.tools = true;
     files_bar_layout(app);
     app->files_dirty = true;

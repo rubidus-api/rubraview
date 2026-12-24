@@ -18,6 +18,12 @@ void frame_fit_boxes(app_state_t *app) {
         app->menubox.anchor_y = app->titlebar.height;
         app->menubox.pinned = false;   /* no pin: it folds as a menu does */
     }
+    /* RV-400: a box by its anchor, or a bar along the bottom over the information bar */
+    bool bar = rubraview_settings_get(&app->settings, PROVEN_LIT("ui"), PROVEN_LIT("toolbox_style")) > 0.5;
+    if (!app->toolbox_bar_known) app->toolbox.bar = bar;   /* as it was left: pinned or not is layout.ini's */
+    app->toolbox_bar_known = true;
+    rubraview_box_set_bar(&app->toolbox, bar);
+    app->toolbox.bar_gap = app->osd.always_on ? 28.0 * rubraview_pal_window_dpi_scale(app->window) : 0.0;
     boxes_place(app);
     rubraview_tile_metrics_t side_metrics = tile_metrics(rubraview_pal_window_dpi_scale(app->window));
     rubraview_box_keep_side(&app->toolbox, &side_metrics);
@@ -114,8 +120,11 @@ void frame_tick(app_state_t *app, frame_clock_t *fc, size_t handled) {
     exif_pump(app);     /* RV-336 */
     handled += filejob_pump(app);
     handled += choose_pump(app);   /* RV-314: the choosing windows' answers */
+    handled += arc_fetch_poll(app);   /* R447 */
     arcadd_poll(app);   /* RV-260 */
+    handled += picker_places_take(app);   /* R437.8 */
     if (app->picker_read) { picker_read_poll(app); if (!app->picker_read) handled++; }   /* RV-392: a folder read on its thread */
+    if (app->view_read) { view_read_poll(app); if (!app->view_read) handled++; }        /* RV-392 P3: what the viewer opens */
     if (app->list_walk) { list_walk_poll(app); if (!app->list_walk) handled++; }        /* RV-392 P2: what the list is given */
     handled += explorer_apps_poll(app);   /* RV-308 */
     view_orientation_follow_edit(app);   /* RV-265 */
@@ -158,6 +167,7 @@ void frame_tick(app_state_t *app, frame_clock_t *fc, size_t handled) {
     if (app->picker_open) {
         picker_thumbs_step(app);
     } else if (app->picker_thumbs) {
+        app->picker_thumbs_arrived = false;
         picker_thumbs_free(app);
         app->picker_generation++;   /* what is still being made is for nobody */
         if (app->thumbs) rubraview_pal_thumbs_generation(app->thumbs, app->picker_generation);
@@ -235,7 +245,7 @@ void frame_tick(app_state_t *app, frame_clock_t *fc, size_t handled) {
     bool others_moving = app->slideshow_running || text_moving(app) ||
                          app->notice_seconds > 0.0 || app->pending_decode_count > 0 ||
                          app->rename_active ||   /* the caret blinks (owner, 2026-09-23) */
-                         app->picker_read || app->list_walk ||   /* RV-392: the reading card counts on */
+                         app->picker_read || app->view_read || app->list_walk ||   /* RV-392: the reading card counts on */
                          rubraview_tap_waiting(&app->sub_tap) ||   /* D-33: a tap or a hold being decided */
                          app->seekfan.down ||                      /* a seek button held: its choices open and light up */
                          scrollbar_held(app) ||                    /* RV-170: a scroll bar held goes on moving its list */

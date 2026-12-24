@@ -123,10 +123,20 @@ static void book_failed(app_state_t *app, bool password) {
     if (m > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)m < sizeof(line) ? (size_t)m : sizeof(line) - 1 });
 }
 
-/* The book of list row `page` opened in the row's place; the list kept to come back to. */
+/* The book of list row `page`: read on a thread (R446), the list on screen until book_opened has it. */
 static void book_enter(app_state_t *app, size_t page, bool back) {
+    if (page >= page_count(app) || app->arc_job || !subs_may_leave(app)) return;
+    proven_u8str_view_t path = app->source.pages[page].path;
+    app_log(app, "open", path);
+    view_read_book(app, path, page, back);
+}
+
+/* It is read: opened in the row's place, the list kept to come back to. Another row turned to meanwhile: for nobody. */
+void book_opened(app_state_t *app, view_got_t *got, const view_then_t *then, proven_u8str_view_t path) {
     size_t n = page_count(app);
-    if (page >= n || app->arc_job || !subs_may_leave(app)) return;
+    int32_t page = current_page_index(app);
+    if (page < 0 || (size_t)page >= n || !list_row_is_book(app, (size_t)page) || !rubraview_path_same(app->source.pages[page].path, path)) return;
+    if (app->arc_job || !subs_may_leave(app)) { app->book_hold = (size_t)page + 1; return; }
     proven_result_mem_mut_t res = rubraview_arena_alloc_array(app->arena, n, sizeof(rubraview_fs_entry_t));
     if (!proven_is_ok(res.err)) return;
     rubraview_fs_entry_t *entries = (rubraview_fs_entry_t*)(void*)res.value.ptr;
@@ -135,24 +145,20 @@ static void book_enter(app_state_t *app, size_t page, bool back) {
                                              .size_bytes = rubraview_page_source_entry_size(&app->source, i) };
     app->book_list = entries;
     app->book_list_n = n;
-    app->book_row = page;
-    app->book_back = back;
+    app->book_row = (size_t)page;
+    app->book_back = then->step < 0;
     app->book_wanted = true;
     app->book_active = false;
     app->book_list_pages = false;
     app->files_dirty = true;
-    proven_u8str_view_t path = entries[page].path;
-    app_log(app, "open", path);
+    path = entries[page].path;
+    if (got->failed == VIEW_FAILED_LOCKED) { password_ask(app, path, got->key_given); return; }   /* book_pump watches the answer */
+    if (got->failed) { book_failed(app, false); return; }
     history_remember(app);
-    unload_all_pages(app);
     app->names_codepage = -1;
-    if (open_archive(app, path)) {
-        recent_note(app, path);
-        finish_open(app, 0);   /* book_after_open turns to its first or last page */
-        return;
-    }
-    if (app->rename_active && app->rename_is_password) return;   /* its password asked: book_pump watches the answer */
-    book_failed(app, false);
+    if (!archive_take(app, got, path)) { book_failed(app, false); return; }
+    recent_note(app, path);
+    finish_open(app, 0);   /* book_after_open turns to its first or last page */
 }
 
 /* An archive's row the reader skips (Settings, or the card): the row after it, the way the reader was going. */
@@ -185,7 +191,7 @@ bool book_leave(app_state_t *app, bool forward) {
 
 /* Once a pass: a password given up; a turn that landed on a book's row. */
 size_t book_pump(app_state_t *app) {
-    if (app->book_wanted && !app->book_active && !(app->rename_active && app->rename_is_password)) {
+    if (app->book_wanted && !app->book_active && !(app->rename_active && app->rename_is_password) && !view_read_pending(app)) {
         book_failed(app, true);
         return 1;
     }
@@ -336,6 +342,7 @@ void list_paste(app_state_t *app) {
 
 /* RV-392 (R438): what was walked (listwalk.c), the kinds a list takes, at most LIST_WALK_MAX, to what asked for it. */
 void list_then_entries(app_state_t *app, const rubraview_fs_entry_t *entries, size_t count, const list_then_t *then) {
+    if (then->what == LIST_THEN_DROPPED) { open_dropped_files(app, entries, count); return; }   /* R444 */
     size_t room = count < LIST_WALK_MAX ? count : LIST_WALK_MAX;
     proven_result_mem_mut_t res = rubraview_arena_alloc_array(app->arena, room ? room : 1, sizeof(rubraview_fs_entry_t));
     if (!proven_is_ok(res.err)) return;

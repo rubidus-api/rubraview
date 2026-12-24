@@ -73,6 +73,48 @@ rubraview_page_source_t rubraview_page_source_from_listing(proven_arena_t *arena
     return source;
 }
 
+int32_t rubraview_page_source_at(const rubraview_page_source_t *source, proven_u8str_view_t path) {
+    for (size_t i = 0; source && path.size > 0 && i < source->page_count; ++i)
+        if (rubraview_path_same(source->pages[i].path, path)) return (int32_t)i;
+    return -1;
+}
+
+size_t rubraview_page_source_place(const rubraview_page_source_t *source, proven_u8str_view_t path, rubraview_sort_mode_t mode, bool ascending) {
+    bool by_path = mode == RUBRAVIEW_SORT_PATH_NATURAL;
+    if (!source || (!by_path && mode != RUBRAVIEW_SORT_NAME_NATURAL && mode != RUBRAVIEW_SORT_NAME_LEXICAL)) return SIZE_MAX;
+    proven_u8str_view_t key = by_path ? path : rubraview_path_basename(path);
+    for (size_t i = 0; i < source->page_count; ++i)
+        if (rubraview_sort_name_cmp(key, by_path ? source->pages[i].path : source->pages[i].name, mode, ascending) < 0) return i;
+    return source->page_count;
+}
+
+size_t rubraview_page_source_drop(rubraview_page_source_t *source, const proven_u8str_view_t *paths, size_t count, size_t *page) {
+    size_t kept = 0, had = source->page_count, land = SIZE_MAX;
+    for (size_t i = 0; i < had; ++i) {
+        bool gone = false;
+        for (size_t k = 0; k < count && !gone; ++k) gone = rubraview_path_same(source->pages[i].path, paths[k]);
+        if (gone) continue;
+        if (land == SIZE_MAX && i >= *page) land = kept;   /* the page itself, else the first after it that stays */
+        source->pages[kept++] = source->pages[i];
+    }
+    source->page_count = kept;
+    *page = land != SIZE_MAX ? land : kept > 0 ? kept - 1 : 0;
+    return had - kept;
+}
+
+bool rubraview_page_source_put(proven_arena_t *arena, rubraview_page_source_t *source, proven_u8str_view_t path, size_t at) {
+    proven_result_mem_mut_t res = rubraview_arena_alloc_array(arena, source->page_count + 1, sizeof(rubraview_page_ref_t));
+    if (!proven_is_ok(res.err)) return false;
+    rubraview_page_ref_t *pages = (rubraview_page_ref_t*)(void*)res.value.ptr;
+    if (at > source->page_count) at = source->page_count;
+    if (at > 0) proven_sys_mem_copy(pages, source->pages, at * sizeof *pages);
+    pages[at] = (rubraview_page_ref_t){ .name = rubraview_path_basename(path), .path = path };
+    if (at < source->page_count) proven_sys_mem_copy(pages + at + 1, source->pages + at, (source->page_count - at) * sizeof *pages);
+    source->pages = pages;
+    source->page_count++;
+    return true;
+}
+
 /* ---- archives, through FultaArc (owner, 2026-10-08, D-74) ----
    One reader for ZIP, 7z and RAR. FultaArc asks for bytes through a source
    and for a set's other volumes by name; both are the caller's mapping and
@@ -469,8 +511,10 @@ rubraview_page_source_t rubraview_page_source_from_archive_password(proven_arena
     rubraview_sort_item_t *items = (rubraview_sort_item_t*)(void*)items_res.value.ptr;
 
     size_t kept = 0, comicinfo = SIZE_MAX, locked = SIZE_MAX;
+    source.direct = true;
     for (size_t i = 0; i < count; ++i) {
         const fulta_arc_entry_t *en = fulta_arc_entry(source.arc, i);
+        if (en && (en->flags & FULTA_ARC_ENTRY_SOLID)) source.direct = false;
         if (!en || (en->flags & (FULTA_ARC_ENTRY_DIR | FULTA_ARC_ENTRY_UNSUPPORTED))) continue;
         proven_u8str_view_t name = ps_display_name(arena, en, format, override_choice);
         if (name_is_comicinfo(name)) { comicinfo = i; continue; }
@@ -519,12 +563,86 @@ rubraview_page_source_t rubraview_page_source_from_archive_password(proven_arena
 
     ref_buf_t buf = {0};
     for (size_t i = 0; i < kept; ++i) {
-        rubraview_page_ref_t ref = { .name = items[i].name, .path = PROVEN_LIT(""), .entry_index = (size_t)items[i].tag };
+        rubraview_page_ref_t ref = { .name = items[i].name, .path = PROVEN_LIT(""), .entry_index = (size_t)items[i].tag, .rank = i };
         if (!ref_buf_push(arena, &buf, ref)) break;
     }
     source.pages = buf.data;
     source.page_count = buf.count;
     return source;
+}
+
+/* RV-399: one key an entry, whatever it is by, so the comparison looks nothing up. */
+typedef struct ps_sort_key { rubraview_page_ref_t page; proven_u8str_view_t ext; uint64_t size; int64_t mtime; } ps_sort_key_t;
+
+static int ps_sort_cmp(const ps_sort_key_t *a, const ps_sort_key_t *b, rubraview_archive_sort_t by, bool descending) {
+    int r = 0;
+    switch (by) {
+        case RUBRAVIEW_ARCHIVE_SORT_EXTENSION: r = rubraview_str_lexcmp(a->ext, b->ext); break;
+        case RUBRAVIEW_ARCHIVE_SORT_SIZE:      r = a->size < b->size ? -1 : a->size > b->size ? 1 : 0; break;
+        case RUBRAVIEW_ARCHIVE_SORT_MODIFIED:  r = a->mtime < b->mtime ? -1 : a->mtime > b->mtime ? 1 : 0; break;
+        default:                               r = a->page.rank < b->page.rank ? -1 : a->page.rank > b->page.rank ? 1 : 0; break;
+    }
+    if (r != 0) return descending ? -r : r;
+    return a->page.rank < b->page.rank ? -1 : a->page.rank > b->page.rank ? 1 : 0;
+}
+
+bool rubraview_page_source_sort(rubraview_page_source_t *source, rubraview_archive_sort_t by, bool descending) {
+    if (!source || !source->arc) return false;
+    size_t n = source->page_count;
+    if (n < 2) return true;
+    ps_sort_key_t *from = (ps_sort_key_t *)rubraview_malloc_product(n, sizeof(*from), 1);
+    ps_sort_key_t *to = (ps_sort_key_t *)rubraview_malloc_product(n, sizeof(*to), 1);
+    if (!from || !to) { rubraview_free(from); rubraview_free(to); return false; }
+    for (size_t i = 0; i < n; ++i) {
+        const fulta_arc_entry_t *en = fulta_arc_entry(source->arc, source->pages[i].entry_index);
+        from[i] = (ps_sort_key_t){ .page = source->pages[i], .ext = rubraview_path_ext(source->pages[i].name),
+                                   .size = en ? en->size : 0, .mtime = en && (en->flags & FULTA_ARC_ENTRY_HAS_MTIME) ? en->mtime : INT64_MIN };
+    }
+    for (size_t run = 1; run < n; run *= 2) {   /* merged, runs of one first */
+        for (size_t lo = 0; lo < n; lo += 2 * run) {
+            size_t mid = lo + run < n ? lo + run : n, hi = mid + run < n ? mid + run : n;
+            for (size_t i = lo, j = mid, k = lo; k < hi; ++k)
+                to[k] = i < mid && (j >= hi || ps_sort_cmp(&from[i], &from[j], by, descending) <= 0) ? from[i++] : from[j++];
+        }
+        ps_sort_key_t *t = from; from = to; to = t;
+    }
+    for (size_t i = 0; i < n; ++i) source->pages[i] = from[i].page;
+    rubraview_free(from);
+    rubraview_free(to);
+    return true;
+}
+
+size_t rubraview_page_source_at_rank(const rubraview_page_source_t *source, size_t rank) {
+    for (size_t i = 0; source && source->arc && i < source->page_count; ++i) if (source->pages[i].rank == rank) return i;
+    return rank;
+}
+
+char *rubraview_page_source_first_of_set(proven_u8str_view_t path) { return rar_first_volume_path(path); }
+
+static bool keep_text(proven_arena_t *arena, proven_u8str_view_t from, proven_u8str_view_t *to) {
+    *to = PROVEN_LIT("");
+    if (from.size == 0) return true;
+    proven_result_mem_mut_t res = proven_arena_alloc(arena, from.size + 1);
+    if (!proven_is_ok(res.err)) return false;
+    proven_sys_mem_copy(res.value.ptr, from.ptr, from.size);
+    res.value.ptr[from.size] = '\0';
+    *to = (proven_u8str_view_t){ .ptr = res.value.ptr, .size = from.size };
+    return true;
+}
+
+bool rubraview_page_source_keep(proven_arena_t *arena, rubraview_page_source_t *source) {
+    if (!arena || !source) return false;
+    rubraview_page_source_t kept = *source;
+    if (!keep_text(arena, source->archive_path, &kept.archive_path) || !keep_text(arena, source->comicinfo_xml, &kept.comicinfo_xml)) return false;
+    proven_result_mem_mut_t res = rubraview_arena_alloc_array(arena, source->page_count + 1, sizeof(rubraview_page_ref_t));
+    if (!proven_is_ok(res.err)) return false;
+    kept.pages = (rubraview_page_ref_t *)(void *)res.value.ptr;
+    for (size_t i = 0; i < source->page_count; ++i) {
+        kept.pages[i] = source->pages[i];
+        if (!keep_text(arena, source->pages[i].name, &kept.pages[i].name) || !keep_text(arena, source->pages[i].path, &kept.pages[i].path)) return false;
+    }
+    *source = kept;
+    return true;
 }
 
 proven_u8str_view_t rubraview_page_source_first_volume(const rubraview_page_source_t *source) {
@@ -724,4 +842,11 @@ size_t rubraview_page_source_sibling_folders(proven_arena_t *arena, const rubrav
         for (size_t i = at; i > 0 && count < max; --i) out[count++] = dirs[i - 1];
     }
     return count;
+}
+
+size_t rubraview_page_source_land(const rubraview_page_source_t *source, size_t entry, proven_u8str_view_t name, size_t page) {
+    if (!source || source->page_count == 0) return 0;
+    for (size_t i = 0; entry != SIZE_MAX && i < source->page_count; ++i) if (source->pages[i].entry_index == entry) return i;
+    for (size_t i = 0; name.size > 0 && i < source->page_count; ++i) if (proven_u8str_view_eq(source->pages[i].name, name)) return i;
+    return page < source->page_count ? page : source->page_count - 1;
 }

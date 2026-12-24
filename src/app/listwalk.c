@@ -105,18 +105,22 @@ static DWORD WINAPI walk_main(LPVOID p) {
 
 bool list_walk_pending(const app_state_t *app) { return app->list_walk != NULL || app->list_walk_queue != NULL; }
 
+/* It is opened in place of the list, not added to it. */
+static bool walk_opens(const list_walk_t *w) { return w->then.what == LIST_THEN_LIST_FILE_OPEN || w->then.what == LIST_THEN_DROPPED; }
+
 /* Something walking or waiting that adds to the list (not a list file opened in place of it). */
 bool list_walk_adding(const app_state_t *app) {
-    if (app->list_walk && app->list_walk->then.what != LIST_THEN_LIST_FILE_OPEN) return true;
-    for (const list_walk_t *q = app->list_walk_queue; q; q = q->next) if (q->then.what != LIST_THEN_LIST_FILE_OPEN) return true;
+    if (app->list_walk && !walk_opens(app->list_walk)) return true;
+    for (const list_walk_t *q = app->list_walk_queue; q; q = q->next) if (!walk_opens(q)) return true;
     return false;
 }
 
 /* What the card says of the walk going: the first thing given, how many found. */
-bool list_walk_card(const app_state_t *app, proven_u8str_view_t *what, size_t *found, bool *list_file) {
+bool list_walk_card(const app_state_t *app, proven_u8str_view_t *what, size_t *found, bool *list_file, bool *dropped) {
     list_walk_t *w = app->list_walk;
     if (!w) return false;
     *list_file = is_list_file(w);
+    *dropped = w->then.what == LIST_THEN_DROPPED;
     *what = w->given_n ? w->views[0] : PROVEN_LIT("");
     *found = (size_t)atomic_load(&w->found);
     return true;
@@ -135,7 +139,7 @@ static bool walk_is_quick(app_state_t *app, const list_walk_t *w) {
 
 /* The walk's files given to what asked for them, on the UI thread, if the list it was for is still the one open. */
 static void walk_finish(app_state_t *app, list_walk_t *w) {
-    if (w->serial != app->source_serial) {
+    if (w->serial != app->source_serial && w->then.what != LIST_THEN_DROPPED) {   /* what is dropped is opened in any case */
         osd_say(app, w->then.what == LIST_THEN_LIST_FILE_OPEN ? TU8("something else was opened meanwhile: the playlist is not opened")
                                                               : TU8("something else was opened meanwhile: what was being added is left out"));
         return;
@@ -204,7 +208,7 @@ void list_walk_drop(app_state_t *app) {
 
 bool list_walk_cancel(app_state_t *app) {
     if (!list_walk_pending(app)) return false;
-    bool opening = app->list_walk && app->list_walk->then.what == LIST_THEN_LIST_FILE_OPEN;
+    bool opening = app->list_walk && walk_opens(app->list_walk);
     list_walk_drop(app);
     osd_say(app, opening ? TU8("reading stopped") : TU8("adding stopped: the list is as it was"));
     return true;
@@ -238,6 +242,7 @@ void list_walk_then(app_state_t *app, const proven_u8str_view_t *paths, size_t c
     w->then = *then;
     w->serial = app->source_serial;
     w->walk = (rubraview_walk_t){ .max = WALK_FILES, .spare = WALK_ARENA_SPARE,
+                                  .files_only = then->what == LIST_THEN_DROPPED,
                                   .depth = then->shallow ? 0 : (then->depth > 0 ? then->depth : WALK_DEPTH) };
     for (size_t i = 0; i < count; ++i) {
         w->given[i] = rubraview_strndup_view(paths[i]);

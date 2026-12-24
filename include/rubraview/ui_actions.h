@@ -40,7 +40,7 @@ typedef struct rubraview_action_facts {
     bool subtitle_shown;      /* subtitles are being drawn */
     bool has_subtitles;       /* the film has a subtitle track to turn on (D-33) */
     /* toggles */
-    bool slideshow, filmstrip, osd, notices, toolbox_pinned, toolbox_detached, fullscreen;
+    bool slideshow, filmstrip, osd, notices, toolbox_pinned, toolbox_bar, toolbox_detached, fullscreen;
     bool nearest, pixel_grid, spread_detect, fit_lock, always_on_top, muted;
     bool titlebar_pinned;     /* 1.20.0: the title bar kept shown */
     bool wheel_strip;         /* 1.22.0: thumbnails come up while the wheel turns pages */

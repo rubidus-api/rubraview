@@ -345,5 +345,5 @@ proven_u8str_view_t rubraview_ini_serialize(proven_arena_t *arena, const rubravi
     }
 
     /* Copy into a final, right-sized, null-terminated allocation. */
-    return rubraview_text_view(&buf);
+    return rubraview_text_done(arena, &buf);
 }

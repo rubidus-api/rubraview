@@ -31,6 +31,6 @@
   `-include vendor/bzip2_alz/alz_bzip2_rename.h` so that it stands beside the ordinary one; `src/lha/lhadec/src` with
   `-include src/lha/lhadec_shim.h`; Zstandard is the whole `zstd.c` (FultaArc reads `.zst` and writes none).
 - Not taken: its tests, tools and documents, and its `vendor/proven` — FultaArc `v0.1.4` is built
-  here on Rubraview's `vendor/proven` (`v0.119.3`, the same version as its own), with
-  `-Ivendor/proven/crypto/include`, unchanged, its tests passing.
+  here on Rubraview's `vendor/proven` (`v0.149.0` since RV-390, `v0.148.0` since RV-397, `v0.142.0` before it; its own was `v0.119.3`), with proven's include paths
+  (`PROVEN_API` in the Makefile), its sources unchanged, the gate's archive tests passing.
 - Unmodified. Never edit it here; report defects upstream and resync.

@@ -11,7 +11,7 @@
 
 static void batch_token_args(batch_tokens_t *tk, const char *format, const proven_arg_t *fmt_args, size_t fmt_count) {
     if (tk->n >= sizeof(tk->v) / sizeof(tk->v[0]) || tk->used >= sizeof(tk->store)) return;
-    int n = rubraview_fmt_length(proven_fmt_to_internal(tk->store + tk->used, sizeof(tk->store) - tk->used, format, fmt_args, fmt_count));
+    int n = rubraview_fmt_args(tk->store + tk->used, sizeof(tk->store) - tk->used, format, fmt_args, fmt_count);
     if (n <= 0 || (size_t)n >= sizeof(tk->store) - tk->used) return;
     tk->v[tk->n++] = tk->store + tk->used;
     tk->used += (size_t)n + 1;

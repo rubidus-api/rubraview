@@ -289,21 +289,6 @@ bool rubraview_curation_advances(const rubraview_curation_t *curation) {
     return curation && curation->mode == RUBRAVIEW_CURATION_MOVE;
 }
 
-/* ---- §3.19.2 drops ---- */
-
-rubraview_drop_kind_t rubraview_drop_classify(const rubraview_drop_item_t *items, size_t count) {
-    if (!items || count == 0) return RUBRAVIEW_DROP_NOTHING;
-
-    if (count == 1) {
-        return items[0].is_directory ? RUBRAVIEW_DROP_OPEN_FOLDER : RUBRAVIEW_DROP_OPEN_FILE;
-    }
-
-    /* Several things were dropped. Whatever mixture they are, the only
-       reading that does not throw part of the drop away is "show me
-       these" — a temporary playlist of exactly what was dropped. */
-    return RUBRAVIEW_DROP_PLAYLIST;
-}
-
 /* ---- §3.19.1 single instance ---- */
 
 rubraview_instance_action_t rubraview_instance_decide(bool single_instance_enabled,

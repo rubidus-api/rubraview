@@ -157,20 +157,21 @@ bool drain_one_pending_decode(app_state_t *app) {
     bool did = false;
 
     /* Upgrade the quick previews on screen (both pages of a spread, all of the strip's) once settled or zoomed. */
-    if (app->source.kind == RUBRAVIEW_PAGE_SOURCE_FOLDER && !app->picker_open &&
+    if (source_pooled(app) && !app->picker_open &&
         (app->zoom > 1.05 || rubraview_pal_time_now_seconds() - app->nav_last_at >= 0.18)) {
         int32_t seen[VISIBLE_PAGES_MAX];
         size_t n = visible_pages(app, seen, VISIBLE_PAGES_MAX);
         for (size_t i = 0; i < n; ++i) {
             app_page_t *pg = &app->pages[seen[i]];
             if (!pg->loaded || !pg->preview || pg->preview_upgrading || pg->upgrade_failed) continue;
+            if (preview_suffices(app, seen[i])) continue;
             pg->preview_upgrading = decodepool_submit_one(app, (size_t)seen[i], 0, app->zoom > 1.05 && i == 0 ? 0u : 3u, true);
             did = did || pg->preview_upgrading;
         }
     }
 
-    /* Non-folder (archive) sources keep the old fallback path for queued pages. */
-    if (app->source.kind != RUBRAVIEW_PAGE_SOURCE_FOLDER && app->pending_decode_count > 0) {
+    /* A solid archive keeps the old fallback path for queued pages. */
+    if (!source_pooled(app) && app->pending_decode_count > 0) {
         size_t index = app->pending_decode[0];
         app->pending_decode_count--;
         proven_sys_mem_move(app->pending_decode, app->pending_decode + 1,
@@ -207,7 +208,7 @@ void update_precache(app_state_t *app) {
 
     uint64_t evicted[32];
     size_t evicted_count = 0;
-    if (app->source.kind == RUBRAVIEW_PAGE_SOURCE_FOLDER) {
+    if (source_pooled(app)) {
         /* Eviction bookkeeping via LRU without queueing synchronous UI decodes. */
         rubraview_precache_update(&app->precache, (size_t)current, NULL, NULL,
                                   evicted, sizeof(evicted) / sizeof(evicted[0]), &evicted_count);

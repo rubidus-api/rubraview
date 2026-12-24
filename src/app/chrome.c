@@ -783,9 +783,9 @@ void draw_strip(app_state_t *app, int32_t win_w, int32_t win_h) {
                     rubraview_orientation_matrix(view_orientation(app), (double)picture_w(page), (double)picture_h(page)),
                     rubraview_mat3x2_scale(scale, scale)),
                 rubraview_mat3x2_translate(x0, y));
-            rubraview_pal_render_draw_texture_opacity(app->renderer, page->texture,
-                                                      rubraview_mat3x2_multiply(page_texture_prescale(page), place),
-                                                      interp, 1.0);
+            rubraview_mat3x2_t whole = rubraview_mat3x2_multiply(page_texture_prescale(page), place);
+            page->drawn_scale = sqrt(fabs(whole.a * whole.d - whole.b * whole.c));   /* RV-398 */
+            rubraview_pal_render_draw_texture_opacity(app->renderer, page->texture, whole, interp, 1.0);
             /* A long page held reduced (D-39): the part on screen sharper,
                for the page across the window's middle (the tiles serve one page). */
             if (page->reduced && y <= (double)win_h * 0.5 && y + h > (double)win_h * 0.5) {
@@ -885,6 +885,7 @@ void draw_spread(app_state_t *app, size_t spread_index, double opacity,
                     rubraview_mat3x2_multiply(page_texture_prescale(page),
                         rubraview_orientation_matrix(view_orientation(app), (double)picture_w(page), (double)picture_h(page))),
                     cmd->transform);
+                page->drawn_scale = sqrt(fabs(oriented.a * oriented.d - oriented.b * oriented.c));   /* RV-398 */
                 if (cmd->page_index == app->media_page) {
                     /* A DVD's picture subtitles are drawn in the film's
                        own frame, so they need the film's place on screen. */
@@ -934,10 +935,9 @@ void draw_spread(app_state_t *app, size_t spread_index, double opacity,
                 rubraview_src_rect_t src = {
                     .left = sl / pre.a, .top = st / pre.d, .right = sr / pre.a, .bottom = sb / pre.d,
                 };
-                rubraview_pal_render_draw_texture_region(app->renderer, page->texture, src,
-                                                         rubraview_mat3x2_multiply(
-                                                             rubraview_mat3x2_multiply(pre, turn), cmd->transform),
-                                                         interp);
+                rubraview_mat3x2_t part = rubraview_mat3x2_multiply(rubraview_mat3x2_multiply(pre, turn), cmd->transform);
+                page->drawn_scale = sqrt(fabs(part.a * part.d - part.b * part.c));   /* RV-398 */
+                rubraview_pal_render_draw_texture_region(app->renderer, page->texture, src, part, interp);
             }
         }
     }

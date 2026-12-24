@@ -174,6 +174,7 @@ rubraview_action_facts_t action_facts(const app_state_t *app) {
         .osd = app->osd.always_on,
         .notices = app->notice_history,
         .toolbox_pinned = app->toolbox.pinned,
+        .toolbox_bar = app->toolbox.bar,
         .titlebar_pinned = rubraview_settings_get(&app->settings, PROVEN_LIT("general"), PROVEN_LIT("titlebar_pinned")) > 0.5,
         .wheel_strip = rubraview_settings_get(&app->settings, PROVEN_LIT("viewer"), PROVEN_LIT("wheel_strip")) > 0.5,
         .toolbox_detached = app->toolbox.state == RUBRAVIEW_BOX_DETACHED,
@@ -1004,6 +1005,8 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
         if (app->volpop_open) volpop_close(app); else volpop_open_main(app);   /* RV-237: a key or the menu; the tile opens it by itself */
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("audio_device"))) {
         chooser_open_tile(app, action, chooser_main_x(app), chooser_main_y(app), chooser_main_y(app));   /* RV-237 */
+    } else if (proven_u8str_view_eq(action, PROVEN_LIT("sort_pages"))) {
+        chooser_open_tile(app, action, chooser_main_x(app), chooser_main_y(app), chooser_main_y(app));   /* RV-399 */
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("media_mute"))) {
         bool muted = rubraview_settings_get(&app->settings, PROVEN_LIT("audio"), PROVEN_LIT("mute")) > 0.5;
         rubraview_settings_set(&app->settings, PROVEN_LIT("audio"), PROVEN_LIT("mute"), muted ? 0.0 : 1.0);
@@ -1126,6 +1129,15 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("toggle_toolbox_pin"))) {
         rubraview_box_set_pinned(&app->toolbox, !app->toolbox.pinned);
         osd_say(app, app->toolbox.pinned ? TU8("Toolbar pinned open") : TU8("Toolbar unpinned"));
+    } else if (proven_u8str_view_eq(action, PROVEN_LIT("toggle_toolbox_bar"))) {   /* RV-400 */
+        if (app->toolbox.state == RUBRAVIEW_BOX_DETACHED) handle_action(app, PROVEN_LIT("toggle_toolbox_detach"));   /* back in the window first */
+        bool bar = rubraview_settings_get(&app->settings, PROVEN_LIT("ui"), PROVEN_LIT("toolbox_style")) <= 0.5;
+        rubraview_settings_set(&app->settings, PROVEN_LIT("ui"), PROVEN_LIT("toolbox_style"), bar ? 1.0 : 0.0);
+        settings_took_effect(app);
+        rubraview_box_set_bar(&app->toolbox, bar);
+        osd_say(app, bar ? TU8("the Toolbar is a bar along the bottom (its pin off: it folds, and opens at the bottom edge)")
+                         : TU8("the Toolbar is a floating box"));
+        note_activity(app);
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("toggle_toolbox_detach"))) {
         if (app->toolbox.state == RUBRAVIEW_BOX_DETACHED) {
             int32_t w = 0, h = 0;
@@ -1384,17 +1396,19 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
         archive_names_reread(app, RUBRAVIEW_CODEPAGE_WESTERN);
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("archive_names_cycle"))) {
         /* the code pages in their menu order, round again after Western */
-        int now = app->names_codepage >= 0 ? app->names_codepage : (int)app->archive_codepage;
+        int now = view_read_names(app) >= 0 ? (int)view_read_names(app) : app->names_codepage >= 0 ? app->names_codepage : (int)app->archive_codepage;
         archive_names_reread(app, (rubraview_codepage_t)((now + 1) % ((int)RUBRAVIEW_CODEPAGE_WESTERN + 1)));
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("next_archive"))) {
         /* RV-179: in an archive the next archive, in a folder the next folder (as T's drag and the ends do) */
         bool archive = app->source.archive_path.size > 0;
-        if (!(archive ? open_sibling_archive(app, true) : !app->list_is_set && open_sibling_folder(app, true)))
-            osd_say(app, archive ? TU8("no next archive beside this one") : TU8("no next folder beside this one"));
+        proven_u8str_view_t none = archive ? TU8("no next archive beside this one") : TU8("no next folder beside this one");
+        if (!archive && app->list_is_set) osd_say(app, none);
+        else open_sibling(app, true, false, none);
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("prev_archive"))) {
         bool archive = app->source.archive_path.size > 0;
-        if (!(archive ? open_sibling_archive(app, false) : !app->list_is_set && open_sibling_folder(app, false)))
-            osd_say(app, archive ? TU8("no previous archive beside this one") : TU8("no previous folder beside this one"));
+        proven_u8str_view_t none = archive ? TU8("no previous archive beside this one") : TU8("no previous folder beside this one");
+        if (!archive && app->list_is_set) osd_say(app, none);
+        else open_sibling(app, false, false, none);
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("resume_accept"))) {
         /* §3.17.1: the prompt is answered by opening the remembered page. */
         if (app->resume_offer) {
@@ -1912,7 +1926,7 @@ void dispatch_key(app_state_t *app, rubraview_key_combo_t combo) {
         else if (key_is(combo, "Escape")) archwork_pack_ask_answer(app, false);
         return;
     }
-    if (key_is(combo, "Escape") && combo.modifiers == 0 && (picker_read_cancel(app) || list_walk_cancel(app))) return;   /* RV-392 */
+    if (key_is(combo, "Escape") && combo.modifiers == 0 && (picker_read_cancel(app) || view_read_cancel(app) || list_walk_cancel(app) || arc_fetch_cancel(app))) return;   /* RV-392 */
     if (key_is(combo, "Escape") && combo.modifiers == 0 && !app->rename_active &&   /* an open text box keeps its Esc */
         shape_waiting(app, &reading_done, &reading_count, &reading_sizes)) {
         shape_stop(app);   /* the owner (2026-11-02): the reading Shape waits for, stopped */
@@ -1921,6 +1935,7 @@ void dispatch_key(app_state_t *app, rubraview_key_combo_t combo) {
     }
     if (chooser_key(app, CHOOSE_IN_MAIN, combo)) return;   /* 1.24.0: the list's keys while it is open */
     if (tmenu_key(app, combo)) return;                     /* 1.25.0: the title bar's ☰ */
+    if (strip_name_key(app, combo)) return;               /* RV-400: the Toolbar's name, while it is selected */
     if (ab_edit_handle_key(app, combo)) return;
     if (px_edit_handle_key(app, combo)) return;
     if (popups_key(app, combo)) return;   /* RV-116 */

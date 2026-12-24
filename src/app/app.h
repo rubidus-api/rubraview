@@ -316,6 +316,17 @@ static inline proven_u8str_view_t cstr(const char *s) {
    one change lost, never a broken file. */
 #define CONFIG_LOCK_MS 2000u
 
+/* RV-400: the Toolbar's name as it was drawn last, and what of it is selected (byte offsets in `shown`). */
+typedef struct strip_sel {
+    bool   on, dragging, detached;
+    size_t a, b;
+    double pressed_at;
+    rubraview_rect_t rect;
+    double size;
+    char   shown[1024];
+    size_t shown_len;
+} strip_sel_t;
+
 typedef struct app_page {
     rubraview_texture_t *texture;
     int32_t width, height;             /* the texture's */
@@ -324,6 +335,7 @@ typedef struct app_page {
     uint32_t frame_count;              /* RV-393: frame count known from the single decode */
     bool preview;                      /* RV-393: quick-preview bitmap waiting for full-res upgrade */
     bool preview_upgrading;            /* RV-393: full-res upgrade already submitted */
+    double drawn_scale;                /* RV-398: pixels on screen for one of the texture's when last drawn; 0: not drawn */
     bool upgrade_failed;               /* RV-395: the full picture could not be had; the preview stays, not asked again */
     bool meta_known;                   /* RV-393: frame_count & animated already determined */
     bool loaded;
@@ -705,6 +717,8 @@ typedef struct app_state {
     size_t                 cue_scan_dir_len;
     proven_u8str_view_t               *cue_scan_paths;
     size_t                 cue_scan_count;
+    struct { proven_u8str_view_t path; size_t at; } set_gone[64];   /* R445.2: files of this list deleted or moved, and their rows: an undo puts them back */
+    size_t                 set_gone_n;           /* all of them; the last 64 are kept */
     bool                   list_is_set;          /* the pages are a playlist or picked files, not a folder or a book */
     /* RV-276 (D-341): a book (a comic, an archive) that is a row of the list, read in the row's place */
     rubraview_fs_entry_t  *book_list;            /* the list's rows while one of its books is open or opening; NULL: none */
@@ -744,7 +758,7 @@ typedef struct app_state {
     uint8_t               *shuffle_flags;
     size_t                 shuffle_flags_count;
     /* RV-288: the pages shown in the shuffle, Back and Forward over them; the page last noted; a page taken out of
-       the list by the viewer (reopen_after_removal), for the flags and the history to follow, else -1 */
+       the list by the viewer (pages_follow), for the flags and the history to follow, else -1 */
     rubraview_shuffle_history_t shuffle_hist;
     int32_t               *shuffle_hist_slots;
     int32_t                shuffle_seen, shuffle_removed, shuffle_picked;   /* picked: the page a film's end picked anew, pushed when reached */
@@ -1221,6 +1235,8 @@ typedef struct app_state {
     uint64_t        osd_size_bytes;
     rubraview_titlebar_t titlebar;         /* RV-040 */
     rubraview_box_t toolbox;               /* RV-020 */
+    bool            toolbox_bar_known;     /* RV-400: ui.toolbox_style was looked at once: a change after that is the reader's */
+    strip_sel_t     strip_sel;             /* RV-400: the Toolbar's name selected */
     rubraview_box_t menubox;
     bool            menubox_was_open;   /* for rubraview_box_just_opened */
     rubraview_menu_state_t menu;
@@ -1694,7 +1710,9 @@ typedef struct app_state {
     size_t                *picker_page_of;  /* then: each tile's page, NOT_A_PAGE for a folder */
     size_t                 picker_page_skip;/* tiles before the book's own (`..`) */
     char                  *picker_arc_path; /* RV-207: the archive whose whole tree is listed (malloc'd), or NULL */
-    struct rubraview_archive_index *picker_arc_index;   /* its entries (malloc'd) */
+    struct rubraview_archive_index *picker_arc_index;   /* its entries (malloc'd); NULL: read again before it is gone about in */
+    struct rubraview_archive_index *book_index;  /* R446: the open book's entries (malloc'd), when `book_index_serial` is the source's */
+    uint32_t               book_index_serial;
     /* RV-392 (R437, D-443): the folder being read off the UI thread, its card, and what is done once it is listed */
     struct picker_read    *picker_read;
     struct picker_after   *picker_read_after;
@@ -1703,6 +1721,8 @@ typedef struct app_state {
     struct list_walk      *list_walk_queue;      /* and what waits behind it, in order */
     uint32_t               source_serial;        /* one per source closed: what a walk was asked for */
     rubraview_readjob_t    list_walkjob;
+    struct view_read      *view_read;            /* RV-392 P3 (R444): what the viewer is reading to open (viewread.c) */
+    rubraview_readjob_t    view_readjob;
     bool                   picker_relist_owed;   /* RV-392: a job's refresh of the folder on screen was dropped during a reading */
     rubraview_readjob_t    picker_readjob;
     rubraview_card_t       read_card;
@@ -2276,7 +2296,7 @@ bool chooser_key(app_state_t *app, int where, rubraview_key_combo_t combo);
 double chooser_main_x(app_state_t *app);
 double chooser_main_y(app_state_t *app);
 void chooser_open_listext(app_state_t *app, int where, double x, double y, double above_y);
-void chooser_open_listsort(app_state_t *app, int where, double x, double y, double above_y);
+void chooser_open_listsort(app_state_t *app, int where, double x, double y, double above_y, bool pages);
 void chooser_open_panel(app_state_t *app, int32_t which, int32_t row, double x, double y, double above_y);
 void chooser_open_setting(app_state_t *app);
 void chooser_open_shape(app_state_t *app, int where, double x, double y, double above_y);
@@ -2303,7 +2323,7 @@ bool crop_point_to_image(app_state_t *app, double px, double py, int32_t *out_x,
 void crop_shown_again(app_state_t *app);
 void ctx_close(app_state_t *app);
 void ctx_open_at(app_state_t *app, double x, double y);
-proven_u8str_view_t cue_audio_path(app_state_t *app, proven_u8str_view_t cue_path);
+proven_u8str_view_t cue_audio_path(proven_arena_t *arena, proven_u8str_view_t cue_path);   /* any thread */
 bool cue_step(app_state_t *app, int direction);
 bool curation_has_numbers(const app_state_t *app);
 proven_u8str_view_t current_file_path(app_state_t *app);
@@ -2452,6 +2472,8 @@ void edit_window_layout(app_state_t *app);
 void edit_window_show(app_state_t *app);
 const char *effect_word(int32_t e);
 app_page_t *ensure_page_loaded(app_state_t *app, int32_t index);
+bool source_pooled(const app_state_t *app);   /* RV-398 */
+bool page_pooled(const app_state_t *app, size_t index);
 app_page_t *ensure_page_loaded_how(app_state_t *app, int32_t index, bool on_screen);
 double eq_band_db(const app_state_t *app, size_t band);
 proven_u8str_view_t eq_band_key(size_t band);
@@ -2599,10 +2621,9 @@ void draw_props_window(app_state_t *app);
 void props_action(app_state_t *app);
 void props_from_list(app_state_t *app, int32_t origin, size_t index);
 void rename_picker_begin(app_state_t *app, size_t at);
-bool picker_enter_archive(app_state_t *app, proven_u8str_view_t path);
-bool open_archive_tree(app_state_t *app, proven_u8str_view_t path);
-int picker_index_read(app_state_t *app, const char *path, rubraview_codepage_t codepage,   /* a rubraview_archive_result_t */
-                      struct rubraview_archive_index *ix);
+void picker_enter_archive(app_state_t *app, proven_u8str_view_t path);
+bool picker_read_opens(const app_state_t *app);
+bool open_archive_tree(app_state_t *app, proven_u8str_view_t path, bool close_picker);
 bool picker_viewer_opens(proven_u8str_view_t name);
 bool picker_every_file(const app_state_t *app);
 bool shape_waiting(const app_state_t *app, size_t *done, size_t *count, bool *sizes);
@@ -2720,7 +2741,8 @@ bool book_ask_press(app_state_t *app, double x, double y);
 void draw_book_ask(app_state_t *app, double win_w, double win_h, double dpi);
 /* RV-392 P2 (R438): what is put into the list, walked on a thread (listwalk.c), then done with its files' facts */
 /* LIST_FILE_OPEN, LIST_FILE_ADD (R438.6): the one path given is a list file, read and its rows asked about */
-enum { LIST_THEN_INSERT = 0, LIST_THEN_ADD, LIST_THEN_PASTE, LIST_THEN_PICKED, LIST_THEN_LIST_FILE_OPEN, LIST_THEN_LIST_FILE_ADD };
+enum { LIST_THEN_INSERT = 0, LIST_THEN_ADD, LIST_THEN_PASTE, LIST_THEN_PICKED, LIST_THEN_LIST_FILE_OPEN, LIST_THEN_LIST_FILE_ADD,
+       LIST_THEN_DROPPED };   /* R444: several files dropped, opened as a set of exactly those; folders among them left out */
 typedef struct list_then {
     uint8_t what;      /* LIST_THEN_* */
     bool    show;      /* ADD: turn to the first of them */
@@ -2743,7 +2765,8 @@ void list_walk_then(app_state_t *app, const proven_u8str_view_t *paths, size_t c
 void list_then_entries(app_state_t *app, const rubraview_fs_entry_t *entries, size_t count, const list_then_t *then);
 bool list_walk_pending(const app_state_t *app);
 bool list_walk_adding(const app_state_t *app);
-bool list_walk_card(const app_state_t *app, proven_u8str_view_t *what, size_t *found, bool *list_file);
+bool list_walk_card(const app_state_t *app, proven_u8str_view_t *what, size_t *found, bool *list_file, bool *dropped);
+void open_dropped_files(app_state_t *app, const rubraview_fs_entry_t *got, size_t n);
 bool list_walk_cancel(app_state_t *app);
 void list_walk_drop(app_state_t *app);
 void list_walk_poll(app_state_t *app);
@@ -2788,6 +2811,13 @@ size_t list_rows(app_state_t *app);
 bool list_saves_whole_paths(const app_state_t *app);
 void list_sort(app_state_t *app, int key, bool desc);
 const char *list_sort_word(int key);
+#define LIST_SORT_SHUFFLE 7   /* RV-399: list_sort_word's word for the shuffle */
+int list_sort_state(const app_state_t *app, bool pages, bool *out_desc);
+const char *list_sort_label(const app_state_t *app);
+void pages_sort(app_state_t *app, int key, bool desc, bool pages);
+void folder_sort_choose(app_state_t *app, int choice, bool ascending);
+rubraview_archive_sort_t archive_sort_by(const app_state_t *app, bool *descending);
+void archive_resort(app_state_t *app);
 char *list_text_decode(proven_u8str_view_t raw, size_t *len);
 void list_view_changed(app_state_t *app);
 bool list_viewed(const app_state_t *app);
@@ -2826,8 +2856,6 @@ void new_window(app_state_t *app);
 void next_spread(app_state_t *app);
 void note_activity(app_state_t *app);
 bool on_archive_page(const app_state_t *app);
-bool open_archive(app_state_t *app, proven_u8str_view_t archive_path);
-bool open_folder(app_state_t *app, proven_u8str_view_t dir);
 void open_path(app_state_t *app, proven_u8str_view_t path);
 void open_paths_as_set(app_state_t *app, const proven_u8str_view_t *paths, size_t count, const char *what);
 void open_entries_as_set(app_state_t *app, rubraview_fs_entry_t *entries, size_t n, const char *what);
@@ -2835,8 +2863,94 @@ void open_playlist(app_state_t *app, proven_u8str_view_t path);
 void open_set_from_entries(app_state_t *app, rubraview_fs_entry_t *entries, size_t count, proven_u8str_view_t said);
 void open_set_ordered(app_state_t *app, rubraview_fs_entry_t *entries, size_t count, proven_u8str_view_t said,
                              bool as_given, proven_u8str_view_t start);
-bool open_sibling_archive(app_state_t *app, bool forward);
-bool open_sibling_folder(app_state_t *app, bool forward);
+void open_sibling(app_state_t *app, bool forward, bool count_on, proven_u8str_view_t none);
+/* RV-392 P3 (R444): what the viewer reads to open something, on a thread (viewread.c), then done with (opening.c) */
+/* R446 (RV-392 P4): an archive's entries listed in a process of its own (arclist.c), with the passwords to try */
+typedef struct arc_keys {
+    char   text[8][512];
+    size_t len[8];
+    size_t n;
+    bool   given;           /* one the reader just typed, alone; else the ones that worked this session */
+} arc_keys_t;
+void arc_keys_take(const app_state_t *app, arc_keys_t *keys);
+void arc_keys_wipe(arc_keys_t *keys);
+rubraview_archive_result_t arclist_read(proven_u8str_view_t path, rubraview_codepage_t codepage, const arc_keys_t *keys,
+                                        atomic_int *stop, atomic_int *found, rubraview_archive_index_t *ix, bool *broke);
+int arclist_main(const wchar_t *in_text, const wchar_t *out_text);
+/* R447 (RV-392 P4b): an archive read on a thread before it is written, for what goes on once it is known (arcfetch.c) */
+typedef struct arc_fetch {
+    proven_u8str_view_t archive;
+    rubraview_codepage_t names;
+    bool entries;                                                      /* its entries are read, after `first` */
+    void *ctx;                                                         /* the asking's until `took` has it */
+    bool (*first)(void *ctx, atomic_int *stop, atomic_int *found);     /* on the thread; may be NULL */
+    void (*took)(app_state_t *app, void *ctx, rubraview_archive_result_t result, const rubraview_archive_index_t *ix);
+    void (*given_up)(app_state_t *app, const void *ctx);               /* Esc: the thread may still write in ctx */
+    void (*gone)(void *ctx);                                           /* frees ctx, on whichever thread is last */
+} arc_fetch_t;
+bool arc_fetch(app_state_t *app, const arc_fetch_t *ask);
+size_t arc_fetch_poll(app_state_t *app);
+bool arc_fetch_cancel(app_state_t *app);
+bool arc_fetch_pending(void);
+bool arc_fetch_card(proven_u8str_view_t *what, size_t *found, int32_t *seconds);
+void arc_fetch_quit(void);
+
+enum { VIEW_THEN_OPEN = 0, VIEW_THEN_SIBLING, VIEW_THEN_RELIST, VIEW_THEN_BOOK /* the archive of the list's row `at` */,
+       VIEW_THEN_REOPEN /* R447: the archive that was open, written again, on the page named `go` or numbered `at` */,
+       VIEW_THEN_NAMES /* the archive open, its names read in another code page, on the entry `entry` */ };
+enum { VIEW_FAILED_MISSING = 1, VIEW_FAILED_CUE, VIEW_FAILED_NONE,
+       VIEW_FAILED_ARCHIVE,   /* it cannot be read */
+       VIEW_FAILED_LOCKED,    /* it wants a password, or another than the one typed */
+       VIEW_FAILED_EMPTY };   /* no page in it */
+typedef struct view_then {
+    uint8_t what;           /* VIEW_THEN_* */
+    bool    close_picker;   /* the open-file screen it was chosen in closes once it is read, not before */
+    bool    browse;         /* an archive's tree over it, once it is open (Explorer's Look inside) */
+    int32_t step;           /* SIBLING: +1 the one after, -1 the one before (from its last page) */
+    char    none[200];      /* SIBLING: said when there is none */
+    bool    gone;           /* SIBLING: the archive it is beside was deleted: either side, else the open-file screen */
+    proven_u8str_view_t go; /* RELIST: the file to be on after it, if page `at` is still the one on screen */
+    int32_t at;
+    size_t  entry;          /* NAMES: the entry on screen */
+    rubraview_codepage_t names;
+} view_then_t;
+/* What it gave: in the reading's memory, copied by what takes it. */
+typedef struct view_got {
+    rubraview_fs_entry_t entry;      /* what is opened, its facts */
+    proven_u8str_view_t dir;         /* the folder listed */
+    rubraview_fs_entry_t *entries;   /* its files, unfiltered */
+    size_t n;
+    bool listed, capped, deep;
+    int failed;                      /* VIEW_FAILED_* */
+    /* R446: an archive, open, and its entries; what takes them leaves nothing here */
+    rubraview_page_source_t source;
+    rubraview_fs_mapping_t map;
+    rubraview_archive_index_t *index;
+    bool key_given, broke;           /* it was tried with the password typed; its reader ended on it */
+} view_got_t;
+int  archive_open_here(view_got_t *got, proven_arena_t *arena, proven_u8str_view_t path, proven_u8str_view_t kinds,
+                       rubraview_codepage_t names, const arc_keys_t *keys);
+void archive_got_drop(view_got_t *got);
+bool archive_take(app_state_t *app, view_got_t *got, proven_u8str_view_t path);
+void book_opened(app_state_t *app, view_got_t *got, const view_then_t *then, proven_u8str_view_t path);
+void view_read_again(app_state_t *app, proven_u8str_view_t path, const view_then_t *then);
+int32_t view_read_names(const app_state_t *app);
+void view_reopened(app_state_t *app, view_got_t *got, const view_then_t *then, proven_u8str_view_t path);
+void view_read_book(app_state_t *app, proven_u8str_view_t path, size_t row, bool back);
+void open_path_then(app_state_t *app, proven_u8str_view_t path, const view_then_t *then);
+void view_opened(app_state_t *app, view_got_t *got, const view_then_t *then);
+void view_relisted(app_state_t *app, const view_got_t *got, const view_then_t *then);
+bool view_deep(const app_state_t *app);
+void view_read_open(app_state_t *app, proven_u8str_view_t path, bool want_folder, const view_then_t *then);
+void view_read_relist(app_state_t *app, proven_u8str_view_t dir, proven_u8str_view_t go);
+void view_read_follow(app_state_t *app, uint32_t before);
+void view_read_after_archive(app_state_t *app, proven_u8str_view_t path);
+bool view_read_pending(const app_state_t *app);
+bool view_read_from_picker(const app_state_t *app);
+bool view_read_card(const app_state_t *app, proven_u8str_view_t *what, size_t *found, bool *opening);
+bool view_read_cancel(app_state_t *app);
+void view_read_drop(app_state_t *app);
+void view_read_poll(app_state_t *app);
 void osd_say(app_state_t *app, proven_u8str_view_t text);
 size_t page_count(const app_state_t *app);
 proven_u8str_view_t page_display_name(const app_state_t *app, size_t index);
@@ -3073,6 +3187,11 @@ enum { PICKER_FOCUS_KEEP = 0,       /* the listing's own: the first file, or the
 enum { PICKER_SHOW_KEEP = 0,
        PICKER_SHOW_IF_LISTED,       /* the browser shown when anything is listed (an empty folder leaves it as it was) */
        PICKER_SHOW_ON };            /* shown */
+enum {   /* what a reading of the browser's reads: R446 */
+    PICKER_ARC_NONE = 0,            /* a folder */
+    PICKER_ARC_ENTER,               /* the archive's tree shown */
+    PICKER_ARC_BOOK,                /* the open book's entries, for Every file */
+};
 typedef enum picker_target_mode {
     PICKER_TARGET_DIR = 0,          /* standard directory navigation */
     PICKER_TARGET_OPEN_FILE,        /* resolve off-thread: open if file, browse if folder */
@@ -3089,6 +3208,10 @@ typedef struct picker_after {
     bool    learn_fav_kind; /* update favorite kind once resolved */
     bool    close_favwin_on_ok;
     bool    close_recentwin_on_ok;
+    uint8_t arc;            /* PICKER_ARC_*: an archive's entries read, not a folder (R446) */
+    bool    else_book;      /* ENTER: opened as a book when they cannot be listed (its names locked: that asks the password) */
+    bool    else_close;     /* and the browser closes then */
+    char    inside[PICKER_HIST_PATH];   /* the folder in the archive to be in ("" its top) */
     int32_t page;           /* BOOK_PAGE */
     size_t  was;            /* REFRESH: the row the focus was on */
     double  scroll;         /* REFRESH */
@@ -3096,12 +3219,18 @@ typedef struct picker_after {
     char    text[PICKER_HIST_PATH];
 } picker_after_t;
 void picker_navigate_then(app_state_t *app, proven_u8str_view_t dir, const picker_after_t *after);
+void picker_archive_read(app_state_t *app, proven_u8str_view_t archive, proven_u8str_view_t inside, const picker_after_t *after);
+void picker_archive_again(app_state_t *app, proven_u8str_view_t archive, proven_u8str_view_t inside);
+void picker_archive_show(app_state_t *app, proven_u8str_view_t archive, struct rubraview_archive_index *index,
+                         proven_u8str_view_t inside, const picker_after_t *after);
 void picker_open_target_async(app_state_t *app, proven_u8str_view_t path, const picker_after_t *after);
 void picker_rename_begin(app_state_t *app);
 bool picker_read_pending(const app_state_t *app);   /* RV-392: a folder is being read */
 bool picker_read_cancel(app_state_t *app);          /* RV-392: Cancel or Esc: true when one was being read */
 void picker_read_drop(app_state_t *app);            /* RV-392: let go of without a word (quitting) */
 void picker_read_poll(app_state_t *app);            /* RV-392: its result taken when it has come */
+void picker_places_ask(app_state_t *app);   /* R437.8 */
+size_t picker_places_take(app_state_t *app);
 void draw_read_card(app_state_t *app, double win_w, double win_h, double dpi);
 bool read_card_press(app_state_t *app, double x, double y);
 void picker_refresh(app_state_t *app);   /* R386: F5 and the path bar's first button */
@@ -3213,8 +3342,10 @@ void rename_picker_begin(app_state_t *app, size_t at);
 void rename_picker_commit(app_state_t *app);
 void rename_text(app_state_t *app, const rubraview_window_event_t *event);
 void render_frame(app_state_t *app);
-void reopen_after_removal(app_state_t *app, size_t removed_index);
-void reopen_on_path(app_state_t *app, proven_u8str_view_t path, size_t fallback);
+void pages_follow(app_state_t *app, const proven_u8str_view_t *gone, size_t gone_n, const proven_u8str_view_t *came, size_t came_n,
+                  size_t at, bool show);
+void pages_empty(app_state_t *app);
+int32_t set_gone_at(const app_state_t *app, proven_u8str_view_t path);
 rubraview_repeat_mode_t repeat_mode(const app_state_t *app);
 void report_startup_failure(void);
 void reset_view(app_state_t *app);
@@ -3301,6 +3432,7 @@ int shell_remove(bool all_users);
 void shell_request_take(app_state_t *app, rubraview_shell_verb_t verb, bool whole, const proven_u8str_view_t *paths, size_t count);
 void shell_requests_flush(app_state_t *app);
 size_t shell_requests_pump(app_state_t *app);
+bool window_asks(const app_state_t *app, bool text);   /* a card or a box up; `text`: a text box too */
 bool window_taking_input(const app_state_t *app);   /* RV-256: a card or a box up: requests wait */
 void app_log(app_state_t *app, const char *kind, proven_u8str_view_t text);   /* RV-256: a line in this window's log */
 /* RV-374 (R406): a job's files said in the log: `words` a format of two arguments, the files said short (one path
@@ -3644,6 +3776,13 @@ uint32_t iogov_rt_bg_pause_ms(void);
 /* RV-393: async image decode worker pool */
 void decodepool_stop(void);
 void decodepool_reset_source(app_state_t *app);
+bool strip_name_press(app_state_t *app, bool detached, double x, double y);   /* RV-400 */
+bool strip_name_drag(app_state_t *app, bool detached, double x, double y);
+bool strip_name_release(app_state_t *app);
+void strip_name_let_go(app_state_t *app);
+bool strip_name_key(app_state_t *app, rubraview_key_combo_t combo);
+void decodepool_leave_archive(app_state_t *app);   /* RV-398 */
+bool preview_suffices(const app_state_t *app, int32_t index);   /* RV-398 */
 bool decodepool_submit_one(app_state_t *app, size_t page_index, int32_t max_side, uint8_t priority, bool upgrade);
 void decodepool_plan(app_state_t *app, size_t current, int32_t direction, size_t want_ahead, size_t want_behind);
 bool decodepool_wait_brief(app_state_t *app, size_t page_index, uint32_t timeout_ms);

@@ -136,6 +136,16 @@ static void page_job_start(app_state_t *app, size_t index) {
 
 app_page_t *ensure_page_loaded_how(app_state_t *app, int32_t index, bool on_screen);
 
+/* RV-398: is this page read and decoded by the decode pool? A folder's file, and a page of an archive in which any
+   page can be read on its own; a solid archive's pages keep the way that goes along its stream. */
+bool source_pooled(const app_state_t *app) {
+    return app->source.kind == RUBRAVIEW_PAGE_SOURCE_FOLDER || (app->source.arc && app->source.direct);
+}
+bool page_pooled(const app_state_t *app, size_t index) {
+    if (index >= page_count(app) || !source_pooled(app)) return false;
+    return app->source.kind != RUBRAVIEW_PAGE_SOURCE_FOLDER || app->source.pages[index].path.size > 0;
+}
+
 app_page_t *ensure_page_loaded(app_state_t *app, int32_t index) {
     return ensure_page_loaded_how(app, index, true);
 }
@@ -162,8 +172,8 @@ app_page_t *ensure_page_loaded_how(app_state_t *app, int32_t index, bool on_scre
         return page;
     }
 
-    /* RV-393: folder images decode off the UI thread with quick-preview for oversized photos. */
-    if (app->source.kind == RUBRAVIEW_PAGE_SOURCE_FOLDER && app->source.pages[index].path.size > 0) {
+    /* RV-393: images decode off the UI thread with quick-preview for oversized photos; RV-398: an archive's too. */
+    if (page_pooled(app, (size_t)index)) {
         int32_t pside = decodepool_preview_side(app);
         if (!on_screen) {
             (void)decodepool_submit_one(app, (size_t)index, pside, 4u, false);

@@ -500,3 +500,96 @@ void rubraview_jobwire_get_undo_done(rubraview_jobwire_msg_t *msg, rubraview_job
     d->why_step = rubraview_jobwire_get_u64(msg);
     if (d->result > RUBRAVIEW_FHIST_NONE || d->state > RUBRAVIEW_FHIST_PASSED || d->why > RUBRAVIEW_FHIST_WHY_NO_BIN) msg->bad = true;
 }
+
+/* ---- RV-392 P4 (R446): an archive's entries ---- */
+
+void rubraview_jobwire_put_list(rubraview_jobwire_out_t *out, proven_u8str_view_t archive, int32_t codepage,
+                                const proven_u8str_view_t *keys, size_t count) {
+    if (!out) return;
+    if (count > RUBRAVIEW_JOBWIRE_LIST_KEYS) count = RUBRAVIEW_JOBWIRE_LIST_KEYS;
+    rubraview_jobwire_begin(out, RUBRAVIEW_JOBWIRE_LIST);
+    rubraview_jobwire_put_str(out, archive);
+    rubraview_jobwire_put_i32(out, codepage);
+    rubraview_jobwire_put_u32(out, (uint32_t)count);
+    for (size_t i = 0; i < count; ++i) rubraview_jobwire_put_str(out, keys[i]);
+    (void)rubraview_jobwire_finish(out);
+}
+
+bool rubraview_jobwire_get_list(rubraview_jobwire_msg_t *msg, proven_u8str_view_t *archive, int32_t *codepage,
+                                proven_u8str_view_t keys[RUBRAVIEW_JOBWIRE_LIST_KEYS], size_t *count) {
+    if (!msg || msg->type != RUBRAVIEW_JOBWIRE_LIST) return false;
+    *archive = rubraview_jobwire_get_str(msg);
+    *codepage = rubraview_jobwire_get_i32(msg);
+    uint32_t n = rubraview_jobwire_get_u32(msg);
+    if (msg->bad || n > RUBRAVIEW_JOBWIRE_LIST_KEYS) return false;
+    for (uint32_t i = 0; i < n; ++i) keys[i] = rubraview_jobwire_get_str(msg);
+    *count = n;
+    return rubraview_jobwire_done(msg) && archive->size > 0;
+}
+
+bool rubraview_jobwire_put_listed(rubraview_jobwire_out_t *out, const rubraview_archive_index_t *ix, size_t *at, size_t bytes) {
+    if (!out || !ix || !at) return false;
+    size_t from = out->len;
+    while (*at < ix->count && out->len - from < bytes) {
+        rubraview_jobwire_begin(out, RUBRAVIEW_JOBWIRE_LISTED);
+        size_t count_at = out->len;
+        rubraview_jobwire_put_u32(out, 0);   /* the count, written below */
+        uint32_t k = 0;
+        while (*at < ix->count && k < RUBRAVIEW_JOBWIRE_LISTED_ROWS && out->len - out->start < RUBRAVIEW_JOBWIRE_LISTED_BYTES) {
+            const rubraview_archive_item_t *it = &ix->items[(*at)++];
+            rubraview_jobwire_put_u8(out, (uint8_t)((it->is_dir ? 1u : 0u) | (it->encrypted ? 2u : 0u)));
+            rubraview_jobwire_put_u64(out, it->size);
+            rubraview_jobwire_put_i64(out, it->mtime);
+            rubraview_jobwire_put_str(out, or_empty(it->name));
+            k++;
+        }
+        if (out->failed || out->len < count_at + 4) { (void)rubraview_jobwire_finish(out); return false; }
+        for (size_t i = 0; i < 4; ++i) out->data[count_at + i] = (uint8_t)(k >> (8 * i));
+        if (!rubraview_jobwire_finish(out)) return false;
+    }
+    return true;
+}
+
+void rubraview_jobwire_put_listed_end(rubraview_jobwire_out_t *out, rubraview_archive_result_t result, size_t count) {
+    if (!out) return;
+    rubraview_jobwire_begin(out, RUBRAVIEW_JOBWIRE_LISTED_END);
+    rubraview_jobwire_put_u8(out, (uint8_t)result);
+    rubraview_jobwire_put_u32(out, (uint32_t)count);
+    (void)rubraview_jobwire_finish(out);
+}
+
+bool rubraview_jobwire_take_listed(rubraview_jobwire_msg_t *msg, rubraview_jobwire_listing_t *l) {
+    if (!msg || !l || l->ended) return false;
+    if (msg->type == RUBRAVIEW_JOBWIRE_LISTED_END) {
+        uint8_t result = rubraview_jobwire_get_u8(msg);
+        uint32_t count = rubraview_jobwire_get_u32(msg);
+        if (!rubraview_jobwire_done(msg) || count != l->ix.count || result >= RUBRAVIEW_ARCHIVE_RESULT_COUNT) return false;
+        l->result = (rubraview_archive_result_t)result;
+        l->ended = true;
+        return true;
+    }
+    if (msg->type != RUBRAVIEW_JOBWIRE_LISTED) return false;
+    uint32_t n = rubraview_jobwire_get_u32(msg);
+    if (msg->bad || n == 0 || n > RUBRAVIEW_JOBWIRE_LISTED_ROWS || l->ix.count + n > RUBRAVIEW_JOBWIRE_LISTED_MOST) return false;
+    if (l->ix.count + n > l->cap) {
+        size_t cap = l->cap ? l->cap * 2 : 256;
+        while (cap < l->ix.count + n) cap *= 2;
+        rubraview_archive_item_t *more = rubraview_realloc((proven_mem_mut_t){ .ptr = (proven_byte_t *)(void *)l->ix.items, .size = cap * sizeof *more });
+        if (!more) return false;
+        l->ix.items = more;
+        l->cap = cap;
+    }
+    for (uint32_t i = 0; i < n; ++i) {
+        uint8_t flags = rubraview_jobwire_get_u8(msg);
+        rubraview_archive_item_t it = { .is_dir = (flags & 1u) != 0, .encrypted = (flags & 2u) != 0 };
+        it.size = rubraview_jobwire_get_u64(msg);
+        it.mtime = rubraview_jobwire_get_i64(msg);
+        proven_u8str_view_t name = rubraview_jobwire_get_str(msg);
+        if (msg->bad || flags > 3u) return false;
+        for (size_t k = 0; k < name.size; ++k) if (name.ptr[k] == 0) return false;   /* a name ends where it says */
+        it.name = rubraview_strndup_view(name);
+        if (!it.name) return false;
+        l->ix.items[l->ix.count++] = it;
+    }
+    return rubraview_jobwire_done(msg);
+}

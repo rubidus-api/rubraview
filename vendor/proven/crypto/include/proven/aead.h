@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 #ifndef PROVEN_AEAD_H
 #define PROVEN_AEAD_H
 
@@ -28,6 +29,16 @@
 
 #define PROVEN_AEAD_NONCE_SIZE ((proven_size_t)12)
 #define PROVEN_AEAD_TAG_SIZE   ((proven_size_t)16)
+
+/**
+ * @brief The most one call may encrypt or decrypt: the algorithms' 32-bit block counters (SP 800-38D:
+ *        2^32 - 2 blocks of 16 bytes; RFC 8439: 2^32 - 1 blocks of 64 bytes). Past it the counter would
+ *        come round to the block that protects the tag and the key stream would repeat. A seal asked
+ *        for more calls proven_panic; an open returns PROVEN_ERR_INVALID_ARG. Since
+ *        v0.130.0. A message this large is encrypted in pieces, each under its own nonce.
+ */
+#define PROVEN_AES_GCM_MAX_BYTES           ((proven_u64)0xFFFFFFFEu * 16u)
+#define PROVEN_CHACHA20_POLY1305_MAX_BYTES ((proven_u64)0xFFFFFFFFu * 64u)
 
 /** @brief An AES-GCM key, prepared: round keys and the GHASH key. The fields are private. */
 typedef struct {
@@ -76,9 +87,32 @@ proven_err_t proven_chacha20_poly1305_open(const proven_byte_t key[32], const pr
                                            proven_mem_view_t cipher, const proven_byte_t tag[16], proven_byte_t *out);
 
 /**
+ * @brief XChaCha20-Poly1305 sealing (draft-irtf-cfrg-xchacha-03 section 2.3): ChaCha20-Poly1305
+ *        under a subkey HChaCha20(key, nonce[0..16]) with the nonce 0x00000000 | nonce[16..24].
+ *
+ * The 24-byte nonce is long enough to be drawn at random for every message under one key,
+ * which a 12-byte nonce is not. Otherwise as proven_chacha20_poly1305_seal, with the same
+ * limit on one call.
+ */
+void proven_xchacha20_poly1305_seal(const proven_byte_t key[32], const proven_byte_t nonce[24], proven_mem_view_t aad,
+                                    proven_mem_view_t plain, proven_byte_t *out, proven_byte_t tag[16]);
+
+/** @brief XChaCha20-Poly1305 opening, as proven_chacha20_poly1305_open. */
+[[nodiscard]]
+proven_err_t proven_xchacha20_poly1305_open(const proven_byte_t key[32], const proven_byte_t nonce[24], proven_mem_view_t aad,
+                                            proven_mem_view_t cipher, const proven_byte_t tag[16], proven_byte_t *out);
+
+/**
+ * @brief HChaCha20 (draft-irtf-cfrg-xchacha-03 section 2.2): a 32-byte subkey from a key and a
+ *        16-byte input. The step XChaCha20 is made of; for other extended-nonce constructions.
+ */
+void proven_hchacha20(const proven_byte_t key[32], const proven_byte_t in[16], proven_byte_t out[32]);
+
+/**
  * @brief XOR `len` bytes of ChaCha20 keystream (RFC 8439 section 2.4) into `out` from `in` (they
  *        may be the same), starting at block `counter`. Not authenticated: for QUIC's header
- *        protection and other constructions that authenticate elsewhere.
+ *        protection and other constructions that authenticate elsewhere. Asked for blocks past
+ *        2^32 - 1 (the counter would wrap), it calls proven_panic.
  */
 void proven_chacha20(const proven_byte_t key[32], proven_u32 counter, const proven_byte_t nonce[12],
                      const proven_byte_t *in, proven_byte_t *out, proven_size_t len);

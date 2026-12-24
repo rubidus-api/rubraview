@@ -442,9 +442,6 @@ void go_to_spread(app_state_t *app, size_t index) {
     book_settle_request(app, turned_back);   /* RV-276: a book's row is opened in its place */
 }
 
-bool open_sibling_archive(app_state_t *app, bool forward);
-bool open_sibling_folder(app_state_t *app, bool forward);
-
 /* Next past the last page, or Back before the first (owner, 2026-10-14):
    Settings › Files › At the first and last — say so (as it comes), open the
    next or the previous folder or archive (from its last page going back),
@@ -460,11 +457,9 @@ static void past_the_end(app_state_t *app, bool forward) {
         return;
     }
     if (mode == 1) {
-        bool opened = app->source.archive_path.size > 0 ? open_sibling_archive(app, forward)
-                    : !app->list_is_set ? open_sibling_folder(app, forward) : false;
-        if (opened) return;
-        osd_say(app, forward ? TU8("the last, and nothing after it to open")
-                             : TU8("the first, and nothing before it to open"));
+        proven_u8str_view_t none = forward ? TU8("the last, and nothing after it to open") : TU8("the first, and nothing before it to open");
+        if (app->source.archive_path.size == 0 && app->list_is_set) osd_say(app, none);
+        else open_sibling(app, forward, false, none);
         return;
     }
     osd_say(app, forward ? TU8("this is the last") : TU8("this is the first"));
