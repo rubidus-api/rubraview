@@ -1887,8 +1887,8 @@ static void *mf_open(proven_u8str_view_t path, rubraview_media_failure_t *out_fa
         return NULL;
     }
     *out_info = m->info;
-    atomic_store_explicit(&m->audio_playing, true, memory_order_release);
-    rubraview_pal_audio_set_playing(m->audio, true);   /* NULL-safe: no sound, nothing to start */
+    atomic_store_explicit(&m->audio_playing, !m->gpu.start_paused, memory_order_release);   /* RV-402 */
+    rubraview_pal_audio_set_playing(m->audio, !m->gpu.start_paused);   /* NULL-safe: no sound, nothing to start */
     return m;
 }
 

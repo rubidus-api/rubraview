@@ -644,6 +644,13 @@ typedef struct app_state {
     double                 media_shown_pts;   /* the picture on screen: its time and length */
     double                 media_shown_duration;
     bool                   media_sought;      /* the picture awaited is a seek's, not the film's first */
+    /* RV-402: how a film started, for the media log: until when it is watched (0: not), the latest picture, the dropped */
+    double   media_start_until, media_start_late;
+    int32_t  media_start_dropped, media_start_shown;
+    /* RV-402 (R452): the sound of a film just opened or sought waits for its picture; since when, and when that came */
+    bool     media_hold;
+    double   media_hold_since, media_hold_shown;
+    bool     media_end_waits;   /* the film ended before its folder's list was in: gone on from when it is */
     bool                   subtitle_user_chose; /* RV-393/M3: late auto subtitle never overrides manual pick/off */
     rubraview_seek_coalescer_t seek_coalescer;  /* RV-393/M3: coalesce rapid arrows & settle to exact */
     double                 media_seek_started_at;
@@ -3770,6 +3777,8 @@ bool iogov_rt_try_acquire(int32_t prio, uint32_t *retry_ms);
 void iogov_rt_follow(app_state_t *app);
 void iogov_rt_release(int32_t prio, double latency_ms, uint64_t bytes, bool ok);
 bool iogov_rt_pace_begin(void *ctx, bool hurried, atomic_int *stop_flag);
+bool iogov_rt_pace_begin_within(atomic_int *stop_flag, double max_wait_seconds);
+void media_end_resume(app_state_t *app);
 void iogov_rt_pace_end(void *ctx, bool hurried, double latency_ms, uint64_t bytes, bool ok);
 bool iogov_rt_pace_bg_atomic(atomic_bool *stop_flag, int32_t prio);
 uint32_t iogov_rt_bg_pause_ms(void);

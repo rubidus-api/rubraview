@@ -4899,3 +4899,12 @@ Do not store credentials, private infrastructure details, personal data, private
 - Decision: the bar is a state of the box (`rubraview_box_set_bar`), not a second toolbar: same buttons, groups and pin. Chosen, it is pinned; its pin off, it folds and opens at the window's bottom edge. The archive order (`files.archive_sort`) is kept apart from the folder's (`files.sort_mode`), and the page on screen stays when the order changes; the place in a book is remembered by name order, so another order does not lose it. Choosing an order ends the shuffle.
 - Alternatives: a bar of its own with fewer buttons; one order for folders and archives.
 - Consequences: a new Toolbar feature works in both without more code; `Tile` and `Type` have no meaning in an archive and are not offered there.
+
+## D-450: A Film's Sound Waits For Its Picture
+
+- Date: 2026-12-24
+- Status: Accepted (owner, 2026-12-17 and 2026-12-24, the request in R452); the details are the agent's choice.
+- Context: the sound is the clock (D-120), and both decoders started it as the file opened. On the VM the first picture of a 1080p60 film not opened ahead came with the sound 0.28-0.57 s on; the pictures then hurried after it. Under the shuffle no film was ever opened ahead, as only the next in the list was.
+- Decision: hold sound and clock until the first picture is shown and one more is decoded, 3 s at most; open ahead the page the film's end leads to.
+- Alternatives: moving the clock back to the picture (the sound heard would no longer match it); dropping pictures until caught up (what was seen before).
+- Consequences: a film starts its sound later by what its first picture takes, 10-60 ms when opened ahead. A file whose pictures begin more than about 2 s after its sound can stand still for 3 s with FFmpeg, whose sound buffer is then full.

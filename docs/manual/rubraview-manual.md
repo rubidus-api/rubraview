@@ -7,9 +7,9 @@ A viewer for images, comic archives and (later) video, for Windows.
 A build puts everything under `dist/`:
 
 ```
-dist/rubraview-v1.79.0.exe              the viewer, as built
-dist/rubraview-v1.79.0.zip              the release bundle, zipped — the download
-dist/rubraview-v1.79.0.msi              the Windows installer
+dist/rubraview-v1.79.1.exe              the viewer, as built
+dist/rubraview-v1.79.1.zip              the release bundle, zipped — the download
+dist/rubraview-v1.79.1.msi              the Windows installer
 dist/rubraview.exe                      the viewer on its own — the other download
 ```
 
@@ -2120,8 +2120,8 @@ filename code page, the memory cap). Some worth knowing:
   less than a fifth of the computer's memory stays free, and always takes at
   least 64 MB; a film larger than that keeps the part around where it plays.
   The memory is given back when the film closes. 0 MB: none. Once a film has
-  played steadily for a few seconds, the next film in the folder is opened
-  and its start read, so moving on to it shows it at once. The information
+  played steadily for a few seconds, the film that comes next (the shuffle's
+  pick, when it is on) is opened and its start read, so it shows at once. The information
   window's Live rows say **Film in memory**.
 - **General › Keys › Open the keys window (W K)** opens the keys window
   (also `W K` and ☰ › **Keys**): every key, shown by function, by key, on a

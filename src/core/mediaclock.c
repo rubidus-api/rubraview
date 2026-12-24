@@ -6,6 +6,17 @@
    video: long enough that a stray zero cannot make every frame "late". */
 #define FALLBACK_FRAME_SECONDS (1.0 / 30.0)
 
+bool rubraview_media_sound_waits(double held_for, double shown_for, size_t frames_ready) {
+    if (!(held_for < RUBRAVIEW_MEDIA_HOLD_SECONDS)) return false;
+    if (shown_for < 0.0) return true;
+    return frames_ready == 0 && shown_for < RUBRAVIEW_MEDIA_HOLD_NEXT_SECONDS;
+}
+
+int32_t rubraview_media_ahead_page(int32_t follow, int32_t page, size_t count) {
+    int32_t to = follow >= 0 && follow != page ? follow : page + 1;
+    return page >= 0 && to >= 0 && (size_t)to < count ? to : -1;
+}
+
 rubraview_frame_decision_t rubraview_media_schedule(double frame_pts, double frame_duration,
                                                      double clock_seconds) {
     if (!(frame_duration > 0.0)) frame_duration = FALLBACK_FRAME_SECONDS;

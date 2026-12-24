@@ -642,6 +642,8 @@ static void *remote_open(proven_u8str_view_t path, rubraview_media_failure_t *ou
     uint64_t memory = rubraview_pal_filmcache_memory_setting();   /* RV-261: the film in the child's memory */
     b->request_args[3] = (int64_t)(memory > (uint64_t)INT64_MAX ? (uint64_t)INT64_MAX : memory);
     b->request_args[4] = gpu && gpu->open_ahead ? 1 : 0;
+    b->request_args[5] = gpu && gpu->start_paused ? 1 : 0;   /* RV-402 */
+    atomic_store(&b->wanted.paused, gpu && gpu->start_paused ? 1 : 0);
     int32_t status = child_call(&p->child, RUBRAVIEW_MHOST_REQ_OPEN, OPEN_WAIT_MS);
     bool ok = status == RUBRAVIEW_MHOST_OK && rubraview_mhost_opened_take(b, &p->opened);
     if (!ok) {
@@ -1342,7 +1344,7 @@ static int32_t child_open(child_play_t *cp) {
     rubraview_pal_filmcache_configure_memory(b->request_args[3] > 0 ? (uint64_t)b->request_args[3] : 0);   /* RV-261 */
     rubraview_media_gpu_t gpu = { .mode = b->gpu_mode, .tone_mapping = b->tone_mapping,
                                   .hdr_screen_peak = b->hdr_screen_peak, .hdr_sdr_white = b->hdr_sdr_white,
-                                  .open_ahead = b->request_args[4] != 0 };   /* RV-177; RV-261 */
+                                  .open_ahead = b->request_args[4] != 0, .start_paused = b->request_args[5] != 0 };   /* RV-177; RV-261 */
     if (b->adapter_luid && !cp->device) cp->device = child_device(b->adapter_luid, &cp->profiles);
     gpu.decoder_profiles = cp->profiles;
     if (cp->device) {
@@ -1365,7 +1367,7 @@ static int32_t child_open(child_play_t *cp) {
     (void)api->tracks(cp->media, &tracks);
     rubraview_mhost_tracks_put(b, &tracks);
     rubraview_mhost_details_put(b, api->details(cp->media));
-    cp->applied = (rubraview_ffmpeg_applied_t){ .gain_millionths = 1000000 };
+    cp->applied = (rubraview_ffmpeg_applied_t){ .paused = gpu.start_paused, .gain_millionths = 1000000 };
     return RUBRAVIEW_MHOST_OK;
 }
 

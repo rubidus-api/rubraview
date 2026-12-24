@@ -217,14 +217,20 @@ typedef bool (*io_stopped_fn)(void *flag);
 
 /* A background reader's turn waited for. The flag is looked at with the lock held, and who sets it calls
    iogov_rt_wake_all after: a stop is never slept through. */
-static bool io_pace(int32_t prio, io_stopped_fn stopped, void *flag) {
+static bool io_pace(int32_t prio, io_stopped_fn stopped, void *flag, double max_wait_seconds) {
     prio = io_prio(prio);
+    double until = max_wait_seconds > 0.0 ? rubraview_pal_time_now_seconds() + max_wait_seconds : 0.0;
     bool paced_delay = false, got = false;
     AcquireSRWLockExclusive(&g_io.lock);
     io_ensure_init_locked();
     while (!stopped(flag)) {
         rubraview_iogov_decision_t d;
         bool playing = false;
+        if (until > 0.0 && rubraview_pal_time_now_seconds() >= until) {   /* waited long enough: read all the same */
+            g_io.in_flight[prio]++;
+            got = true;
+            break;
+        }
         if (io_try_locked(prio, &d, &playing)) {
             if (!paced_delay && d.pause_ms > 0 && (prio == RUBRAVIEW_IO_P3_BG || playing)) {
                 paced_delay = true;
@@ -247,7 +253,13 @@ static bool stopped_bool(void *flag) { return flag && atomic_load((atomic_bool *
 
 bool iogov_rt_pace_begin(void *ctx, bool hurried, atomic_int *stop_flag) {
     (void)ctx;
-    return io_pace(hurried ? RUBRAVIEW_IO_P2_DEMAND : RUBRAVIEW_IO_P3_BG, stopped_int, stop_flag);
+    return io_pace(hurried ? RUBRAVIEW_IO_P2_DEMAND : RUBRAVIEW_IO_P3_BG, stopped_int, stop_flag, 0.0);
+}
+
+/* RV-402: as pace_begin hurried, but no longer than that: a film that drops pictures says "stalled" as long as it
+   plays, and what waited for the calm waited for its end. */
+bool iogov_rt_pace_begin_within(atomic_int *stop_flag, double max_wait_seconds) {
+    return io_pace(RUBRAVIEW_IO_P2_DEMAND, stopped_int, stop_flag, max_wait_seconds);
 }
 
 void iogov_rt_pace_end(void *ctx, bool hurried, double latency_ms, uint64_t bytes, bool ok) {
@@ -256,7 +268,7 @@ void iogov_rt_pace_end(void *ctx, bool hurried, double latency_ms, uint64_t byte
 }
 
 bool iogov_rt_pace_bg_atomic(atomic_bool *stop_flag, int32_t prio) {
-    return io_pace(prio, stopped_bool, stop_flag);
+    return io_pace(prio, stopped_bool, stop_flag, 0.0);
 }
 
 /* The storage judged is the one being read: the open-file screen's folder while it is up, else what is open. */

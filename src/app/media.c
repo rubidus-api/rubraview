@@ -76,6 +76,7 @@ void media_close(app_state_t *app) {
     media_blend_drop(app);
     app->media_page = -1;
     app->media_paused = false;
+    app->media_hold = app->media_end_waits = false;
     app->media_has_frame = false;
     app->media_sought = false;
     app->media_position = 0.0;
@@ -1321,6 +1322,7 @@ static void film_open_make(app_state_t *app, int32_t index, proven_u8str_view_t 
        says — off (the default until it has been measured on a real card),
        on where the card offers decoders, or always (diagnostic). */
     rubraview_media_gpu_t *gpu = &fo->gpu;
+    gpu->start_paused = true;   /* RV-402: media_adopt starts it */
     gpu->mode = (int32_t)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("video"), PROVEN_LIT("hardware_decode")));
     if (gpu->mode > 0) gpu->device = rubraview_pal_render_video_device(app->renderer, &gpu->decoder_profiles);
     /* RV-150: an HDR film is tone mapped by our shader on the renderer's decode device;
@@ -1484,7 +1486,6 @@ static bool film_ahead_take(app_state_t *app, int32_t index, proven_u8str_view_t
     if (!fo.opened.media) return false;
     rubraview_pal_media_log("app: the film opened ahead taken");
     rubraview_pal_media_set_gain(fo.opened.media, 1.0);
-    rubraview_pal_media_set_paused(fo.opened.media, false);
     rubraview_pal_media_read_limit(fo.opened.media, UINT64_MAX);   /* its page has come: memory reads on to the end */
     app->media_hdr_handed = fo.hdr_handed;
     media_adopt(app, index, path, fo.opened, fo.why, &fo);
@@ -1503,15 +1504,23 @@ static bool film_ahead_memory_ready(const app_state_t *app) {
     return (double)cs.memory_ahead >= (need < cap ? need : cap);
 }
 
+static int32_t media_follow_page(app_state_t *app);
 /* Once a pass: at a steady moment of a film (its picture shown for 3 s since the open or the last seek, and D-333 its
    memory 30 s ahead), the next page, when it is a film, is opened ahead on a thread of its own and kept paused (owner,
    2026-11-08: "적절하게 안정적인 타이밍에 다음 파일 버퍼링 해두게 합시다"). */
 void film_ahead_poll(app_state_t *app) {
-    if (app->film_ahead || !app->media || !app->media_info.has_video || app->media_info.live) return;
+    if (!app->media || !app->media_info.has_video || app->media_info.live) return;
     double now = rubraview_pal_time_now_seconds();
     if (!(app->media_settled_at > 0.0) || now - app->media_settled_at < 3.0) return;
     if (now - app->film_ahead_asked_at < 0.5) return;   /* the memory asked twice a second */
     app->film_ahead_asked_at = now;
+    /* RV-402: where the end of this one leads (the shuffle's pick, the first after the last), not always the next
+       in the list; decided again when the mode changes, and what was opened for another page let go */
+    int32_t next = rubraview_media_ahead_page(media_follow_page(app), app->media_page, page_count(app));
+    if (app->film_ahead) {
+        if (app->film_ahead->page == next) return;
+        film_ahead_drop(app);
+    }
     /* RV-393: do not pre-open the next film on congested or slow SMB links or during rapid navigation. */
     {
         int32_t tier = 0;
@@ -1520,8 +1529,7 @@ void film_ahead_poll(app_state_t *app) {
         if (tier >= 3 || (tier == 2 && lat_ms > 20.0) || iogov_rt_rapid_nav()) return;
     }
     if (!film_ahead_memory_ready(app)) return;
-    int32_t next = app->media_page + 1;
-    if (next <= 0 || (size_t)next >= page_count(app) || app->pages[next].skipped || app->pages[next].failed) return;
+    if (next < 0 || app->pages[next].skipped || app->pages[next].failed) return;
     proven_u8str_view_t path = app->source.pages[next].path;
     if (!is_media_path(path) || is_station_path(path) || rubraview_tags_is_music_name(rubraview_path_basename(path))) return;
     film_ahead_t *fa = (film_ahead_t *)rubraview_alloc_zero(1, sizeof *fa);
@@ -1581,6 +1589,35 @@ void media_prepare(app_state_t *app) {
     film_open_run(&fo);
     app->media_hdr_handed = fo.hdr_handed;
     media_adopt(app, index, path, fo.opened, fo.why, &fo);
+}
+
+/* RV-402 (R452; owner, 2026-12-17: "the sound runs on while the picture lags, then the picture races to catch up"): the
+   clock is the sound's, so a sound started before the picture leaves the picture behind by that much. The sound of a
+   film just opened or sought waits, its clock with it, until the first picture is up and the next is decoded.
+   False: nothing to hold (no picture, no sound heard, or paused by the user). */
+static bool media_hold_begin(app_state_t *app) {
+    if (!app->media || app->media_paused || !app->media_info.has_video || app->media_info.live ||
+        app->media_master != RUBRAVIEW_CLOCK_AUDIO) return false;
+    double now = rubraview_pal_time_now_seconds();
+    app->media_hold = true;
+    app->media_hold_since = now;
+    app->media_hold_shown = -1.0;
+    rubraview_media_clock_pause(&app->media_clock, now);
+    rubraview_pal_media_set_paused(app->media, true);
+    return true;
+}
+
+static void media_hold_tick(app_state_t *app, double now) {
+    if (!app->media_hold) return;
+    if (app->media_has_frame && app->media_hold_shown < 0.0) app->media_hold_shown = now;
+    if (rubraview_media_sound_waits(now - app->media_hold_since, app->media_hold_shown < 0.0 ? -1.0 : now - app->media_hold_shown,
+                                    rubraview_pal_media_frames_ready(app->media))) return;
+    app->media_hold = false;
+    app->sound_dry_since = 0.0;
+    rubraview_media_clock_resume(&app->media_clock, now);
+    rubraview_pal_media_set_paused(app->media, false);
+    rubraview_pal_media_log("app: sound let go after {:.0} ms, {}", PROVEN_ARG((now - app->media_hold_since) * 1000.0),
+                            PROVEN_ARG(app->media_has_frame ? "its picture shown" : "no picture yet"));
 }
 
 static void media_log_open(app_state_t *app, proven_u8str_view_t path, const film_open_t *fo,
@@ -1655,6 +1692,7 @@ static void media_adopt(app_state_t *app, int32_t index, proven_u8str_view_t pat
     app->media_paused = false;
     app->media_has_frame = false;
     app->media_sought = false;
+    app->media_start_until = 0.0;
     app->media_position = 0.0;
     app->media_title_tenth = -1;
     app->media_ended = false;
@@ -1669,6 +1707,8 @@ static void media_adopt(app_state_t *app, int32_t index, proven_u8str_view_t pat
        wall clock is. */
     app->media_master = rubraview_media_master_for(opened.info.has_audio, opened.info.audio_output);
     app->media_clock = rubraview_media_clock_create(app->media_master, 0.0, rubraview_pal_time_now_seconds());
+    app->media_hold = app->media_end_waits = false;
+    if (fo && fo->gpu.start_paused && !media_hold_begin(app)) rubraview_pal_media_set_paused(app->media, false);
     if (app->media_speed <= 0.0) app->media_speed = 1.0;
     app->media_resample = 1.0;   /* D-271: matched again once its pictures' rate is known */
     rubraview_media_clock_set_rate(&app->media_clock, media_rate(app), rubraview_pal_time_now_seconds());
@@ -1887,7 +1927,8 @@ void media_tick(app_state_t *app) {
        runs longer), the clock goes on by the wall: held at the last sound
        heard, the pictures after it never came due and the film never
        ended, so To Next did not go on (owner, 2026-10-16). */
-    bool dry = !app->media_paused && rubraview_pal_media_sound_over(m);
+    media_hold_tick(app, now);
+    bool dry = !app->media_paused && !app->media_hold && rubraview_pal_media_sound_over(m);
     if (!app->media_paused) {
         if (dry) iogov_rt_note_media_stalled(1.0);
         rubraview_filmcache_stats_t cs = {0};
@@ -1970,6 +2011,7 @@ void media_tick(app_state_t *app) {
             if (decision == RUBRAVIEW_FRAME_DROP && rubraview_pal_media_frames_ready(m) > 1) {
                 rubraview_pal_media_pop_frame(m);
                 app->stats_dropped++;   /* RV-215 */
+                app->media_start_dropped++;
                 iogov_rt_note_media_stalled(1.0);
                 continue;
             }
@@ -1979,7 +2021,17 @@ void media_tick(app_state_t *app) {
                                         PROVEN_ARG((now - app->media_seek_started_at) * 1000.0), PROVEN_ARG(frame.pts));
                 app->media_seek_started_at = 0.0;
             }
-            if (first) rubraview_pal_media_log("app: first picture shown at {:.3} s{}", PROVEN_ARG(frame.pts), PROVEN_ARG(app->media_sought ? " (after a seek)" : ""));
+            if (first) rubraview_pal_media_log("app: first picture shown at {:.3} s{}, the clock at {:.0} ms", PROVEN_ARG(frame.pts),
+                                               PROVEN_ARG(app->media_sought ? " (after a seek)" : ""), PROVEN_ARG(clock * 1000.0));
+            if (first && !app->media_sought) {   /* RV-402 */
+                app->media_start_until = now + 2.0;
+                app->media_start_late = 0.0;
+                app->media_start_dropped = app->media_start_shown = 0;
+            }
+            if (app->media_start_until > 0.0) {
+                app->media_start_shown++;
+                if (clock - frame.pts > app->media_start_late) app->media_start_late = clock - frame.pts;
+            }
             if (first) app->media_settled_at = now;   /* RV-261: the steady moment counts from here */
             if (app->info_open && !first) { app->stats_shown++; app->stats_late += clock - frame.pts; }   /* RV-215 (D-248) */
             media_show_blended(app, page, &frame, blend ? weight : 0.0, clock + ahead);
@@ -2011,6 +2063,12 @@ void media_tick(app_state_t *app) {
                 }
             }
         }
+    }
+
+    if (app->media_start_until > 0.0 && now >= app->media_start_until) {   /* RV-402 */
+        app->media_start_until = 0.0;
+        rubraview_pal_media_log("app: the first 2 s: {} pictures shown, {} dropped, the latest {:.0} ms behind the sound",
+                                PROVEN_ARG(app->media_start_shown), PROVEN_ARG(app->media_start_dropped), PROVEN_ARG(app->media_start_late * 1000.0));
     }
 
     /* RV-075: the next track is opened while this one still plays, and
@@ -2062,6 +2120,7 @@ void media_tick(app_state_t *app) {
             rubraview_pal_media_set_paused(m, true);
             app->media_paused = true;
             app->media_ended = true;
+            app->media_hold = false;
             /* §3.14.6: the film is over; the music that stood aside for
                it may come back. */
             bgm_do(app, rubraview_bgm_event(&app->bgm, RUBRAVIEW_BGM_PAGE_QUIET, bgm_pause_for_sound(app)));
@@ -2230,6 +2289,9 @@ static int32_t media_follow_page(app_state_t *app) {
 void media_toggle_pause(app_state_t *app);
 static void media_after_end(app_state_t *app) {
     if (app->slideshow_running || repeat_mode(app) == RUBRAVIEW_REPEAT_STOP) return;
+    /* RV-402: a short film can end before the files beside it are known */
+    app->media_end_waits = app->source_folder_pending && repeat_mode(app) != RUBRAVIEW_REPEAT_ONE;
+    if (app->media_end_waits) return;
     int32_t next = media_follow_page(app);
     if (next < 0) return;
     if (next == app->media_page) {
@@ -2241,6 +2303,12 @@ static void media_after_end(app_state_t *app) {
     go_to_spread(app, spread_for_chosen_page(app, next));
     app->subs_leave_unasked = false;
     update_precache(app);
+}
+
+void media_end_resume(app_state_t *app) {
+    if (!app->media_end_waits) return;
+    app->media_end_waits = false;
+    if (app->media && app->media_ended) media_after_end(app);
 }
 
 /* ---- RV-075: one track running into the next ---- */
@@ -2424,6 +2492,8 @@ void media_seek_to_mode(app_state_t *app, double seconds, rubraview_seek_mode_t 
     app->media_has_frame = !app->media_info.has_video;
     app->media_sought = true;
     app->media_ended = false;
+    app->media_end_waits = false;
+    (void)media_hold_begin(app);   /* RV-402: heard again when its picture lands */
     app->media_progress_pos = -1.0;   /* 1.25.2: counted from now, not from the film before */
     app->media_progress_at = rubraview_pal_time_now_seconds();
 }
@@ -2434,13 +2504,17 @@ void media_toggle_pause(app_state_t *app) {
     if (app->media_paused) {
         /* At the end, playing again starts from the beginning. */
         if (app->media_ended) media_seek_to(app, 0.0);
-        rubraview_media_clock_resume(&app->media_clock, now);
-        rubraview_pal_media_set_paused(app->media, false);
         app->media_paused = false;
+        /* RV-402: played again from the start, or from a place whose picture has not landed: with its picture */
+        if (app->media_has_frame || !media_hold_begin(app)) {
+            rubraview_media_clock_resume(&app->media_clock, now);
+            rubraview_pal_media_set_paused(app->media, false);
+        }
     } else {
         rubraview_media_clock_pause(&app->media_clock, now);
         rubraview_pal_media_set_paused(app->media, true);
         app->media_paused = true;
+        app->media_hold = false;
     }
     update_window_title(app);
 }
@@ -2458,6 +2532,7 @@ void media_step(app_state_t *app, bool forward) {
         rubraview_media_clock_pause(&app->media_clock, rubraview_pal_time_now_seconds());
         rubraview_pal_media_set_paused(app->media, true);
         app->media_paused = true;
+        app->media_hold = false;
     }
     if (!forward) {
         media_seek_to(app, app->media_position - media_frame_seconds(app) * 0.5);

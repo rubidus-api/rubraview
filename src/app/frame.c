@@ -176,6 +176,7 @@ void frame_tick(app_state_t *app, frame_clock_t *fc, size_t handled) {
     tiles_take_all(app);   /* D-40 */
     /* RV-393: land ready decodes, spliced siblings, and remote subtitles before rendering this frame. */
     folder_list_poll(app);
+    if (!app->source_folder_pending) media_end_resume(app);   /* RV-402 */
     subtitle_job_poll(app);
     iogov_rt_follow(app);
     /* The summary of the scene names the spread's pages only: a page further down the strip is drawn because it came. */

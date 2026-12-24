@@ -80,6 +80,8 @@ typedef struct rubraview_media_gpu {
     double   hdr_sdr_white;
     /* RV-261: opened ahead of its page (the next film): memory reads only its head until told more */
     bool     open_ahead;
+    /* RV-402: opened paused: no sound until rubraview_pal_media_set_paused(media, false) */
+    bool     start_paused;
 } rubraview_media_gpu_t;
 
 typedef struct rubraview_media_open_result {

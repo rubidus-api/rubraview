@@ -18,6 +18,27 @@ extern "C" {
  * host suite covers it. The Windows backends only feed it numbers.
  */
 
+/* ---- when the sound starts (RV-402, R452) ---- */
+
+/** No picture after this long: the sound starts all the same (a file whose pictures begin much later than its sound). */
+#define RUBRAVIEW_MEDIA_HOLD_SECONDS 3.0
+/** The first picture is up: this long at most for the next one to be decoded too. */
+#define RUBRAVIEW_MEDIA_HOLD_NEXT_SECONDS 0.25
+
+/**
+ * Whether a film just opened or sought still keeps its sound waiting for its picture. `held_for` is the time since
+ * the open or the seek, `shown_for` since its first picture was shown (negative: none yet), `frames_ready` how many
+ * decoded pictures wait behind it.
+ */
+bool rubraview_media_sound_waits(double held_for, double shown_for, size_t frames_ready);
+
+/**
+ * The page whose film is worth opening ahead while `page` of `count` plays. `follow` is where the film's end leads
+ * (the shuffle's pick, the first after the last); -1 or `page` itself (stop, repeat one): the next in the list, which
+ * is where Next goes. -1: none.
+ */
+int32_t rubraview_media_ahead_page(int32_t follow, int32_t page, size_t count);
+
 /* ---- which frame to show ---- */
 
 typedef enum rubraview_frame_decision {

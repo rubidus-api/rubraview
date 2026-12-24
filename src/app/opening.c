@@ -704,7 +704,7 @@ static DWORD WINAPI fl_job_run(LPVOID arg) {
     folder_list_job_t *j = (folder_list_job_t*)arg;
     proven_u8str_view_t dir = rubraview_bytes_view(j->dir, j->dir_len);
     /* The listing yields while a film starts or seeks, and to the page on screen on a share. */
-    if (!iogov_rt_pace_begin(NULL, true, &j->stop)) {
+    if (!iogov_rt_pace_begin_within(&j->stop, 2.0)) {   /* RV-402: the files beside a film are known before it ends */
         atomic_store(&j->done, 1);
         if (j->hwnd) PostMessageW(j->hwnd, WM_NULL, 0, 0);
         fl_job_release(j);

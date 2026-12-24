@@ -2514,7 +2514,7 @@ static void *ff_open_with(proven_u8str_view_t path, rubraview_media_failure_t *o
     m->audio_stream = -1;
     m->failure = RUBRAVIEW_MEDIA_FAIL_FILE;
     atomic_init(&m->quit, false);
-    atomic_init(&m->paused, false);
+    atomic_init(&m->paused, gpu && gpu->start_paused);   /* RV-402 */
     atomic_init(&m->seek_target_100ns, 0);
     atomic_init(&m->seek_generation, 0);
     atomic_init(&m->seek_mode, RUBRAVIEW_SEEK_EXACT);
@@ -2545,7 +2545,7 @@ static void *ff_open_with(proven_u8str_view_t path, rubraview_media_failure_t *o
         return NULL;
     }
     *out_info = m->info;
-    rubraview_pal_audio_set_playing(m->audio, true);
+    rubraview_pal_audio_set_playing(m->audio, !m->gpu.start_paused);
     return m;
 }
 
