@@ -1,4 +1,4 @@
-[한국어](README.ko.md) | **English** — **Rubraview v1.80.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.80.0/rubraview-v1.80.0.zip) · [MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.80.0/rubraview-v1.80.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.80.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE only](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
+[한국어](README.ko.md) | **English** — **Rubraview v1.81.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.81.0/rubraview-v1.81.0.zip) · [MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.81.0/rubraview-v1.81.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.81.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE only](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
 
 # Rubraview
 
@@ -256,6 +256,8 @@ ships with, so it cannot drift from them.
 | `R` | Next sound track; a tap on its button lists them to choose from |
 | `B` | Next subtitles |
 | `Shift+B` | The film's subtitles as a list in a window of their own: a click goes to one, the boxes choose, Earlier and Later move the chosen |
+| `Insert` | A subtitle of the word empty where the film is, two seconds long, to be written later; with no subtitle file, the film's own is made (`film.srt`, a song's `song.lrc`) |
+| `Shift+Insert` | The subtitle on, or the last one, goes away where the film is |
 | `Shift+E` | Adjust the film: light, colour, a brightness curve, blur, sharpening and the upscaler, as it plays (Shift+E) |
 
 **Text (a text page)**
@@ -375,6 +377,7 @@ ships with, so it cannot drift from them.
 | Right click `Two pages` | Layout: two pages side by side |
 | Right click `Webtoon` | Layout: every page one under the other, one long strip |
 | Right click `Choose subtitles` | Choose the subtitles from a list |
+| Right click `New subtitle file` | Make the film's own subtitle file, or a song's lyrics file, with nothing in it yet |
 | Right click `Extract subtitles` | Write the text subtitles held inside a Matroska film as files beside it (`film.kor.srt`, `film.eng.ass`); the film is not changed |
 | Right click `Find lyrics online...` | Look the song's lyrics up at LRCLIB and pick one to keep beside it |
 | Right click `Edit lyrics` | The song's .lrc in Notepad; what is saved shows at once |

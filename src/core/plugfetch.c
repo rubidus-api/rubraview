@@ -139,7 +139,6 @@ static bool goes_before(const rubraview_ffmpeg_build_t *a, const rubraview_ffmpe
 /* One release object: its builds into `out` (emptied first). */
 static bool read_release(rubraview_js_t *j, int32_t major, rubraview_ffmpeg_builds_t *out) {
     proven_sys_mem_set(out, 0, sizeof *out);
-    char sums[512] = { 0 };
     if (!rubraview_js_take(j, '{')) return false;
     if (rubraview_js_take(j, '}')) return true;
     for (;;) {
@@ -163,9 +162,7 @@ static bool read_release(rubraview_js_t *j, int32_t major, rubraview_ffmpeg_buil
                                   is_hex64((proven_u8str_view_t){ .ptr = a.digest.ptr + 7, .size = 64 });
                     bool usable = rubraview_fetch_url_ok(a.url) && a.url.size < sizeof out->item[0].url &&
                                   a.name.size < sizeof out->item[0].name && a.size > 0 && a.size < 1e12;
-                    if (key_is(a.name, RUBRAVIEW_FFMPEG_SUMS_NAME) && rubraview_fetch_url_ok(a.url) && a.url.size < sizeof sums) {
-                        put(sums, sizeof sums, a.url);
-                    } else if (kind == 2 && usable) {
+                    if (kind == 2 && usable) {
                         out->gpl++;
                     } else if (kind == 1 && usable && !digest) {
                         out->no_digest++;
@@ -199,7 +196,6 @@ static bool read_release(rubraview_js_t *j, int32_t major, rubraview_ffmpeg_buil
         if (!rubraview_js_take(j, '}')) return false;
         break;
     }
-    for (size_t i = 0; i < out->count; ++i) put(out->item[i].sums_url, sizeof out->item[i].sums_url, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)sums, .size = clen(sums) });
     return true;
 }
 
@@ -286,25 +282,40 @@ bool rubraview_github_release_api(proven_u8str_view_t page, char api[512], char 
     return true;
 }
 
-bool rubraview_sha256_sums_find(proven_u8str_view_t sums, const char *name, char hex[65]) {
-    if (!name || !hex) return false;
-    hex[0] = 0;
-    const char *s = (const char *)sums.ptr;
-    size_t n = sums.size, at = 0, want = clen(name);
-    while (at < n) {
-        size_t end = at;
-        while (end < n && s[end] != '\n') end++;
-        size_t stop = end;
-        if (stop > at && s[stop - 1] == '\r') stop--;
-        /* "<64 hex><space><space or *><name>" */
-        if (stop - at == 64 + 2 + want && is_hex64((proven_u8str_view_t){ .ptr = (const proven_byte_t *)s + at, .size = 64 }) &&
-            s[at + 64] == ' ' && (s[at + 65] == ' ' || s[at + 65] == '*') && proven_sys_mem_cmp(s + at + 66, name, want) == 0) {
-            put_hex_lower(hex, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)s + at, .size = 64 });
-            return true;
-        }
-        at = end + 1;
+/* The version at `s` ("4.1.1") as one number to compare, its length into `*len`; -1 when it is none. */
+static int64_t version_at(proven_u8str_view_t s, size_t *len) {
+    int64_t v = 0;
+    size_t at = 0;
+    for (int part = 0; part < 3; ++part) {
+        int64_t n = 0;
+        size_t digits = 0;
+        while (at < s.size && s.ptr[at] >= '0' && s.ptr[at] <= '9' && digits < 4) { n = n * 10 + (s.ptr[at] - '0'); at++; digits++; }
+        if (digits == 0) return -1;
+        v = v * 10000 + n;
+        if (part < 2 && (at >= s.size || s.ptr[at++] != '.')) return -1;
     }
-    return false;
+    *len = at;
+    return v;
+}
+
+bool rubraview_gmic_download_find(proven_u8str_view_t html, char url[256], char name[96]) {
+    static const char HEAD[] = "get_file.php?file=windows/gmic_", TAIL[] = "_cli_win64.zip";
+    const size_t head = sizeof HEAD - 1, tail = sizeof TAIL - 1;
+    if (!url || !name) return false;
+    url[0] = name[0] = 0;
+    int64_t best = -1;
+    for (size_t i = 0; i + head < html.size; ++i) {
+        if (html.ptr[i] != 'g' || proven_sys_mem_cmp(html.ptr + i, HEAD, head) != 0) continue;
+        proven_u8str_view_t rest = { .ptr = html.ptr + i + head, .size = html.size - i - head };
+        size_t len = 0;
+        int64_t v = version_at(rest, &len);
+        if (v <= best || rest.size - len < tail || proven_sys_mem_cmp(rest.ptr + len, TAIL, tail) != 0) continue;
+        best = v;
+        proven_u8str_view_t version = { .ptr = rest.ptr, .size = len };
+        rubraview_fmt(url, 256, "https://gmic.eu/{}{}{}", PROVEN_ARG(HEAD), PROVEN_ARG(version), PROVEN_ARG(TAIL));
+        rubraview_fmt(name, 96, "gmic_{}{}", PROVEN_ARG(version), PROVEN_ARG(TAIL));
+    }
+    return best >= 0;
 }
 
 void rubraview_sha256_hex(const uint8_t digest[32], char hex[65]) {
@@ -360,28 +371,49 @@ static void say(rubraview_ffmpeg_unpacked_t *out, const char *what, proven_u8str
     rubraview_fmt(out->why, sizeof out->why, "{}{}{}", PROVEN_ARG(what), PROVEN_ARG(name.size ? ": " : ""), PROVEN_ARG(name));
 }
 
-/* What an entry is: 1 a DLL of bin, 2 the licence, 0 left out; -1 outside `top` (the whole zip refused). */
-static int entry_kind(proven_u8str_view_t name, proven_u8str_view_t top, proven_u8str_view_t *leaf) {
+/* An entry of the top folder as its rest of name; -1 outside `top`, 0 the top folder itself, 1 in it. */
+static int below_top(proven_u8str_view_t name, proven_u8str_view_t top, proven_u8str_view_t *rest) {
     if (name.size <= top.size + 1 || proven_sys_mem_cmp(name.ptr, top.ptr, top.size) != 0 || name.ptr[top.size] != '/') {
         bool the_folder = (name.size == top.size || (name.size == top.size + 1 && name.ptr[top.size] == '/')) &&
                           proven_sys_mem_cmp(name.ptr, top.ptr, top.size) == 0;
         return the_folder ? 0 : -1;   /* the top folder itself, as "top" or "top/" */
     }
-    proven_u8str_view_t rest = { .ptr = name.ptr + top.size + 1, .size = name.size - top.size - 1 };
+    *rest = (proven_u8str_view_t){ .ptr = name.ptr + top.size + 1, .size = name.size - top.size - 1 };
+    return 1;
+}
+
+static bool plain_dll(proven_u8str_view_t file) {
+    for (size_t i = 0; i < file.size; ++i) if (file.ptr[i] == '/' || file.ptr[i] == '\\' || file.ptr[i] == ':') return false;
+    return file.size > 4 && same_nocase((proven_u8str_view_t){ .ptr = file.ptr + file.size - 4, .size = 4 }, ".dll");
+}
+
+typedef int (*entry_kind_fn)(proven_u8str_view_t name, proven_u8str_view_t top, proven_u8str_view_t *leaf);
+
+/* What an entry is: 1 a DLL of bin, 2 the licence, 0 left out; -1 outside `top` (the whole zip refused). */
+static int ffmpeg_entry(proven_u8str_view_t name, proven_u8str_view_t top, proven_u8str_view_t *leaf) {
+    proven_u8str_view_t rest = { 0 };
+    int in = below_top(name, top, &rest);
+    if (in <= 0) return in;
     if (key_is(rest, "LICENSE.txt") || key_is(rest, "LICENSE")) { *leaf = rest; return 2; }
     if (rest.size > 8 && proven_sys_mem_cmp(rest.ptr, "bin/", 4) == 0) {
         proven_u8str_view_t file = { .ptr = rest.ptr + 4, .size = rest.size - 4 };
-        for (size_t i = 0; i < file.size; ++i) if (file.ptr[i] == '/' || file.ptr[i] == '\\' || file.ptr[i] == ':') return 0;
-        if (file.size > 4 && same_nocase((proven_u8str_view_t){ .ptr = file.ptr + file.size - 4, .size = 4 }, ".dll")) {
-            *leaf = file;
-            return 1;
-        }
+        if (plain_dll(file)) { *leaf = file; return 1; }
     }
     return 0;
 }
 
-bool rubraview_ffmpeg_unpack(proven_mem_view_t archive, proven_u8str_view_t dest_dir, const char *const *need, size_t need_count,
-                             rubraview_ffmpeg_unpacked_t *out) {
+/* R457.2: G'MIC's: its program and DLLs beside each other in the top folder. */
+static int gmic_entry(proven_u8str_view_t name, proven_u8str_view_t top, proven_u8str_view_t *leaf) {
+    proven_u8str_view_t rest = { 0 };
+    int in = below_top(name, top, &rest);
+    if (in <= 0) return in;
+    *leaf = rest;
+    if (key_is(rest, "COPYING") || key_is(rest, "README")) return 2;
+    return same_nocase(rest, "gmic.exe") || plain_dll(rest) ? 1 : 0;
+}
+
+static bool unpack(proven_mem_view_t archive, proven_u8str_view_t dest_dir, entry_kind_fn entry_kind, const char *const *need, size_t need_count,
+                   rubraview_ffmpeg_unpacked_t *out) {
     rubraview_ffmpeg_unpacked_t none = { 0 };
     if (!out) out = &none;
     proven_sys_mem_set(out, 0, sizeof *out);
@@ -464,4 +496,14 @@ bool rubraview_ffmpeg_unpack(proven_mem_view_t archive, proven_u8str_view_t dest
     }
     fulta_arc_close(arc);
     return ok;
+}
+
+bool rubraview_ffmpeg_unpack(proven_mem_view_t archive, proven_u8str_view_t dest_dir, const char *const *need, size_t need_count,
+                             rubraview_ffmpeg_unpacked_t *out) {
+    return unpack(archive, dest_dir, ffmpeg_entry, need, need_count, out);
+}
+
+bool rubraview_gmic_unpack(proven_mem_view_t archive, proven_u8str_view_t dest_dir, rubraview_ffmpeg_unpacked_t *out) {
+    static const char *const NEED[] = { "gmic.exe" };
+    return unpack(archive, dest_dir, gmic_entry, NEED, 1, out);
 }

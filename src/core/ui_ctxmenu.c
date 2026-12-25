@@ -206,6 +206,7 @@ static const struct { const char *action; int category; } MENUCAT_OF[] = {
     { "toggle_miniplayer", RUBRAVIEW_MENUCAT_PLAY }, { "next_audio_track", RUBRAVIEW_MENUCAT_PLAY }, { "toggle_shuffle", RUBRAVIEW_MENUCAT_PLAY },
     { "toggle_slideshow", RUBRAVIEW_MENUCAT_PLAY },
     { "choose_subtitle_track", RUBRAVIEW_MENUCAT_SUBTITLES }, { "extract_subtitles", RUBRAVIEW_MENUCAT_SUBTITLES },
+    { "insert_subtitle", RUBRAVIEW_MENUCAT_SUBTITLES }, { "end_subtitle", RUBRAVIEW_MENUCAT_SUBTITLES }, { "new_subtitle_file", RUBRAVIEW_MENUCAT_SUBTITLES },
     { "toggle_subtitle_window", RUBRAVIEW_MENUCAT_SUBTITLES }, { "toggle_subtitles", RUBRAVIEW_MENUCAT_SUBTITLES },
     { "open_batch", RUBRAVIEW_MENUCAT_EDIT }, { "print", RUBRAVIEW_MENUCAT_EDIT }, { "find_duplicates", RUBRAVIEW_MENUCAT_EDIT }, { "copy_frame", RUBRAVIEW_MENUCAT_EDIT },
     { "save_frame", RUBRAVIEW_MENUCAT_EDIT }, { "open_edit", RUBRAVIEW_MENUCAT_EDIT }, { "pick_colour", RUBRAVIEW_MENUCAT_EDIT }, { "set_wallpaper", RUBRAVIEW_MENUCAT_EDIT }, { "quick_export", RUBRAVIEW_MENUCAT_EDIT },

@@ -1,4 +1,4 @@
-**한국어** | [English](README.md) — **Rubraview v1.80.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.80.0/rubraview-v1.80.0.zip) · [설치 파일 MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.80.0/rubraview-v1.80.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.80.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE만](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
+**한국어** | [English](README.md) — **Rubraview v1.81.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.81.0/rubraview-v1.81.0.zip) · [설치 파일 MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.81.0/rubraview-v1.81.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.81.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE만](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
 
 # Rubraview
 
@@ -255,6 +255,8 @@
 | `R` | 다음 소리 트랙 (툴바 버튼을 누르면 목록에서 고름) |
 | `B` | 다음 자막 |
 | `Shift+B` | 영상의 자막을 별도 창의 목록으로 — 클릭하면 그 자막으로 이동, 체크박스로 선택, 앞으로/뒤로 버튼으로 선택한 자막 이동 |
+| `Insert` | 영상의 지금 위치에 empty라고 적힌 2초짜리 빈 자막 넣기(내용은 나중에) — 자막 파일이 없으면 새로 만듦(`film.srt`, 노래는 `song.lrc`) |
+| `Shift+Insert` | 지금 나오는 자막(없으면 바로 앞 자막)을 여기서 끝내기 |
 | `Shift+E` | 동영상 조정: 재생하면서 밝기·색·밝기 곡선·블러·샤픈·업스케일러 (재생 중 E) |
 
 **텍스트**
@@ -374,6 +376,7 @@
 | 오른쪽 클릭 `Two pages` | 보기 방식: 두 장 나란히 |
 | 오른쪽 클릭 `Webtoon` | 보기 방식: 모든 쪽을 세로로 이어서(웹툰) |
 | 오른쪽 클릭 `Choose subtitles` | 목록에서 자막 고르기 |
+| 오른쪽 클릭 `New subtitle file` | 이 영상의 자막 파일(노래는 가사 파일)을 빈 채로 만들기 |
 | 오른쪽 클릭 `Extract subtitles` | Matroska 영상 안의 글자 자막을 영상 옆 파일로 빼내기(`film.kor.srt`, `film.eng.ass`) — 영상은 바꾸지 않음 |
 | 오른쪽 클릭 `Find lyrics online...` | LRCLIB에서 가사를 찾아 골라 곡 옆에 저장 |
 | 오른쪽 클릭 `Edit lyrics` | 곡의 .lrc를 메모장에서 편집, 저장하면 바로 반영 |

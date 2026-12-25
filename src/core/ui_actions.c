@@ -42,6 +42,8 @@ rubraview_action_state_t rubraview_action_state(proven_u8str_view_t action, cons
         st.enabled = f->has_subtitles;
     }
     if (proven_u8str_view_eq(action, PROVEN_LIT("toggle_subtitle_window"))) st.enabled = f->media;
+    if (proven_u8str_view_eq(action, PROVEN_LIT("insert_subtitle")) || proven_u8str_view_eq(action, PROVEN_LIT("end_subtitle")) ||
+        proven_u8str_view_eq(action, PROVEN_LIT("new_subtitle_file"))) st.enabled = f->media;
     if (proven_u8str_view_eq(action, PROVEN_LIT("extract_subtitles"))) st.enabled = f->media && f->video;
     if (proven_u8str_view_eq(action, PROVEN_LIT("subtitle_earlier")) || proven_u8str_view_eq(action, PROVEN_LIT("subtitle_later")) ||
         proven_u8str_view_eq(action, PROVEN_LIT("subtitle_earlier_fine")) || proven_u8str_view_eq(action, PROVEN_LIT("subtitle_later_fine")) ||
@@ -226,6 +228,9 @@ uint32_t rubraview_action_icon(proven_u8str_view_t action, const rubraview_actio
         { "rename_file", 0xE8AC },           /* Rename */
         { "toggle_file_list", 0xE8A9 },      /* ViewAll: the files in the archive, with a preview */
         { "toggle_subtitle_window", 0xE8BD },  /* Message: the subtitles as a list (RV-115) */
+        { "insert_subtitle", 0xE710 },         /* Add: an empty line where the film is (RV-407) */
+        { "end_subtitle", 0xE71A },            /* Stop */
+        { "new_subtitle_file", 0xE8A5 },       /* Document */
         { "extract_subtitles", 0xE8DE },     /* MoveToFolder: a film's own subtitles written beside it */
         { "copy_to_folder", 0xE8C8 },        /* Copy */
         { "toggle_classify", 0xE8EC },       /* Tag */

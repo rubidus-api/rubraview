@@ -16,7 +16,11 @@ extern "C" {
 /** Most arguments one run takes. */
 #define RUBRAVIEW_GMIC_MAX_ITEMS 64
 
-/** The gmic.exe at `where`: the program itself or the folder it is in. Empty when it is not there. */
+/**
+ * The gmic.exe at `where`: the program itself, the folder it is in, any other file of that folder (RV-408: its COPYING,
+ * which a folder opened in the file chooser gave), or a folder holding that folder (as an archive unpacks). Empty when
+ * it is not there.
+ */
 proven_u8str_view_t rubraview_pal_gmic_find(proven_arena_t *arena, proven_u8str_view_t where);
 
 typedef struct rubraview_gmic_exec {

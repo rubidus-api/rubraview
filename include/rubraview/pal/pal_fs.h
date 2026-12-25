@@ -78,6 +78,9 @@ rubraview_fs_listing_t rubraview_pal_fs_list_places(proven_arena_t *arena);
  */
 proven_u8str_view_t rubraview_pal_fs_desktop_dir(proven_arena_t *arena);
 
+/** RV-408: the user's Downloads folder, likewise. */
+proven_u8str_view_t rubraview_pal_fs_downloads_dir(proven_arena_t *arena);
+
 /**
  * R343: The merged special Desktop view (`RUBRAVIEW_PICKER_DESKTOP`), combining
  * filesystem items shown on Windows' Shell Desktop (User Desktop, Public Desktop,

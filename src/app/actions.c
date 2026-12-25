@@ -434,7 +434,7 @@ bool edit_denies(proven_u8str_view_t action) {
         "rotate_180", "toggle_layout", "toggle_spread_detect",   /* RV-265: turns and mirrors are Edit's steps there */
         "toggle_slideshow", "interval_cycle", "open_picker", "open_folder", "up_to_folder", "open_batch", "print",
         "rename_file", "delete_file", "purge_file", "copy_to_folder", "move_to_folder", "copy_to_other_folder",
-        "move_to_other_folder", "convert_archive", "toggle_miniplayer", "toggle_subtitle_window", "toggle_subtitles",
+        "move_to_other_folder", "convert_archive", "toggle_miniplayer", "toggle_subtitle_window", "toggle_subtitles", "insert_subtitle", "end_subtitle", "new_subtitle_file",
         "next_audio_track", "next_subtitle_track", "toggle_classify", "send_file", "folder_card", "copy_to_default", "move_to_default",
         "rate_0", "rate_1", "rate_2", "rate_3", "rate_4", "rate_5", "rate_reject",
     };
@@ -908,6 +908,12 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
         files_show(app);
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("toggle_subtitle_window"))) {
         subs_show(app);
+    } else if (proven_u8str_view_eq(action, PROVEN_LIT("insert_subtitle"))) {
+        subs_insert_here(app);   /* RV-407 (R456) */
+    } else if (proven_u8str_view_eq(action, PROVEN_LIT("end_subtitle"))) {
+        subs_end_here(app);
+    } else if (proven_u8str_view_eq(action, PROVEN_LIT("new_subtitle_file"))) {
+        subs_new_file(app);
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("extract_subtitles"))) {
         takeout_begin(app);
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("toggle_classify"))) {

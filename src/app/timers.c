@@ -13,7 +13,7 @@ void tick_timers(app_state_t *app, double dt) {
     }
     navbox_tick(app);   /* RV-277 */
     lyricsnet_poll(app);   /* RV-323: an answer from LRCLIB, or the .lrc saved in Notepad */
-    ffmpegget_poll(app);   /* RV-341: FFmpeg being fetched */
+    toolget_poll(app);   /* RV-408: FFmpeg or G'MIC being installed */
     shuffle_note_screen(app);   /* RV-288: the page on screen into the shuffle's history, however it came */
     rubraview_osd_tick(&app->osd, dt);
     hdr_screen_tick(app, dt);   /* RV-153 */

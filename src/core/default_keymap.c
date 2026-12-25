@@ -309,6 +309,9 @@ static const char *const KEYMAP_PARTS[] = {
     "next_subtitle_track = \"B\"\n"
     /* RV-115: the subtitles as a list in a window of its own. */
     "toggle_subtitle_window = \"Shift+B\"\n"
+    /* RV-407 (R456; owner, 2026-12-25): an empty line where the film is, and its end. */
+    "insert_subtitle = \"Insert\"\n"
+    "end_subtitle = \"Shift+Insert\"\n"
     /* RV-270 (owner, 2026-11-11: "E를 기존의 동작으로 그대로 유지하고, 새로 생긴 필터 기능은 다른 단축키로"): beside E,
        which edits a paused film's frame; Shift+E was bound nowhere. */
     "film_adjust = \"Shift+E\"\n"

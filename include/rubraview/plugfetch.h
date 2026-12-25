@@ -4,21 +4,13 @@
 #include "rubraview/core.h"
 
 /*
- * RV-341 (R384, D-418): FFmpeg fetched from its builder's GitHub releases, LGPL shared only, checked by SHA-256 before
- * it is unpacked. Owner, 2026-11-28: "네 shared lgpl 버젼으로 받습니다. microsoft store 판에서는 해당 기능을 끕니다."
- *
- * RV-342 (R385): the release asked is a GitHub release page the user may type (video.ffmpeg_release, parsed here
- * before any request; GitHub's hosts only), its LGPL shared builds listed for the user to pick; or an archive the user
- * has. The core lists the builds, reads the release's checksums file, checks addresses, and unpacks the DLLs (zip or
- * 7z); the platform fetches (WinHTTP) and the app asks the user.
+ * RV-408 (R457, D-454; before it RV-341, RV-342): FFmpeg and G'MIC installed from a file the user downloaded. Rubraview
+ * downloads no program: it asks the maker (GitHub's release list, gmic.eu's download page) for the newest file's
+ * address, which the browser is given; the archive the user then picks is unpacked here (zip or 7z).
  */
 
-/* The rolling release tagged "latest", asked by its tag (R384.5): GitHub's ".../releases/latest" is whichever release
-   was published last, and the builder also publishes dated "autobuild-..." releases that hold no "-latest-" build
-   (on the VM, 2026-11-28: from 12:43 UTC it answered with one, and nothing was found). */
-#define RUBRAVIEW_FFMPEG_RELEASE_API  "https://api.github.com/repos/FFmpeg-Builds/FFmpeg-Builds/releases/tags/latest"
 #define RUBRAVIEW_FFMPEG_RELEASE_PAGE "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases"
-#define RUBRAVIEW_FFMPEG_SUMS_NAME    "checksums.sha256"
+#define RUBRAVIEW_GMIC_PAGE           "https://gmic.eu/download.html"
 
 /* RV-342 (R385): the release page asked when the address row is empty. */
 #define RUBRAVIEW_FFMPEG_RELEASE_DEFAULT "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/latest"
@@ -30,7 +22,6 @@ typedef struct rubraview_ffmpeg_build {
     char     sha256[65];      /* lower-case hex, from the asset's "digest" */
     uint64_t size;
     int32_t  major, minor;    /* from the name */
-    char     sums_url[512];   /* the release's checksums.sha256, "" when it has none */
 } rubraview_ffmpeg_build_t;
 
 typedef struct rubraview_ffmpeg_builds {
@@ -58,8 +49,11 @@ bool rubraview_github_release_api(proven_u8str_view_t page, char api[512], char 
  */
 bool rubraview_ffmpeg_builds_list(proven_arena_t *arena, proven_u8str_view_t json, int32_t major, rubraview_ffmpeg_builds_t *out);
 
-/** The digest a `sha256sum` listing gives `name` ("<hex>  <name>" or "<hex> *<name>"), lower case; false when absent. */
-bool rubraview_sha256_sums_find(proven_u8str_view_t sums, const char *name, char hex[65]);
+/**
+ * RV-408 (R457.1): the newest "get_file.php?file=windows/gmic_<version>_cli_win64.zip" in gmic.eu's download page (never
+ * a prerelease): its whole address into `url`, the file's name into `name`. False when the page names none.
+ */
+bool rubraview_gmic_download_find(proven_u8str_view_t html, char url[256], char name[96]);
 
 /** Lower-case hex of a digest. */
 void rubraview_sha256_hex(const uint8_t digest[32], char hex[65]);
@@ -71,8 +65,8 @@ bool rubraview_fetch_host_ok(proven_u8str_view_t host);
 bool rubraview_fetch_url_ok(proven_u8str_view_t url);
 
 typedef struct rubraview_ffmpeg_unpacked {
-    size_t dlls;              /* DLLs written */
-    bool   licence;           /* LICENSE.txt (or LICENSE) written */
+    size_t dlls;              /* DLLs (and G'MIC's program) written */
+    bool   licence;           /* LICENSE.txt or LICENSE (G'MIC's COPYING) written */
     bool   other_version;     /* a needed DLL missing, the same library of another version there ("avcodec-62.dll"); `why` then "<it>, not <the one needed>" */
     char   why[160];          /* what was wrong, when false */
 } rubraview_ffmpeg_unpacked_t;
@@ -85,5 +79,11 @@ typedef struct rubraview_ffmpeg_unpacked {
  */
 bool rubraview_ffmpeg_unpack(proven_mem_view_t archive, proven_u8str_view_t dest_dir, const char *const *need, size_t need_count,
                              rubraview_ffmpeg_unpacked_t *out);
+
+/**
+ * RV-408 (R457.2): G'MIC's command-line archive (zip or 7z) likewise: "<top>/gmic.exe", every "<top>/<name>.dll",
+ * "<top>/COPYING" and "<top>/README". Refused whole without gmic.exe (its GIMP, Qt and other downloads).
+ */
+bool rubraview_gmic_unpack(proven_mem_view_t archive, proven_u8str_view_t dest_dir, rubraview_ffmpeg_unpacked_t *out);
 
 #endif

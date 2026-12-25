@@ -4936,3 +4936,12 @@ Do not store credentials, private infrastructure details, personal data, private
 - Decision: a conversion writes the whole file anew and never touches the one it came from. What the other format cannot hold is said before it is written.
 - Alternatives: Lyricsfile (LRCLIB's YAML with word times), left until its makers call it settled; ASS for films, for its styles.
 - Consequences: SubStation styles are lost in the other four. The words can be made only by hand: speech to text stays out (D-411).
+
+## D-454: Rubraview Downloads No Program: The Browser Does, And The User's File Is Installed
+
+- Date: 2026-12-25
+- Status: Accepted (owner, 2026-12-25: "gmic와 ffmpeg 둘 다 파일을 링크로 바로 내려받고, 그 파일을 파일 선택기로 선택하게 하여 자동 설치하는 방향으로 갑시다", "위의 것 처리하고 ... 릴리즈 1.81.0 바랍니다"); amends D-418.
+- Context: FFmpeg was fetched by the viewer (not in the Store's copy), G'MIC unpacked and named by hand. A fixed address of the newest file does not last: FFmpeg 9.0's was gone once 9.1 was out, G'MIC's holds its version. The Store's policies (7.20): 10.2.2 forbids changing or extending the described functionality through code included dynamically, 10.2.3 offering to install secondary software that does not enhance the product, 10.1.5 allows, with consent, acquiring extensions that enhance it.
+- Decision: in every copy, the maker is asked for the newest file's address, the browser downloads it, and the file the user picks is unpacked, tried and named. The default folder is the user's own Local AppData, `tools.folder` another.
+- Alternatives: the viewer's own download kept outside the Store (two ways to explain and test); ProgramData as the default (every user may write there, so one user could put a DLL into another's viewer); Program Files as the default (needs an administrator each time).
+- Consequences: one step more than before outside the Store. The browser's file is not compared with the release's SHA-256 before it is unpacked, only said when it is the same; HTTPS, the unpack's rules, the licence and the try in a process of its own remain. Certification is decided by Microsoft's reviewers: these rules make a refusal unlikely, not impossible.

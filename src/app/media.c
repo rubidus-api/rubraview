@@ -775,6 +775,7 @@ static void subtitle_restore_offset(app_state_t *app) {
 }
 
 static void subtitle_shown(app_state_t *app, int32_t index);
+void subs_blank_file(app_state_t *app, proven_u8str_view_t path);
 
 /* RV-404: a track inside the film no longer wanted. */
 static void subtitle_wait_drop(app_state_t *app) {
@@ -855,6 +856,7 @@ void subtitle_select(app_state_t *app, int32_t index) {
             return;
         }
         app->subtitle = subtitle_read(subs_arena(app, SUBTITLE_PARSE_BYTES), app->subtitle_files[track->stream_index], NULL);
+        if (app->subtitle.count == 0) subs_blank_file(app, app->subtitle_files[track->stream_index].path);   /* RV-407 */
         /* One file, several languages: show the one this track stands for. */
         proven_u8str_view_t tags[SUBTITLE_MAX_CANDIDATES];
         size_t n = rubraview_subtitle_languages(&app->subtitle, tags, SUBTITLE_MAX_CANDIDATES);
@@ -882,7 +884,7 @@ void subtitle_select(app_state_t *app, int32_t index) {
 /* The track read is the one on: its name, and the sync set for the film. */
 static void subtitle_shown(app_state_t *app, int32_t index) {
     const rubraview_track_t *track = &app->tracks.tracks[index];
-    if (app->subtitle.count == 0) return;
+    if (app->subtitle.count == 0 && !app->subtitle.made) return;
     /* A stream inside a file often has no name of its own, so the OSD
        uses the same label the track menu shows. */
     proven_u8str_view_t label = rubraview_track_label(rubraview_mem_mut(app->subtitle_label, sizeof(app->subtitle_label)),

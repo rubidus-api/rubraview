@@ -478,7 +478,7 @@ typedef struct apply_all_job {
 enum { CHOOSE_TILE = 1, CHOOSE_PANEL, CHOOSE_SETTING, CHOOSE_SORT, CHOOSE_LISTEXT, CHOOSE_LISTSORT, CHOOSE_SHAPE,
        CHOOSE_PICKEXT /* RV-204 */, CHOOSE_PICKER_SELECT /* RV-317 */, CHOOSE_PICKER_VIEW /* RV-317 */,
        CHOOSE_BASKET /* RV-227 */, CHOOSE_BASKET_FILES /* D-286 */, CHOOSE_DROP /* RV-286 */, CHOOSE_EDITMENU /* RV-293 */,
-       CHOOSE_LYRICS /* RV-323 */, CHOOSE_WALLPAPER /* RV-332 */, CHOOSE_FFBUILD /* RV-342 */ };
+       CHOOSE_LYRICS /* RV-323 */, CHOOSE_WALLPAPER /* RV-332 */ };
 enum { SHAPE_FOR_PICKER = 1, SHAPE_FOR_LIST };   /* RV-192 */
 /* RV-202: what a reading of sizes and lengths is for: the shape's choice, the list sorted by length, the open-file
    screen sorted by length or by resolution */
@@ -3016,6 +3016,9 @@ void picker_alone_forget(app_state_t *app);
 /* RV-323 (R369, R370, D-411): a song's words looked for, edited and uploaded at LRCLIB (src/app/lyricsnet.c) */
 void music_lyrics_take(app_state_t *app, proven_u8str_view_t text);
 void music_words_from_track(app_state_t *app);   /* RV-406: the subtitle in use as the song's words */
+void subs_insert_here(app_state_t *app);          /* RV-407 (R456): an empty line where the film is */
+void subs_end_here(app_state_t *app);
+void subs_new_file(app_state_t *app);
 void subs_make(app_state_t *app, rubraview_subtitle_format_t format, proven_u8str_view_t words, proven_u8str_view_t path);
 bool lyrics_track_load(app_state_t *app, proven_u8str_view_t lrc_path);   /* RV-369: media.c */
 /* RV-369: the lyrics box (lyricbox.c) */
@@ -3084,19 +3087,19 @@ bool edit_text_runner(void *user, proven_arena_t *arena, const char *text, const
                       rubraview_text_mask_t *out);   /* RV-324, RV-330 */
 void lyricsnet_song(app_state_t *app, proven_u8str_view_t path, bool has_words);
 void lyricsnet_poll(app_state_t *app);
-/* RV-341 (R384, D-418): FFmpeg fetched from its builder's releases (ffmpegget.c). */
-void ffmpegget_poll(app_state_t *app);
-void ffmpegget_install(app_state_t *app);
-void ffmpegget_remove(app_state_t *app);
-void ffmpegget_archive(app_state_t *app);                  /* RV-342 (R385.1) */
-void ffmpegget_pick(app_state_t *app, size_t index);       /* RV-342 (R385.3): a row of the builds listed */
+/* RV-408 (R457): FFmpeg and G'MIC from their makers' files */
+enum { TOOL_FFMPEG, TOOL_GMIC, TOOL_COUNT };
+void toolget_poll(app_state_t *app);
+void toolget_download(app_state_t *app, int tool);
+void toolget_page(app_state_t *app, int tool);
+void toolget_install(app_state_t *app, int tool);
+void toolget_remove(app_state_t *app, int tool);
 void lyricsnet_find(app_state_t *app);
 void lyricsnet_typed(app_state_t *app);
 void lyricsnet_pick(app_state_t *app, size_t index);
 void lyricsnet_edit(app_state_t *app);
 void lyricsnet_upload(app_state_t *app);
 void chooser_open_lyrics(app_state_t *app, const char *const *rows, size_t count);
-void chooser_open_ffbuilds(app_state_t *app, const char *title, const char *const *rows, size_t count);   /* RV-342 */
 void picker_add_to_list(app_state_t *app);
 void picker_button(app_state_t *app, picker_button_t button);
 rubraview_pal_rect_t picker_button_rect(double win_w, double win_h, double dpi, int32_t index);

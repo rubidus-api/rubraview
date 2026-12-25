@@ -434,20 +434,6 @@ void chooser_open_lyrics(app_state_t *app, const char *const *rows, size_t count
     chooser_show(app, CHOOSE_IN_MAIN, (double)w * 0.5 - 150.0 * dpi, (double)h * 0.2, (double)h * 0.2);
 }
 
-/* RV-342 (R385.3): the FFmpeg builds a release holds, in the settings window under its focused row (Find builds). */
-void chooser_open_ffbuilds(app_state_t *app, const char *title, const char *const *rows, size_t count) {
-    if (!app->sw->window || count == 0) return;
-    chooser_t *c = &app->chooser;
-    *c = (chooser_t){ .kind = CHOOSE_FFBUILD, .current = -1 };
-    rubraview_fmt(c->title, sizeof(c->title), "{}", PROVEN_ARG(title));
-    for (size_t i = 0; i < count && i < CHOOSE_MAX; ++i) chooser_word(c, (double)i, "{}", PROVEN_ARG(rows[i]));
-    const rubraview_settings_view_t *v = &app->sw->view;
-    int32_t row = rubraview_settings_view_screen_row(v, (size_t)(v->focus_line > 0 ? v->focus_line : 0));
-    double x = app->sw->cell_w * (double)v->content_col;
-    double ry = settings_row_y(app, row);
-    chooser_show(app, SW_CHOOSE(app), x, ry + app->sw->cell_h, ry);
-}
-
 /* RV-332 (RFC-0011 A4): how the picture is made the wallpaper: on every monitor, filled to spanned; or filled on the
    monitor this window is on (10). */
 void chooser_open_wallpaper(app_state_t *app) {
@@ -908,9 +894,6 @@ static void chooser_pick(app_state_t *app, int32_t index) {
         }
         case CHOOSE_LYRICS:   /* RV-323 */
             lyricsnet_pick(app, (size_t)lround(c->values[index]));
-            break;
-        case CHOOSE_FFBUILD:   /* RV-342 */
-            ffmpegget_pick(app, (size_t)lround(c->values[index]));
             break;
         case CHOOSE_PICKEXT: {   /* RV-204: stays open, its counts new */
             rubraview_rect_t f = c->layout.frame;

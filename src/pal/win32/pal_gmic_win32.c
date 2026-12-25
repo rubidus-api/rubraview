@@ -32,9 +32,35 @@ proven_u8str_view_t rubraview_pal_gmic_find(proven_arena_t *arena, proven_u8str_
     if (!arena || where.size == 0 || !wide_of(where, path, MAX_PATH)) return PROVEN_LIT("");
     size_t n = rubraview_wlen(path);
     while (n > 0 && (path[n - 1] == L'\\' || path[n - 1] == L'/')) path[--n] = L'\0';
-    if (n > 4 && rubraview_wcmp_ci(path + n - 4, L".exe") == 0) return is_file(path) ? utf8_of(arena, path) : PROVEN_LIT("");
+    if (is_file(path)) {   /* the program, by whatever name; another file: its folder is meant */
+        WCHAR *slash = rubraview_wrchr(path, L'\\'), *other = rubraview_wrchr(path, L'/');
+        if (!slash || (other && other > slash)) slash = other;
+        const WCHAR *name = slash ? slash + 1 : path;
+        bool qt = rubraview_wcmp_ci(name, L"gmic_qt.exe") == 0;   /* RV-185: it runs no commands */
+        if (!qt && n > 4 && rubraview_wcmp_ci(path + n - 4, L".exe") == 0) return utf8_of(arena, path);
+        if (!slash) return PROVEN_LIT("");
+        *slash = L'\0';
+        n = rubraview_wlen(path);
+    }
     rubraview_wcat_a(path, L"\\gmic.exe");
-    return is_file(path) ? utf8_of(arena, path) : PROVEN_LIT("");
+    if (is_file(path)) return utf8_of(arena, path);
+    WCHAR below[MAX_PATH + 16];
+    path[n] = L'\0';
+    rubraview_wcat_a(path, L"\\*");
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(path, &fd);
+    path[n] = L'\0';
+    proven_u8str_view_t found = PROVEN_LIT("");
+    for (BOOL more = h != INVALID_HANDLE_VALUE; more && found.size == 0; more = FindNextFileW(h, &fd)) {
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || fd.cFileName[0] == L'.' || n + rubraview_wlen(fd.cFileName) + 11 > MAX_PATH) continue;
+        rubraview_wcopy_a(below, path);
+        rubraview_wcat_a(below, L"\\");
+        rubraview_wcat_a(below, fd.cFileName);
+        rubraview_wcat_a(below, L"\\gmic.exe");
+        if (is_file(below)) found = utf8_of(arena, below);
+    }
+    if (h != INVALID_HANDLE_VALUE) FindClose(h);
+    return found;
 }
 
 proven_u8str_view_t rubraview_pal_gmic_temp(proven_arena_t *arena, uint32_t tag, bool output) {

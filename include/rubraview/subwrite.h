@@ -65,6 +65,18 @@ int32_t rubraview_subtitle_tap(rubraview_subtitle_track_t *track, size_t index, 
 /** The line `index` goes away at `at` (LRC: an empty line there). False when it has not begun by then. */
 bool rubraview_subtitle_tap_end(proven_arena_t *arena, rubraview_subtitle_track_t *track, size_t index, double at);
 
+/** The words of a line put in to be written later (RV-407, R456). */
+#define RUBRAVIEW_SUBTITLE_EMPTY "empty"
+
+/**
+ * A line of the word "empty" that begins at `at`, two seconds long or to the next line. One like it still on screen ends
+ * there; one that begins there is given instead of a second. Its index, or -1 (no room, or `rubraview_subtitle_cue_add`'s refusal).
+ */
+int32_t rubraview_subtitle_insert_empty(proven_arena_t *arena, rubraview_subtitle_track_t *track, double at);
+
+/** The last line with words that has begun by `at`, or -1. */
+int32_t rubraview_subtitle_begun(const rubraview_subtitle_track_t *track, double at);
+
 /** The lines shown as a song's words, a pause of three seconds or more as an empty line. */
 rubraview_lyrics_t rubraview_subtitle_as_lyrics(proven_arena_t *arena, const rubraview_subtitle_track_t *track);
 

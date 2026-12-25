@@ -539,6 +539,33 @@ bool rubraview_subtitle_tap_end(proven_arena_t *arena, rubraview_subtitle_track_
     return true;
 }
 
+/* ---- a line put in while the film plays, its words later (RV-407, R456) ---- */
+
+int32_t rubraview_subtitle_begun(const rubraview_subtitle_track_t *t, double at) {
+    int32_t found = -1;
+    if (!t) return found;
+    for (size_t i = 0; i < t->count && t->cues[i].start_seconds <= at; ++i) if (shown(t, &t->cues[i]) && t->cues[i].text.size > 0) found = (int32_t)i;
+    return found;
+}
+
+int32_t rubraview_subtitle_insert_empty(proven_arena_t *arena, rubraview_subtitle_track_t *t, double at) {
+    if (!arena || !t || !(at >= 0.0) || at > 359990.0) return -1;
+    const proven_u8str_view_t word = PROVEN_LIT(RUBRAVIEW_SUBTITLE_EMPTY);
+    int32_t before = rubraview_subtitle_begun(t, at);
+    bool same = before >= 0 && proven_u8str_view_eq(t->cues[before].text, word);
+    if (same && at < t->cues[before].start_seconds + 0.1) return before;
+    double end = at + 2.0;
+    for (size_t i = 0; i < t->count; ++i) {
+        double next = t->cues[i].start_seconds;
+        if (shown(t, &t->cues[i]) && next >= at + 0.1 && next < end) end = next;
+    }
+    int32_t made = rubraview_subtitle_cue_add(arena, t, at, end, word);
+    if (made < 0) return -1;
+    if (same && t->format != RUBRAVIEW_SUBTITLE_LRC && t->cues[before].end_seconds > at) set_times(&t->cues[before], t->cues[before].start_seconds, at);   /* it stands before the new one */
+    lrc_reend(t);
+    return made;
+}
+
 /* ---- as a song's words ---- */
 
 rubraview_lyrics_t rubraview_subtitle_as_lyrics(proven_arena_t *arena, const rubraview_subtitle_track_t *t) {

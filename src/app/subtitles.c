@@ -1077,6 +1077,7 @@ static void subs_edit_begin_as(app_state_t *app, size_t row, bool times) {
     editbox_begin(&app->subs_ec, app->subs_edit_buffer, sizeof(app->subs_edit_buffer), !times);
     rubraview_editctl_set(&app->subs_ec, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)lines, .size = ln });
     rubraview_editctl_move(&app->subs_ec, RUBRAVIEW_EDITCTL_FINISH, false);
+    if (!times && proven_u8str_view_eq(typed, PROVEN_LIT(RUBRAVIEW_SUBTITLE_EMPTY))) rubraview_textedit_select_all(&app->subs_ec.te);   /* RV-407: typed over */
     app->subs_view.scroll = 0.0;
     app->subs_edit_row = (int32_t)row;
     app->subs_edit_time = times;
@@ -1108,6 +1109,7 @@ static void subs_time_now(app_state_t *app) {
 }
 
 static void subs_type_new(app_state_t *app);
+bool lyrics_track_load(app_state_t *app, proven_u8str_view_t lrc_path);
 static void subs_save(app_state_t *app);
 
 /* RV-406: the next line of a track being typed, after the one just kept. */
@@ -1160,8 +1162,8 @@ static size_t subs_words_room(proven_u8str_view_t words) {
 
 /* A track of ours in place of the one shown, in the window; `path` is where Save writes it ("": it asks). `words` may be
    anywhere but in the track that goes. */
-void subs_make(app_state_t *app, rubraview_subtitle_format_t format, proven_u8str_view_t words, proven_u8str_view_t path) {
-    if (!app->media || !subs_may_leave(app)) return;
+static bool subs_make_quiet(app_state_t *app, rubraview_subtitle_format_t format, proven_u8str_view_t words, proven_u8str_view_t path) {
+    if (!app->media || !subs_may_leave(app)) return false;
     app->subtitle_user_chose = true;
     if (subtitle_wanted(app) >= 0) app->subtitle_last = subtitle_wanted(app);
     subtitle_select(app, -1);
@@ -1169,7 +1171,7 @@ void subs_make(app_state_t *app, rubraview_subtitle_format_t format, proven_u8st
     proven_u8str_view_t own[2] = { words, path };   /* the lines point into them */
     for (size_t i = 0; i < 2; ++i) {
         proven_result_mem_mut_t m = proven_arena_alloc(a, own[i].size + 1);
-        if (!proven_is_ok(m.err)) { osd_say(app, TU8("not saved: no memory")); return; }
+        if (!proven_is_ok(m.err)) { osd_say(app, TU8("not saved: no memory")); return false; }
         if (own[i].size) proven_sys_mem_copy(m.value.ptr, own[i].ptr, own[i].size);
         m.value.ptr[own[i].size] = 0;
         own[i].ptr = m.value.ptr;
@@ -1190,6 +1192,12 @@ void subs_make(app_state_t *app, rubraview_subtitle_format_t format, proven_u8st
     app->subtitle_name = own[1].size ? rubraview_path_basename(own[1]) : TU8("new subtitle");
     app->subs_for = NULL;
     app->subs_dirty = true;
+    return true;
+}
+
+/* The same, shown in the window. */
+void subs_make(app_state_t *app, rubraview_subtitle_format_t format, proven_u8str_view_t words, proven_u8str_view_t path) {
+    if (!subs_make_quiet(app, format, words, path)) return;
     if (!app->subs_open) subs_show(app);
     if (app->subs_open && app->subtitle.count > 0) {
         subs_sync(app);
@@ -1320,10 +1328,32 @@ static rubraview_subwrite_names_t subs_names(const app_state_t *app) {
     return n;
 }
 
+/* RV-407: a file there with nothing in it but a mark of UTF-8 and blank lines. */
+static bool subs_file_blank(proven_u8str_view_t path) {
+    uint8_t mem[16u << 10];
+    rubraview_fs_entry_t st;
+    proven_arena_t a = proven_arena_create((proven_mem_mut_t){ .ptr = mem, .size = sizeof mem });
+    if (!rubraview_pal_fs_stat(&a, path, &st)) return false;
+    if (st.size_bytes == 0) return true;
+    if (st.size_bytes > 64) return false;
+    a = proven_arena_create((proven_mem_mut_t){ .ptr = mem, .size = sizeof mem });
+    proven_u8str_view_t text = rubraview_pal_fs_read_file(&a, path, 128);
+    if (text.size >= 3 && proven_sys_mem_cmp(text.ptr, "\xEF\xBB\xBF", 3) == 0) text = (proven_u8str_view_t){ .ptr = text.ptr + 3, .size = text.size - 3 };
+    else if (text.size == 0) return false;   /* it could not be read */
+    return proven_u8str_view_trim(text).size == 0;
+}
+
+/* RV-407: a blank SubRip file chosen is a track with no lines yet, saved into that file. */
+void subs_blank_file(app_state_t *app, proven_u8str_view_t path) {
+    if (rubraview_subtitle_format_for_name(path) != RUBRAVIEW_SUBTITLE_SRT || !subs_file_blank(path)) return;
+    app->subtitle = rubraview_subtitle_make(subs_arena(app, 1u << 20), RUBRAVIEW_SUBTITLE_SRT, PROVEN_LIT(""), 0.0);
+    app->subtitle.source_path = path;
+}
+
 /* `bytes` as the file `path`; one there is kept as name.oldN.ext. */
 static bool subs_put_file(app_state_t *app, proven_arena_t *a, proven_u8str_view_t path, proven_u8str_view_t bytes) {
     proven_u8str_view_t kept = PROVEN_LIT("");
-    if (rubraview_pal_fs_exists(path)) {
+    if (rubraview_pal_fs_exists(path) && !subs_file_blank(path)) {
         for (unsigned number = 1; number < 10000 && kept.size == 0; ++number) {
             proven_u8str_view_t name = rubraview_subtitle_backup_path(a, path, number);
             if (name.size == 0) break;
@@ -1421,6 +1451,101 @@ static void subs_write_as(app_state_t *app, proven_u8str_view_t path, rubraview_
     }
     rubraview_free(mem);
     app->subs_dirty = true;
+}
+
+/* ---- RV-407 (R456; owner, 2026-12-25: "영상 보는 화면에서는 키 하나로 즉시 빈 자막을 넣고(자막 파일이 없으면 새로 생성)") ---- */
+
+/* A text subtitle to put lines in is on, or can be made: the file of the film's own that was on last, else the first
+   beside it, else a new one. False when it was said why not. */
+static bool subs_ready(app_state_t *app) {
+    if (!app->media || app->media_info.live) { osd_say(app, TU8("no film is open")); return false; }
+    if (app->subtitle_job || app->subtitle_wait) { osd_say(app, TU8("the subtitles are still being read: again in a moment")); return false; }
+    bool film = app->media_info.has_video;
+    if (subs_kind(app) == SUBS_NONE) {
+        int32_t want = -1;
+        for (size_t i = 0; i < app->tracks.count; ++i) {
+            const rubraview_track_t *tr = &app->tracks.tracks[i];
+            if (tr->kind != RUBRAVIEW_TRACK_SUBTITLE || !tr->is_external || tr->stream_index < 0 || (size_t)tr->stream_index >= app->subtitle_count) continue;
+            rubraview_subtitle_format_t f = app->subtitle_files[tr->stream_index].format;
+            if (f == RUBRAVIEW_SUBTITLE_VOBSUB || f == RUBRAVIEW_SUBTITLE_PGS) continue;
+            if (want < 0 || (int32_t)i == app->subtitle_last) want = (int32_t)i;
+        }
+        proven_u8str_view_t media = subs_media_path(app);
+        if (!film && app->music_lrc_beside) (void)lyrics_track_load(app, rubraview_path_with_ext(app->arena, media, ".lrc"));
+        else if (want >= 0) { app->subtitle_user_chose = true; subtitle_select(app, want); }
+        else if (!film && app->music_lyrics.count > 0) { lyricsnet_edit(app); return false; }   /* its tags' words, or words without times: they are lines first */
+        if (subs_kind(app) == SUBS_NONE) {
+            proven_u8str_view_t path = media.size ? rubraview_path_with_ext(app->arena, media, film ? ".srt" : ".lrc") : media;
+            if (path.size && rubraview_pal_fs_exists(path) && !subs_file_blank(path)) path = PROVEN_LIT("");   /* another's, or unreadable: Save asks for a name */
+            subs_make_quiet(app, film ? RUBRAVIEW_SUBTITLE_SRT : RUBRAVIEW_SUBTITLE_LRC, PROVEN_LIT(""), path);
+        }
+    }
+    if (subs_kind(app) != SUBS_TEXT) { osd_say(app, TU8("picture subtitles take no lines: turn them off first")); return false; }
+    if (!app->subtitle.made && app->subtitle.source_path.size == 0) { osd_say(app, TU8("the subtitle on is inside the film: turn it off, or take it out, first")); return false; }
+    return true;
+}
+
+static void subs_lines_changed(app_state_t *app, int32_t cue) {
+    if (app->media && !app->media_info.has_video) music_words_from_track(app);
+    if (app->subs_open) subs_rows_again(app, cue);
+    app->subs_dirty = true;
+}
+
+static void subs_said_at(app_state_t *app, const char *format, double at) {
+    char clock[32], line[320];
+    proven_u8str_view_t t = rubraview_subwin_time(rubraview_mem_mut(clock, sizeof clock), at);
+    int n = rubraview_fmt(line, sizeof line, format, PROVEN_ARG(t));
+    if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
+}
+
+/* Insert, over the film: a line of the word "empty" from here. The first of a new subtitle writes its file at once. */
+void subs_insert_here(app_state_t *app) {
+    if (app->key_repeat) return;
+    if (app->subs_open) subs_edit_end(app, true);
+    if (!subs_ready(app)) return;
+    double at = app->media_position - app->subtitle.offset_seconds;
+    if (!(at >= 0.0)) at = 0.0;
+    bool first = app->subtitle.made && app->subtitle.count == 0 && app->subtitle.source_path.size > 0;
+    int32_t cue = rubraview_subtitle_insert_empty(subs_arena(app, subs_edit_room(app)), &app->subtitle, at);
+    if (cue < 0) { osd_say(app, TU8("a new subtitle is written like one already in the file, and there is none")); return; }
+    if (first) {
+        if (app->subs_open) subs_rows_again(app, cue);
+        subs_write_as(app, app_keep(app, app->subtitle.source_path), app->subtitle.format, true);   /* it says the file's name */
+        return;
+    }
+    subs_lines_changed(app, cue);
+    subs_said_at(app, T("empty subtitle at {}: the subtitle list (Shift+B) edits and saves it"), at);
+}
+
+/* Shift+Insert: the line on, or the last one, goes away here. */
+void subs_end_here(app_state_t *app) {
+    if (app->key_repeat) return;
+    if (app->subs_open) subs_edit_end(app, true);
+    if (subs_kind(app) != SUBS_TEXT || app->subtitle_wait) { osd_say(app, TU8("no line has begun to end here")); return; }
+    if (!app->subtitle.made && app->subtitle.source_path.size == 0) { osd_say(app, TU8("the subtitle on is inside the film: turn it off, or take it out, first")); return; }
+    double at = app->media_position - app->subtitle.offset_seconds;
+    int32_t cue = rubraview_subtitle_begun(&app->subtitle, at);
+    if (cue < 0 || !rubraview_subtitle_tap_end(subs_arena(app, subs_edit_room(app)), &app->subtitle, (size_t)cue, at)) {
+        osd_say(app, TU8("no line has begun to end here"));
+        return;
+    }
+    subs_lines_changed(app, cue);
+    subs_said_at(app, T("the subtitle ends at {}"), at);
+}
+
+/* The film's own subtitle file (a song's lyrics), with nothing in it yet. */
+void subs_new_file(app_state_t *app) {
+    proven_u8str_view_t media = subs_media_path(app);
+    if (media.size == 0) { osd_say(app, TU8("only a film or a song that is a file on a disk gets a subtitle file")); return; }
+    if (app->subtitle_job || app->subtitle_wait) { osd_say(app, TU8("the subtitles are still being read: again in a moment")); return; }
+    bool film = app->media_info.has_video;
+    proven_u8str_view_t path = rubraview_path_with_ext(app->arena, media, film ? ".srt" : ".lrc");
+    if (path.size == 0) return;
+    if (rubraview_pal_fs_exists(path)) { subs_said(app, T("{} is there already"), path); return; }
+    if (!subs_may_leave(app)) return;
+    if (!rubraview_pal_fs_write_file_atomic(path, PROVEN_LIT("\xEF\xBB\xBF"))) { osd_say(app, TU8("not saved: the new file could not be written")); return; }
+    if (film) subs_files_again(app, path);
+    subs_said(app, T("{} is made, with nothing in it: Insert puts a line where the film is"), path);
 }
 
 static const struct { rubraview_subtitle_format_t format; rubraview_file_filter_t filter; } SUBS_KINDS[] = {

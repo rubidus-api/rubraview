@@ -380,7 +380,8 @@ static void parse_srt_like(proven_arena_t *arena, proven_u8str_view_t text, cue_
             place.text_len = (size_t)(body_end - body_first);
         }
         place.block_at = line_pos;
-        place.block_len = s.pos - line_pos;   /* through the blank line after it */
+        if (line_pos == 0 && text.size >= 3 && proven_sys_mem_cmp(text.ptr, "\xEF\xBB\xBF", 3) == 0) place.block_at = 3;   /* RV-407: the file's UTF-8 mark is not the first block's */
+        place.block_len = s.pos - place.block_at;   /* through the blank line after it */
 
         if (!timed || used == 0) continue;
 
@@ -1330,6 +1331,50 @@ static int patch_order(const void *a, const void *b) {
     return x->seq < y->seq ? -1 : x->seq > y->seq ? 1 : 0;              /* insertions at one place in the order of their cues */
 }
 
+/* RV-407: a SubRip file lines were put into: its blocks numbered one after another again, from the first one's number;
+   every other byte as it is. `whole` itself when there is no room. */
+static proven_u8str_view_t srt_numbered(proven_arena_t *arena, proven_u8str_view_t whole, size_t blocks) {
+    if (blocks > (SIZE_MAX / 2 - whole.size) / 20) return whole;
+    size_t cap = whole.size + blocks * 20 + 1, n = 0;
+    proven_result_mem_mut_t res = proven_arena_alloc(arena, cap);
+    if (!proven_is_ok(res.err)) return whole;
+    char *out = (char *)(void *)res.value.ptr;
+    const char *t = (const char *)whole.ptr;
+    size_t at = whole.size >= 3 && proven_sys_mem_cmp(t, "\xEF\xBB\xBF", 3) == 0 ? 3 : 0;
+    proven_sys_mem_copy(out, t, at);
+    n = at;
+    bool blank = true;
+    int64_t number = -1;
+    while (at < whole.size) {
+        size_t end = at, digits = at;
+        while (end < whole.size && t[end] != '\n') ++end;
+        while (digits < end && t[digits] >= '0' && t[digits] <= '9') ++digits;
+        size_t text = end;
+        while (text > at && (t[text - 1] == '\r' || t[text - 1] == ' ' || t[text - 1] == '\t')) --text;
+        size_t past = end < whole.size ? end + 1 : end, next = past;
+        while (next < whole.size && t[next] != '\n') ++next;
+        bool arrow = false;
+        for (size_t k = past; k + 3 <= next && !arrow; ++k) arrow = t[k] == '-' && t[k + 1] == '-' && t[k + 2] == '>';
+        bool empty_line = text == at;
+        if (blank && digits > at && digits == text && digits - at < 10 && arrow) {
+            if (number < 0) { number = 0; for (size_t k = at; k < digits; ++k) number = number * 10 + (t[k] - '0'); }
+            else ++number;
+            char buf[24];
+            int k = rubraview_fmt(buf, sizeof buf, "{}", PROVEN_ARG(number));
+            if (k <= 0 || n + (size_t)k + (past - digits) >= cap) return whole;
+            proven_sys_mem_copy(out + n, buf, (size_t)k);
+            n += (size_t)k;
+            at = digits;
+        }
+        if (n + (past - at) >= cap) return whole;
+        proven_sys_mem_copy(out + n, t + at, past - at);
+        n += past - at;
+        blank = empty_line;
+        at = past;
+    }
+    return (proven_u8str_view_t){ .ptr = (const proven_byte_t *)out, .size = n };
+}
+
 proven_u8str_view_t rubraview_subtitle_patched(proven_arena_t *arena, const rubraview_subtitle_track_t *track, const char **out_why) {
     if (track && track->made && track->format != RUBRAVIEW_SUBTITLE_LRC) {   /* R455: no file yet: the whole of it */
         proven_u8str_view_t whole = rubraview_subtitle_written_as(arena, track, track->format, NULL, NULL);
@@ -1500,7 +1545,10 @@ proven_u8str_view_t rubraview_subtitle_patched(proven_arena_t *arena, const rubr
     proven_sys_mem_copy(out + n, track->source.ptr + from, track->source.size - from);
     n += track->source.size - from;
     out[n] = '\0';
-    return (proven_u8str_view_t){ .ptr = (const proven_byte_t *)out, .size = n };
+    proven_u8str_view_t whole = { .ptr = (const proven_byte_t *)out, .size = n };
+    bool put_in = false;
+    for (size_t i = 0; i < track->count && !put_in; ++i) put_in = track->cues[i].added && !track->cues[i].removed;
+    return put_in && track->format == RUBRAVIEW_SUBTITLE_SRT ? srt_numbered(arena, whole, track->count) : whole;
 }
 
 proven_u8str_view_t rubraview_subtitle_backup_path(proven_arena_t *arena, proven_u8str_view_t path, unsigned number) {

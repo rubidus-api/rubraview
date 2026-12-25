@@ -1,12 +1,12 @@
 # Rubraview Privacy Policy
 
-Effective date: December 2, 2026
+Effective date: December 25, 2026
 
 This policy covers Rubraview, an image, comic book and video viewer for Windows, whether you get it from the Microsoft Store, the installer or the standalone download.
 
 ## Summary
 
-Rubraview does not collect, send or share any personal information. It works with files on your device, or on drives you open from it. It connects to the internet only to look up song lyrics at LRCLIB (which you can turn off), to upload lyrics there when you ask, to play internet radio stations you add, and, in version 1.65.0 and later, other than the Microsoft Store's, to fetch FFmpeg from GitHub when you ask.
+Rubraview does not collect, send or share any personal information. It works with files on your device, or on drives you open from it. It connects to the internet only to look up song lyrics at LRCLIB (which you can turn off), to upload lyrics there when you ask, to play internet radio stations you add, and to find the newest FFmpeg or G'MIC file at its maker's site when you ask.
 
 ## Information we collect
 
@@ -46,11 +46,13 @@ When you choose "Find lyrics online…", the words you type are sent to LRCLIB t
 
 When you ask for it, Rubraview registers itself with Windows so that it can open file types and appear in Explorer's menus. This information is stored in the Windows registry on your device. You can remove it from Rubraview's settings, and uninstalling Rubraview removes it.
 
-If you put FFmpeg libraries on your device for extra video formats, Rubraview loads them locally. The Microsoft Store's copy, and every version before 1.65.0, does not download them.
+If you put FFmpeg libraries or G'MIC on your device, Rubraview uses them locally.
 
-## FFmpeg from GitHub
+## FFmpeg and G'MIC
 
-In version 1.65.0 and later, other than the Microsoft Store's copy, choosing "Find builds and install" in Settings › External › FFmpeg asks GitHub for the builds in a release (FFmpeg-Builds' own, or a release page you type), and picking one downloads it. Nothing is asked or downloaded unless you do this. The request carries the address asked for and a client name ("Rubraview" and its version); no account is used and nothing about you or your files is sent. GitHub's own terms and privacy policy apply; like any web server, it sees your IP address. Installing from an archive you already have does not use the internet.
+In version 1.81.0 and later, choosing "Download" for FFmpeg or G'MIC in Settings › External asks its maker's site (GitHub for FFmpeg, gmic.eu for G'MIC) for the name of the newest file, and then opens that file's address in your browser, which downloads it. Rubraview itself downloads neither. Nothing is asked unless you do this. The request carries the address asked for and a client name ("Rubraview" and its version); no account is used and nothing about you or your files is sent. Those sites' own terms and privacy policies apply; like any web server, they see your IP address. Installing the downloaded file does not use the internet. When you choose "Make the filter list", G'MIC, a program of its own, fetches its filters from gmic.eu.
+
+In versions 1.65.0 to 1.80.0, other than the Microsoft Store's, choosing "Find builds and install" asked GitHub for FFmpeg's builds, and picking one downloaded it.
 
 ## The clipboard
 

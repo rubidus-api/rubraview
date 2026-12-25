@@ -7,9 +7,9 @@ A viewer for images, comic archives and (later) video, for Windows.
 A build puts everything under `dist/`:
 
 ```
-dist/rubraview-v1.80.0.exe              the viewer, as built
-dist/rubraview-v1.80.0.zip              the release bundle, zipped — the download
-dist/rubraview-v1.80.0.msi              the Windows installer
+dist/rubraview-v1.81.0.exe              the viewer, as built
+dist/rubraview-v1.81.0.zip              the release bundle, zipped — the download
+dist/rubraview-v1.81.0.msi              the Windows installer
 dist/rubraview.exe                      the viewer on its own — the other download
 ```
 
@@ -802,14 +802,13 @@ eight parameters) and a complete sample, `posterise.c`.
 filters. Rubraview does not ship it; it runs G'MIC's own program, so you
 choose which version you use and its licence is between you and G'MIC.
 
-1. Get the **command-line** zip for Windows from gmic.eu/download.html:
-   under *G'MIC for Windows - Other interfaces*, the row *Command-line
-   interface (CLI)*, its *.zip archive* (`gmic_<version>_cli_win64.zip`;
-   Settings › External › G'MIC has the link). The GIMP, Photoshop,
-   Paint.NET and Qt stand-alone downloads hold no `gmic.exe`. Unpack it
-   anywhere.
-2. In Settings › External › G'MIC, name `gmic.exe` or its folder;
-   **Open the folder** shows it in Explorer.
+1. In Settings › External › G'MIC press **1. Download G'MIC**: your browser
+   downloads the newest command-line version for Windows
+   (`gmic_<version>_cli_win64.zip`, about 15 MB) from gmic.eu.
+2. When it is there, press **2. Install the downloaded file** and pick it.
+   Rubraview unpacks it, tries it and names its folder. A G'MIC you unpacked
+   yourself is named in **gmic.exe or its folder**. (The GIMP, Photoshop,
+   Paint.NET and Qt stand-alone downloads hold no `gmic.exe`.)
 3. Press **Make the filter list**, once. G'MIC fetches its filter
    definitions from gmic.eu (step 1 of 2) and lists them (step 2 of 2); it
    takes a few minutes. The G'MIC line counts the time, and from the second
@@ -1364,6 +1363,14 @@ While it does:
   while it works stops it. It needs room on the disk for a second copy of
   the film. The wheel and the arrow keys move the list;
   other keys do what they do in the viewer, so `Space` pauses and
+  **While you watch**, without this window, `Insert` puts in a subtitle of
+  the word `empty` where the film is, and `Shift+Insert` ends it there;
+  the next `Insert` ends the one before by itself. A film with no subtitle
+  file gets one (`film.srt`) at the first press. Then open this window:
+  edit a line and its `empty` is typed over, move what is early or late,
+  and Save. **New subtitle file** in the right click only makes the blank
+  file. A subtitle held inside the film takes no lines: turn it off or
+  take it out first.
   **To make a subtitle for a film that has none**, open this window and
   press **New subtitle**, then type a line and Enter, line after line; or
   copy the lines anywhere and press **Paste lines** (`Ctrl+V`). Then press
@@ -2096,14 +2103,20 @@ filename code page, the memory cap). Some worth knowing:
   `jpn`), chosen when a film has it.
 - **External** — first, the folder Rubraview runs from, with **Open its
   folder** and **Copy the path**. Then what Rubraview can use but does not
-  ship, each in a section of its own: a **Get it** link that opens its
-  makers' download page in the browser, a note of which file to take, and
-  the place you put it, with **Open the folder** under it (FFmpeg's: the one
-  in use; the plug-ins' is made if it is not there yet). Nothing is copied
-  anywhere; each tool's licence is its own.
-  - **FFmpeg** — FFmpeg 9.0's *shared* build (BtbN's
-    `ffmpeg-n9.0-latest-win64-lgpl-shared-9.0.zip`; the LGPL build is
-    enough). **FFmpeg folder** names its `bin` folder, which must hold all
+  ship. FFmpeg and G'MIC are got in two steps, the same in every copy:
+  **Download** opens the newest file in your browser, and **Install the
+  downloaded file** takes the `.zip` or `.7z` you pick, unpacks it, tries it
+  and names its folder. Rubraview itself downloads no program. **Install them
+  in** is where they go: empty, `%LOCALAPPDATA%\Rubraview` (the Microsoft
+  Store's copy: its own storage, removed with it). For every user of the PC
+  name a folder only administrators can write to, such as one in
+  `C:\Program Files`, and start Rubraview as administrator to install; the
+  other users then name the folder made. **Remove** deletes only what
+  Rubraview installed. Each tool's licence is its own.
+  - **FFmpeg** — an LGPL *shared* build of FFmpeg 9 (any 9.x), by default
+    FFmpeg-Builds' (`ffmpeg-n9.x-latest-win64-lgpl-shared-9.x.zip`);
+    **Release page** takes another GitHub release. **FFmpeg folder** names the
+    folder in use, or a `bin` folder of your own, which must hold all
     five DLLs. Empty, or when that folder does not hold them: beside
     `rubraview.exe`, then the settings folder's `ffmpeg`, where versions
     before 1.33.0 imported a copy. The line above says which was found.
@@ -2772,6 +2785,8 @@ listed under a later heading only means that while that is on screen.
 | `R` | Next sound track; a tap on its button lists them to choose from |
 | `B` | Next subtitles |
 | `Shift+B` | The film's subtitles as a list in a window of their own: a click goes to one, the boxes choose, Earlier and Later move the chosen |
+| `Insert` | A subtitle of the word empty where the film is, two seconds long, to be written later; with no subtitle file, the film's own is made (`film.srt`, a song's `song.lrc`) |
+| `Shift+Insert` | The subtitle on, or the last one, goes away where the film is |
 | `Shift+E` | Adjust the film: light, colour, a brightness curve, blur, sharpening and the upscaler, as it plays (Shift+E) |
 
 **Text (a text page)**
@@ -2891,6 +2906,7 @@ listed under a later heading only means that while that is on screen.
 | Right click `Two pages` | Layout: two pages side by side |
 | Right click `Webtoon` | Layout: every page one under the other, one long strip |
 | Right click `Choose subtitles` | Choose the subtitles from a list |
+| Right click `New subtitle file` | Make the film's own subtitle file, or a song's lyrics file, with nothing in it yet |
 | Right click `Extract subtitles` | Write the text subtitles held inside a Matroska film as files beside it (`film.kor.srt`, `film.eng.ass`); the film is not changed |
 | Right click `Find lyrics online...` | Look the song's lyrics up at LRCLIB and pick one to keep beside it |
 | Right click `Edit lyrics` | The song's .lrc in Notepad; what is saved shows at once |

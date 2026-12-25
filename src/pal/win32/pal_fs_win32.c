@@ -257,6 +257,10 @@ proven_u8str_view_t rubraview_pal_fs_desktop_dir(proven_arena_t *arena) {
     return arena ? known_folder_dir(arena, &FOLDERID_Desktop) : PROVEN_LIT("");
 }
 
+proven_u8str_view_t rubraview_pal_fs_downloads_dir(proven_arena_t *arena) {
+    return arena ? known_folder_dir(arena, &FOLDERID_Downloads) : PROVEN_LIT("");
+}
+
 rubraview_fs_listing_t rubraview_pal_fs_list_places(proven_arena_t *arena) {
     rubraview_fs_listing_t listing = {0};
     if (!arena) return listing;

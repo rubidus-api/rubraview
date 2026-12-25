@@ -145,18 +145,22 @@ static void push_place(proven_arena_t *arena, entry_buf_t *buf, const char *name
     entry_buf_push(arena, buf, entry);
 }
 
-proven_u8str_view_t rubraview_pal_fs_desktop_dir(proven_arena_t *arena) {
+static proven_u8str_view_t home_dir(proven_arena_t *arena, proven_u8str_view_t leaf) {
     if (!arena) return PROVEN_LIT("");
     const char *home = getenv("HOME");
     if (!home || !home[0]) return PROVEN_LIT("");
     proven_u8str_view_t home_path = arena_dup(arena, rubraview_bytes_view(home, proven_cstr_len(home)));
-    proven_u8str_view_t desk_path = rubraview_path_join(arena, home_path, PROVEN_LIT("Desktop"));
+    proven_u8str_view_t path = rubraview_path_join(arena, home_path, leaf);
     struct stat st;
-    if (desk_path.size == 0 || stat((const char * restrict)desk_path.ptr, &st) != 0 || !S_ISDIR(st.st_mode)) {
+    if (path.size == 0 || stat((const char * restrict)path.ptr, &st) != 0 || !S_ISDIR(st.st_mode)) {
         return PROVEN_LIT("");
     }
-    return desk_path;
+    return path;
 }
+
+proven_u8str_view_t rubraview_pal_fs_desktop_dir(proven_arena_t *arena) { return home_dir(arena, PROVEN_LIT("Desktop")); }
+
+proven_u8str_view_t rubraview_pal_fs_downloads_dir(proven_arena_t *arena) { return home_dir(arena, PROVEN_LIT("Downloads")); }
 
 rubraview_fs_listing_t rubraview_pal_fs_list_places(proven_arena_t *arena) {
     rubraview_fs_listing_t listing = {0};

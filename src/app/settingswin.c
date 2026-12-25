@@ -49,10 +49,6 @@ void settings_read_file(app_state_t *app) {
                                                  rubraview_pal_fs_exists(portable_ini));
     app->config_beside = beside;
     app->packaged = rubraview_pal_process_packaged(app->package_family, sizeof(app->package_family));
-    if (app->packaged) {   /* RV-341, D-418, R385.4: the Store's copy fetches no code; an archive the user has it installs */
-        (void)rubraview_settings_document_drop_action(PROVEN_LIT("video.ffmpeg_release"));
-        (void)rubraview_settings_document_drop_action(PROVEN_LIT("ffmpeg.install"));
-    }
     app->other_copies = rubraview_pal_shell_other_copies();
 
     proven_u8str_view_t appdata = PROVEN_LIT(".");
@@ -1792,22 +1788,22 @@ void settings_event(app_state_t *app, rubraview_settings_event_t event) {
                 shell_wipe_action(app);
             } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("shell.defaults"))) {
                 rubraview_pal_shell_open_default_apps();
-            } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("ffmpeg.download"))) {
-                /* The owner (2026-10-17): where to get FFmpeg, one press away. */
-                settings_say(app, rubraview_pal_shell_open_web(RUBRAVIEW_FFMPEG_RELEASE_PAGE)   /* RV-341: BtbN's builds moved there */
-                                      ? T("the FFmpeg download page is opening in the browser")
-                                      : T("the browser could not be started"));
-            } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("ffmpeg.install"))) {   /* RV-341 */
-                ffmpegget_install(app);
-            } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("ffmpeg.archive"))) {   /* RV-342 */
-                ffmpegget_archive(app);
+            } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("ffmpeg.download"))) {   /* RV-408 */
+                toolget_download(app, TOOL_FFMPEG);
+            } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("ffmpeg.page"))) {
+                toolget_page(app, TOOL_FFMPEG);
+            } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("ffmpeg.archive"))) {
+                toolget_install(app, TOOL_FFMPEG);
             } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("ffmpeg.remove"))) {
-                ffmpegget_remove(app);
-            } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("gmic.download"))) {
-                /* RFC-0009 C: G'MIC's makers' page; nothing is fetched by us */
-                settings_say(app, rubraview_pal_shell_open_web("https://gmic.eu/download.html")
-                                      ? T("the G'MIC download page is opening in the browser")
-                                      : T("the browser could not be started"));
+                toolget_remove(app, TOOL_FFMPEG);
+            } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("gmic.download"))) {   /* RV-408 */
+                toolget_download(app, TOOL_GMIC);
+            } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("gmic.page"))) {
+                toolget_page(app, TOOL_GMIC);
+            } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("gmic.archive"))) {
+                toolget_install(app, TOOL_GMIC);
+            } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("gmic.remove"))) {
+                toolget_remove(app, TOOL_GMIC);
             } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("keys.layout"))) {   /* RV-217 */
                 g_keys_layout = g_keys_more != KEYS_MORE_NONE || !g_keys_layout;
                 g_keys_by_row = false;
@@ -2216,6 +2212,9 @@ static void settings_path_browse(app_state_t *app) {
     (void)rubraview_fmt(g_spath_for, sizeof g_spath_for, "{}.{}", PROVEN_ARG(app->sw->spath_section), PROVEN_ARG(app->sw->spath_key));
     choose_opts_t o = { .mode = folder ? RUBRAVIEW_CHOOSE_FOLDER : RUBRAVIEW_CHOOSE_FILE, .title = folder ? T("Choose a folder") : T("Choose a file"),
                         .start_dir = start, .over = rubraview_pal_window_native_handle(app->sw->window) };   /* RV-314 */
+    /* RV-408: a folder opened and Open pressed gave its first file, COPYING: only the program is listed */
+    const rubraview_file_filter_t GMIC[] = { { "gmic.exe", "gmic.exe" } };
+    if (rubraview_cstr_cmp(g_spath_for, "gmic.path") == 0) { o.filters = GMIC; o.filter_count = 1; }
     (void)choose_ask(app, &o, settings_path_chosen, NULL);
 }
 

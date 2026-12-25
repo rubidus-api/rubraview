@@ -140,15 +140,13 @@ No FFmpeg code is compiled into rubraview and none is distributed with
 it: the functions are looked up at run time from DLLs the user provides.
 Windows Media Foundation remains the default decoder (D-8).
 
-Settings > External > FFmpeg's "Find builds and install" (not in the
-Microsoft Store's copy) lists the LGPL shared Windows builds of FFmpeg in a
-GitHub release, by default its builder's at
+Settings > External opens the newest LGPL shared Windows build of FFmpeg in
+the user's browser, by default its builder's at
 github.com/FFmpeg-Builds/FFmpeg-Builds or another release page the user
-names, and fetches the one the user picks into the user's own folder
-(%LOCALAPPDATA%\Rubraview\ffmpeg), with that build's licence file beside
-its DLLs. "Install from an archive you have" (in every copy) puts the DLLs
-of a .zip or .7z the user already has in the same folder. Either way only
-an LGPL build is installed (one whose libraries say another licence is
-refused), the user obtains it from its maker, and rubraview does not
-distribute it.
+names, and installs the .zip or .7z the user then picks into the user's own
+folder (%LOCALAPPDATA%\Rubraview\ffmpeg, or where the user says), with that
+build's licence file beside its DLLs. Only an LGPL build is installed (one
+whose libraries say another licence is refused). G'MIC's command-line program
+(CeCILL) is got the same way from gmic.eu, its COPYING beside it. The user
+obtains both from their makers, and rubraview does not distribute them.
 

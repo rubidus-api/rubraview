@@ -518,6 +518,8 @@ static const char *const PARTS[] = {
 "  item toggle_subtitles         \"Subtitles on / off\"\n"
 "  item choose_subtitle_track    \"Choose subtitles\"\n"
 "  item toggle_subtitle_window   \"Subtitle list\"\n"
+"  item insert_subtitle          \"Empty subtitle here\"\n"
+"  item new_subtitle_file        \"New subtitle file\"\n"
 "  item extract_subtitles        \"Extract subtitles\"\n"
 "  group\n"
 "  item next_audio_track         \"Sound track\"\n"
