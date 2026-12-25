@@ -95,24 +95,6 @@ static uint64_t hash_of(const uint8_t *p, size_t n) {   /* FNV-1a: is it what wa
     return h;
 }
 
-static uint8_t *read_all(const wchar_t *w, size_t *size) {
-    HANDLE h = CreateFileW(w, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
-    if (h == INVALID_HANDLE_VALUE) return NULL;
-    LARGE_INTEGER n;
-    uint8_t *out = NULL;
-    if (GetFileSizeEx(h, &n) && n.QuadPart > 0 && n.QuadPart <= RUBRAVIEW_EXIFEDIT_MAX && (out = rubraview_alloc((size_t)n.QuadPart)) != NULL) {
-        size_t at = 0;
-        while (at < (size_t)n.QuadPart) {
-            DWORD got = 0, want = (size_t)n.QuadPart - at > (1u << 20) ? 1u << 20 : (DWORD)((size_t)n.QuadPart - at);
-            if (!ReadFile(h, out + at, want, &got, NULL) || got == 0) break;
-            at += got;
-        }
-        if (at != (size_t)n.QuadPart) { rubraview_free(out); out = NULL; }
-        *size = at;
-    }
-    CloseHandle(h);
-    return out;
-}
 
 /* The bytes in the file's place. `was`: what it must still be (nobody wrote it meanwhile). */
 static bool put_in_place(ex_job_t *j, const char *path, const uint8_t *data, size_t size, uint64_t was_size, uint64_t was_time, uint64_t set_time) {
@@ -163,7 +145,7 @@ static void edit_one(ex_job_t *j, const char *path) {
     const DWORD online = FILE_ATTRIBUTE_OFFLINE | 0x00040000u | 0x00400000u, other = FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_READONLY;
     if (!wide_of(path, w) || !stamp_of(w, &size, &mtime, &attributes) || (attributes & (online | other))) { j->failed++; return; }
     size_t n = 0;
-    uint8_t *bytes = read_all(w, &n);
+    uint8_t *bytes = rubraview_pal_read_heap(w, RUBRAVIEW_EXIFEDIT_MAX, false, &n);
     if (!bytes) { j->failed++; return; }
     rubraview_exifedit_result_t r = rubraview_exifedit_apply(rubraview_mem_view(bytes, n), &j->edit);
     rubraview_free(bytes);
@@ -228,7 +210,7 @@ static void undo_one(ex_job_t *j, const char *path) {
     size_t n = 0, bn = 0;
     if (!backup_find(j->dir, path, backup, &size, &hash, &mtime) || !wide_of(path, w) || !wide_of(backup, wb) ||
         !stamp_of(w, &now_size, &now_time, &attributes) || (attributes & FILE_ATTRIBUTE_READONLY)) { j->failed++; return; }
-    uint8_t *now = read_all(w, &n), *old = read_all(wb, &bn);
+    uint8_t *now = rubraview_pal_read_heap(w, RUBRAVIEW_EXIFEDIT_MAX, false, &n), *old = rubraview_pal_read_heap(wb, RUBRAVIEW_EXIFEDIT_MAX, false, &bn);
     bool ok = now && old && n == size && n == now_size && hash_of(now, n) == hash && put_in_place(j, path, old, bn, now_size, now_time, mtime);
     if (ok) { backup_drop(backup); j->ok++; }
     else j->failed++;
@@ -467,7 +449,7 @@ void exif_pump(app_state_t *app) {
         size_t at = atomic_load(&j->at);
         if (j->n > 1 && at / 10 != g.said) {
             g.said = at / 10;
-            int k = rubraview_fmt(line, sizeof line, T("dates: {} of {}"), PROVEN_ARG(at), PROVEN_ARG(j->n));
+            int k = rubraview_fmt_cut(line, sizeof line, T("dates: {} of {}"), PROVEN_ARG(at), PROVEN_ARG(j->n));
             if (k > 0) osd_say(app, rubraview_bytes_view(line, (size_t)k));
         }
         return;
@@ -480,10 +462,10 @@ void exif_pump(app_state_t *app) {
         if (j->n == 1) {
             const char *w = j->ok ? (j->undo ? T("put back as it was") : T("changed: Undo is in the Information window for a day"))
                                   : j->same ? T("it says that already") : why_words(j);
-            k = rubraview_fmt(line, sizeof line, "{}{}", PROVEN_ARG(w), PROVEN_ARG(j->ok && j->xmp_gps && j->edit.gps != RUBRAVIEW_EXIFEDIT_KEEP
+            k = rubraview_fmt_cut(line, sizeof line, "{}{}", PROVEN_ARG(w), PROVEN_ARG(j->ok && j->xmp_gps && j->edit.gps != RUBRAVIEW_EXIFEDIT_KEEP
                               ? T("  (its XMP names a position too, and was not changed)") : ""));
-        } else if (j->no_room) k = rubraview_fmt(line, sizeof line, "{}", PROVEN_ARG(why_words(j)));
-        else k = rubraview_fmt(line, sizeof line, T("dates: {} changed, {} could not be"), PROVEN_ARG(j->ok), PROVEN_ARG(j->failed));
+        } else if (j->no_room) k = rubraview_fmt_cut(line, sizeof line, "{}", PROVEN_ARG(why_words(j)));
+        else k = rubraview_fmt_cut(line, sizeof line, T("dates: {} changed, {} could not be"), PROVEN_ARG(j->ok), PROVEN_ARG(j->failed));
         if (k > 0) { osd_say(app, rubraview_bytes_view(line, (size_t)k)); app_log(app, "exif", rubraview_bytes_view(line, (size_t)k));
             rubraview_fmt(app->info_message, sizeof app->info_message, "{}", PROVEN_ARG(rubraview_bytes_view(line, (size_t)k)));
         }

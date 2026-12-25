@@ -431,19 +431,19 @@ size_t rubraview_gmic_args(const rubraview_gmic_filter_t *filter, const double *
         int n = 0;
         switch (p->kind) {
             case RUBRAVIEW_GMIC_INT:
-                n = rubraview_fmt(num, sizeof(num), "{}", PROVEN_ARG((long long)llround(fmin(fmax(v, p->min), p->max))));
+                n = rubraview_fmt_cut(num, sizeof(num), "{}", PROVEN_ARG((long long)llround(fmin(fmax(v, p->min), p->max))));
                 break;
             case RUBRAVIEW_GMIC_FLOAT:
-                n = rubraview_fmt(num, sizeof(num), "{}", PROVEN_ARG(rubraview_g_text((char[32]){0}, (double)(fmin(fmax(v, p->min), p->max)), 9)));
+                n = rubraview_fmt_cut(num, sizeof(num), "{}", PROVEN_ARG(rubraview_g_text((char[32]){0}, (double)(fmin(fmax(v, p->min), p->max)), 9)));
                 break;
             case RUBRAVIEW_GMIC_BOOL:
-                n = rubraview_fmt(num, sizeof(num), "{}", PROVEN_ARG((int)(v > 0.5 ? 1 : 0)));
+                n = rubraview_fmt_cut(num, sizeof(num), "{}", PROVEN_ARG((int)(v > 0.5 ? 1 : 0)));
                 break;
             case RUBRAVIEW_GMIC_CHOICE:
-                n = rubraview_fmt(num, sizeof(num), "{}", PROVEN_ARG((int)fmin(fmax(floor(v), 0.0), p->max)));
+                n = rubraview_fmt_cut(num, sizeof(num), "{}", PROVEN_ARG((int)fmin(fmax(floor(v), 0.0), p->max)));
                 break;
             case RUBRAVIEW_GMIC_BUTTON:
-                n = rubraview_fmt(num, sizeof(num), "0");
+                n = rubraview_fmt_cut(num, sizeof(num), "0");
                 break;
             case RUBRAVIEW_GMIC_COLOR:
             case RUBRAVIEW_GMIC_POINT:

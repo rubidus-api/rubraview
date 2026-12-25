@@ -302,7 +302,7 @@ void rubraview_info_add_iptc(proven_arena_t *arena, rubraview_info_t *info, cons
         if (k > 0) n += (size_t)k < sizeof(b) - n ? (size_t)k : sizeof(b) - n - 1;
     }
     if (x->country_code[0] && n + 8 < sizeof(b)) {
-        int k = rubraview_fmt(b + n, sizeof(b) - n, n ? " ({})" : "{}", PROVEN_ARG(x->country_code));
+        int k = rubraview_fmt_cut(b + n, sizeof(b) - n, n ? " ({})" : "{}", PROVEN_ARG(x->country_code));
         if (k > 0) n += (size_t)k;
     }
     if (n) rubraview_info_add(arena, info, T("Place"), (proven_u8str_view_t){ (const proven_byte_t *)b, n < sizeof(b) ? n : sizeof(b) - 1 });

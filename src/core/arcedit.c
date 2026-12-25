@@ -122,7 +122,7 @@ typedef struct run {
 } run_t;
 
 static bool job_note_volume(rubraview_arcedit_job_t *job, const char *path) {
-    char **more = (char**)rubraview_realloc(rubraview_mem_mut(job->volumes, (job->volume_count + 1) * sizeof(char*)));
+    char **more = (char**)rubraview_realloc(job->volumes, (job->volume_count + 1) * sizeof(char*));
     if (!more) return false;
     job->volumes = more;
     size_t n = proven_cstr_len(path);
@@ -280,6 +280,35 @@ static void discard(const char *path) {
 #endif
 }
 
+/* A converted archive's entries take the names the viewer shows, where those are not the stored ones: into `names` (for the
+   caller to free) and into `edit`. `gone` (may be NULL): entries left out. `renamed`: only noted, its own change names it. */
+static rubraview_arcedit_result_t shown_names(fulta_arc_t *arc, fulta_arc_edit_t *edit, fulta_arc_format_t format, rubraview_codepage_t codepage,
+                                              const bool *gone, size_t renamed, char **names, fulta_arc_err_t *err) {
+    enum { SCRATCH = 8192 };
+    uint8_t *scratch = rubraview_alloc(SCRATCH);
+    if (!scratch) return RUBRAVIEW_ARCEDIT_NO_MEMORY;
+    rubraview_arcedit_result_t result = RUBRAVIEW_ARCEDIT_OK;
+    size_t count = fulta_arc_count(arc);
+    for (size_t i = 0; i < count && result == RUBRAVIEW_ARCEDIT_OK; ++i) {
+        const fulta_arc_entry_t *en = fulta_arc_entry(arc, i);
+        if (!en || !en->name || (gone && gone[i])) continue;
+        proven_arena_t arena = proven_arena_create((proven_mem_mut_t){ .ptr = scratch, .size = SCRATCH });
+        proven_u8str_view_t shown = rubraview_page_source_entry_name(&arena, en, format, codepage);
+        if (shown.size == 0 || (shown.size == proven_cstr_len(en->name) && proven_sys_mem_cmp(shown.ptr, en->name, shown.size) == 0)) continue;
+        bool dir = (en->flags & FULTA_ARC_ENTRY_DIR) != 0, slash = shown.ptr[shown.size - 1] == '/';
+        names[i] = rubraview_alloc(shown.size + 2);
+        if (!names[i]) { result = RUBRAVIEW_ARCEDIT_NO_MEMORY; break; }
+        proven_sys_mem_copy(names[i], shown.ptr, shown.size);
+        names[i][shown.size] = '\0';
+        if (dir && !slash) { names[i][shown.size] = '/'; names[i][shown.size + 1] = '\0'; }
+        if (i == renamed) continue;
+        *err = fulta_arc_edit_replace(edit, i, names[i], NULL);
+        if (*err != FULTA_ARC_OK) result = result_of(*err, false);
+    }
+    rubraview_free(scratch);
+    return result;
+}
+
 rubraview_arcedit_result_t rubraview_arcedit_run(rubraview_arcedit_job_t *job) {
     if (!job || !job->archive_path || !job->out_path) return RUBRAVIEW_ARCEDIT_UNREADABLE;
     job->error = 0;
@@ -333,27 +362,8 @@ rubraview_arcedit_result_t rubraview_arcedit_run(rubraview_arcedit_job_t *job) {
        names as the viewer shows them: a ZIP's names in the machine's code
        page are read by the viewer, not by FultaArc (§3.8.3). */
     if (!in_place) {
-        enum { SCRATCH = 8192 };
-        uint8_t *scratch = (uint8_t*)rubraview_alloc(SCRATCH);
-        if (!scratch) { result = RUBRAVIEW_ARCEDIT_NO_MEMORY; goto done; }
-        for (size_t i = 0; i < count && result == RUBRAVIEW_ARCEDIT_OK; ++i) {
-            const fulta_arc_entry_t *en = fulta_arc_entry(arc, i);
-            if (!en || !en->name) continue;
-            proven_arena_t arena = proven_arena_create((proven_mem_mut_t){ .ptr = scratch, .size = SCRATCH });
-            proven_u8str_view_t shown = rubraview_page_source_entry_name(&arena, en, format, job->codepage);
-            if (shown.size == 0 || (shown.size == proven_cstr_len(en->name) && proven_sys_mem_cmp(shown.ptr, en->name, shown.size) == 0)) continue;
-            bool dir = (en->flags & FULTA_ARC_ENTRY_DIR) != 0;
-            bool slash = shown.ptr[shown.size - 1] == '/';
-            names[i] = (char*)rubraview_alloc(shown.size + 2);
-            if (!names[i]) { result = RUBRAVIEW_ARCEDIT_NO_MEMORY; break; }
-            proven_sys_mem_copy(names[i], shown.ptr, shown.size);
-            names[i][shown.size] = '\0';
-            if (dir && !slash) { names[i][shown.size] = '/'; names[i][shown.size + 1] = '\0'; }
-            if (i == job->entry_index && job->op != RUBRAVIEW_ARCEDIT_ADD && job->op != RUBRAVIEW_ARCEDIT_DELETE) continue;
-            err = fulta_arc_edit_replace(edit, i, names[i], NULL);
-            if (err != FULTA_ARC_OK) result = result_of(err, false);
-        }
-        rubraview_free(scratch);
+        size_t renamed = job->op != RUBRAVIEW_ARCEDIT_ADD && job->op != RUBRAVIEW_ARCEDIT_DELETE ? job->entry_index : SIZE_MAX;   /* named by its own change */
+        result = shown_names(arc, edit, format, job->codepage, NULL, renamed, names, &err);
         if (result != RUBRAVIEW_ARCEDIT_OK) goto done;
     }
 
@@ -501,25 +511,7 @@ rubraview_arcedit_result_t rubraview_arcedit_add_files(rubraview_arcedit_job_t *
     err = fulta_arc_edit_begin(arc, &edit);
     if (err != FULTA_ARC_OK) { result = result_of(err, false); goto done; }
     if (!in_place) {   /* the names as the viewer shows them, as rubraview_arcedit_run gives a converted archive */
-        enum { SCRATCH = 8192 };
-        uint8_t *scratch = (uint8_t *)rubraview_alloc(SCRATCH);
-        if (!scratch) { result = RUBRAVIEW_ARCEDIT_NO_MEMORY; goto done; }
-        for (size_t i = 0; i < count && result == RUBRAVIEW_ARCEDIT_OK; ++i) {
-            const fulta_arc_entry_t *en = fulta_arc_entry(arc, i);
-            if (!en || !en->name || gone[i]) continue;
-            proven_arena_t arena = proven_arena_create((proven_mem_mut_t){ .ptr = scratch, .size = SCRATCH });
-            proven_u8str_view_t shown = rubraview_page_source_entry_name(&arena, en, format, job->codepage);
-            if (shown.size == 0 || (shown.size == proven_cstr_len(en->name) && proven_sys_mem_cmp(shown.ptr, en->name, shown.size) == 0)) continue;
-            bool dir = (en->flags & FULTA_ARC_ENTRY_DIR) != 0, slash = shown.ptr[shown.size - 1] == '/';
-            names[i] = (char *)rubraview_alloc(shown.size + 2);
-            if (!names[i]) { result = RUBRAVIEW_ARCEDIT_NO_MEMORY; break; }
-            proven_sys_mem_copy(names[i], shown.ptr, shown.size);
-            names[i][shown.size] = '\0';
-            if (dir && !slash) { names[i][shown.size] = '/'; names[i][shown.size + 1] = '\0'; }
-            err = fulta_arc_edit_replace(edit, i, names[i], NULL);
-            if (err != FULTA_ARC_OK) result = result_of(err, false);
-        }
-        rubraview_free(scratch);
+        result = shown_names(arc, edit, format, job->codepage, gone, SIZE_MAX, names, &err);
         if (result != RUBRAVIEW_ARCEDIT_OK) goto done;
     }
     /* no add over a name that stays */

@@ -136,7 +136,7 @@ static size_t cell_words(app_state_t *app, const rubraview_keycard_cell_t *c, ch
         *path = dir.size > 0;
         int lead = row == 0 ? rubraview_fmt(out, cap, "{}  ", PROVEN_ARG(T("Default folder"))) : 0;   /* kept whole when the path is cut */
         *keep = lead > 0 && (size_t)lead < cap ? (size_t)lead : 0;
-        n = rubraview_fmt(out + *keep, cap - *keep, "{}", PROVEN_ARG(dir.size ? rubraview_bytes_view(dir.ptr, (int)dir.size) : TU8("(not set)")));
+        n = rubraview_fmt_cut(out + *keep, cap - *keep, "{}", PROVEN_ARG(dir.size ? rubraview_bytes_view(dir.ptr, (int)dir.size) : TU8("(not set)")));
         if (n > 0) n += (int)*keep;
     } else if (proven_u8str_view_eq(c->action, PROVEN_LIT("copy_to_other_folder")) || proven_u8str_view_eq(c->action, PROVEN_LIT("move_to_other_folder"))) {
         n = rubraview_fmt(out, cap, "{}", PROVEN_ARG(T("Another folder, typed or browsed")));
@@ -162,7 +162,7 @@ static proven_u8str_view_t fit_path_tail(rubraview_renderer_t *r, char *buf, siz
         while (next < text.size && text.ptr[next] != '\\' && text.ptr[next] != '/') ++next;
         if (next >= text.size) break;
         at = next;
-        int n = rubraview_fmt(buf, cap, "{}\xE2\x80\xA6{}", PROVEN_ARG(rubraview_bytes_view(text.ptr, (int)keep)),
+        int n = rubraview_fmt_cut(buf, cap, "{}\xE2\x80\xA6{}", PROVEN_ARG(rubraview_bytes_view(text.ptr, (int)keep)),
                               PROVEN_ARG(rubraview_bytes_view(text.ptr + at, (int)(text.size - at))));   /* … */
         proven_u8str_view_t v = { (const proven_byte_t *)buf, n > 0 ? (size_t)n : 0 };
         (void)rubraview_pal_render_measure_text(r, v, size, &w);
@@ -182,12 +182,12 @@ static proven_u8str_view_t head_text(app_state_t *app, char *buf, size_t cap) {
     int w;
     if (K.picker) {
         size_t picked = picker_picked_count(app);
-        w = picked > 0 ? rubraview_fmt(buf, cap, T("{}  ·  {} picked"), PROVEN_ARG(screen), PROVEN_ARG(picked))
-                       : rubraview_fmt(buf, cap, "{}", PROVEN_ARG(screen));
+        w = picked > 0 ? rubraview_fmt_cut(buf, cap, T("{}  ·  {} picked"), PROVEN_ARG(screen), PROVEN_ARG(picked))
+                       : rubraview_fmt_cut(buf, cap, "{}", PROVEN_ARG(screen));
     } else {
         proven_u8str_view_t name = rubraview_path_basename(current_file_path(app));
-        w = name.size > 0 ? rubraview_fmt(buf, cap, "{}  ·  {}", PROVEN_ARG(screen), PROVEN_ARG(name))
-                          : rubraview_fmt(buf, cap, "{}", PROVEN_ARG(screen));
+        w = name.size > 0 ? rubraview_fmt_cut(buf, cap, "{}  ·  {}", PROVEN_ARG(screen), PROVEN_ARG(name))
+                          : rubraview_fmt_cut(buf, cap, "{}", PROVEN_ARG(screen));
     }
     return (proven_u8str_view_t){ .ptr = (const proven_byte_t *)buf, .size = w > 0 ? (size_t)w : 0 };
 }
@@ -225,8 +225,8 @@ void draw_keycard(app_state_t *app, double win_w, double win_h, double dpi) {
     char path_buf[96], right[192], head[400], fit[400];
     proven_u8str_view_t path = rubraview_keycard_path(path_buf, sizeof path_buf, K.st.path);
     proven_u8str_view_t title = rubraview_keycard_title(&app->keymap, K.st.path);
-    int rn = title.size > 0 ? rubraview_fmt(right, sizeof right, "{}  {} \xE2\x80\xBA", PROVEN_ARG(rubraview_tr_u8(title)), PROVEN_ARG(path))
-                            : rubraview_fmt(right, sizeof right, "{} \xE2\x80\xBA", PROVEN_ARG(path));
+    int rn = title.size > 0 ? rubraview_fmt_cut(right, sizeof right, "{}  {} \xE2\x80\xBA", PROVEN_ARG(rubraview_tr_u8(title)), PROVEN_ARG(path))
+                            : rubraview_fmt_cut(right, sizeof right, "{} \xE2\x80\xBA", PROVEN_ARG(path));
     proven_u8str_view_t rv = { .ptr = (const proven_byte_t *)right, .size = rn > 0 ? (size_t)rn : 0 };
     double rw = 0.0;
     (void)rubraview_pal_render_measure_text(r, rv, 14.0 * dpi, &rw);
@@ -258,7 +258,7 @@ void draw_keycard(app_state_t *app, double win_w, double win_h, double dpi) {
         bool is_path = false;
         size_t keep = 0;
         if (c->group) {
-            int g = rubraview_fmt(words, sizeof words, "\xE2\x96\xB8 {}", PROVEN_ARG(c->label.size ? rubraview_tr_u8(c->label) : TU8("more")));   /* ▸ */
+            int g = rubraview_fmt_cut(words, sizeof words, "\xE2\x96\xB8 {}", PROVEN_ARG(c->label.size ? rubraview_tr_u8(c->label) : TU8("more")));   /* ▸ */
             wn = g > 0 ? (size_t)g : 0;
         } else {
             wn = cell_words(app, c, words, sizeof words, &is_path, &keep, false);
@@ -281,8 +281,8 @@ void draw_keycard(app_state_t *app, double win_w, double win_h, double dpi) {
 
     /* the foot: a stroke the group has not, or how to leave it */
     char foot[160];
-    int fn = K.miss[0] ? rubraview_fmt(foot, sizeof foot, T("{} is not in this group  ·  Esc cancels  ·  Backspace goes up"), PROVEN_ARG(K.miss))
-                       : rubraview_fmt(foot, sizeof foot, "{}", PROVEN_ARG(T("Esc cancels  ·  Backspace goes up  ·  a click runs it")));
+    int fn = K.miss[0] ? rubraview_fmt_cut(foot, sizeof foot, T("{} is not in this group  ·  Esc cancels  ·  Backspace goes up"), PROVEN_ARG(K.miss))
+                       : rubraview_fmt_cut(foot, sizeof foot, "{}", PROVEN_ARG(T("Esc cancels  ·  Backspace goes up  ·  a click runs it")));
     proven_u8str_view_t fv = { .ptr = (const proven_byte_t *)foot, .size = fn > 0 ? (size_t)fn : 0 };
     rubraview_pal_render_draw_text(r, fit_text_measured(r, fit, sizeof fit, fv, inner, 12.0 * dpi), (rubraview_pal_rect_t){ x, y, inner, foot_h }, 12.0 * dpi,
                                    K.miss[0] ? THEMED(WARNING, 0xFFFFC14Du) : THEMED(TEXT_DIM, 0xFFB0B0B0u), RUBRAVIEW_TEXT_LEFT);

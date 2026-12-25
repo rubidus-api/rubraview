@@ -44,13 +44,13 @@ static void append_taken(proven_arena_t *arena, proven_u8str_t *buf, int64_t tak
     for (size_t i = 0; i < len;) {
         char num[8];
         int n = -1, used = 0;
-        if (i + 4 <= len && proven_sys_mem_cmp(format + i, "yyyy", 4) == 0) { n = rubraview_fmt(num, sizeof(num), "{:04}", PROVEN_ARG((int)part[0])); used = 4; }
-        else if (i + 2 <= len && proven_sys_mem_cmp(format + i, "yy", 2) == 0) { n = rubraview_fmt(num, sizeof(num), "{:02}", PROVEN_ARG((int)(part[0] % 100))); used = 2; }
-        else if (i + 2 <= len && proven_sys_mem_cmp(format + i, "mm", 2) == 0) { n = rubraview_fmt(num, sizeof(num), "{:02}", PROVEN_ARG((int)part[1])); used = 2; }
-        else if (i + 2 <= len && proven_sys_mem_cmp(format + i, "dd", 2) == 0) { n = rubraview_fmt(num, sizeof(num), "{:02}", PROVEN_ARG((int)part[2])); used = 2; }
-        else if (i + 2 <= len && proven_sys_mem_cmp(format + i, "hh", 2) == 0) { n = rubraview_fmt(num, sizeof(num), "{:02}", PROVEN_ARG((int)part[3])); used = 2; }
-        else if (i + 2 <= len && proven_sys_mem_cmp(format + i, "mi", 2) == 0) { n = rubraview_fmt(num, sizeof(num), "{:02}", PROVEN_ARG((int)part[4])); used = 2; }
-        else if (i + 2 <= len && proven_sys_mem_cmp(format + i, "ss", 2) == 0) { n = rubraview_fmt(num, sizeof(num), "{:02}", PROVEN_ARG((int)part[5])); used = 2; }
+        if (i + 4 <= len && proven_sys_mem_cmp(format + i, "yyyy", 4) == 0) { n = rubraview_fmt_cut(num, sizeof(num), "{:04}", PROVEN_ARG((int)part[0])); used = 4; }
+        else if (i + 2 <= len && proven_sys_mem_cmp(format + i, "yy", 2) == 0) { n = rubraview_fmt_cut(num, sizeof(num), "{:02}", PROVEN_ARG((int)(part[0] % 100))); used = 2; }
+        else if (i + 2 <= len && proven_sys_mem_cmp(format + i, "mm", 2) == 0) { n = rubraview_fmt_cut(num, sizeof(num), "{:02}", PROVEN_ARG((int)part[1])); used = 2; }
+        else if (i + 2 <= len && proven_sys_mem_cmp(format + i, "dd", 2) == 0) { n = rubraview_fmt_cut(num, sizeof(num), "{:02}", PROVEN_ARG((int)part[2])); used = 2; }
+        else if (i + 2 <= len && proven_sys_mem_cmp(format + i, "hh", 2) == 0) { n = rubraview_fmt_cut(num, sizeof(num), "{:02}", PROVEN_ARG((int)part[3])); used = 2; }
+        else if (i + 2 <= len && proven_sys_mem_cmp(format + i, "mi", 2) == 0) { n = rubraview_fmt_cut(num, sizeof(num), "{:02}", PROVEN_ARG((int)part[4])); used = 2; }
+        else if (i + 2 <= len && proven_sys_mem_cmp(format + i, "ss", 2) == 0) { n = rubraview_fmt_cut(num, sizeof(num), "{:02}", PROVEN_ARG((int)part[5])); used = 2; }
         if (n > 0) { rubraview_text_append(arena, buf, rubraview_mem_view(num, (size_t)n)); i += (size_t)used; }
         else { rubraview_text_append(arena, buf, rubraview_mem_view(format + i, 1)); i++; }
     }
@@ -100,11 +100,11 @@ proven_u8str_view_t rubraview_batch_format_name_facts(proven_arena_t *arena, pro
             else append_taken(arena, &buf, facts->taken, rubraview_bytes_view(tok + 6, tok_len - 6));
         } else if (tok_len == 1 && tok[0] == 'w') {
             char num[16];
-            int n = rubraview_fmt(num, sizeof(num), "{}", PROVEN_ARG((int)width));
+            int n = rubraview_fmt_cut(num, sizeof(num), "{}", PROVEN_ARG((int)width));
             if (n > 0) rubraview_text_append(arena, &buf, rubraview_mem_view(num, (size_t)n));
         } else if (tok_len == 1 && tok[0] == 'h') {
             char num[16];
-            int n = rubraview_fmt(num, sizeof(num), "{}", PROVEN_ARG((int)height));
+            int n = rubraview_fmt_cut(num, sizeof(num), "{}", PROVEN_ARG((int)height));
             if (n > 0) rubraview_text_append(arena, &buf, rubraview_mem_view(num, (size_t)n));
         } else if (proven_u8str_view_eq((proven_u8str_view_t){ .ptr = (const proven_byte_t *)tok, .size = tok_len }, PROVEN_LIT("date"))) {
             rubraview_text_append(arena, &buf, rubraview_mem_view((date_str).ptr, (date_str).size));
@@ -115,7 +115,7 @@ proven_u8str_view_t rubraview_batch_format_name_facts(proven_arena_t *arena, pro
             char num[32];
             int pad = tok_len == 3 ? tok[2] - '0' : 0;
             static const char *const PADDED[10] = { "{}", "{:01}", "{:02}", "{:03}", "{:04}", "{:05}", "{:06}", "{:07}", "{:08}", "{:09}" };
-            int n = rubraview_fmt(num, sizeof(num), PADDED[pad >= 0 && pad <= 9 ? pad : 0], PROVEN_ARG((long long)counter));
+            int n = rubraview_fmt_cut(num, sizeof(num), PADDED[pad >= 0 && pad <= 9 ? pad : 0], PROVEN_ARG((long long)counter));
             if (n > 0) rubraview_text_append(arena, &buf, rubraview_mem_view(num, (size_t)n));
         } else {
             /* Unrecognized token: copy the whole "{...}" through unchanged. */

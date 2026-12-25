@@ -235,7 +235,7 @@ static void chooser_pick_tile(app_state_t *app, size_t i) {
         rubraview_settings_set(&app->settings, PROVEN_LIT("audio"), PROVEN_LIT("eq_preset"), v);
         audio_chain_update(app);
         char line[96];
-        int n = rubraview_fmt(line, sizeof(line), T("equaliser: {}"), PROVEN_ARG(c->words[i]));
+        int n = rubraview_fmt_cut(line, sizeof(line), T("equaliser: {}"), PROVEN_ARG(c->words[i]));
         if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("media_visualizer_cycle"))) {
         rubraview_settings_set(&app->settings, PROVEN_LIT("audio"), PROVEN_LIT("visualizer"), v);
@@ -255,17 +255,17 @@ static void chooser_pick_tile(app_state_t *app, size_t i) {
         if (k >= 100 && k < 100 + (int)audio_devices_count) {
             const rubraview_audio_device_t *d = &audio_devices[k - 100];
             bool ok = rubraview_pal_audio_set_system_default(d->id);
-            n = ok ? rubraview_fmt(line, sizeof(line), T("Windows' sound output: {}"), PROVEN_ARG(d->name))
-                   : rubraview_fmt(line, sizeof(line), "{}", PROVEN_ARG(T("Windows did not take that sound output")));
+            n = ok ? rubraview_fmt_cut(line, sizeof(line), T("Windows' sound output: {}"), PROVEN_ARG(d->name))
+                   : rubraview_fmt_cut(line, sizeof(line), "{}", PROVEN_ARG(T("Windows did not take that sound output")));
         } else if (k == 200) {
             rubraview_settings_set_text(&app->settings, PROVEN_LIT("audio"), PROVEN_LIT("output_device"), PROVEN_LIT(""));
             settings_took_effect(app);
-            n = rubraview_fmt(line, sizeof(line), "{}", PROVEN_ARG(T("this app's sound goes where Windows' does")));
+            n = rubraview_fmt_cut(line, sizeof(line), "{}", PROVEN_ARG(T("this app's sound goes where Windows' does")));
         } else if (k > 200 && k <= 200 + (int)audio_devices_count) {
             const rubraview_audio_device_t *d = &audio_devices[k - 201];
             rubraview_settings_set_text(&app->settings, PROVEN_LIT("audio"), PROVEN_LIT("output_device"), app_keep(app, proven_u8str_view_from_cstr(d->id)));
             settings_took_effect(app);
-            n = rubraview_fmt(line, sizeof(line), T("this app's sound: {}"), PROVEN_ARG(d->name));
+            n = rubraview_fmt_cut(line, sizeof(line), T("this app's sound: {}"), PROVEN_ARG(d->name));
         }
         if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("send_file"))) {
@@ -606,7 +606,7 @@ static void picker_ext_pick(app_state_t *app, size_t k) {
         if (pass == 1) {
             if (app->picker.mode == RUBRAVIEW_PICK_SINGLE) rubraview_picker_set_mode(&app->picker, RUBRAVIEW_PICK_INDIVIDUAL);   /* as Same type does */
             char line[96];
-            int n = rubraview_fmt(line, sizeof(line), pick ? T("{} {} picked") : T("{} {} let go"), PROVEN_ARG((size_t)total), PROVEN_ARG(want.size > 1 ? app->picker_ext_seen[k] : T("(none)")));
+            int n = rubraview_fmt_cut(line, sizeof(line), pick ? T("{} {} picked") : T("{} {} let go"), PROVEN_ARG((size_t)total), PROVEN_ARG(want.size > 1 ? app->picker_ext_seen[k] : T("(none)")));
             if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
         }
     }

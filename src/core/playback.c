@@ -135,14 +135,14 @@ proven_u8str_view_t rubraview_format_timecode(proven_mem_mut_t buffer_view, doub
     int written;
     if (h > 0) {
         written = with_milliseconds
-            ? rubraview_fmt(buffer, buffer_size, "{}:{:02}:{:02}.{:03}", PROVEN_ARG((long long)h), PROVEN_ARG((long long)m), PROVEN_ARG((long long)s), PROVEN_ARG((long long)ms))
-            : rubraview_fmt(buffer, buffer_size, "{}:{:02}:{:02}", PROVEN_ARG((long long)h), PROVEN_ARG((long long)m), PROVEN_ARG((long long)s));
+            ? rubraview_fmt_cut(buffer, buffer_size, "{}:{:02}:{:02}.{:03}", PROVEN_ARG((long long)h), PROVEN_ARG((long long)m), PROVEN_ARG((long long)s), PROVEN_ARG((long long)ms))
+            : rubraview_fmt_cut(buffer, buffer_size, "{}:{:02}:{:02}", PROVEN_ARG((long long)h), PROVEN_ARG((long long)m), PROVEN_ARG((long long)s));
     } else {
         /* Under an hour the hours field is noise: `01:14.200` reads
            faster than `0:01:14.200`. */
         written = with_milliseconds
-            ? rubraview_fmt(buffer, buffer_size, "{:02}:{:02}.{:03}", PROVEN_ARG((long long)m), PROVEN_ARG((long long)s), PROVEN_ARG((long long)ms))
-            : rubraview_fmt(buffer, buffer_size, "{:02}:{:02}", PROVEN_ARG((long long)m), PROVEN_ARG((long long)s));
+            ? rubraview_fmt_cut(buffer, buffer_size, "{:02}:{:02}.{:03}", PROVEN_ARG((long long)m), PROVEN_ARG((long long)s), PROVEN_ARG((long long)ms))
+            : rubraview_fmt_cut(buffer, buffer_size, "{:02}:{:02}", PROVEN_ARG((long long)m), PROVEN_ARG((long long)s));
     }
 
     if (written <= 0) return empty;
@@ -292,7 +292,7 @@ proven_u8str_view_t rubraview_track_label(proven_mem_mut_t buffer_view,
     if (!buffer || buffer_size < 8) return empty;
 
     if (!set || index < 0 || (size_t)index >= set->count) {
-        int written = rubraview_fmt(buffer, buffer_size, T("Off"));
+        int written = rubraview_fmt_cut(buffer, buffer_size, T("Off"));
         return written > 0 ? (proven_u8str_view_t){ .ptr = (const proven_byte_t *)buffer, .size = (size_t)written } : empty;
     }
 
@@ -355,7 +355,7 @@ proven_u8str_view_t rubraview_media_status(proven_mem_mut_t buffer_view, double 
     proven_u8str_view_t a = rubraview_format_timecode(rubraview_mem_mut(at, sizeof(at)), position, false);
     proven_u8str_view_t t = rubraview_format_timecode(rubraview_mem_mut(total, sizeof(total)), duration, false);
     if (speed > 0.0 && fabs(speed - 1.0) > 1e-6) {
-        int n = rubraview_fmt(sp, sizeof(sp), "{:.2}", PROVEN_ARG((double)speed));
+        int n = rubraview_fmt_cut(sp, sizeof(sp), "{:.2}", PROVEN_ARG((double)speed));
         while (n > 0 && sp[n - 1] == '0') sp[--n] = '\0';
         if (n > 0 && sp[n - 1] == '.') sp[--n] = '\0';
     }

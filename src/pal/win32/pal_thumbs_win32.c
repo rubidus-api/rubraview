@@ -38,6 +38,8 @@
 #include "rubraview/media_head.h"
 #include <winioctl.h>
 
+#define FILE_PATH 4096   /* a path for kernel32's own calls, UTF-16; the shell's stay short (RFC-0017 F-14) */
+
 #define TEXT_TILE_W 192   /* RV-135: a text file's tile, a page */
 #define TEXT_TILE_H 256
 static uint8_t *text_page_small(proven_arena_t *scratch, proven_u8str_view_t path, double aspect, int32_t *out_w, int32_t *out_h);
@@ -184,8 +186,8 @@ void rubraview_pal_io_pace_set_wake(void (*wake_all)(void)) { g_pace_wake = wake
 
 static bool head_facts(rubraview_head_src_t *src, proven_u8str_view_t path, rubraview_media_facts_t *out, int64_t *out_mtime) {
     *out = (rubraview_media_facts_t){0};
-    WCHAR wide[MAX_PATH * 2];
-    if (!wide_path(path, wide, MAX_PATH * 2)) return false;
+    WCHAR wide[FILE_PATH];
+    if (!rubraview_pal_path_wide(path, wide, FILE_PATH)) return false;   /* RFC-0017 F-14: a long one too */
     HANDLE file = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
                               FILE_FLAG_RANDOM_ACCESS | FILE_FLAG_OPEN_NO_RECALL, NULL);   /* not sequential: the cache would read on far past 64 KB */
     if (file == INVALID_HANDLE_VALUE) return false;
@@ -827,7 +829,7 @@ static DWORD WINAPI sizes_thread(LPVOID param) {
         proven_u8str_view_t path = { .ptr = (const proven_byte_t *)s->paths[i], .size = s->lens[i] };
         rubraview_media_facts_t facts = {0};
         int64_t mtime = 0;
-        WCHAR wide[MAX_PATH * 2];
+        WCHAR wide[FILE_PATH];
         WIN32_FILE_ATTRIBUTE_DATA attrs;
         if (s->lens[i] == 0) {
             /* nothing to read */
@@ -845,7 +847,7 @@ static DWORD WINAPI sizes_thread(LPVOID param) {
                 t0 = rubraview_pal_time_now_seconds();
             }
             bool io_ok = true;
-            if (s->expect && s->expect[i] && wide_path(path, wide, MAX_PATH * 2) &&
+            if (s->expect && s->expect[i] && rubraview_pal_path_wide(path, wide, FILE_PATH) &&
                 GetFileAttributesExW(wide, GetFileExInfoStandard, &attrs)) {
                 mtime = unix_seconds(attrs.ftLastWriteTime);
                 if (mtime == s->expect[i]) {

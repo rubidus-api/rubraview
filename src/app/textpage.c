@@ -16,6 +16,7 @@ static uint8_t *g_mem, *g_mem_next;
 static size_t g_mem_size, g_mem_next_size;
 
 typedef struct arc_text {
+    atomic_int refs;             /* RV-411: the window's and the thread's; the last frees it */
     HANDLE thread;
     rubraview_window_t *wake;
     _Atomic bool done, stop;
@@ -49,13 +50,21 @@ void text_forced_turn(void) {
     g_mem_next_size = 0;
 }
 
+static void arc_text_let_go(arc_text_t *j);
+
 static void arc_text_free(arc_text_t *j) {
     if (!j) return;
-    atomic_store(&j->stop, true);
     AcquireSRWLockExclusive(&j->lock);
+    atomic_store(&j->stop, true);
     if (j->src) rubraview_page_source_cancel(j->src, true);
     ReleaseSRWLockExclusive(&j->lock);
-    if (j->thread) { WaitForSingleObject(j->thread, INFINITE); CloseHandle(j->thread); }
+    /* RV-411 (RFC-0017 F-15): never waited for here, on the window's thread: a network place may hold the read long */
+    if (j->thread) { (void)CancelSynchronousIo(j->thread); CloseHandle(j->thread); j->thread = NULL; }
+    arc_text_let_go(j);
+}
+
+static void arc_text_let_go(arc_text_t *j) {
+    if (atomic_fetch_sub(&j->refs, 1) != 1) return;
     secure_wipe(rubraview_mem_mut(j->passwords, sizeof j->passwords));
     rubraview_free(j->archive);
     rubraview_free(j->inner);
@@ -109,7 +118,10 @@ static DWORD WINAPI arc_text_main(void *arg) {
     if (map.data) rubraview_pal_fs_unmap(&map);
     rubraview_free(mem);
     atomic_store(&j->done, true);
-    rubraview_pal_window_wake(j->wake);
+    AcquireSRWLockExclusive(&j->lock);
+    if (!atomic_load(&j->stop)) rubraview_pal_window_wake(j->wake);   /* the window may be gone once it let go */
+    ReleaseSRWLockExclusive(&j->lock);
+    arc_text_let_go(j);
     return 0;
 }
 
@@ -131,8 +143,9 @@ static void arc_text_start(app_state_t *app, proven_u8str_view_t archive, proven
     }
     for (size_t k = app->password_count; k > 0 && j->password_count < sizeof j->passwords / sizeof j->passwords[0]; --k)
         rubraview_fmt(j->passwords[j->password_count++], sizeof j->passwords[0], "{}", PROVEN_ARG(rubraview_bytes_view(app->passwords[k - 1], (int)app->password_lens[k - 1])));
+    atomic_init(&j->refs, 2);
     j->thread = j->archive && j->inner ? CreateThread(NULL, 0, arc_text_main, j, 0, NULL) : NULL;
-    if (!j->thread) { arc_text_free(j); return; }
+    if (!j->thread) { atomic_store(&j->refs, 1); arc_text_free(j); return; }
     g_arc = j;
 }
 

@@ -67,7 +67,7 @@ bool cpick_motion(app_state_t *app, double x, double y) {
         app->cpick.row_down = -1;
         if (n > 0 && rubraview_pal_drag_out_text(app->window, (proven_u8str_view_t){ (const proven_byte_t *)text, n })) {
             char said[96];
-            int k = rubraview_fmt(said, sizeof said, T("dropped: {}"), PROVEN_ARG(text));
+            int k = rubraview_fmt_cut(said, sizeof said, T("dropped: {}"), PROVEN_ARG(text));
             if (k > 0) osd_say(app, (proven_u8str_view_t){ (const proven_byte_t *)said, (size_t)k });
         }
         return true;
@@ -95,7 +95,7 @@ bool cpick_press(app_state_t *app, double x, double y, bool left) {
         char hex[16];
         rubraview_colour_text(app->cpick.rgb, RUBRAVIEW_COLOUR_HEX, hex, sizeof hex);
         char said[96];
-        int k = rubraview_fmt(said, sizeof said, T("colour taken: {}"), PROVEN_ARG(hex));
+        int k = rubraview_fmt_cut(said, sizeof said, T("colour taken: {}"), PROVEN_ARG(hex));
         if (k > 0) osd_say(app, (proven_u8str_view_t){ (const proven_byte_t *)said, (size_t)k });
     } else {
         osd_say(app, TU8("the screen could not be read here"));
@@ -115,7 +115,7 @@ bool cpick_release(app_state_t *app, double x, double y) {
     size_t n = rubraview_colour_text(app->cpick.held ? app->cpick.rgb : app->cpick.live, (rubraview_colour_form_t)row, text, sizeof text);
     if (n > 0 && rubraview_pal_clipboard_set_text(app->window, (proven_u8str_view_t){ (const proven_byte_t *)text, n })) {
         char said[96];
-        int k = rubraview_fmt(said, sizeof said, T("copied: {}"), PROVEN_ARG(text));
+        int k = rubraview_fmt_cut(said, sizeof said, T("copied: {}"), PROVEN_ARG(text));
         if (k > 0) osd_say(app, (proven_u8str_view_t){ (const proven_byte_t *)said, (size_t)k });
     }
     return true;

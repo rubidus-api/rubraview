@@ -117,27 +117,33 @@ static int compare_paths(proven_u8str_view_t a, proven_u8str_view_t b, rubraview
 }
 
 static void quicksort_paths(proven_u8str_view_t *paths, int low, int high, rubraview_sort_mode_t mode, bool ascending) {
-    if (low >= high) return;
+    while (low < high) {
+        proven_u8str_view_t pivot = paths[(low + high) / 2];
+        int i = low;
+        int j = high;
 
-    proven_u8str_view_t pivot = paths[(low + high) / 2];
-    int i = low;
-    int j = high;
+        while (i <= j) {
+            while (compare_paths(paths[i], pivot, mode, ascending) < 0) i++;
+            while (compare_paths(paths[j], pivot, mode, ascending) > 0) j--;
 
-    while (i <= j) {
-        while (compare_paths(paths[i], pivot, mode, ascending) < 0) i++;
-        while (compare_paths(paths[j], pivot, mode, ascending) > 0) j--;
+            if (i <= j) {
+                proven_u8str_view_t tmp = paths[i];
+                paths[i] = paths[j];
+                paths[j] = tmp;
+                i++;
+                j--;
+            }
+        }
 
-        if (i <= j) {
-            proven_u8str_view_t tmp = paths[i];
-            paths[i] = paths[j];
-            paths[j] = tmp;
-            i++;
-            j--;
+        /* the shorter part first, then the other in this call: never deeper than log2 of the count */
+        if (j - low < high - i) {
+            if (low < j) quicksort_paths(paths, low, j, mode, ascending);
+            low = i;
+        } else {
+            if (i < high) quicksort_paths(paths, i, high, mode, ascending);
+            high = j;
         }
     }
-
-    if (low < j) quicksort_paths(paths, low, j, mode, ascending);
-    if (i < high) quicksort_paths(paths, i, high, mode, ascending);
 }
 
 void rubraview_sort_paths(proven_u8str_view_t *paths, size_t count, rubraview_sort_mode_t mode, bool ascending) {
@@ -155,6 +161,43 @@ void rubraview_sort_paths(proven_u8str_view_t *paths, size_t count, rubraview_so
     }
 
     quicksort_paths(paths, 0, (int)(count - 1), mode, ascending);
+}
+
+void rubraview_sort_stable(void *base, size_t count, size_t size, int (*cmp)(const void *a, const void *b)) {
+    if (!base || !cmp || size == 0 || count < 2) return;
+    unsigned char *a = (unsigned char *)base;
+    size_t i = 1;
+    while (i < count && cmp(a + (i - 1) * size, a + i * size) <= 0) ++i;
+    if (i == count) return;
+    unsigned char *room = (unsigned char *)rubraview_malloc_product(count, size, 1);
+    if (!room) {   /* slower without it, and in order all the same: neighbours changed round */
+        for (; i < count; ++i)
+            for (size_t j = i; j > 0 && cmp(a + (j - 1) * size, a + j * size) > 0; --j)
+                for (size_t b = 0; b < size; ++b) {
+                    unsigned char t = a[(j - 1) * size + b];
+                    a[(j - 1) * size + b] = a[j * size + b];
+                    a[j * size + b] = t;
+                }
+        return;
+    }
+    unsigned char *from = a, *to = room;
+    for (size_t run = 1; run < count; run = run > count / 2 ? count : run * 2) {
+        for (size_t left = 0; left < count;) {
+            size_t mid = count - left > run ? left + run : count;
+            size_t end = count - mid > run ? mid + run : count;
+            size_t l = left, r = mid, at = left;
+            while (l < mid && r < end) {
+                size_t take = cmp(from + l * size, from + r * size) <= 0 ? l++ : r++;
+                proven_sys_mem_copy(to + at++ * size, from + take * size, size);
+            }
+            if (l < mid) proven_sys_mem_copy(to + at * size, from + l * size, (mid - l) * size);
+            else if (r < end) proven_sys_mem_copy(to + at * size, from + r * size, (end - r) * size);
+            left = end;
+        }
+        unsigned char *t = from; from = to; to = t;
+    }
+    if (from != a) proven_sys_mem_copy(a, from, count * size);
+    rubraview_free(room);
 }
 
 /* RV-031: multi-criteria sort over rubraview_sort_item_t. */

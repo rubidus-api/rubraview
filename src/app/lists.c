@@ -172,7 +172,7 @@ static void list_map_build(app_state_t *app) {
     if (app->list_map_pages == ident && app->list_map_count == count &&
         app->list_map_gen == app->list_view_gen && (app->list_map || count == 0)) return;
     if (app->list_map_cap < count || !app->list_map) {
-        size_t *grown = (size_t*)rubraview_realloc(rubraview_mem_mut(app->list_map, (count ? count : 1) * sizeof(size_t)));
+        size_t *grown = (size_t*)rubraview_realloc(app->list_map, (count ? count : 1) * sizeof(size_t));
         if (!grown) { app->list_map_n = 0; return; }
         app->list_map = grown;
         app->list_map_cap = count ? count : 1;
@@ -550,7 +550,7 @@ static void list_save_to(app_state_t *app, proven_u8str_view_t target) {
     proven_u8str_view_t text = rubraview_path_has_ext(rubraview_path_basename(target), ".rvlist")
                  ? rubraview_playlist_serialize_rvlist(app->arena, &list)
                  : rubraview_playlist_serialize_m3u8(app->arena, &list);
-    if (text.size == 0 || !rubraview_pal_fs_write_file(target, text)) {
+    if (text.size == 0 || !rubraview_pal_fs_write_file_atomic(target, text)) {
         osd_say(app, TU8("could not write the list"));
         return;
     }
@@ -590,8 +590,6 @@ static void list_load(app_state_t *app) {
                         .start_dir = here.size ? rubraview_path_dirname(here) : PROVEN_LIT("") };
     (void)choose_ask(app, &o, list_load_chosen, NULL);
 }
-
-void list_row_menu(app_state_t *app, size_t row, double x, double y, bool in_files);
 
 /* RV-117: Add — files picked in the open dialog go to the end of the list. */
 /* 1.22.0 (owner, 2026-10-19: "재생목록의 위에 추가 버튼에 대해, 현재 열린 파일의 위치에서 자체 파일 탐색기로"):
@@ -1012,7 +1010,7 @@ static void draw_recentwin_in(app_state_t *app, double win_w, double win_h) {
     rubraview_pal_render_fill_rect(rr, body, (COLOR_BOX_FILL & 0x00FFFFFFu) | 0xF0000000u, 4.0);
     rubraview_pal_render_stroke_rect(rr, body, COLOR_BOX_BORDER, 1.0, 4.0);
     char title[96];
-    int n = rubraview_fmt(title, sizeof(title), T("Recent files   {}"), PROVEN_ARG((size_t)count));
+    int n = rubraview_fmt_cut(title, sizeof(title), T("Recent files   {}"), PROVEN_ARG((size_t)count));
     rubraview_pal_rect_t head = { lw->x + lw->row_height * 0.4, lw->y, rubraview_listwin_title_text_right(lw) - lw->x - lw->row_height * 0.4, lw->title_height };
     if (n > 0) rubraview_pal_render_draw_text(rr, (proven_u8str_view_t){ (const proven_byte_t *)title, (size_t)n }, head, lw->title_height * 0.45, COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
     rubraview_rect_t cr = rubraview_listwin_close_rect(lw);
@@ -1399,7 +1397,7 @@ static void draw_favwin_in(app_state_t *app, double win_w, double win_h) {
     rubraview_pal_render_fill_rect(rr, body, (COLOR_BOX_FILL & 0x00FFFFFFu) | 0xF0000000u, 4.0);
     rubraview_pal_render_stroke_rect(rr, body, COLOR_BOX_BORDER, 1.0, 4.0);
     char title[96];
-    int n = rubraview_fmt(title, sizeof(title), T("Favourites   {}"), PROVEN_ARG((size_t)count));
+    int n = rubraview_fmt_cut(title, sizeof(title), T("Favourites   {}"), PROVEN_ARG((size_t)count));
     rubraview_pal_rect_t head = { lw->x + lw->row_height * 0.4, lw->y, rubraview_listwin_title_text_right(lw) - lw->x - lw->row_height * 0.4, lw->title_height };
     if (n > 0) rubraview_pal_render_draw_text(rr, (proven_u8str_view_t){ (const proven_byte_t *)title, (size_t)n }, head, lw->title_height * 0.45, COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
     rubraview_rect_t cr = rubraview_listwin_close_rect(lw);

@@ -619,17 +619,10 @@ void rubraview_pal_fs_writer_abort(rubraview_fs_writer_t *writer, proven_u8str_v
     (void)rubraview_pal_fs_delete(path);
 }
 
-bool rubraview_pal_fs_write_file(proven_u8str_view_t path, proven_u8str_view_t contents) {
-    if (path.size == 0 || !path.ptr || path.size >= 4096) return false;
+/* What became of a write: nothing made (`why` says it was for want of room), begun but not whole, or whole. */
+typedef enum { WROTE_NOTHING, WROTE_PART, WROTE_ALL } wrote_t;
 
-    /* UTF-16, not the ANSI code page fopen would use: a user name in
-       Hangul puts Hangul in %APPDATA%. */
-    WCHAR wide[4096];
-    char path_z[4096];
-    proven_sys_mem_copy(path_z, path.ptr, path.size);
-    path_z[path.size] = '\0';
-    if (MultiByteToWideChar(CP_UTF8, 0, path_z, -1, wide, (int)(sizeof(wide) / sizeof(wide[0]))) <= 0) return false;
-
+static wrote_t write_wide(WCHAR *wide, proven_u8str_view_t contents, bool to_disk, bool *no_room) {
     /* The folder the file goes in is made first: on a first run the
        settings folder does not exist yet (0.0.6 on the owner's PC: "could
        not write settings.ini" on every change in the settings window). */
@@ -640,14 +633,27 @@ bool rubraview_pal_fs_write_file(proven_u8str_view_t path, proven_u8str_view_t c
         CreateDirectoryW(wide, NULL);   /* an existing level is fine; a real failure shows below */
         wide[i] = saved;
     }
+    HANDLE file = CreateFileW(wide, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) {
+        DWORD why = GetLastError();
+        if (no_room) *no_room = why == ERROR_DISK_FULL || why == ERROR_HANDLE_DISK_FULL || why == ERROR_DISK_QUOTA_EXCEEDED;
+        return WROTE_NOTHING;
+    }
+    bool ok = true;
+    for (size_t at = 0; ok && at < contents.size;) {
+        DWORD ask = contents.size - at > (64u << 20) ? (64u << 20) : (DWORD)(contents.size - at), put = 0;
+        ok = WriteFile(file, contents.ptr + at, ask, &put, NULL) && put > 0;
+        at += put;
+    }
+    if (ok && to_disk) ok = FlushFileBuffers(file) != 0;
+    if (!CloseHandle(file)) ok = false;
+    return ok ? WROTE_ALL : WROTE_PART;
+}
 
-    FILE *file = _wfopen(wide, L"wb");
-    if (!file) return false;
-
-    size_t written = contents.size > 0 ? fwrite(contents.ptr, 1, contents.size, file) : 0;
-    bool ok = (written == contents.size);
-    if (fclose(file) != 0) ok = false;
-    return ok;
+bool rubraview_pal_fs_write_file(proven_u8str_view_t path, proven_u8str_view_t contents) {
+    /* UTF-16, not the ANSI code page: a user name in Hangul puts Hangul in %APPDATA%. RV-328: a long path too. */
+    WCHAR wide[RV_WPATH];
+    return path_to_wide(path, wide, RV_WPATH) && write_wide(wide, contents, false, NULL) == WROTE_ALL;
 }
 
 /* D-120: a viewer that died between writing "<name>.<pid>-<tick>.tmp" and
@@ -660,7 +666,7 @@ static void sweep_state_temps(const char *final) {
     char pattern_utf8[4096];
     int n = rubraview_fmt(pattern_utf8, sizeof(pattern_utf8), "{}.*.tmp", PROVEN_ARG(final));
     if (n <= 0 || (size_t)n >= sizeof(pattern_utf8)) return;
-    if (MultiByteToWideChar(CP_UTF8, 0, pattern_utf8, -1, pattern, 4096) <= 0) return;
+    if (!path_to_wide(rubraview_bytes_view(pattern_utf8, n), pattern, RV_WPATH)) return;
     const char *slash = rubraview_cstr_rchr(final, '\\'), *other = rubraview_cstr_rchr(final, '/');
     if (other && (!slash || other > slash)) slash = other;
     const char *base = slash ? slash + 1 : final;
@@ -686,7 +692,7 @@ static void sweep_state_temps(const char *final) {
         }
         char whole[4096];
         int m = rubraview_fmt(whole, sizeof(whole), "{}{}", PROVEN_ARG(rubraview_bytes_view(final, (int)dir_len)), PROVEN_ARG(name));
-        if (m > 0 && (size_t)m < sizeof(whole) && MultiByteToWideChar(CP_UTF8, 0, whole, -1, found_path, 4096) > 0) DeleteFileW(found_path);
+        if (m > 0 && (size_t)m < sizeof(whole) && path_to_wide(rubraview_bytes_view(whole, m), found_path, RV_WPATH)) DeleteFileW(found_path);
     } while (FindNextFileW(find, &data));
     FindClose(find);
 }
@@ -694,33 +700,42 @@ static void sweep_state_temps(const char *final) {
 bool rubraview_pal_fs_write_file_atomic(proven_u8str_view_t path, proven_u8str_view_t contents) {
     if (path.size == 0 || !path.ptr || path.size >= 4000) return false;
     char temp[4096], final[4096];
-    WCHAR wide_temp[4096], wide_final[4096];
+    WCHAR wide_temp[RV_WPATH], wide_final[RV_WPATH];
     proven_sys_mem_copy(final, path.ptr, path.size);
     final[path.size] = '\0';
     sweep_state_temps(final);
-    /* The process and the moment: two viewers, or two writes of one, never share it. */
-    int n = rubraview_fmt(temp, sizeof(temp), "{}.{}-{}.tmp", PROVEN_ARG(final), PROVEN_ARG((unsigned long)GetCurrentProcessId()), PROVEN_ARG((unsigned long)GetTickCount()));
+    /* The process and its count of these: two viewers, or two writes of one, never share it. */
+    static LONG volatile count = 0;
+    int n = rubraview_fmt(temp, sizeof(temp), "{}.{}-{}.tmp", PROVEN_ARG(final), PROVEN_ARG((unsigned long)GetCurrentProcessId()),
+                          PROVEN_ARG((unsigned long)InterlockedIncrement(&count)));
     if (n <= 0 || (size_t)n >= sizeof(temp)) return false;
-    if (MultiByteToWideChar(CP_UTF8, 0, temp, -1, wide_temp, 4096) <= 0 ||
-        MultiByteToWideChar(CP_UTF8, 0, final, -1, wide_final, 4096) <= 0) return false;
-    if (rubraview_pal_fs_write_file((proven_u8str_view_t){ .ptr = (const proven_byte_t *)temp, .size = (size_t)n }, contents)) {
+    if (!path_to_wide(rubraview_bytes_view(temp, n), wide_temp, RV_WPATH) || !path_to_wide(path, wide_final, RV_WPATH)) return false;
+    bool no_room = false;
+    wrote_t wrote = write_wide(wide_temp, contents, true, &no_room);
+    if (wrote == WROTE_ALL) {
         /* Another viewer may have the file open to read for a moment. */
         for (int attempt = 0; attempt < 10; ++attempt) {
             if (MoveFileExW(wide_temp, wide_final, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
             Sleep(20);
         }
     }
-    DeleteFileW(wide_temp);
-    return rubraview_pal_fs_write_file(path, contents);
+    if (wrote != WROTE_NOTHING) DeleteFileW(wide_temp);
+    /* RV-411 (RFC-0017 F-3): in place only where no file can be made beside it or the exchange is refused. A disk that
+       would not take the new text would take the old one's place with nothing. */
+    if (wrote == WROTE_PART || no_room) return false;
+    return write_wide(wide_final, contents, true, NULL) == WROTE_ALL;
 }
 
 /* One for the user, across sessions where Windows lets it be; else for this session. */
-static HANDLE g_config_mutex = NULL;
+static HANDLE volatile g_config_mutex = NULL;
 
 bool rubraview_pal_config_lock(uint32_t wait_ms) {
-    if (!g_config_mutex) g_config_mutex = CreateMutexW(NULL, FALSE, L"Global\\Rubraview_Config_Mutex");
-    if (!g_config_mutex) g_config_mutex = CreateMutexW(NULL, FALSE, L"Local\\Rubraview_Config_Mutex");
-    if (!g_config_mutex) return false;
+    if (!g_config_mutex) {   /* two threads may come here at once: the first one's handle is kept, the other's closed */
+        HANDLE made = CreateMutexW(NULL, FALSE, L"Global\\Rubraview_Config_Mutex");
+        if (!made) made = CreateMutexW(NULL, FALSE, L"Local\\Rubraview_Config_Mutex");
+        if (!made) return false;
+        if (InterlockedCompareExchangePointer((void *volatile *)&g_config_mutex, made, NULL)) CloseHandle(made);
+    }
     DWORD got = WaitForSingleObject(g_config_mutex, wait_ms);
     /* Abandoned: a viewer died holding it. The file is whole all the same (it is exchanged, not written into). */
     return got == WAIT_OBJECT_0 || got == WAIT_ABANDONED;
@@ -852,23 +867,33 @@ void rubraview_pal_fs_unmap(rubraview_fs_mapping_t *mapping) {
     if (mapping) *mapping = (rubraview_fs_mapping_t){0};
 }
 
+uint8_t *rubraview_pal_read_heap(const wchar_t *path, size_t max, bool beside_writer, size_t *out_size) {
+    *out_size = 0;
+    HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE | (beside_writer ? FILE_SHARE_WRITE : 0u), NULL,
+                           OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+    if (h == INVALID_HANDLE_VALUE) return NULL;
+    LARGE_INTEGER n;
+    uint8_t *out = NULL;
+    if (GetFileSizeEx(h, &n) && n.QuadPart > 0 && (uint64_t)n.QuadPart <= max && (out = rubraview_alloc((size_t)n.QuadPart)) != NULL) {
+        size_t size = (size_t)n.QuadPart, at = 0;
+        while (at < size) {
+            DWORD got = 0;
+            if (!ReadFile(h, out + at, size - at > (1u << 30) ? 1u << 30 : (DWORD)(size - at), &got, NULL) || got == 0) break;
+            at += got;
+        }
+        if (at == size) *out_size = size;
+        else { rubraview_free(out); out = NULL; }   /* shorter than it said: nothing */
+    }
+    CloseHandle(h);
+    return out;
+}
+
 #endif /* _WIN32 */
 
 /* ---- file management (§3.18), RV-070 / RV-071 ---- */
 
 /* A stack-based converter for the calls below, which take no arena. The
    path is bounded by MAX_PATH anyway at the OS boundary. */
-static bool utf8_to_wide_buf(proven_u8str_view_t path, WCHAR *out, size_t capacity) {
-    if (path.size == 0 || path.size >= capacity) return false;
-
-    char narrow[MAX_PATH * 4];
-    if (path.size >= sizeof(narrow)) return false;
-    proven_sys_mem_copy(narrow, path.ptr, path.size);
-    narrow[path.size] = '\0';
-
-    return MultiByteToWideChar(CP_UTF8, 0, narrow, -1, out, (int)capacity) > 0;
-}
-
 /* SHFileOperationW needs a double-null-terminated list, so the path is
    copied into a buffer with room for the second terminator. */
 static bool to_wide_double_null(proven_u8str_view_t path, WCHAR *out, size_t capacity) {
@@ -985,7 +1010,7 @@ static bool recycle_literal(proven_u8str_view_t path) {
     name[ln] = '\0';
     if (ln == 0 || !rubraview_path_name_ok((proven_u8str_view_t){ .ptr = (const proven_byte_t *)name, .size = ln })) {
         char safe[200];
-        int k = rubraview_fmt(safe, sizeof safe, "_{}", PROVEN_ARG(rubraview_bytes_view(name, (int)ln)));
+        int k = rubraview_fmt_cut(safe, sizeof safe, "_{}", PROVEN_ARG(rubraview_bytes_view(name, (int)ln)));
         if (k <= 0) return false;
         proven_sys_mem_copy(name, safe, (size_t)k + 1);
         ln = (size_t)k;
@@ -1130,13 +1155,9 @@ static void bin_recs_load(bin_recs_t *b, const WCHAR *dir, uint64_t slack) {
         proven_sys_mem_copy(&when, buf + 16, 8);
         const WCHAR *p = ver == 2 ? (const WCHAR *)(void *)(buf + 28) : ver == 1 ? (const WCHAR *)(void *)(buf + 24) : NULL;
         if (!p || when < slack) continue;
-        if (b->n == b->cap) {
-            size_t more = b->cap ? b->cap * 2 : 64;
-            bin_rec_t *grown = (bin_rec_t *)rubraview_realloc((proven_mem_mut_t){ .ptr = (proven_byte_t *)b->r, .size = more * sizeof *grown });
-            if (!grown) break;
-            b->r = grown;
-            b->cap = more;
-        }
+        bin_rec_t *grown = rubraview_grow(b->r, &b->cap, b->n + 1, 64, sizeof *grown);
+        if (!grown) break;
+        b->r = grown;
         size_t pl = rubraview_wlen(p);
         WCHAR *copy = (WCHAR *)rubraview_alloc((pl + 1) * sizeof(WCHAR));
         if (!copy) break;
@@ -1387,8 +1408,8 @@ bool rubraview_pal_fs_replace_keeping(proven_u8str_view_t target, proven_u8str_v
 }
 
 bool rubraview_pal_fs_free_bytes(proven_u8str_view_t dir, uint64_t *out_bytes) {
-    WCHAR wide[MAX_PATH * 2];
-    if (!out_bytes || !utf8_to_wide_buf(dir, wide, sizeof(wide) / sizeof(wide[0]))) return false;
+    WCHAR wide[RV_WPATH];
+    if (!out_bytes || !path_to_wide(dir, wide, RV_WPATH)) return false;
     ULARGE_INTEGER free_for_user;
     if (!GetDiskFreeSpaceExW(wide, &free_for_user, NULL, NULL)) return false;
     *out_bytes = free_for_user.QuadPart;

@@ -14,7 +14,7 @@ void subtitle_say(app_state_t *app) {
                        ? rubraview_track_label(rubraview_mem_mut(label, sizeof(label)), &app->tracks, app->tracks.current_subtitle)
                        : TU8("off");
     char line[192];
-    int n = rubraview_fmt(line, sizeof(line), T("subtitles {}"), PROVEN_ARG(rubraview_bytes_view(text.ptr, (int)text.size)));
+    int n = rubraview_fmt_cut(line, sizeof(line), T("subtitles {}"), PROVEN_ARG(rubraview_bytes_view(text.ptr, (int)text.size)));
     if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
 }
 
@@ -93,7 +93,6 @@ void sub_list_choose(app_state_t *app, int32_t row) {
 }
 
 /* Where the Sub tile is on screen, for the list to open above it. */
-bool sub_tile_anchor(app_state_t *app, double *x, double *y);
 
 /* The Sub tile was pressed or let go (from the toolbox in the window or
    detached — both come here). */
@@ -140,7 +139,7 @@ static bool takeout_room(app_state_t *app, size_t track, size_t need) {
         if (PROVEN_CKD_MUL(&cap, cap, (size_t)2)) return false;
     }
     if (cap > SUBTITLE_MAX_BYTES) return false;       /* more than the viewer would read back */
-    char *data = rubraview_realloc(rubraview_mem_mut(app->takeout.out[track].data, cap));
+    char *data = rubraview_realloc(app->takeout.out[track].data, cap);
     if (!data) return false;
     app->takeout.out[track].data = data;
     app->takeout.out[track].cap = cap;
@@ -288,7 +287,7 @@ static void takeout_write(app_state_t *app) {
                 if (kept.size == 0 || !rubraview_pal_fs_move(path, kept)) { failed++; ok = false; }
             }
         }
-        if (ok && !rubraview_pal_fs_write_file(path, text)) { failed++; ok = false; }
+        if (ok && !rubraview_pal_fs_write_file_atomic(path, text)) { failed++; ok = false; }
         if (!ok) continue;
         written++;
         proven_u8str_view_t base = rubraview_path_basename(path);
@@ -360,7 +359,7 @@ void takeout_step(app_state_t *app) {
         app->takeout.percent = percent;
         app->takeout.said_at = began;
         char line[64];
-        int n = rubraview_fmt(line, sizeof(line), T("taking the subtitles out... {} %"), PROVEN_ARG((int)percent));
+        int n = rubraview_fmt_cut(line, sizeof(line), T("taking the subtitles out... {} %"), PROVEN_ARG((int)percent));
         if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
         app->subs_dirty = true;
     }
@@ -455,11 +454,11 @@ static void subs_sync(app_state_t *app) {
     app->subs_dirty = true;
     if (of_count == 0) return;
     if (of_count > app->subs_room) {
-        uint32_t *rows = rubraview_realloc(rubraview_mem_mut(app->subs_rows, of_count * sizeof(rows[0])));
+        uint32_t *rows = rubraview_realloc(app->subs_rows, of_count * sizeof(rows[0]));
         if (rows) app->subs_rows = rows;
-        bool *chosen = rubraview_realloc(rubraview_mem_mut(app->subs_chosen, of_count * sizeof(chosen[0])));
+        bool *chosen = rubraview_realloc(app->subs_chosen, of_count * sizeof(chosen[0]));
         if (chosen) app->subs_chosen = chosen;
-        bool *marks = rubraview_realloc(rubraview_mem_mut(app->subs_marks, of_count * sizeof(marks[0])));
+        bool *marks = rubraview_realloc(app->subs_marks, of_count * sizeof(marks[0]));
         if (marks) app->subs_marks = marks;
         if (!rows || !chosen || !marks) return;      /* no room: an empty list, and the old room is kept */
         app->subs_room = of_count;
@@ -668,7 +667,7 @@ void putin_step(app_state_t *app) {
         app->putin.percent = percent;
         app->putin.said_at = began;
         char line[80];
-        int n = rubraview_fmt(line, sizeof(line), "{}... {} %", PROVEN_ARG(app->putin.phase == 1 ? T("writing the film with the subtitle in it") : T("checking the new film against the old")), PROVEN_ARG((int)percent));
+        int n = rubraview_fmt_cut(line, sizeof(line), "{}... {} %", PROVEN_ARG(app->putin.phase == 1 ? T("writing the film with the subtitle in it") : T("checking the new film against the old")), PROVEN_ARG((int)percent));
         if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
         app->subs_dirty = true;
     }
@@ -768,8 +767,8 @@ static void subs_layout_head(app_state_t *app) {
     double min_btn = rh * 3.6;
     if (takeout_shown) {
         char lbl[32];
-        int ln = app->takeout.running ? rubraview_fmt(lbl, sizeof(lbl), T("Stop {} %"), PROVEN_ARG((int)(app->takeout.percent < 0 ? 0 : app->takeout.percent)))
-                                      : rubraview_fmt(lbl, sizeof(lbl), T("Take out"));
+        int ln = app->takeout.running ? rubraview_fmt_cut(lbl, sizeof(lbl), T("Stop {} %"), PROVEN_ARG((int)(app->takeout.percent < 0 ? 0 : app->takeout.percent)))
+                                      : rubraview_fmt_cut(lbl, sizeof(lbl), T("Take out"));
         double tw = ln > 0 ? subs_measure(app, (proven_u8str_view_t){ (const proven_byte_t *)lbl, (size_t)ln }, font, rh * 2.5) : rh * 2.5;
         to_w = tw + 12.0 * dpi;
         if (to_w < min_btn) to_w = min_btn;
@@ -779,8 +778,8 @@ static void subs_layout_head(app_state_t *app) {
         double now = rubraview_pal_time_now_seconds();
         bool armed = app->putin.armed_at > 0.0 && now - app->putin.armed_at < 6.0;
         char lbl[32];
-        int ln = app->putin.phase ? rubraview_fmt(lbl, sizeof(lbl), T("Stop {} %"), PROVEN_ARG((int)(app->putin.percent < 0 ? 0 : app->putin.percent)))
-                                  : rubraview_fmt(lbl, sizeof(lbl), "{}", PROVEN_ARG(armed ? T("Sure? Put in") : T("Put in film")));
+        int ln = app->putin.phase ? rubraview_fmt_cut(lbl, sizeof(lbl), T("Stop {} %"), PROVEN_ARG((int)(app->putin.percent < 0 ? 0 : app->putin.percent)))
+                                  : rubraview_fmt_cut(lbl, sizeof(lbl), "{}", PROVEN_ARG(armed ? T("Sure? Put in") : T("Put in film")));
         double tw = ln > 0 ? subs_measure(app, (proven_u8str_view_t){ (const proven_byte_t *)lbl, (size_t)ln }, font * 0.95, rh * 2.5) : rh * 2.5;
         pi_w = tw + 12.0 * dpi;
         if (pi_w < min_btn) pi_w = min_btn;
@@ -971,7 +970,7 @@ static void subs_move(app_state_t *app, int sign) {
     size_t moved = rubraview_subwin_shift(&app->subtitle, app->subs_rows, app->subs_chosen, app->subs_count,
                                           sign < 0 ? -amount : amount, app->subs_marks);
     char line[96];
-    int n = rubraview_fmt(line, sizeof(line), T("{} subtitle{} {} s {}"), PROVEN_ARG((size_t)moved), PROVEN_ARG(moved == 1 ? "" : TC("plural", "s")),
+    int n = rubraview_fmt_cut(line, sizeof(line), T("{} subtitle{} {} s {}"), PROVEN_ARG((size_t)moved), PROVEN_ARG(moved == 1 ? "" : TC("plural", "s")),
                      PROVEN_ARG(rubraview_bytes_view(app->subs_amount, (int)app->subs_amount_len)), PROVEN_ARG(sign < 0 ? "earlier" : "later"));
     if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
     app->subs_dirty = true;
@@ -1055,7 +1054,7 @@ static void subs_edit_begin_as(app_state_t *app, size_t row, bool times) {
         const rubraview_subtitle_cue_t *c = &app->subtitle.cues[app->subs_rows[row]];
         char a[32], b[32];
         proven_u8str_view_t ta = rubraview_subwin_time(rubraview_mem_mut(a, sizeof(a)), c->start_seconds), tb = rubraview_subwin_time(rubraview_mem_mut(b, sizeof(b)), c->end_seconds);
-        int n = rubraview_fmt(clock, sizeof(clock), "{} --> {}", PROVEN_ARG(rubraview_bytes_view(ta.ptr, (int)ta.size)), PROVEN_ARG(rubraview_bytes_view(tb.ptr, (int)tb.size)));
+        int n = rubraview_fmt_cut(clock, sizeof(clock), "{} --> {}", PROVEN_ARG(rubraview_bytes_view(ta.ptr, (int)ta.size)), PROVEN_ARG(rubraview_bytes_view(tb.ptr, (int)tb.size)));
         typed = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)clock, .size = n > 0 ? (size_t)n : 0 };
     }
     if (typed.size == 0 && app->subtitle.format != RUBRAVIEW_SUBTITLE_LRC) {   /* an LRC's empty line takes words */
@@ -1109,7 +1108,6 @@ static void subs_time_now(app_state_t *app) {
 }
 
 static void subs_type_new(app_state_t *app);
-bool lyrics_track_load(app_state_t *app, proven_u8str_view_t lrc_path);
 static void subs_save(app_state_t *app);
 
 /* RV-406: the next line of a track being typed, after the one just kept. */
@@ -1182,9 +1180,9 @@ static bool subs_make_quiet(app_state_t *app, rubraview_subtitle_format_t format
         size_t cap = app->music_tags.artist.size + app->music_tags.title.size + 32;
         proven_result_mem_mut_t m = proven_arena_alloc(a, cap);
         const struct { const char *line; proven_u8str_view_t text; } TAGS[] = { { "[ar:{}]\r\n", app->music_tags.artist }, { "[ti:{}]\r\n", app->music_tags.title } };
-        int n = proven_is_ok(m.err) ? rubraview_fmt((char *)m.value.ptr, cap, "\xEF\xBB\xBF") : 0;
+        int n = proven_is_ok(m.err) ? rubraview_fmt_cut((char *)m.value.ptr, cap, "\xEF\xBB\xBF") : 0;
         for (size_t i = 0; n > 0 && i < sizeof TAGS / sizeof *TAGS; ++i) {
-            int k = TAGS[i].text.size ? rubraview_fmt((char *)m.value.ptr + n, cap - (size_t)n, TAGS[i].line, PROVEN_ARG(TAGS[i].text)) : 0;
+            int k = TAGS[i].text.size ? rubraview_fmt_cut((char *)m.value.ptr + n, cap - (size_t)n, TAGS[i].line, PROVEN_ARG(TAGS[i].text)) : 0;
             if (k > 0) n += k;
         }
         if (n > 0) app->subtitle.source = (proven_u8str_view_t){ .ptr = m.value.ptr, .size = (size_t)n };
@@ -1371,7 +1369,7 @@ static void subs_said(app_state_t *app, const char *format, proven_u8str_view_t 
     proven_u8str_view_t name = rubraview_path_basename(path);
     if (name.size > 300) name.size = 300;
     char line[640];
-    int n = rubraview_fmt(line, sizeof line, format, PROVEN_ARG(name));
+    int n = rubraview_fmt_cut(line, sizeof line, format, PROVEN_ARG(name));
     if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
 }
 
@@ -1407,10 +1405,10 @@ static void subs_write_as(app_state_t *app, proven_u8str_view_t path, rubraview_
         size_t n = 0;
         for (size_t i = 0; i < sizeof LOST / sizeof *LOST; ++i) {
             if (!(losses & LOST[i].bit)) continue;
-            int k = rubraview_fmt(what + n, sizeof what - n, "{}{}", PROVEN_ARG(n ? ", " : ""), PROVEN_ARG(LOST[i].what));
+            int k = rubraview_fmt_cut(what + n, sizeof what - n, "{}{}", PROVEN_ARG(n ? ", " : ""), PROVEN_ARG(LOST[i].what));
             if (k > 0) n += (size_t)k;
         }
-        int k = rubraview_fmt(line, sizeof line, T("{} cannot hold: {}. Press Sure? Write within 10 s to write it all the same"),
+        int k = rubraview_fmt_cut(line, sizeof line, T("{} cannot hold: {}. Press Sure? Write within 10 s to write it all the same"),
                               PROVEN_ARG(rubraview_subtitle_format_ext(format)), PROVEN_ARG(rubraview_bytes_view(what, n)));
         if (k > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)k });
         app->notice_seconds = 10.0;
@@ -1494,7 +1492,7 @@ static void subs_lines_changed(app_state_t *app, int32_t cue) {
 static void subs_said_at(app_state_t *app, const char *format, double at) {
     char clock[32], line[320];
     proven_u8str_view_t t = rubraview_subwin_time(rubraview_mem_mut(clock, sizeof clock), at);
-    int n = rubraview_fmt(line, sizeof line, format, PROVEN_ARG(t));
+    int n = rubraview_fmt_cut(line, sizeof line, format, PROVEN_ARG(t));
     if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
 }
 
@@ -1615,7 +1613,7 @@ static void subs_remove(app_state_t *app) {
     if (gone == 0) { osd_say(app, TU8("click a row, or tick some, to take out")); return; }
     subs_rows_again(app, -1);
     char line[96];
-    int n = rubraview_fmt(line, sizeof(line), T("{} taken out; Save writes it, and the file keeps them until then"), PROVEN_ARG((size_t)gone));
+    int n = rubraview_fmt_cut(line, sizeof(line), T("{} taken out; Save writes it, and the file keeps them until then"), PROVEN_ARG((size_t)gone));
     if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
 }
 
@@ -1651,7 +1649,7 @@ static void subs_save(app_state_t *app) {
     proven_u8str_view_t next = rubraview_subtitle_patched(to, track, &why);
     if (next.size == 0) {
         char line[160];
-        int n = rubraview_fmt(line, sizeof(line), T("not saved: {}"), PROVEN_ARG(why ? why : T("the file could not be written again")));
+        int n = rubraview_fmt_cut(line, sizeof(line), T("not saved: {}"), PROVEN_ARG(why ? why : T("the file could not be written again")));
         if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
         return;
     }
@@ -1696,7 +1694,7 @@ static void subs_save(app_state_t *app) {
         osd_say(app, TU8("not saved: the file before could not be renamed"));
         return;
     }
-    if (!rubraview_pal_fs_write_file(track->source_path, bytes)) {
+    if (!rubraview_pal_fs_write_file_atomic(track->source_path, bytes)) {
         (void)rubraview_pal_fs_move(kept, track->source_path);   /* put it back */
         osd_say(app, TU8("not saved: the new file could not be written"));
         return;
@@ -1739,7 +1737,7 @@ static void subs_save(app_state_t *app) {
     else if (!app->media_info.has_video) music_words_from_track(app);   /* RV-406 */
     char line[400];
     proven_u8str_view_t kept_name = rubraview_path_basename(kept);
-    int n = rubraview_fmt(line, sizeof(line), T("saved; the file before is {}"), PROVEN_ARG(rubraview_bytes_view(kept_name.ptr, (int)(kept_name.size < 300 ? kept_name.size : 300))));
+    int n = rubraview_fmt_cut(line, sizeof(line), T("saved; the file before is {}"), PROVEN_ARG(rubraview_bytes_view(kept_name.ptr, (int)(kept_name.size < 300 ? kept_name.size : 300))));
     if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
     app->subs_dirty = true;
 }
@@ -1814,8 +1812,8 @@ void draw_subs_window(app_state_t *app) {
     bool takeout_shown = takeout.width > 0.0;
     if (takeout_shown) {
         char label[32];
-        int ln = app->takeout.running ? rubraview_fmt(label, sizeof(label), T("Stop {} %"), PROVEN_ARG((int)(app->takeout.percent < 0 ? 0 : app->takeout.percent)))
-                                      : rubraview_fmt(label, sizeof(label), T("Take out"));
+        int ln = app->takeout.running ? rubraview_fmt_cut(label, sizeof(label), T("Stop {} %"), PROVEN_ARG((int)(app->takeout.percent < 0 ? 0 : app->takeout.percent)))
+                                      : rubraview_fmt_cut(label, sizeof(label), T("Take out"));
         rubraview_pal_render_fill_rect(r, takeout, app->takeout.running ? COLOR_TILE_CURRENT : COLOR_BOX_FILL, 3.0);
         rubraview_pal_render_stroke_rect(r, takeout, COLOR_BOX_BORDER, 1.0, 3.0);
         if (ln > 0) rubraview_pal_render_draw_text(r, fit_text_measured(r, cut, sizeof(cut), (proven_u8str_view_t){ (const proven_byte_t *)label, (size_t)ln }, takeout.width - 4.0 * dpi, font),
@@ -1827,8 +1825,8 @@ void draw_subs_window(app_state_t *app) {
         double now = rubraview_pal_time_now_seconds();
         bool armed = app->putin.armed_at > 0.0 && now - app->putin.armed_at < 6.0;
         char label[32];
-        int ln = app->putin.phase ? rubraview_fmt(label, sizeof(label), T("Stop {} %"), PROVEN_ARG((int)(app->putin.percent < 0 ? 0 : app->putin.percent)))
-                                  : rubraview_fmt(label, sizeof(label), "{}", PROVEN_ARG(armed ? T("Sure? Put in") : T("Put in film")));
+        int ln = app->putin.phase ? rubraview_fmt_cut(label, sizeof(label), T("Stop {} %"), PROVEN_ARG((int)(app->putin.percent < 0 ? 0 : app->putin.percent)))
+                                  : rubraview_fmt_cut(label, sizeof(label), "{}", PROVEN_ARG(armed ? T("Sure? Put in") : T("Put in film")));
         rubraview_pal_render_fill_rect(r, putin, app->putin.phase || armed ? COLOR_TILE_CURRENT : COLOR_BOX_FILL, 3.0);
         rubraview_pal_render_stroke_rect(r, putin, COLOR_BOX_BORDER, 1.0, 3.0);
         if (ln > 0) rubraview_pal_render_draw_text(r, fit_text_measured(r, cut, sizeof(cut), (proven_u8str_view_t){ (const proven_byte_t *)label, (size_t)ln }, putin.width - 4.0 * dpi, font * 0.95),
@@ -1854,7 +1852,7 @@ void draw_subs_window(app_state_t *app) {
         rubraview_pal_render_fill_rect(r, amount, THEMED(SURFACE_SUNKEN, 0xFF101010u), 2.0);
         rubraview_pal_render_stroke_rect(r, amount, app->subs_amount_focus ? COLOR_TILE_CURRENT : COLOR_BOX_BORDER, 1.0, 2.0);
         char typed[24];
-        int tn = rubraview_fmt(typed, sizeof(typed), "{}{}", PROVEN_ARG(rubraview_bytes_view(app->subs_amount, (int)app->subs_amount_len)), PROVEN_ARG(app->subs_amount_focus ? "|" : ""));
+        int tn = rubraview_fmt_cut(typed, sizeof(typed), "{}{}", PROVEN_ARG(rubraview_bytes_view(app->subs_amount, (int)app->subs_amount_len)), PROVEN_ARG(app->subs_amount_focus ? "|" : ""));
         if (tn > 0) rubraview_pal_render_draw_text(r, (proven_u8str_view_t){ (const proven_byte_t *)typed, (size_t)tn }, amount, font, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
         rubraview_pal_rect_t unit = { amount.x + amount.width + pad * 0.5, amount.y, lw->row_height * 0.8, amount.height };
         rubraview_pal_render_draw_text(r, PROVEN_LIT("s"), unit, font, THEMED(TEXT, 0xB0F0F0F0u), RUBRAVIEW_TEXT_LEFT);

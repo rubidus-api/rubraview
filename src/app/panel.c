@@ -518,7 +518,7 @@ static bool edit_type_value_at(app_state_t *app, rubraview_panel_t *panel, int32
     if (app->rename_active) rename_end(app);
     char now[32];
     const rubraview_panel_row_t *row = &panel->rows[index];
-    int n = rubraview_fmt(now, sizeof(now), row->step >= 1.0 ? "{:.0}" : "{:.2}", PROVEN_ARG((double)row->value));
+    int n = rubraview_fmt_cut(now, sizeof(now), row->step >= 1.0 ? "{:.0}" : "{:.2}", PROVEN_ARG((double)row->value));
     rename_field_begin(app);
     rubraview_textedit_set(&app->rename_ec.te, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)now, .size = n > 0 ? (size_t)n : 0 });
     rubraview_textedit_select_all(&app->rename_ec.te);
@@ -642,7 +642,6 @@ bool panel_handle_press(app_state_t *app, double px, double py) {
 
 /* Draws whichever of the three panels is open. The model decided every
    rectangle; this only fills them. */
-void draw_panel_of(app_state_t *app, const rubraview_panel_t *panel, bool numbers);
 void draw_panel(app_state_t *app) {
     bool windowed = app->edit_window && edit_panel_open(app);   /* RV-137: Edit draws in its own window */
     if (app->panel.open && !windowed) draw_panel_of(app, &app->panel, edit_panel_open(app));
@@ -752,7 +751,7 @@ rows:
             if (numbers) {
                 /* The owner's edit: every value as a number, typed by pressing its name. */
                 char number[24], nfit[32];
-                int k = rubraview_fmt(number, sizeof(number), row->step >= 1.0 ? "{:.0}" : "{:.2}", PROVEN_ARG((double)row->value));
+                int k = rubraview_fmt_cut(number, sizeof(number), row->step >= 1.0 ? "{:.0}" : "{:.2}", PROVEN_ARG((double)row->value));
                 if (k > 0) rubraview_pal_render_draw_text(app->renderer, fit_text_measured(app->renderer, nfit, sizeof(nfit), (proven_u8str_view_t){ .ptr = (const proven_byte_t *)number, .size = (size_t)k }, at.width - 2.0, text_size * 0.9),
                                                           at, text_size * 0.9, THEMED(ACCENT, 0xFFB8D0F0u), RUBRAVIEW_TEXT_RIGHT);
             } else if (!app->panel_is_print && !app->panel_is_convert &&
@@ -772,7 +771,7 @@ rows:
             }
             if (!shown) {   /* 1.24.0: every slider says its number */
                 char number[24], nfit[32];
-                int k = rubraview_fmt(number, sizeof(number), row->step >= 1.0 ? "{:.0}" : "{:.2}", PROVEN_ARG((double)row->value));
+                int k = rubraview_fmt_cut(number, sizeof(number), row->step >= 1.0 ? "{:.0}" : "{:.2}", PROVEN_ARG((double)row->value));
                 if (k > 0) rubraview_pal_render_draw_text(app->renderer, fit_text_measured(app->renderer, nfit, sizeof(nfit), (proven_u8str_view_t){ .ptr = (const proven_byte_t *)number, .size = (size_t)k }, at.width - 2.0, text_size * 0.9),
                                                           at, text_size * 0.9, COLOR_TEXT, RUBRAVIEW_TEXT_RIGHT);
             }

@@ -20,7 +20,7 @@ void draw_box_grip(app_state_t *app, const rubraview_box_t *box, const rubraview
     if (!box->grip_active) return;
     rubraview_tile_metrics_t sized = rubraview_box_metrics(box, metrics);
     char line[64];
-    int n = rubraview_fmt(line, sizeof(line), T("{} a row, {}%"),
+    int n = rubraview_fmt_cut(line, sizeof(line), T("{} a row, {}%"),
                      PROVEN_ARG((int)(box->kind == RUBRAVIEW_BOX_TOOLBOX ? sized.strip_columns : sized.columns)),
                      PROVEN_ARG((int)lround((box->scale > 0.0 ? box->scale : 1.0) * 100.0)));
     if (n <= 0) return;
@@ -37,10 +37,6 @@ void draw_box_grip(app_state_t *app, const rubraview_box_t *box, const rubraview
 }
 
 /* Its size: the anchor bar on top, the profile's grid under it. */
-void draw_strip_head(app_state_t *app, rubraview_renderer_t *r, const rubraview_toolbox_layout_t *l,
-                            double ox, double oy, int32_t hovered, double opacity);
-void draw_strip_button(app_state_t *app, rubraview_renderer_t *r, rubraview_pal_rect_t tile, int32_t i,
-                              const rubraview_action_facts_t *facts, bool hovered, uint32_t fill, uint32_t border);
 
 /* Detached, the strip sits under the window's own anchor bar. */
 static rubraview_toolbox_layout_t toolbox_window_layout(const app_state_t *app, const rubraview_tile_metrics_t *m) {
@@ -153,7 +149,7 @@ void draw_seekfan(app_state_t *app, rubraview_renderer_t *r, bool detached) {
         rubraview_pal_render_fill_rect(r, rect, on ? COLOR_TILE_CURRENT : THEMED(SURFACE, 0xF0202020u), 3.0);
         rubraview_pal_render_stroke_rect(r, rect, on ? COLOR_TEXT : COLOR_BOX_BORDER, 1.0, 3.0);
         char caption[8];
-        int n = rubraview_fmt(caption, sizeof(caption), "{}{}", PROVEN_ARG(app->seekfan.forward ? "+" : "-"), PROVEN_ARG(rubraview_seekfan_label(i)));
+        int n = rubraview_fmt_cut(caption, sizeof(caption), "{}{}", PROVEN_ARG(app->seekfan.forward ? "+" : "-"), PROVEN_ARG(rubraview_seekfan_label(i)));
         if (n > 0) rubraview_pal_render_draw_text(r, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)caption, .size = (size_t)n }, rect,
                                                   rect.height * 0.34, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
     }

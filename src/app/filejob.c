@@ -326,7 +326,7 @@ static void job_ended(app_state_t *app, fj_job_t *job) {
         bool why = it->why && it->why[0];
         if (it->state == RUBRAVIEW_FILEOP_FAILED || (why && it->did == RUBRAVIEW_FILEOP_DID_COPY && job->moving)) {
             char line[700];
-            int w = rubraview_fmt(line, sizeof line, "{}: {}", PROVEN_ARG(cstr(it->source)), PROVEN_ARG(it->why ? it->why : ""));
+            int w = rubraview_fmt_cut(line, sizeof line, "{}: {}", PROVEN_ARG(cstr(it->source)), PROVEN_ARG(it->why ? it->why : ""));
             if (w > 0) app_log(app, "file", (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)w });
         }
         if (is_top) {
@@ -412,14 +412,12 @@ static void job_take(app_state_t *app, fj_job_t *job, rubraview_jobwire_msg_t *m
             rubraview_jobwire_item_t w;
             rubraview_jobwire_get_item(m, &w);
             if (m->bad) break;
-            if (job->nitems == job->cap) {
-                size_t cap = job->cap ? job->cap * 2 : 64;
-                fj_item_t *more = (fj_item_t *)rubraview_realloc((proven_mem_mut_t){ .ptr = (proven_byte_t *)job->items, .size = cap * sizeof *more });
-                if (!more) break;
-                job->items = more;
-                job->cap = cap;
-            }
-            job->items[job->nitems++] = (fj_item_t){ .source = rubraview_strndup_view(w.source), .target = rubraview_strndup_view(w.target),
+            fj_item_t *more = rubraview_grow(job->items, &job->cap, job->nitems + 1, 64, sizeof *more);
+            if (!more) break;
+            job->items = more;
+            char *source = rubraview_strndup_view(w.source), *target = rubraview_strndup_view(w.target);
+            if (!source || !target) { rubraview_free(source); rubraview_free(target); break; }   /* no row without its names (RFC-0017 F-13) */
+            job->items[job->nitems++] = (fj_item_t){ .source = source, .target = target,
                                                      .why = w.why.size ? rubraview_strndup_view(w.why) : NULL, .did = w.did, .state = w.state,
                                                      .overwrote = w.overwrote, .gone_for_good = w.gone_for_good, .parent = w.parent };
         }
@@ -430,13 +428,9 @@ static void job_take(app_state_t *app, fj_job_t *job, rubraview_jobwire_msg_t *m
             proven_u8str_view_t path;
             rubraview_jobwire_get_made_row(m, &kind, &path);
             if (m->bad || path.size == 0 || rubraview_extract_row_op(kind) < 0) continue;
-            if (job->nrows == job->rows_cap) {
-                size_t cap = job->rows_cap ? job->rows_cap * 2 : 64;
-                rubraview_extract_row_t *more = (rubraview_extract_row_t *)rubraview_realloc((proven_mem_mut_t){ .ptr = (proven_byte_t *)job->rows, .size = cap * sizeof *more });
-                if (!more) break;
-                job->rows = more;
-                job->rows_cap = cap;
-            }
+            rubraview_extract_row_t *more = rubraview_grow(job->rows, &job->rows_cap, job->nrows + 1, 64, sizeof *more);
+            if (!more) break;
+            job->rows = more;
             char *copy = rubraview_strndup_view(path);
             if (copy) job->rows[job->nrows++] = (rubraview_extract_row_t){ .kind = kind, .path = copy };
         }
@@ -489,13 +483,9 @@ static void job_io(app_state_t *app, fj_job_t *job) {
         DWORD avail = 0;
         if (!PeekNamedPipe(job->pipe, NULL, 0, NULL, &avail, NULL)) { job->broken = true; break; }
         if (avail == 0) break;
-        if (job->in_len + avail > job->in_cap) {
-            size_t cap = job->in_cap ? job->in_cap : 4096;
-            while (cap < job->in_len + avail) cap *= 2;
-            uint8_t *more = (uint8_t *)rubraview_realloc((proven_mem_mut_t){ .ptr = (proven_byte_t *)job->in, .size = cap });
-            if (!more) break;
-            job->in = more; job->in_cap = cap;
-        }
+        uint8_t *more = rubraview_grow(job->in, &job->in_cap, job->in_len + avail, 4096, 1);
+        if (!more) break;
+        job->in = more;
         DWORD got = 0;
         if (!ReadFile(job->pipe, job->in + job->in_len, avail, &got, NULL)) { if (GetLastError() != ERROR_NO_DATA) job->broken = true; break; }
         job->in_len += got;

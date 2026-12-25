@@ -21,7 +21,6 @@ static key_combo_row_t g_key_combo[KEY_ROWS_MAX];  /* by key: every key of every
 size_t g_key_row_count;
 int32_t g_keys_tip_hover = -1;   /* RV-383: the key or circle the pointer rests on, for the tip */
 int32_t g_keys_layout_rows = 33;
-void keys_layout_rows_refresh(app_state_t *app);
 
 int g_keys_more;   /* R434: a view of the keys window to read (KEYS_MORE_*), over the four above */
 
@@ -95,12 +94,12 @@ static void keys_why(const rubraview_keysuggestion_t *s, char *out, size_t cap) 
     out[0] = '\0';
     for (uint32_t why = RUBRAVIEW_KEYWHY_CUSTOM; why <= RUBRAVIEW_KEYWHY_GROUP && n + 1 < cap; why <<= 1) {
         if (!(s->why & why)) continue;
-        if (n > 0) n += (size_t)rubraview_fmt(out + n, cap - n, "; ");
+        if (n > 0) n += (size_t)rubraview_fmt_cut(out + n, cap - n, "; ");
         if (n + 1 >= cap) break;
-        int m = why == RUBRAVIEW_KEYWHY_CUSTOM ? rubraview_fmt(out + n, cap - n, T("as in {}"), PROVEN_ARG(s->custom))
-              : why == RUBRAVIEW_KEYWHY_FIRST || why == RUBRAVIEW_KEYWHY_LETTER ? rubraview_fmt(out + n, cap - n, T("the first letter of {}"), PROVEN_ARG(s->word))
-              : why == RUBRAVIEW_KEYWHY_ELSEWHERE ? rubraview_fmt(out + n, cap - n, T("its key in: {}"), PROVEN_ARG(keys_context_words(s->elsewhere)))
-              : rubraview_fmt(out + n, cap - n, "{}", PROVEN_ARG(T("in the group of its kind")));
+        int m = why == RUBRAVIEW_KEYWHY_CUSTOM ? rubraview_fmt_cut(out + n, cap - n, T("as in {}"), PROVEN_ARG(s->custom))
+              : why == RUBRAVIEW_KEYWHY_FIRST || why == RUBRAVIEW_KEYWHY_LETTER ? rubraview_fmt_cut(out + n, cap - n, T("the first letter of {}"), PROVEN_ARG(s->word))
+              : why == RUBRAVIEW_KEYWHY_ELSEWHERE ? rubraview_fmt_cut(out + n, cap - n, T("its key in: {}"), PROVEN_ARG(keys_context_words(s->elsewhere)))
+              : rubraview_fmt_cut(out + n, cap - n, "{}", PROVEN_ARG(T("in the group of its kind")));
         if (m > 0) n += (size_t)m;
     }
 }
@@ -266,10 +265,10 @@ static size_t keys_more_row(app_state_t *app, size_t index, char *buffer, size_t
                 for (size_t c = 0; c < RUBRAVIEW_KEYCOMPARE_SCREENS && n > 0 && (size_t)n < capacity; ++c) {
                     const char *head = keys_context_words(proven_u8str_view_from_cstr(SCREEN_CONTEXT[rubraview_keycompare_screen(c)]));
                     int32_t pad = 20 - rubraview_settings_text_cells(proven_u8str_view_from_cstr(head));
-                    n += rubraview_fmt(buffer + n, capacity - (size_t)n, "{}{}", PROVEN_ARG(head), PROVEN_ARG(rubraview_spaces(pad > 1 ? (int)pad : 1)));
+                    n += rubraview_fmt_cut(buffer + n, capacity - (size_t)n, "{}{}", PROVEN_ARG(head), PROVEN_ARG(rubraview_spaces(pad > 1 ? (int)pad : 1)));
                 }
                 if (n > 0 && (size_t)n < capacity)
-                    n += rubraview_fmt(buffer + n, capacity - (size_t)n, "{}", PROVEN_ARG(T("(= the same everywhere, ~ the same where it acts, ! different)")));
+                    n += rubraview_fmt_cut(buffer + n, capacity - (size_t)n, "{}", PROVEN_ARG(T("(= the same everywhere, ~ the same where it acts, ! different)")));
                 break;
             }
             case KEYS_MORE_TREE:
@@ -300,7 +299,7 @@ static size_t keys_more_row(app_state_t *app, size_t index, char *buffer, size_t
             n = rubraview_fmt(buffer, capacity, "  {}{} {}  [{}]", PROVEN_ARG(named), PROVEN_ARG(rubraview_spaces(pad > 0 ? (int)pad : 0)),
                               PROVEN_ARG(action_words_of(b, words, sizeof words)), PROVEN_ARG(badge));
             if (n > 0 && (size_t)n < capacity && e->shadow >= 0)
-                n += rubraview_fmt(buffer + n, capacity - (size_t)n, T("  x never acts here: {} does"),
+                n += rubraview_fmt_cut(buffer + n, capacity - (size_t)n, T("  x never acts here: {} does"),
                                    PROVEN_ARG(action_words_of(&app->keymap.bindings[e->shadow], words, sizeof words)));
             break;
         }
@@ -314,7 +313,7 @@ static size_t keys_more_row(app_state_t *app, size_t index, char *buffer, size_t
             for (size_t c = 0; c < RUBRAVIEW_KEYCOMPARE_SCREENS && n > 0 && (size_t)n < capacity; ++c) {
                 proven_u8str_view_t act = r->binding[c] >= 0 ? app->keymap.bindings[r->binding[c]].action : PROVEN_LIT("-");
                 if (act.size > 19) act.size = 19;
-                n += rubraview_fmt(buffer + n, capacity - (size_t)n, "{}{}", PROVEN_ARG(act), PROVEN_ARG(rubraview_spaces(20 - (int)act.size)));
+                n += rubraview_fmt_cut(buffer + n, capacity - (size_t)n, "{}{}", PROVEN_ARG(act), PROVEN_ARG(rubraview_spaces(20 - (int)act.size)));
             }
             break;
         }
@@ -330,7 +329,7 @@ static size_t keys_more_row(app_state_t *app, size_t index, char *buffer, size_t
                 int32_t pad = 14 - (int32_t)named.size;
                 n = rubraview_fmt(buffer, capacity, "{}{}{} {}", PROVEN_ARG(indent), PROVEN_ARG(named), PROVEN_ARG(rubraview_spaces(pad > 0 ? (int)pad : 0)),
                                   PROVEN_ARG(action_words_of(&app->keymap.bindings[t->binding], words, sizeof words)));
-                if (n > 0 && t->repeat && (size_t)n < capacity) n += rubraview_fmt(buffer + n, capacity - (size_t)n, "{}", PROVEN_ARG(T("  (stays open: press again)")));
+                if (n > 0 && t->repeat && (size_t)n < capacity) n += rubraview_fmt_cut(buffer + n, capacity - (size_t)n, "{}", PROVEN_ARG(T("  (stays open: press again)")));
             } else {
                 n = rubraview_fmt(buffer, capacity, T("{}free: {}"), PROVEN_ARG(indent), PROVEN_ARG(t->free));
             }
@@ -441,7 +440,7 @@ void keys_more_edit(app_state_t *app, int32_t row, bool clear, char *text, size_
     proven_u8str_view_t named = rubraview_key_combo_format(one, sizeof(one), t->path);
     if (t->kind == RUBRAVIEW_KEYTREE_GROUP) {
         char line[160];
-        int n = rubraview_fmt(line, sizeof line, "{} = {}", PROVEN_ARG(named), PROVEN_ARG(t->label));
+        int n = rubraview_fmt_cut(line, sizeof line, "{} = {}", PROVEN_ARG(named), PROVEN_ARG(t->label));
         rubraview_settings_set_text(&app->settings, PROVEN_LIT("keys"), PROVEN_LIT("group_name"),
                                     app_keep(app, rubraview_bytes_view(line, n > 0 ? n : 0)));
         rubraview_fmt(text, cap, T("A group's name now holds {}: change the name after =, then Enter"), PROVEN_ARG(named));
@@ -479,7 +478,7 @@ size_t keys_table_row(app_state_t *app, size_t index, char *buffer, size_t capac
             if (k > 0) {
                 n = rubraview_fmt(buffer, capacity, "{}", PROVEN_ARG(T("not on this keyboard:")));
                 for (size_t i = 0; i < k && n > 0 && (size_t)n < capacity; ++i)
-                    n += rubraview_fmt(buffer + n, capacity - (size_t)n, " {}", PROVEN_ARG(rubraview_bytes_view((const char *)off[i].ptr, (int)off[i].size)));
+                    n += rubraview_fmt_cut(buffer + n, capacity - (size_t)n, " {}", PROVEN_ARG(rubraview_bytes_view((const char *)off[i].ptr, (int)off[i].size)));
             }
         }
         return n > 0 ? (size_t)n < capacity ? (size_t)n : capacity - 1 : 0;
@@ -490,7 +489,7 @@ size_t keys_table_row(app_state_t *app, size_t index, char *buffer, size_t capac
             n = rubraview_fmt(buffer, capacity, T("on {}: what each key does  (Enter: another key for it, Delete: take it off)"), PROVEN_ARG(keys_row_screen_words(app)));
             proven_u8str_view_t find = rubraview_settings_get_text(&app->settings, PROVEN_LIT("keys"), PROVEN_LIT("row_find"));
             if (n > 0 && find.size > 0 && (size_t)n < capacity)   /* RFC-0010 §4.8: a search kept in the settings is said */
-                n += rubraview_fmt(buffer + n, capacity - (size_t)n, T("  finding: {}"), PROVEN_ARG(find));
+                n += rubraview_fmt_cut(buffer + n, capacity - (size_t)n, T("  finding: {}"), PROVEN_ARG(find));
         } else if (index <= g_key_row_count) {
             const rubraview_keyrow_entry_t *e = &g_key_rows[index - 1];
             if (e->heading) {
@@ -500,34 +499,34 @@ size_t keys_table_row(app_state_t *app, size_t index, char *buffer, size_t capac
                 bool first = true;   /* the row's keys as written on them, in their order */
                 for (size_t k = 0; k < count && n > 0 && (size_t)n + 16 < capacity; ++k) {
                     if (!caps[k].name || rubraview_keyboard_row_of(k) != e->row) continue;
-                    n += rubraview_fmt(buffer + n, capacity - (size_t)n, "{}{}", PROVEN_ARG(first ? ": " : "  "), PROVEN_ARG(caps[k].label));
+                    n += rubraview_fmt_cut(buffer + n, capacity - (size_t)n, "{}{}", PROVEN_ARG(first ? ": " : "  "), PROVEN_ARG(caps[k].label));
                     first = false;
                 }
-                if (n > 0 && (size_t)n + 4 < capacity) n += rubraview_fmt(buffer + n, capacity - (size_t)n, " --");
+                if (n > 0 && (size_t)n + 4 < capacity) n += rubraview_fmt_cut(buffer + n, capacity - (size_t)n, " --");
                 if (n > 0 && e->left_out > 0 && (size_t)n + 4 < capacity)   /* RFC-0010 §4.8: what the filter took away */
-                    n += rubraview_fmt(buffer + n, capacity - (size_t)n, T("  ({} more not shown)"), PROVEN_ARG((int64_t)e->left_out));
+                    n += rubraview_fmt_cut(buffer + n, capacity - (size_t)n, T("  ({} more not shown)"), PROVEN_ARG((int64_t)e->left_out));
             } else {
                 char one[64];
                 proven_u8str_view_t named = rubraview_key_combo_format(one, sizeof(one), e->combo);
                 int32_t pad = 18 - (int32_t)named.size;
-                n = rubraview_fmt(buffer, capacity, "  {}{} ", PROVEN_ARG(named), PROVEN_ARG(rubraview_spaces(pad > 0 ? (int)pad : 0)));
+                n = rubraview_fmt_cut(buffer, capacity, "  {}{} ", PROVEN_ARG(named), PROVEN_ARG(rubraview_spaces(pad > 0 ? (int)pad : 0)));
                 if (n > 0 && app->key_capture == (int32_t)index) {
-                    n += rubraview_fmt(buffer + n, capacity - (size_t)n, "{}", PROVEN_ARG(T("> press the key to use instead (Esc: leave it as it is)")));
+                    n += rubraview_fmt_cut(buffer + n, capacity - (size_t)n, "{}", PROVEN_ARG(T("> press the key to use instead (Esc: leave it as it is)")));
                 } else if (n > 0 && e->binding < 0) {
-                    n += rubraview_fmt(buffer + n, capacity - (size_t)n, "{}", PROVEN_ARG(T("not set")));
+                    n += rubraview_fmt_cut(buffer + n, capacity - (size_t)n, "{}", PROVEN_ARG(T("not set")));
                 } else if (n > 0) {
                     const rubraview_key_binding_t *b = &app->keymap.bindings[e->binding];
                     const char *words = rubraview_action_words(b->action);
-                    n += words ? rubraview_fmt(buffer + n, capacity - (size_t)n, "{}", PROVEN_ARG(rubraview_tr(words)))
-                               : rubraview_fmt(buffer + n, capacity - (size_t)n, "{}", PROVEN_ARG(b->action));
+                    n += words ? rubraview_fmt_cut(buffer + n, capacity - (size_t)n, "{}", PROVEN_ARG(rubraview_tr(words)))
+                               : rubraview_fmt_cut(buffer + n, capacity - (size_t)n, "{}", PROVEN_ARG(b->action));
                     /* RFC-0010 §4.8: a common key named so on a screen's own list */
                     if (n > 0 && (size_t)n < capacity && b->context.size == 0 && keys_screen(app) != RUBRAVIEW_KEYSCREEN_EVERYWHERE)
-                        n += rubraview_fmt(buffer + n, capacity - (size_t)n, "  [{}]", PROVEN_ARG(T("everywhere")));
+                        n += rubraview_fmt_cut(buffer + n, capacity - (size_t)n, "  [{}]", PROVEN_ARG(T("everywhere")));
                     if (n > 0 && (size_t)n < capacity && e->hidden >= 0) {
                         const rubraview_key_binding_t *h = &app->keymap.bindings[e->hidden];
                         const char *hw = rubraview_action_words(h->action);
-                        n += hw ? rubraview_fmt(buffer + n, capacity - (size_t)n, T("  (hides: {})"), PROVEN_ARG(rubraview_tr(hw)))
-                                : rubraview_fmt(buffer + n, capacity - (size_t)n, T("  (hides: {})"), PROVEN_ARG(h->action));
+                        n += hw ? rubraview_fmt_cut(buffer + n, capacity - (size_t)n, T("  (hides: {})"), PROVEN_ARG(rubraview_tr(hw)))
+                                : rubraview_fmt_cut(buffer + n, capacity - (size_t)n, T("  (hides: {})"), PROVEN_ARG(h->action));
                     }
                 }
             }
@@ -579,7 +578,7 @@ size_t keys_table_row(app_state_t *app, size_t index, char *buffer, size_t capac
     } else if (combo >= 0 && (size_t)combo < b->combo_count) {   /* RV-388 (R418): this row's key alone */
         char one[64];
         proven_u8str_view_t text = rubraview_key_combo_format(one, sizeof(one), b->combos[combo]);
-        int n = rubraview_fmt(keys, sizeof(keys), "{}", PROVEN_ARG(rubraview_bytes_view(text.ptr, (int)text.size)));
+        int n = rubraview_fmt_cut(keys, sizeof(keys), "{}", PROVEN_ARG(rubraview_bytes_view(text.ptr, (int)text.size)));
         if (n > 0) used = (size_t)n;
         /* §3.22.2: a key another action also claims where the two meet —
            only one of them is ever reached. Named, not fixed (D-14). */
@@ -589,13 +588,13 @@ size_t keys_table_row(app_state_t *app, size_t index, char *buffer, size_t capac
             bool clash = false;
             for (size_t y = 0; y < o->combo_count && !clash; ++y) clash = rubraview_key_combo_equal(b->combos[combo], o->combos[y]);
             if (!clash) continue;
-            int n = rubraview_fmt(keys + used, sizeof(keys) - used, T("  ! also {}"), PROVEN_ARG(rubraview_bytes_view(o->action.ptr, (int)o->action.size)));
+            int n = rubraview_fmt_cut(keys + used, sizeof(keys) - used, T("  ! also {}"), PROVEN_ARG(rubraview_bytes_view(o->action.ptr, (int)o->action.size)));
             if (n > 0) used += (size_t)n;
             break;
         }
         if (used >= sizeof(keys)) used = sizeof(keys) - 1;
     } else {
-        used = (size_t)rubraview_fmt(keys, sizeof(keys), T("(no key)"));
+        used = (size_t)rubraview_fmt_cut(keys, sizeof(keys), T("(no key)"));
     }
     /* the action named on its first row; its other keys' rows under it, the name left blank */
     proven_u8str_view_t named = combo <= 0 ? rubraview_bytes_view(b->action.ptr, (int)b->action.size) : PROVEN_LIT("");
@@ -776,8 +775,8 @@ static size_t kl_words(app_state_t *app, const rubraview_keyrow_entry_t *e, char
     }
     if (n < 0) n = 0;
     size_t used = (size_t)n < cap ? (size_t)n : cap - 1;
-    int m = words ? rubraview_fmt(out + used, cap - used, "{}", PROVEN_ARG(rubraview_tr(words)))
-                  : rubraview_fmt(out + used, cap - used, "{}", PROVEN_ARG(rubraview_bytes_view((const char *)b->action.ptr, (int)b->action.size)));
+    int m = words ? rubraview_fmt_cut(out + used, cap - used, "{}", PROVEN_ARG(rubraview_tr(words)))
+                  : rubraview_fmt_cut(out + used, cap - used, "{}", PROVEN_ARG(rubraview_bytes_view((const char *)b->action.ptr, (int)b->action.size)));
     size_t total = m > 0 ? used + (size_t)m : used;
     if (total >= cap) total = cap - 1;
     total = rubraview_utf8_floor(rubraview_bytes_view(out, total), total);
@@ -972,8 +971,8 @@ size_t keys_hover_text(app_state_t *app, int32_t hover, const char *sep, bool wi
         const char *words = rubraview_action_words(bd->action);
         char one[64];
         proven_u8str_view_t named = rubraview_key_combo_format(one, sizeof one, e->combo);
-        int got = words ? rubraview_fmt(out + n, cap - (size_t)n, "{}{}  {}", PROVEN_ARG(j ? sep : ""), PROVEN_ARG(named), PROVEN_ARG(rubraview_tr(words)))
-                        : rubraview_fmt(out + n, cap - (size_t)n, "{}{}  {}", PROVEN_ARG(j ? sep : ""), PROVEN_ARG(named),
+        int got = words ? rubraview_fmt_cut(out + n, cap - (size_t)n, "{}{}  {}", PROVEN_ARG(j ? sep : ""), PROVEN_ARG(named), PROVEN_ARG(rubraview_tr(words)))
+                        : rubraview_fmt_cut(out + n, cap - (size_t)n, "{}{}  {}", PROVEN_ARG(j ? sep : ""), PROVEN_ARG(named),
                                         PROVEN_ARG(rubraview_bytes_view((const char *)bd->action.ptr, (int)bd->action.size)));
         if (got <= 0) break;
         n += got;

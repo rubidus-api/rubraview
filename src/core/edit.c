@@ -1364,7 +1364,7 @@ proven_u8str_view_t rubraview_edit_steps_serialize(proven_arena_t *arena, const 
         size_t used = 0;
         for (int k = 0; k < 6; ++k) {
             if (!(st->ratio & (1u << k))) continue;
-            int n = rubraview_fmt(words + used, sizeof(words) - used, "{}{}", PROVEN_ARG(used ? " " : ""), PROVEN_ARG(RATIO_WORDS[k]));
+            int n = rubraview_fmt_cut(words + used, sizeof(words) - used, "{}{}", PROVEN_ARG(used ? " " : ""), PROVEN_ARG(RATIO_WORDS[k]));
             if (n > 0) used += (size_t)n;
             steps_set_number(arena, &doc, sec, FRAC_KEYS[k], st->frac[k]);
         }

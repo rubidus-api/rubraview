@@ -28,25 +28,6 @@ static HMODULE self;
 
 DEFINE_GUID(CLSID_RUBRAVIEW_THUMBS, 0xD5EC3D0D, 0xECDC, 0x4DFD, 0xA6, 0xC4, 0x2F, 0x88, 0x52, 0x44, 0x2F, 0x47);   /* RUBRAVIEW_XTHUMB_CLSID */
 
-static bool get_all(HANDLE h, void *p, size_t n) {
-    while (n > 0) {
-        DWORD got = 0;
-        if (!ReadFile(h, p, (DWORD)(n > 1u << 20 ? 1u << 20 : n), &got, NULL) || got == 0) return false;
-        p = (uint8_t *)p + got;
-        n -= got;
-    }
-    return true;
-}
-static bool put_all(HANDLE h, const void *p, size_t n) {
-    while (n > 0) {
-        DWORD put = 0;
-        if (!WriteFile(h, p, (DWORD)(n > 1u << 20 ? 1u << 20 : n), &put, NULL) || put == 0) return false;
-        p = (const uint8_t *)p + put;
-        n -= put;
-    }
-    return true;
-}
-
 /* Our own token with no privilege but the one every process has, at low integrity. */
 static HANDLE low_token(void) {
     HANDLE mine = NULL, low = NULL;

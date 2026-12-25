@@ -197,7 +197,7 @@ static void keep_words(app_state_t *app, const char *song, const rubraview_lrcli
     size_t cap = words.size + 3 * RUBRAVIEW_LYRICS_FIELD + 64;
     char *text = (char *)rubraview_alloc(cap);
     if (!text) return;
-    int n = rubraview_fmt(text, cap, "\xEF\xBB\xBF[ar:{}]\r\n[ti:{}]\r\n[al:{}]\r\n[re:LRCLIB]\r\n",
+    int n = rubraview_fmt_cut(text, cap, "\xEF\xBB\xBF[ar:{}]\r\n[ti:{}]\r\n[al:{}]\r\n[re:LRCLIB]\r\n",
                           PROVEN_ARG(rubraview_bytes_view(h->artist.ptr, (int)h->artist.size)),
                           PROVEN_ARG(rubraview_bytes_view(h->track.ptr, (int)h->track.size)),
                           PROVEN_ARG(rubraview_bytes_view(h->album.ptr, (int)h->album.size)));
@@ -217,8 +217,8 @@ static void keep_words(app_state_t *app, const char *song, const rubraview_lrcli
         g_song_words = true;
     }
     char line[256];
-    int k = kept ? rubraview_fmt(line, sizeof line, T("lyrics from LRCLIB, kept beside the song: {}"), PROVEN_ARG(rubraview_path_basename(view_of(lrc))))
-                 : rubraview_fmt(line, sizeof line, "{}", PROVEN_ARG(T("lyrics from LRCLIB — this folder cannot be written, so they are shown, not kept")));
+    int k = kept ? rubraview_fmt_cut(line, sizeof line, T("lyrics from LRCLIB, kept beside the song: {}"), PROVEN_ARG(rubraview_path_basename(view_of(lrc))))
+                 : rubraview_fmt_cut(line, sizeof line, "{}", PROVEN_ARG(T("lyrics from LRCLIB — this folder cannot be written, so they are shown, not kept")));
     if (k > 0) osd_say(app, (proven_u8str_view_t){ (const proven_byte_t *)line, (size_t)k });
     rubraview_free(text);
 }
@@ -239,7 +239,7 @@ static bool hits_read(job_t *j) {
 
 static void say_failed(app_state_t *app, const job_t *j) {
     char line[256];
-    int k = rubraview_fmt(line, sizeof line, T("LRCLIB did not answer: {}"), PROVEN_ARG(j->why[0] ? j->why : "?"));
+    int k = rubraview_fmt_cut(line, sizeof line, T("LRCLIB did not answer: {}"), PROVEN_ARG(j->why[0] ? j->why : "?"));
     if (k > 0) osd_say(app, (proven_u8str_view_t){ (const proven_byte_t *)line, (size_t)k });
 }
 
@@ -279,7 +279,7 @@ static void job_finished(app_state_t *app, job_t *j) {
         if (j->status == 201) osd_say(app, TU8("the lyrics are on LRCLIB now"));
         else if (j->status > 0) {
             char line[256];
-            int k = rubraview_fmt(line, sizeof line, T("LRCLIB refused the upload ({}): {}"), PROVEN_ARG(j->status), PROVEN_ARG(j->why));
+            int k = rubraview_fmt_cut(line, sizeof line, T("LRCLIB refused the upload ({}): {}"), PROVEN_ARG(j->status), PROVEN_ARG(j->why));
             if (k > 0) osd_say(app, (proven_u8str_view_t){ (const proven_byte_t *)line, (size_t)k });
         } else say_failed(app, j);
     }
@@ -384,9 +384,9 @@ void lyricsnet_edit(app_state_t *app) {
             double t = l->time_seconds + app->music_lyrics.offset_seconds;
             bool timed = l->time_seconds >= 0.0 && !app->music_lyrics.untimed;
             if (!(t > 0.0)) t = 0.0;
-            int k = timed ? rubraview_fmt(text + at, cap - at, "[{:02}:{:05.2}]{}\n", PROVEN_ARG((int64_t)(t / 60.0)),
+            int k = timed ? rubraview_fmt_cut(text + at, cap - at, "[{:02}:{:05.2}]{}\n", PROVEN_ARG((int64_t)(t / 60.0)),
                                           PROVEN_ARG(t - 60.0 * (double)(int64_t)(t / 60.0)), PROVEN_ARG(l->text))
-                          : rubraview_fmt(text + at, cap - at, "{}\n", PROVEN_ARG(l->text));
+                          : rubraview_fmt_cut(text + at, cap - at, "{}\n", PROVEN_ARG(l->text));
             if (k > 0) at += (size_t)k;
         }
         subs_make(app, RUBRAVIEW_SUBTITLE_LRC, (proven_u8str_view_t){ (const proven_byte_t *)text, at }, view_of(lrc));
@@ -426,7 +426,7 @@ void lyricsnet_upload(app_state_t *app) {
     if (now - g_upload_armed > 8.0) {
         g_upload_armed = now;
         char line[512];
-        int k = rubraview_fmt(line, sizeof line, T("upload \"{} — {}\" to LRCLIB? Anyone will be able to read the words: choose Upload again to send them"),
+        int k = rubraview_fmt_cut(line, sizeof line, T("upload \"{} — {}\" to LRCLIB? Anyone will be able to read the words: choose Upload again to send them"),
                               PROVEN_ARG(song.artist), PROVEN_ARG(song.title));
         if (k > 0) osd_say(app, (proven_u8str_view_t){ (const proven_byte_t *)line, (size_t)k });
         rubraview_free(mem);

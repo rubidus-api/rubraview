@@ -154,6 +154,12 @@ static int32_t dp_gpu_side(app_state_t *app) {
     return side > 0 ? side : 16384;
 }
 
+static size_t dp_busy_locked(const decode_pool_t *p) {
+    size_t busy = 0;
+    for (int i = 0; i < DECODE_WORKERS_MAX; ++i) busy += p->in_flight_used[i] ? 1u : 0u;
+    return busy;
+}
+
 static DWORD WINAPI dp_worker(LPVOID arg) {
     int slot = (int)(uintptr_t)arg;
     decode_pool_t *p = g_pool;
@@ -170,7 +176,8 @@ static DWORD WINAPI dp_worker(LPVOID arg) {
         AcquireSRWLockExclusive(&p->lock);
         while (!InterlockedCompareExchange(&p->stop, 0, 0)) {
             DWORD wait_ms = 100;
-            if (p->result_count < DECODE_RESULTS_MAX && p->result_bytes < DECODE_RESULT_BUDGET &&
+            /* RV-411 (RFC-0017 F-17): a place is kept for what each worker has in hand, so none is made and dropped */
+            if (p->result_count + dp_busy_locked(p) < DECODE_RESULTS_MAX && p->result_bytes < DECODE_RESULT_BUDGET &&
                 rubraview_decodeq_peek(&p->queue, &req) && dp_worker_free_for_locked(p, req.priority)) {
                 /* The disk's turn is asked for with the request still queued: refused, it waits there, where a page
                    turned to goes before it and a new plan can drop it; no worker is held by it. */
@@ -281,7 +288,9 @@ static bool dp_ensure_started(app_state_t *app) {
         p->threads[i] = CreateThread(NULL, 0, dp_worker, (LPVOID)(uintptr_t)i, 0, NULL);
         if (!p->threads[i]) break;
         SetThreadPriority(p->threads[i], THREAD_PRIORITY_BELOW_NORMAL);
+        AcquireSRWLockExclusive(&p->lock);   /* the ones begun already read it */
         p->thread_count++;
+        ReleaseSRWLockExclusive(&p->lock);
     }
     if (p->thread_count == 0) {
         rubraview_free(p);

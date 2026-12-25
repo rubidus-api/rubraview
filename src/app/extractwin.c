@@ -9,8 +9,6 @@
 #include "app.h"
 #include "rubraview/archive_job.h"
 
-void archwork_password_typed(app_state_t *app, proven_u8str_view_t password);   /* archwork.c */
-
 #define XW_W 420
 #define XW_H 224
 #define XW_QUEUE 8

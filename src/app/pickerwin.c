@@ -95,11 +95,8 @@ bool picker_can_favorite_current(const app_state_t *app) {
            !rubraview_picker_is_desktop(app->picker_dir);
 }
 
-void osd_say(app_state_t *app, proven_u8str_view_t text);
-
 /* The star pressed, or Ctrl+D: the folder on screen in or out, and the
    file written at once, so a crash later does not lose it. */
-bool favorite_toggle_path(app_state_t *app, proven_u8str_view_t path);
 void picker_toggle_favorite(app_state_t *app) {
     if (!picker_can_favorite_current(app)) return;
     (void)favorite_toggle_path(app, app->picker_dir);
@@ -281,8 +278,6 @@ void favorite_rename_begin(app_state_t *app, size_t index) {
     osd_say(app, TU8("a name for this favourite; empty gives the folder's name back"));
 }
 
-void rename_insert(app_state_t *app, proven_u8str_view_t text);
-void rename_end(app_state_t *app);
 void favorite_rename_commit(app_state_t *app) {
     rename_insert(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)app->rename_composing, .size = app->rename_composing_length });
     size_t index = (size_t)app->rename_favorite;
@@ -425,24 +420,24 @@ proven_u8str_view_t picker_tool_label(const app_state_t *app, int which, char *b
         case PICKER_TOOL_SELECT: {
             const char *word = app->picker.mode == RUBRAVIEW_PICK_INDIVIDUAL ? T("Individual")
                              : app->picker.mode == RUBRAVIEW_PICK_RANGE ? T("Range") : T("Select");
-            n = rubraview_fmt(buf, cap, "{} \xE2\x96\xBE", PROVEN_ARG(word));
+            n = rubraview_fmt_cut(buf, cap, "{} \xE2\x96\xBE", PROVEN_ARG(word));
             break;
         }
         case PICKER_TOOL_SORT: {
             const char *sname = key >= 0 && key < RUBRAVIEW_PICKER_SORT_COUNT
                               ? rubraview_picker_sort_name((rubraview_picker_sort_key_t)key) : T("Sort");
-            n = rubraview_fmt(buf, cap, "{} \xE2\x96\xBE", PROVEN_ARG(sname));
+            n = rubraview_fmt_cut(buf, cap, "{} \xE2\x96\xBE", PROVEN_ARG(sname));
             break;
         }
         case PICKER_TOOL_SORT_DIR:
-            n = rubraview_fmt(buf, cap, "{}", PROVEN_ARG(desc ? "\xE2\x96\xBC" : "\xE2\x96\xB2"));
+            n = rubraview_fmt_cut(buf, cap, "{}", PROVEN_ARG(desc ? "\xE2\x96\xBC" : "\xE2\x96\xB2"));
             break;
         case PICKER_TOOL_VIEW:
-            n = rubraview_fmt(buf, cap, "{} \xE2\x96\xBE", PROVEN_ARG(T("View")));
+            n = rubraview_fmt_cut(buf, cap, "{} \xE2\x96\xBE", PROVEN_ARG(T("View")));
             break;
         case PICKER_TOOL_FILTER:
-            n = app->picker_filter[0] ? rubraview_fmt(buf, cap, T("Filter: {}   \xC3\x97"), PROVEN_ARG(app->picker_filter))
-                                      : rubraview_fmt(buf, cap, "{}", PROVEN_ARG(T("Filter")));
+            n = app->picker_filter[0] ? rubraview_fmt_cut(buf, cap, T("Filter: {}   \xC3\x97"), PROVEN_ARG(app->picker_filter))
+                                      : rubraview_fmt_cut(buf, cap, "{}", PROVEN_ARG(T("Filter")));
             break;
         default: break;
     }
@@ -1190,7 +1185,7 @@ void picker_select_everything(app_state_t *app) {
     app->picker_span_end = SIZE_MAX;
     picker_alone_forget(app);   /* R364: the ticks are what is acted on now */
     char line[64];
-    int k = all ? rubraview_fmt(line, sizeof(line), "{}", PROVEN_ARG(T("nothing picked"))) : rubraview_fmt(line, sizeof(line), T("{} picked"), PROVEN_ARG((size_t)rows));
+    int k = all ? rubraview_fmt_cut(line, sizeof(line), "{}", PROVEN_ARG(T("nothing picked"))) : rubraview_fmt_cut(line, sizeof(line), T("{} picked"), PROVEN_ARG((size_t)rows));
     if (k > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)k });
 }
 
@@ -1214,7 +1209,7 @@ static void picker_select_media(app_state_t *app) {
     }
     picker_alone_forget(app);
     char line[96];
-    int k = rubraview_fmt(line, sizeof(line), pick ? T("{} pictures, films, songs and texts picked") : T("{} let go"), PROVEN_ARG((size_t)found));
+    int k = rubraview_fmt_cut(line, sizeof(line), pick ? T("{} pictures, films, songs and texts picked") : T("{} let go"), PROVEN_ARG((size_t)found));
     if (k > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)k });
 }
 
@@ -1406,9 +1401,9 @@ static void picker_open_picked(app_state_t *app) {
           : shell == 0 ? rubraview_fmt(line, sizeof(line), T("{} files opened together"), PROVEN_ARG((size_t)files))
                        : rubraview_fmt(line, sizeof(line), T("{} files opened together, {} in their Windows programs"), PROVEN_ARG((size_t)files), PROVEN_ARG((size_t)shell));
     if (k > 0 && (size_t)k < sizeof line && refused > 0)
-        k += rubraview_fmt(line + k, sizeof line - (size_t)k, T(";  {} Windows would not open"), PROVEN_ARG((size_t)refused));
+        k += rubraview_fmt_cut(line + k, sizeof line - (size_t)k, T(";  {} Windows would not open"), PROVEN_ARG((size_t)refused));
     if (k > 0 && (size_t)k < sizeof line && others > PICKER_SHELL_OPEN_MAX)
-        k += rubraview_fmt(line + k, sizeof line - (size_t)k, T(";  only the first {} of the others"), PROVEN_ARG((int)PICKER_SHELL_OPEN_MAX));
+        k += rubraview_fmt_cut(line + k, sizeof line - (size_t)k, T(";  only the first {} of the others"), PROVEN_ARG((int)PICKER_SHELL_OPEN_MAX));
     if (k >= (int)sizeof line) k = (int)sizeof line - 1;
     if (files == 0) {
         if (others == 0) osd_say(app, TU8("pick some files first"));   /* folders alone */
@@ -1491,7 +1486,7 @@ void picker_button(app_state_t *app, picker_button_t button) {
                 rubraview_picker_set_mode(&app->picker, RUBRAVIEW_PICK_INDIVIDUAL);
             }
             size_t n = rubraview_picker_select_extension(&app->picker, ext, true);
-            int written = rubraview_fmt(line, sizeof(line), T("{} {} file(s) picked"), PROVEN_ARG((size_t)n), PROVEN_ARG(rubraview_bytes_view(ext.ptr, (int)ext.size)));
+            int written = rubraview_fmt_cut(line, sizeof(line), T("{} {} file(s) picked"), PROVEN_ARG((size_t)n), PROVEN_ARG(rubraview_bytes_view(ext.ptr, (int)ext.size)));
             if (written > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)written });
             break;
         }
@@ -1526,7 +1521,7 @@ void picker_button(app_state_t *app, picker_button_t button) {
             } else {
                 if (app->picker.mode == RUBRAVIEW_PICK_SINGLE) rubraview_picker_set_mode(&app->picker, RUBRAVIEW_PICK_INDIVIDUAL);
                 char line[48];
-                int k = rubraview_fmt(line, sizeof(line), T("{} files picked"), PROVEN_ARG((size_t)(rubraview_picker_select_all(&app->picker))));
+                int k = rubraview_fmt_cut(line, sizeof(line), T("{} files picked"), PROVEN_ARG((size_t)(rubraview_picker_select_all(&app->picker))));
                 if (k > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)k });
             }
             break;

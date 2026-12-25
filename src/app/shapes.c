@@ -384,8 +384,8 @@ void shape_pick(app_state_t *app, int32_t which) {
     rubraview_free(shapes);
     rubraview_free(rows);
     char line[96];
-    int w = k == 0 ? rubraview_fmt(line, sizeof(line), T("no {} files here"), PROVEN_ARG(shape_word((rubraview_shape_t)which)))
-                   : rubraview_fmt(line, sizeof(line), picked ? T("{} {} picked") : T("{} {} let go"), PROVEN_ARG((size_t)k), PROVEN_ARG(shape_word((rubraview_shape_t)which)));
+    int w = k == 0 ? rubraview_fmt_cut(line, sizeof(line), T("no {} files here"), PROVEN_ARG(shape_word((rubraview_shape_t)which)))
+                   : rubraview_fmt_cut(line, sizeof(line), picked ? T("{} {} picked") : T("{} {} let go"), PROVEN_ARG((size_t)k), PROVEN_ARG(shape_word((rubraview_shape_t)which)));
     if (w > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)w });
     if (app->shape_for == SHAPE_FOR_LIST) app->files_dirty = true;
 }

@@ -98,14 +98,9 @@ typedef struct builder {
 
 static void put(builder_t *b, const char *p, size_t n) {
     if (b->failed) return;
-    if (b->v->len + n + 2 > b->text_cap) {
-        size_t cap = b->text_cap ? b->text_cap * 2 : 4096;
-        while (cap < b->v->len + n + 2) cap *= 2;
-        char *t = (char *)rubraview_realloc(rubraview_mem_mut(b->v->text, cap));
-        if (!t) { b->failed = true; return; }
-        b->v->text = t;
-        b->text_cap = cap;
-    }
+    char *t = rubraview_grow(b->v->text, &b->text_cap, b->v->len + n + 2, 4096, 1);
+    if (!t) { b->failed = true; return; }
+    b->v->text = t;
     proven_sys_mem_copy(b->v->text + b->v->len, p, n);
     b->v->len += n;
     b->v->text[b->v->len] = '\0';
@@ -115,13 +110,9 @@ static void put(builder_t *b, const char *p, size_t n) {
 static void begin(builder_t *b, size_t source, bool gap, bool joined) {
     if (b->failed) return;
     if (b->v->count > 0 && !joined) put(b, "\n", 1);
-    if (b->v->count + 1 > b->para_cap) {
-        size_t cap = b->para_cap ? b->para_cap * 2 : 256;
-        rubraview_text_para_t *p = (rubraview_text_para_t *)rubraview_realloc(rubraview_mem_mut(b->v->paras, cap * sizeof(*p)));
-        if (!p) { b->failed = true; return; }
-        b->v->paras = p;
-        b->para_cap = cap;
-    }
+    rubraview_text_para_t *p = rubraview_grow(b->v->paras, &b->para_cap, b->v->count + 1, 256, sizeof *p);
+    if (!p) { b->failed = true; return; }
+    b->v->paras = p;
     b->v->paras[b->v->count++] = (rubraview_text_para_t){
         .start = b->v->len, .len = 0, .source = source, .gap = gap, .joined = joined,
     };

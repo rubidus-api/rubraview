@@ -25,7 +25,7 @@ bool edit_text_runner(void *user, proven_arena_t *arena, const char *text, const
 /* ---- The Adjust panel's size in pixels (owner, 2026-10-15) ---- */
 
 static void px_edit_fill(app_state_t *app, int32_t field, int32_t value) {
-    int n = rubraview_fmt(app->px_edit_text[field], sizeof(app->px_edit_text[0]), "{}", PROVEN_ARG((int)value));
+    int n = rubraview_fmt_cut(app->px_edit_text[field], sizeof(app->px_edit_text[0]), "{}", PROVEN_ARG((int)value));
     app->px_edit_length[field] = n > 0 ? (size_t)n : 0;
 }
 
@@ -73,7 +73,7 @@ static int32_t px_edit_value(const app_state_t *app, int32_t field) {
 static void px_edit_show(app_state_t *app, int32_t field, int32_t px) {
     if (app->px_edit_ratio & (1u << field)) {
         int32_t base = px_edit_base(app, field);
-        int n = rubraview_fmt(app->px_edit_text[field], sizeof(app->px_edit_text[0]), "{:.4}", PROVEN_ARG((double)(base > 0 ? (double)px / base : 0.0)));
+        int n = rubraview_fmt_cut(app->px_edit_text[field], sizeof(app->px_edit_text[0]), "{:.4}", PROVEN_ARG((double)(base > 0 ? (double)px / base : 0.0)));
         app->px_edit_length[field] = n > 0 ? (size_t)n : 0;
     } else {
         px_edit_fill(app, field, px);
@@ -98,7 +98,7 @@ void px_edit_fill_crop(app_state_t *app) {
     const int32_t v[4] = { c.x, c.y, c.width, c.height };
     for (int32_t k = 0; k < 4; ++k) {   /* RV-187: a ratio typed shows as it was typed while its pixels stand */
         if ((app->px_edit_ratio & (1u << k)) && (app->unit_frac_set & (1u << k)) && app->unit_frac_px[k] == v[k]) {
-            int n = rubraview_fmt(app->px_edit_text[k], sizeof(app->px_edit_text[0]), "{}", PROVEN_ARG(rubraview_g_text((char[32]){0}, (double)(app->unit_frac[k]), 6)));
+            int n = rubraview_fmt_cut(app->px_edit_text[k], sizeof(app->px_edit_text[0]), "{}", PROVEN_ARG(rubraview_g_text((char[32]){0}, (double)(app->unit_frac[k]), 6)));
             app->px_edit_length[k] = n > 0 ? (size_t)n : 0;
         } else {
             px_edit_show(app, k, v[k]);
@@ -192,7 +192,6 @@ static void px_edit_follow(app_state_t *app) {
     }
 }
 
-proven_u8str_view_t crop_button_label(const app_state_t *app);
 static bool px_edit_commit(app_state_t *app) {
     if (app->px_edit_crop) {
         if (!rubraview_edit_crop_set(&app->edit, px_edit_value(app, 0), px_edit_value(app, 1), px_edit_value(app, 2), px_edit_value(app, 3))) {
@@ -210,7 +209,7 @@ static bool px_edit_commit(app_state_t *app) {
         app->edit_shown_valid = false;
         char line[80];
         const rubraview_crop_rect_t *c = &app->edit.crop;
-        int n = rubraview_fmt(line, sizeof(line), T("cut at {}, {}: {} x {} pixels"), PROVEN_ARG((int)c->x), PROVEN_ARG((int)c->y), PROVEN_ARG((int)c->width), PROVEN_ARG((int)c->height));
+        int n = rubraview_fmt_cut(line, sizeof(line), T("cut at {}, {}: {} x {} pixels"), PROVEN_ARG((int)c->x), PROVEN_ARG((int)c->y), PROVEN_ARG((int)c->width), PROVEN_ARG((int)c->height));
         if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
         return true;
     }
@@ -233,7 +232,7 @@ static bool px_edit_commit(app_state_t *app) {
     if (app->panel.open) panel_build_edit(app);   /* Resize % and its pixels from the session */
     app->edit_shown_valid = false;
     char line[64];
-    int n = rubraview_fmt(line, sizeof(line), T("saved at {} x {} pixels"), PROVEN_ARG((int)w), PROVEN_ARG((int)h));
+    int n = rubraview_fmt_cut(line, sizeof(line), T("saved at {} x {} pixels"), PROVEN_ARG((int)w), PROVEN_ARG((int)h));
     if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
     return true;
 }
@@ -482,7 +481,7 @@ void apply_all_start(app_state_t *app, apply_all_job_t *job) {
     app->apply_job = job;
     app->apply_said = -1;
     char said[96];
-    int m = rubraview_fmt(said, sizeof(said), T("applying the edit to {} pictures..."), PROVEN_ARG((size_t)job->count));
+    int m = rubraview_fmt_cut(said, sizeof(said), T("applying the edit to {} pictures..."), PROVEN_ARG((size_t)job->count));
     if (m > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)said, .size = (size_t)m });
 }
 
@@ -506,7 +505,7 @@ void apply_all_originals(app_state_t *app) {
     if (now - asked_at > 5.0) {
         asked_at = now;
         char said[160];
-        int m = rubraview_fmt(said, sizeof(said), T("press again to write the changes over {} originals (the old files go to the Recycle Bin)"), PROVEN_ARG((size_t)pictures));
+        int m = rubraview_fmt_cut(said, sizeof(said), T("press again to write the changes over {} originals (the old files go to the Recycle Bin)"), PROVEN_ARG((size_t)pictures));
         if (m > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)said, .size = (size_t)m });
         return;
     }
@@ -539,7 +538,7 @@ void apply_all_poll(app_state_t *app, bool quitting) {
         if (done + failed != app->apply_said) {
             app->apply_said = done + failed;
             char said[96];
-            int m = rubraview_fmt(said, sizeof(said), T("applying the edit: {} / {}"), PROVEN_ARG((long)(done + failed)), PROVEN_ARG((size_t)job->count));
+            int m = rubraview_fmt_cut(said, sizeof(said), T("applying the edit: {} / {}"), PROVEN_ARG((long)(done + failed)), PROVEN_ARG((size_t)job->count));
             if (m > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)said, .size = (size_t)m });
         }
         return;
@@ -563,10 +562,10 @@ void apply_all_poll(app_state_t *app, bool quitting) {
     app->apply_job = NULL;
     if (quitting) return;
     char said[128];
-    int m = over ? (failed ? rubraview_fmt(said, sizeof(said), T("{} originals written over; {} could not be"), PROVEN_ARG((long)done), PROVEN_ARG((long)failed))
-                           : rubraview_fmt(said, sizeof(said), T("{} originals written over"), PROVEN_ARG((long)done)))
-          : failed ? rubraview_fmt(said, sizeof(said), T("{} copies made beside the pictures; {} could not be"), PROVEN_ARG((long)done), PROVEN_ARG((long)failed))
-                   : rubraview_fmt(said, sizeof(said), T("{} copies made beside the pictures"), PROVEN_ARG((long)done));
+    int m = over ? (failed ? rubraview_fmt_cut(said, sizeof(said), T("{} originals written over; {} could not be"), PROVEN_ARG((long)done), PROVEN_ARG((long)failed))
+                           : rubraview_fmt_cut(said, sizeof(said), T("{} originals written over"), PROVEN_ARG((long)done)))
+          : failed ? rubraview_fmt_cut(said, sizeof(said), T("{} copies made beside the pictures; {} could not be"), PROVEN_ARG((long)done), PROVEN_ARG((long)failed))
+                   : rubraview_fmt_cut(said, sizeof(said), T("{} copies made beside the pictures"), PROVEN_ARG((long)done));
     if (m > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)said, .size = (size_t)m });
     if (left == 1) osd_say(app, cstr(where));
     else if (left > 1) osd_say(app, TU8("some originals or edited files were left under other names: the log says where"));
@@ -590,7 +589,6 @@ void apply_all_poll(app_state_t *app, bool quitting) {
 
 /* ---- the owner's edit (2026-10-17): one window, steps on a selection ---- */
 
-void edit_sel_sync(app_state_t *app);
 static void edit_steps_build(app_state_t *app);
 
 /* The picture as the steps in force left it. */
@@ -889,12 +887,12 @@ static void edit_steps_build(app_state_t *app) {
     app->steps_panel.place_y = placed ? py : 120.0 * dpi;
     app->steps_panel.placed = true;
     static char words[RUBRAVIEW_EDIT_MAX_STEPS + 1][96];
-    int n0 = rubraview_fmt(words[0], sizeof(words[0]), "{}{}", PROVEN_ARG(app->edit_steps.cursor == 0 ? "> " : "  "), PROVEN_ARG(T("0. The picture as it was")));
+    int n0 = rubraview_fmt_cut(words[0], sizeof(words[0]), "{}{}", PROVEN_ARG(app->edit_steps.cursor == 0 ? "> " : "  "), PROVEN_ARG(T("0. The picture as it was")));
     rubraview_panel_add_button(&app->steps_panel, PANEL_STEP_FIRST, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)words[0], .size = n0 > 0 ? (size_t)n0 : 0 });
     for (size_t i = 0; i < app->edit_steps.count; ++i) {
         char line[96];
         proven_u8str_view_t w = edit_step_words(&app->edit_steps.steps[i], i + 1, rubraview_mem_mut(line, sizeof(line)));
-        int n = rubraview_fmt(words[i + 1], sizeof(words[0]), "{}{}", PROVEN_ARG(i + 1 == app->edit_steps.cursor ? "> " : i + 1 > app->edit_steps.cursor ? "- " : "  "),
+        int n = rubraview_fmt_cut(words[i + 1], sizeof(words[0]), "{}{}", PROVEN_ARG(i + 1 == app->edit_steps.cursor ? "> " : i + 1 > app->edit_steps.cursor ? "- " : "  "),
                          PROVEN_ARG(rubraview_bytes_view(w.ptr, (int)w.size)));
         rubraview_panel_add_button(&app->steps_panel, PANEL_STEP_FIRST + (int32_t)i + 1, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)words[i + 1], .size = n > 0 ? (size_t)n : 0 });
     }
@@ -986,7 +984,7 @@ static proven_u8str_view_t edit_sel_label(const app_state_t *app) {
     static char line[96];
     if (!app->edit.crop_active) return TU8("Selection: none (the whole picture)...");
     const rubraview_crop_rect_t *c = &app->edit.crop;
-    int n = rubraview_fmt(line, sizeof(line), T("Selection: {} {},{} {}x{}..."), PROVEN_ARG(app->sel_shape == RUBRAVIEW_AREA_ELLIPSE ? T("ellipse") : T("rectangle")),
+    int n = rubraview_fmt_cut(line, sizeof(line), T("Selection: {} {},{} {}x{}..."), PROVEN_ARG(app->sel_shape == RUBRAVIEW_AREA_ELLIPSE ? T("ellipse") : T("rectangle")),
                      PROVEN_ARG((int)c->x), PROVEN_ARG((int)c->y), PROVEN_ARG((int)c->width), PROVEN_ARG((int)c->height));
     return (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = n > 0 ? (size_t)n : 0 };
 }
@@ -1025,7 +1023,7 @@ static void edit_rows_detail(app_state_t *app) {
     if (app->edit_live && app->edit_live_kind == RUBRAVIEW_STEP_ADJUST && app->edit_steps.cursor > 0) {   /* RV-265 */
         char moved[80], what[120];
         const char *w = edit_adjust_words(&app->edit_steps.steps[app->edit_steps.cursor - 1], moved, sizeof(moved));
-        int n = rubraview_fmt(what, sizeof(what), "{} (Enter)", PROVEN_ARG(w));
+        int n = rubraview_fmt_cut(what, sizeof(what), "{} (Enter)", PROVEN_ARG(w));
         rubraview_panel_add_button(&app->panel, PANEL_APPLY_SEL, add_label(ADD_ADJUST, rubraview_bytes_view(what, n > 0 ? n : 0)));
     } else
     rubraview_panel_add_button(&app->panel, PANEL_APPLY_SEL, app->edit_window ? TU8("Done: the next change a new step (Enter)")   /* RV-188 */
@@ -1235,16 +1233,16 @@ static void edit_rows_mark(app_state_t *app) {
     } else if (app->mark_tool == 1) {
         char words[96];
         size_t n = rubraview_utf8_floor(proven_u8str_view_from_cstr(app->mark_text), 40);
-        int k = app->mark_text[0] ? rubraview_fmt(words, sizeof words, T("Words: {}{}"), PROVEN_ARG(rubraview_bytes_view(app->mark_text, (int)n)),
+        int k = app->mark_text[0] ? rubraview_fmt_cut(words, sizeof words, T("Words: {}{}"), PROVEN_ARG(rubraview_bytes_view(app->mark_text, (int)n)),
                                                   PROVEN_ARG(app->mark_text[n] ? "..." : ""))
-                                  : rubraview_fmt(words, sizeof words, "{}", PROVEN_ARG(T("Type the words...")));
+                                  : rubraview_fmt_cut(words, sizeof words, "{}", PROVEN_ARG(T("Type the words...")));
         static char kept[96];
         proven_sys_mem_copy(kept, words, k > 0 ? (size_t)k + 1 : 1);
         rubraview_panel_add_button(p, PANEL_MARK_TEXT, cstr(kept));
         /* RV-330 (R378): the font from the font picker, shown with its weight and italic */
         char spec[200], font[260];
         proven_u8str_view_t sv = rubraview_font_spec_format(spec, sizeof spec, proven_u8str_view_from_cstr(app->mark_face), app->mark_weight, app->mark_italic);
-        int fk = rubraview_fmt(font, sizeof font, T("Font: {}..."), PROVEN_ARG(rubraview_bytes_view(sv.ptr, (int)sv.size)));
+        int fk = rubraview_fmt_cut(font, sizeof font, T("Font: {}..."), PROVEN_ARG(rubraview_bytes_view(sv.ptr, (int)sv.size)));
         static char font_kept[260];
         proven_sys_mem_copy(font_kept, font, fk > 0 ? (size_t)fk + 1 : 1);
         rubraview_panel_add_button(p, PANEL_MARK_FONT, cstr(font_kept));
@@ -1732,7 +1730,7 @@ size_t gmic_list_progress(char *buffer, size_t capacity, const app_state_t *app)
     int n = rubraview_fmt(buffer, capacity, step == 1 ? T("step 1 of 2: G'MIC is fetching its filters from gmic.eu, {}:{:02}")
                                                  : T("step 2 of 2: G'MIC is listing its filters, {}:{:02}"), PROVEN_ARG((int)(all / 60)), PROVEN_ARG((int)(all % 60)));
     int pct = rubraview_gmic_list_percent((int)step, (double)in, fetch, list);
-    if (n > 0 && (size_t)n < capacity && pct >= 0) n += rubraview_fmt(buffer + n, capacity - (size_t)n, T(" (about {} %, by the last run)"), PROVEN_ARG((int)pct));
+    if (n > 0 && (size_t)n < capacity && pct >= 0) n += rubraview_fmt_cut(buffer + n, capacity - (size_t)n, T(" (about {} %, by the last run)"), PROVEN_ARG((int)pct));
     return n > 0 ? (size_t)n < capacity ? (size_t)n : capacity - 1 : 0;
 }
 
@@ -1763,7 +1761,7 @@ void gmic_list_show(app_state_t *app) {
         }
     }
     proven_u8str_view_t path = rubraview_path_join(app->arena, rubraview_path_dirname(app->settings_path), PROVEN_LIT("gmic-filters.txt"));
-    bool ok = rubraview_pal_fs_write_file(path, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)text, .size = at });
+    bool ok = rubraview_pal_fs_write_file_atomic(path, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)text, .size = at });
     rubraview_free(text);
     if (!ok) { settings_say(app, T("the filter list could not be shown")); return; }
     new_window_open(app, path);
@@ -1779,10 +1777,7 @@ void gmic_list_poll(app_state_t *app) {
     CloseHandle(job->thread);
     proven_u8str_view_t made = cstr(job->out), kept = gmic_list_path(app);
     bool ok = job->ok && rubraview_pal_fs_exists(made);
-    if (ok) {
-        (void)rubraview_pal_fs_delete(kept);
-        ok = rubraview_pal_fs_move(made, kept) && gmic_list_load(app);
-    }
+    if (ok) ok = rubraview_pal_fs_replace(made, kept) && gmic_list_load(app);   /* the old list stays until the new one has its name */
     if (ok) {   /* RV-186: the next run's percentage is reckoned from these */
         rubraview_settings_set(&app->settings, PROVEN_LIT("gmic"), PROVEN_LIT("took_fetch"), floor(job->took[0] + 0.5));
         rubraview_settings_set(&app->settings, PROVEN_LIT("gmic"), PROVEN_LIT("took_list"), floor(job->took[1] + 0.5));
@@ -1872,7 +1867,7 @@ static void edit_rows_gmic(app_state_t *app) {
             {   /* RV-265 */
                 const rubraview_gmic_filter_t *gf = gmic_chosen(app);
                 char what[160];
-                int wn = gf ? rubraview_fmt(what, sizeof(what), "G'MIC: {}", PROVEN_ARG(rubraview_bytes_view((const char *)gf->name.ptr, (int)gf->name.size))) : 0;
+                int wn = gf ? rubraview_fmt_cut(what, sizeof(what), "G'MIC: {}", PROVEN_ARG(rubraview_bytes_view((const char *)gf->name.ptr, (int)gf->name.size))) : 0;
                 rubraview_panel_add_button(&app->panel, PANEL_GMIC_APPLY, wn > 0 ? add_label(ADD_GMIC, rubraview_bytes_view(what, wn)) : TU8("Run G'MIC: a step (Esc cancels)"));
             }
         }
@@ -2197,7 +2192,7 @@ static void edit_rows_ffmpeg(app_state_t *app) {
         {   /* RV-265 */
             const rubraview_ffilter_t *ff = ffmpeg_chosen(app);
             char what[160];
-            int wn = ff ? rubraview_fmt(what, sizeof(what), "FFmpeg: {}", PROVEN_ARG(rubraview_bytes_view((const char *)ff->name.ptr, (int)ff->name.size))) : 0;
+            int wn = ff ? rubraview_fmt_cut(what, sizeof(what), "FFmpeg: {}", PROVEN_ARG(rubraview_bytes_view((const char *)ff->name.ptr, (int)ff->name.size))) : 0;
             rubraview_panel_add_button(&app->panel, PANEL_FFMPEG_APPLY, wn > 0 ? add_label(ADD_FFMPEG, rubraview_bytes_view(what, wn)) : TU8("Run the FFmpeg filter: a step"));
         }
     }
@@ -2423,7 +2418,7 @@ static void edit_rows_resize_only(app_state_t *app) {
     {   /* RV-265 */
         char what[96];
         int wn = e->resize_width > 0 && e->resize_height > 0
-            ? rubraview_fmt(what, sizeof(what), "{} {} x {}", PROVEN_ARG(T("Resize")), PROVEN_ARG((int)e->resize_width), PROVEN_ARG((int)e->resize_height)) : 0;
+            ? rubraview_fmt_cut(what, sizeof(what), "{} {} x {}", PROVEN_ARG(T("Resize")), PROVEN_ARG((int)e->resize_width), PROVEN_ARG((int)e->resize_height)) : 0;
         rubraview_panel_add_button(&app->panel, PANEL_RESIZE_APPLY, add_label(ADD_RESIZE, wn > 0 ? rubraview_bytes_view(what, wn) : TU8("Resize")));
     }
 }
@@ -3098,7 +3093,7 @@ void edit_preview_update(app_state_t *app) {
     size_t small_bytes = picture_bytes((size_t)app->edit_small.width, (size_t)app->edit_small.height, 4u, 0);
     size_t need = small_bytes * (10u + 4u * app->edit_steps.cursor) + (8u << 20);
     if (need > app->edit_work_bytes) {
-        void *more = rubraview_realloc(rubraview_mem_mut(app->edit_work_mem, need));
+        void *more = rubraview_realloc(app->edit_work_mem, need);
         if (!more) return;
         app->edit_work_mem = more;
         app->edit_work_bytes = need;
@@ -3231,7 +3226,7 @@ void draw_crop_overlay(app_state_t *app) {
         rubraview_pal_render_stroke_rect(app->renderer, g, THEMED(PICTURE_GROUND, 0xFF000000u), 1.0, 0.0);
     }
     char line[96];
-    int n = rubraview_fmt(line, sizeof(line), "{}, {}   {} x {}", PROVEN_ARG((int)c.x), PROVEN_ARG((int)c.y), PROVEN_ARG((int)c.width), PROVEN_ARG((int)c.height));
+    int n = rubraview_fmt_cut(line, sizeof(line), "{}, {}   {} x {}", PROVEN_ARG((int)c.x), PROVEN_ARG((int)c.y), PROVEN_ARG((int)c.width), PROVEN_ARG((int)c.height));
     rubraview_pal_rect_t label = { x, y - 22.0 * dpi, 200.0 * dpi, 20.0 * dpi };
     if (label.y < rect.y) label.y = y + 2.0 * dpi;
     rubraview_pal_render_fill_rect(app->renderer, label, THEMED(SHADE, 0xC0000000u), 0.0);
@@ -3711,7 +3706,7 @@ void changes_remove_checked(app_state_t *app) {
     size_t n = rubraview_edit_steps_remove(&app->edit_steps, app->change_checked);
     changes_changed(app);
     char said[96];
-    int m = rubraview_fmt(said, sizeof(said), T("{} edits removed"), PROVEN_ARG((size_t)n));
+    int m = rubraview_fmt_cut(said, sizeof(said), T("{} edits removed"), PROVEN_ARG((size_t)n));
     if (m > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)said, .size = (size_t)m });
 }
 
@@ -3823,7 +3818,7 @@ static void edit_heading(app_state_t *app, int32_t id, const char *words, size_t
     rubraview_rect_t r = edit_room(app, id);
     if (r.width <= 0.0) return;
     char text[96], fit[128];
-    int n = number ? rubraview_fmt(text, sizeof(text), "{}   {}", PROVEN_ARG(words), PROVEN_ARG((size_t)number)) : rubraview_fmt(text, sizeof(text), "{}", PROVEN_ARG(words));
+    int n = number ? rubraview_fmt_cut(text, sizeof(text), "{}   {}", PROVEN_ARG(words), PROVEN_ARG((size_t)number)) : rubraview_fmt_cut(text, sizeof(text), "{}", PROVEN_ARG(words));
     double font = app->panel.row_height * 0.5;
     if (n > 0) rubraview_pal_render_draw_text(app->renderer,
                                               fit_text_measured(app->renderer, fit, sizeof(fit), (proven_u8str_view_t){ (const proven_byte_t *)text, (size_t)n }, r.width, font),
@@ -3842,7 +3837,6 @@ static uint64_t edit_window_signature(const app_state_t *app) {
     return h;
 }
 
-void draw_curve_widget(app_state_t *app);
 void draw_edit_window(app_state_t *app) {
     if (!app->edit_window) return;
     if (!edit_panel_open(app)) { edit_window_close(app); return; }
@@ -4000,13 +3994,13 @@ void edit_steps_say_programs(app_state_t *app, const rubraview_edit_steps_t *ste
         else if (k == RUBRAVIEW_STEP_PLUGIN) counts[1]++;
         else if (k == RUBRAVIEW_STEP_FFMPEG) counts[2]++;
     }
-    int n = rubraview_fmt(line, sizeof(line), T("{} steps"), PROVEN_ARG((size_t)steps->cursor));
+    int n = rubraview_fmt_cut(line, sizeof(line), T("{} steps"), PROVEN_ARG((size_t)steps->cursor));
     if (n > 0) at = (size_t)n;
-    if (counts[0] && at < sizeof(line)) { n = rubraview_fmt(line + at, sizeof(line) - at, T(", {} by G'MIC"), PROVEN_ARG((int)counts[0])); if (n > 0) at += (size_t)n; }
-    if (counts[1] && at < sizeof(line)) { n = rubraview_fmt(line + at, sizeof(line) - at, T(", {} by a plug-in"), PROVEN_ARG((int)counts[1])); if (n > 0) at += (size_t)n; }
-    if (counts[2] && at < sizeof(line)) { n = rubraview_fmt(line + at, sizeof(line) - at, T(", {} by FFmpeg"), PROVEN_ARG((int)counts[2])); if (n > 0) at += (size_t)n; }
+    if (counts[0] && at < sizeof(line)) { n = rubraview_fmt_cut(line + at, sizeof(line) - at, T(", {} by G'MIC"), PROVEN_ARG((int)counts[0])); if (n > 0) at += (size_t)n; }
+    if (counts[1] && at < sizeof(line)) { n = rubraview_fmt_cut(line + at, sizeof(line) - at, T(", {} by a plug-in"), PROVEN_ARG((int)counts[1])); if (n > 0) at += (size_t)n; }
+    if (counts[2] && at < sizeof(line)) { n = rubraview_fmt_cut(line + at, sizeof(line) - at, T(", {} by FFmpeg"), PROVEN_ARG((int)counts[2])); if (n > 0) at += (size_t)n; }
     if ((counts[0] || counts[1]) && at < sizeof(line)) {
-        n = rubraview_fmt(line + at, sizeof(line) - at, "{}", PROVEN_ARG(T(" (they run with your rights: use files you trust)")));
+        n = rubraview_fmt_cut(line + at, sizeof(line) - at, "{}", PROVEN_ARG(T(" (they run with your rights: use files you trust)")));
         if (n > 0) at += (size_t)n;
     }
     osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = at < sizeof(line) ? at : sizeof(line) - 1 });
@@ -4021,7 +4015,7 @@ static void edit_steps_chosen(app_state_t *app, void *ctx, bool accepted, const 
     if (saving) {
         proven_u8str_view_t text = rubraview_edit_steps_serialize(app->arena, &app->edit_steps);
         proven_u8str_view_t path = picked.paths[0];
-        osd_say(app, text.size > 0 && rubraview_pal_fs_write_file(path, text)
+        osd_say(app, text.size > 0 && rubraview_pal_fs_write_file_atomic(path, text)
                          ? TU8("the steps saved: Batch › Edit's steps › a file runs them on many pictures") : TU8("could not write that file"));
         return;
     }
@@ -4030,7 +4024,7 @@ static void edit_steps_chosen(app_state_t *app, void *ctx, bool accepted, const 
     const char *why = NULL;
     if (text.size == 0 || !rubraview_edit_steps_parse(app->arena, text, &loaded, &why)) {
         char line[300];
-        int n = rubraview_fmt(line, sizeof(line), T("not loaded: {}"), PROVEN_ARG(why ? rubraview_tr(why) : T("the file could not be read")));
+        int n = rubraview_fmt_cut(line, sizeof(line), T("not loaded: {}"), PROVEN_ARG(why ? rubraview_tr(why) : T("the file could not be read")));
         osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = n > 0 ? (size_t)n : 0 });
         return;
     }

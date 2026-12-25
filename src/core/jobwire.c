@@ -6,17 +6,9 @@
 static bool grow(rubraview_jobwire_out_t *out, size_t more) {
     if (out->failed) return false;
     if (more > RUBRAVIEW_JOBWIRE_MAX || out->len > SIZE_MAX - more) { out->failed = true; return false; }
-    size_t need = out->len + more;
-    if (need <= out->cap) return true;
-    size_t cap = out->cap ? out->cap : 256;
-    while (cap < need) {
-        if (cap > SIZE_MAX / 2) { out->failed = true; return false; }
-        cap *= 2;
-    }
-    uint8_t *bigger = (uint8_t *)rubraview_realloc((proven_mem_mut_t){ .ptr = (proven_byte_t *)out->data, .size = cap });
+    uint8_t *bigger = rubraview_grow(out->data, &out->cap, out->len + more, 256, 1);
     if (!bigger) { out->failed = true; return false; }
     out->data = bigger;
-    out->cap = cap;
     return true;
 }
 
@@ -571,14 +563,9 @@ bool rubraview_jobwire_take_listed(rubraview_jobwire_msg_t *msg, rubraview_jobwi
     if (msg->type != RUBRAVIEW_JOBWIRE_LISTED) return false;
     uint32_t n = rubraview_jobwire_get_u32(msg);
     if (msg->bad || n == 0 || n > RUBRAVIEW_JOBWIRE_LISTED_ROWS || l->ix.count + n > RUBRAVIEW_JOBWIRE_LISTED_MOST) return false;
-    if (l->ix.count + n > l->cap) {
-        size_t cap = l->cap ? l->cap * 2 : 256;
-        while (cap < l->ix.count + n) cap *= 2;
-        rubraview_archive_item_t *more = rubraview_realloc((proven_mem_mut_t){ .ptr = (proven_byte_t *)(void *)l->ix.items, .size = cap * sizeof *more });
-        if (!more) return false;
-        l->ix.items = more;
-        l->cap = cap;
-    }
+    rubraview_archive_item_t *more = rubraview_grow(l->ix.items, &l->cap, l->ix.count + n, 256, sizeof *more);
+    if (!more) return false;
+    l->ix.items = more;
     for (uint32_t i = 0; i < n; ++i) {
         uint8_t flags = rubraview_jobwire_get_u8(msg);
         rubraview_archive_item_t it = { .is_dir = (flags & 1u) != 0, .encrypted = (flags & 2u) != 0 };

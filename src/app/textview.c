@@ -197,8 +197,8 @@ static void draw_text_page_on(app_state_t *app, int32_t win_w, int32_t win_h) {
     if (t->autoscroll) {
         char line[64];
         int n = text_pages_mode(app)
-            ? rubraview_fmt(line, sizeof(line), T("auto: a screen every {} s"), PROVEN_ARG((int)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("text"), PROVEN_LIT("autoscroll_page_seconds")))))
-            : rubraview_fmt(line, sizeof(line), T("auto {} lines/min"), PROVEN_ARG((int)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("text"), PROVEN_LIT("autoscroll_speed")))));
+            ? rubraview_fmt_cut(line, sizeof(line), T("auto: a screen every {} s"), PROVEN_ARG((int)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("text"), PROVEN_LIT("autoscroll_page_seconds")))))
+            : rubraview_fmt_cut(line, sizeof(line), T("auto {} lines/min"), PROVEN_ARG((int)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("text"), PROVEN_LIT("autoscroll_speed")))));
         rubraview_pal_rect_t r = { (double)win_w - 220.0 * dpi, (double)win_h - 30.0 * dpi, 200.0 * dpi, 22.0 * dpi };
         if (n > 0) rubraview_pal_render_draw_text(app->renderer, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n }, r, 13.0 * dpi,
                                                   (ink & 0x00FFFFFFu) | 0x90000000u, RUBRAVIEW_TEXT_RIGHT);
@@ -298,7 +298,7 @@ static void text_speed(app_state_t *app, double factor) {
         if (next > 120.0) next = 120.0;
         rubraview_settings_set(&app->settings, PROVEN_LIT("text"), PROVEN_LIT("autoscroll_page_seconds"), next);
         char line[80];
-        int n = rubraview_fmt(line, sizeof(line), T("auto-scroll: a screen every {} s"), PROVEN_ARG((int)next));
+        int n = rubraview_fmt_cut(line, sizeof(line), T("auto-scroll: a screen every {} s"), PROVEN_ARG((int)next));
         if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
         return;
     }
@@ -309,7 +309,7 @@ static void text_speed(app_state_t *app, double factor) {
     if (next > 600.0) next = 600.0;
     rubraview_settings_set(&app->settings, PROVEN_LIT("text"), PROVEN_LIT("autoscroll_speed"), next);
     char line[80];
-    int n = rubraview_fmt(line, sizeof(line), T("auto-scroll: {} lines a minute"), PROVEN_ARG((int)next));
+    int n = rubraview_fmt_cut(line, sizeof(line), T("auto-scroll: {} lines a minute"), PROVEN_ARG((int)next));
     if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
 }
 
@@ -317,7 +317,7 @@ static void text_set(app_state_t *app, const char *key, double value, const char
     rubraview_settings_set(&app->settings, PROVEN_LIT("text"), cstr(key), value);
     double now = rubraview_settings_get(&app->settings, PROVEN_LIT("text"), cstr(key));
     char line[80];
-    int n = rubraview_fmt(line, sizeof(line), format_text, PROVEN_ARG((int)lround(now)));   /* RV-220: one `{}` */
+    int n = rubraview_fmt_cut(line, sizeof(line), format_text, PROVEN_ARG((int)lround(now)));   /* RV-220: one `{}` */
     if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
 }
 
@@ -348,7 +348,7 @@ void text_find_step(app_state_t *app, bool forward) {
     text_scroll_to(t, t->tops[i] + top - t->view_h / 3.0);
     size_t which = 0, count = rubraview_text_count(&t->view, needle, at, &which);
     char line[64];
-    int n = rubraview_fmt(line, sizeof(line), T("found {} of {}"), PROVEN_ARG((size_t)which), PROVEN_ARG((size_t)count));
+    int n = rubraview_fmt_cut(line, sizeof(line), T("found {} of {}"), PROVEN_ARG((size_t)which), PROVEN_ARG((size_t)count));
     if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
 }
 
@@ -370,7 +370,7 @@ void text_encoding_set(app_state_t *app, rubraview_textenc_t next) {
     }
     t->anchor = rubraview_text_view_para_of_source(&t->view, source < t->source_len ? source : 0);
     char line[96];
-    int n = rubraview_fmt(line, sizeof(line), T("read as {} (E: the next)"), PROVEN_ARG(rubraview_textenc_name(t->enc)));
+    int n = rubraview_fmt_cut(line, sizeof(line), T("read as {} (E: the next)"), PROVEN_ARG(rubraview_textenc_name(t->enc)));
     if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
     update_window_title(app);
 }
@@ -396,7 +396,7 @@ bool text_action(app_state_t *app, proven_u8str_view_t action) {
         /* RV-385 (R421): a quarter turn of the whole page; laid out again for the turned width as it is drawn */
         app->text_turn = (app->text_turn + (proven_u8str_view_eq(action, PROVEN_LIT("text_rotate_cw")) ? 1 : 3)) & 3;
         char said[48];
-        int n = rubraview_fmt(said, sizeof said, T("the page turned: {} degrees"), PROVEN_ARG((int)(app->text_turn * 90)));
+        int n = rubraview_fmt_cut(said, sizeof said, T("the page turned: {} degrees"), PROVEN_ARG((int)(app->text_turn * 90)));
         if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)said, .size = (size_t)n });
         return true;
     }

@@ -5,6 +5,7 @@
 #include "rubraview/pal/pal_process.h"
 #include "rubraview/pal/pal_net.h"
 #include "rubraview/pal/pal_wide.h"
+#include "rubraview/pal/pal_filmcache.h"
 #include "rubraview/iogov.h"
 
 static proven_u8str_view_t wide_to_u8(proven_arena_t *arena, const WCHAR *wide) {
@@ -114,8 +115,6 @@ uint32_t rubraview_pal_process_self(uint64_t *started) {
     if (!started_of(GetCurrentProcess(), started) && started) *started = 0;
     return (uint32_t)GetCurrentProcessId();
 }
-
-uint64_t rubraview_mhost_children_read_bytes(void);   /* pal_media_host.c */
 
 bool rubraview_pal_process_read_bytes(uint64_t *bytes) {
     if (!bytes) return false;

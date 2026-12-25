@@ -142,7 +142,7 @@ proven_u8str_view_t rubraview_playlist_serialize_m3u8(proven_arena_t *arena, con
         if (e->title.size > 0 || e->duration_seconds >= 0.0) {
             rubraview_text_append(arena, &buf, rubraview_mem_view("#EXTINF:", 8));
             char num[32];
-            int n = rubraview_fmt(num, sizeof(num), "{}", PROVEN_ARG(rubraview_g_text((char[32]){0}, (double)(e->duration_seconds), 6)));
+            int n = rubraview_fmt_cut(num, sizeof(num), "{}", PROVEN_ARG(rubraview_g_text((char[32]){0}, (double)(e->duration_seconds), 6)));
             if (n > 0) rubraview_text_append(arena, &buf, rubraview_mem_view(num, (size_t)n));
             rubraview_text_append(arena, &buf, rubraview_mem_view(",", 1));
             rubraview_text_append(arena, &buf, rubraview_mem_view((e->title).ptr, (e->title).size));

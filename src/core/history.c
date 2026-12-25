@@ -191,7 +191,7 @@ proven_u8str_view_t rubraview_history_serialize(proven_arena_t *arena, const rub
     for (size_t i = 0; i < history->count; ++i) {
         const rubraview_history_entry_t *e = &history->entries[i];
         char name[32];
-        int n = rubraview_fmt(name, sizeof(name), "entry-{}", PROVEN_ARG((size_t)(i + 1)));
+        int n = rubraview_fmt_cut(name, sizeof(name), "entry-{}", PROVEN_ARG((size_t)(i + 1)));
         if (n <= 0) continue;
         proven_result_mem_mut_t res = proven_arena_alloc(arena, (size_t)n + 1);
         if (!proven_is_ok(res.err)) break;
@@ -268,7 +268,7 @@ proven_u8str_view_t rubraview_recent_serialize(proven_arena_t *arena, const rubr
     rubraview_ini_set_int(arena, &doc, PROVEN_LIT("cleared"), PROVEN_LIT("time"), recent->cleared);
     for (size_t i = 0; i < recent->list.count; ++i) {
         char name[32];
-        int n = rubraview_fmt(name, sizeof(name), "entry-{}", PROVEN_ARG((size_t)(i + 1)));
+        int n = rubraview_fmt_cut(name, sizeof(name), "entry-{}", PROVEN_ARG((size_t)(i + 1)));
         if (n <= 0) continue;
         proven_result_mem_mut_t res = proven_arena_alloc(arena, (size_t)n + 1);
         if (!proven_is_ok(res.err)) break;
@@ -279,7 +279,7 @@ proven_u8str_view_t rubraview_recent_serialize(proven_arena_t *arena, const rubr
     }
     for (size_t i = 0; i < recent->removed.count; ++i) {
         char name[32];
-        int n = rubraview_fmt(name, sizeof(name), "removed-{}", PROVEN_ARG((size_t)(i + 1)));
+        int n = rubraview_fmt_cut(name, sizeof(name), "removed-{}", PROVEN_ARG((size_t)(i + 1)));
         if (n <= 0) continue;
         proven_result_mem_mut_t res = proven_arena_alloc(arena, (size_t)n + 1);
         if (!proven_is_ok(res.err)) break;

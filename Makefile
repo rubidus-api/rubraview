@@ -151,6 +151,7 @@ SRCS_PAL_HOST = src/pal/host/pal_fs_posix.c \
 
 # Windows PAL: Win32, Direct2D, and WIC backends.
 SRCS_PAL_WIN32 = src/pal/win32/pal_fs_win32.c \
+                 src/pal/win32/pal_child_win32.c \
                  src/pal/win32/pal_time_win32.c \
                  src/pal/win32/pal_window_win32.c \
                  src/pal/win32/pal_dragout_win32.c \

@@ -442,7 +442,7 @@ proven_u8str_view_t rubraview_pal_render_describe(rubraview_renderer_t *renderer
     size_t buffer_size = (size_t)buffer_view.size;
     if (!buffer || buffer_size < 32) return PROVEN_LIT("");
 
-    int written = rubraview_fmt(buffer, buffer_size,
+    int written = rubraview_fmt_cut(buffer, buffer_size,
         "driver: {}   feature level: 0x{:04X}   size: {}x{}   swap chain: {}   text: {}",
         PROVEN_ARG(g_used_warp ? "WARP (software)" : "hardware"),
         PROVEN_ARG((unsigned)g_feature_level),

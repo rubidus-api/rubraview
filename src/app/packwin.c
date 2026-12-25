@@ -268,7 +268,7 @@ void packwin_draw(packwin_t *p) {
     /* what is over and under the rows: the title, the bar, the notes and the buttons */
     rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ 0.0, 0.0, (double)w, head }, THEMED(SURFACE, 0xFF1B1E23u), 0.0);
     char title[200];
-    int tn = rubraview_fmt(title, sizeof title, T("Compress {} into a new archive"), PROVEN_ARG(p->what));
+    int tn = rubraview_fmt_cut(title, sizeof title, T("Compress {} into a new archive"), PROVEN_ARG(p->what));
     if (tn > 0) rubraview_pal_render_draw_text(r, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)title, .size = (size_t)tn },
                                                (rubraview_pal_rect_t){ pad, 4.0 * dpi, (double)w - 2.0 * pad, head - 6.0 * dpi }, 15.0 * dpi, PW_TEXT, RUBRAVIEW_TEXT_LEFT);
     rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ 0.0, (double)h - foot, (double)w, foot }, THEMED(SURFACE, 0xFF1B1E23u), 0.0);

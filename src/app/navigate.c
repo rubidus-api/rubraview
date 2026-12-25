@@ -138,8 +138,6 @@ size_t spread_index_for_page(const app_state_t *app, int32_t page_index) {
     return before;
 }
 
-bool is_media_path(proven_u8str_view_t path);
-
 /* The spread for a page the reader chose by name — in a list, on the page
    bar, by opening it. A film or an animation chosen so is shown whatever
    the layout (D-98): it is the one exception, until another page is turned to.
@@ -213,7 +211,6 @@ void note_activity(app_state_t *app) {
    100 % is the size the fit option gives (D-97). Real size is beside that
    scale, not on it — "0%" — so a step taken from it first finds where on
    the scale the picture is now. */
-bool spread_composition(app_state_t *app, rubraview_composition_t *out);
 
 bool at_real_size(const app_state_t *app) {
     return app->fit_mode == RUBRAVIEW_FIT_ACTUAL_SIZE && fabs(app->zoom - 1.0) < 0.0005;
@@ -513,9 +510,6 @@ void prev_spread(app_state_t *app) {
     }
     past_the_end(app, false);
 }
-
-proven_u8str_view_t menu_tile_caption(const rubraview_menu_state_t *menu, int32_t tile, proven_mem_mut_t scratch_view,
-                                 bool *out_enabled, bool *out_current);
 
 void toggle_slideshow(app_state_t *app) {
     app->slideshow_running = !app->slideshow_running;

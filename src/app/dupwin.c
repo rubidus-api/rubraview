@@ -125,13 +125,9 @@ static const rubraview_dupes_fs_t DISK = { NULL, d_open, d_read, d_close };
 /* ---- the worker: the search ---- */
 
 static bool add_file(dup_job_t *j, const char *path, uint64_t size, int64_t mtime) {
-    if (j->n == j->cap) {
-        size_t cap = j->cap ? j->cap * 2 : 256;
-        rubraview_dupe_file_t *more = rubraview_realloc(rubraview_mem_mut(j->files, cap * sizeof *more));
-        if (!more) return false;
-        j->files = more;
-        j->cap = cap;
-    }
+    rubraview_dupe_file_t *more = rubraview_grow(j->files, &j->cap, j->n + 1, 256, sizeof *more);
+    if (!more) return false;
+    j->files = more;
     char *copy = rubraview_strdup(path);
     if (!copy) return false;
     j->files[j->n++] = (rubraview_dupe_file_t){ .path = copy, .size = size, .mtime = mtime };
@@ -172,13 +168,9 @@ static bool list_folder(dup_job_t *j, const char *dir, char ***dirs, size_t *ndi
             atomic_store(&j->listed, j->n);
             continue;
         }
-        if (*ndirs == *cap) {
-            size_t more_cap = *cap ? *cap * 2 : 64;
-            char **more = rubraview_realloc(rubraview_mem_mut(*dirs, more_cap * sizeof *more));
-            if (!more) { ok = false; break; }
-            *dirs = more;
-            *cap = more_cap;
-        }
+        char **more = rubraview_grow(*dirs, cap, *ndirs + 1, 64, sizeof *more);
+        if (!more) { ok = false; break; }
+        *dirs = more;
         (*dirs)[*ndirs] = rubraview_strdup(path);
         if (!(*dirs)[*ndirs]) { ok = false; break; }
         ++*ndirs;

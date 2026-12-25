@@ -53,13 +53,9 @@ static uint32_t val32(const tiff_t *t, const ent_t *e) {
 
 static void range_add(tiff_t *t, range_t **list, size_t *n, size_t *cap, uint64_t at, uint64_t size) {
     if (size == 0 || !in(t, at, size)) return;
-    if (*n == *cap) {
-        size_t more = *cap ? *cap * 2 : 64;
-        range_t *g = rubraview_realloc(rubraview_mem_mut(*list, more * sizeof *g));
-        if (!g) { t->memory = true; return; }
-        *list = g;
-        *cap = more;
-    }
+    range_t *g = rubraview_grow(*list, cap, *n + 1, 64, sizeof *g);
+    if (!g) { t->memory = true; return; }
+    *list = g;
     (*list)[(*n)++] = (range_t){ (size_t)at, (size_t)size };
 }
 static void used(tiff_t *t, uint64_t at, uint64_t n) { range_add(t, &t->used, &t->nused, &t->cused, at, n); }

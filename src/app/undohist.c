@@ -16,16 +16,6 @@
 #include "rubraview/lyricbox.h"
 #include <time.h>
 
-void history_remember(app_state_t *app);
-void unload_all_pages(app_state_t *app);
-void source_close(app_state_t *app);
-void pages_follow(app_state_t *app, const proven_u8str_view_t *gone, size_t gone_n, const proven_u8str_view_t *came, size_t came_n,
-                  size_t at, bool show);
-bool view_deep(const app_state_t *app);
-void arc_reopen_at(app_state_t *app, proven_u8str_view_t path, size_t page);
-bool dragout_busy(void);
-void info_local_time(char *buf, size_t cap, int64_t unix_seconds);
-
 #define UH_PATH 2048
 
 static void zstr(char *out, size_t cap, proven_u8str_view_t v) {
@@ -73,7 +63,7 @@ static void kept_record(app_state_t *app, bool gone) {
     if (!text) return;
     (void)rubraview_fhist_kept_text(&app->fhist, pid, started, text, len + 1);
     if (rubraview_pal_fs_exists(cstr(dir)) || rubraview_pal_fs_make_dirs(cstr(dir)))
-        (void)rubraview_pal_fs_write_file(cstr(file), rubraview_bytes_view(text, (int)len));
+        (void)rubraview_pal_fs_write_file_atomic(cstr(file), rubraview_bytes_view(text, (int)len));
     rubraview_free(text);
 }
 
@@ -544,7 +534,7 @@ static bool to_job(app_state_t *app, bool redo) {
     g_job_serial = e->serial;
     (void)rubraview_fhist_begin(h, redo);
     char line[128];
-    int w = rubraview_fmt(line, sizeof line, redo ? T("redoing {} files...") : T("undoing {} files..."), PROVEN_ARG(e->count));
+    int w = rubraview_fmt_cut(line, sizeof line, redo ? T("redoing {} files...") : T("undoing {} files..."), PROVEN_ARG(e->count));
     if (w > 0) osd_say(app, rubraview_bytes_view(line, w));
     return true;
 }
@@ -597,7 +587,7 @@ static void undo_go_to(app_state_t *app, size_t k) {
     }
     if (jobbed) {   /* RV-378: the walk stops at a large entry; its job runs, a click again goes on */
         char line[200];
-        int w = rubraview_fmt(line, sizeof line, redo ? T("{} redone; a large one is being redone apart: click again when it ends")
+        int w = rubraview_fmt_cut(line, sizeof line, redo ? T("{} redone; a large one is being redone apart: click again when it ends")
                                                        : T("{} undone; a large one is being undone apart: click again when it ends"), PROVEN_ARG(moved));
         if (moved && w > 0) osd_say(app, rubraview_bytes_view(line, w));
         if (moved) follow(app, last, redo, &r);
@@ -605,12 +595,12 @@ static void undo_go_to(app_state_t *app, size_t k) {
     }
     if (moved > 1) {
         char line[128];
-        int w = rubraview_fmt(line, sizeof line, redo ? T("{} redone") : T("{} undone"), PROVEN_ARG(moved));
+        int w = rubraview_fmt_cut(line, sizeof line, redo ? T("{} redone") : T("{} undone"), PROVEN_ARG(moved));
         if (w > 0) osd_say(app, rubraview_bytes_view(line, w));
     } else if (moved == 1 && last) {
         char label[512], line[600];
         undo_entry_label(last, label, sizeof label);
-        int w = rubraview_fmt(line, sizeof line, redo ? T("redone: {}") : T("undone: {}"), PROVEN_ARG(label));
+        int w = rubraview_fmt_cut(line, sizeof line, redo ? T("redone: {}") : T("undone: {}"), PROVEN_ARG(label));
         if (w > 0) osd_say(app, rubraview_bytes_view(line, w));
     }
     follow(app, last, redo, &r);
@@ -790,7 +780,7 @@ void draw_undo_list(app_state_t *app, double win_w, double win_h, double dpi) {
     const rubraview_fhist_t *h = &app->fhist;
     rubraview_rect_t cl = ul_close(app, box, dpi);
     char title[160];
-    int tl = rubraview_fmt(title, sizeof title, T("Undo history ({})  Ctrl+Z  Ctrl+Y"), PROVEN_ARG(h->count));
+    int tl = rubraview_fmt_cut(title, sizeof title, T("Undo history ({})  Ctrl+Z  Ctrl+Y"), PROVEN_ARG(h->count));
     if (tl > 0) ul_text(app, rubraview_bytes_view(title, tl), (rubraview_rect_t){ box.x + 10.0 * dpi, box.y, box.width - cl.width - 14.0 * dpi, ul_head(app, dpi) },
                         12.0 * dpi * k, THEMED(TEXT, 0xB0F0F0F0u), RUBRAVIEW_TEXT_LEFT);
     if (rubraview_rect_contains(cl, app->pointer_x, app->pointer_y))

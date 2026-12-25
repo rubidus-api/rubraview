@@ -208,8 +208,7 @@ bool rubraview_fhist_add(rubraview_fhist_t *h, const rubraview_fhist_fs_t *fs, u
         if (h->count == h->cap) {
             size_t more = h->cap ? h->cap * 2 : 32;
             if (more > RUBRAVIEW_FHIST_MAX) more = RUBRAVIEW_FHIST_MAX;
-            rubraview_fhist_entry_t *grown = (rubraview_fhist_entry_t *)rubraview_realloc(
-                (proven_mem_mut_t){ .ptr = (proven_byte_t *)h->entries, .size = more * sizeof *grown });
+            rubraview_fhist_entry_t *grown = (rubraview_fhist_entry_t *)rubraview_realloc(h->entries, more * sizeof *grown);
             if (!grown) return false;
             h->entries = grown;
             h->cap = more;
@@ -218,17 +217,12 @@ bool rubraview_fhist_add(rubraview_fhist_t *h, const rubraview_fhist_fs_t *fs, u
         *e = (rubraview_fhist_entry_t){ .serial = ++h->next_serial, .batch = batch, .when = when, .playlist_index = playlist_index };
         h->cursor = h->count;
     }
-    if (e->count == e->cap) {
-        size_t more = e->cap ? e->cap * 2 : 4;
-        rubraview_fhist_step_t *grown = (rubraview_fhist_step_t *)rubraview_realloc(
-            (proven_mem_mut_t){ .ptr = (proven_byte_t *)e->steps, .size = more * sizeof *grown });
-        if (!grown) {
-            if (e->count == 0) { h->count--; h->cursor = h->count; }
-            return false;
-        }
-        e->steps = grown;
-        e->cap = more;
+    rubraview_fhist_step_t *grown = rubraview_grow(e->steps, &e->cap, e->count + 1, 4, sizeof *grown);
+    if (!grown) {
+        if (e->count == 0) { h->count--; h->cursor = h->count; }
+        return false;
     }
+    e->steps = grown;
     rubraview_fhist_step_t s = *step;
     s.from = dup_or_null(step->from);
     s.to = dup_or_null(step->to);
@@ -410,14 +404,9 @@ bool rubraview_fhist_settle(rubraview_fhist_t *h, uint32_t serial, const rubravi
 
 bool rubraview_fhist_entry_append(rubraview_fhist_entry_t *e, const rubraview_fhist_step_t *s) {
     if (!e || !s) return false;
-    if (e->count == e->cap) {
-        size_t more = e->cap ? e->cap * 2 : 64;
-        rubraview_fhist_step_t *grown = (rubraview_fhist_step_t *)rubraview_realloc(
-            (proven_mem_mut_t){ .ptr = (proven_byte_t *)e->steps, .size = more * sizeof *grown });
-        if (!grown) return false;
-        e->steps = grown;
-        e->cap = more;
-    }
+    rubraview_fhist_step_t *grown = rubraview_grow(e->steps, &e->cap, e->count + 1, 64, sizeof *grown);
+    if (!grown) return false;
+    e->steps = grown;
     rubraview_fhist_step_t c = *s;
     c.from = dup_or_null(s->from);
     c.to = dup_or_null(s->to);

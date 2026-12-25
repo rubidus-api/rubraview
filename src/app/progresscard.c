@@ -45,14 +45,14 @@ bool progress_card_press(app_state_t *app, double x, double y) {
 }
 
 size_t time_left_text(char *out, size_t cap, double seconds) {
-    if (seconds < 0.0) return (size_t)rubraview_fmt(out, cap, "{}", PROVEN_ARG(T("Working out the time left...")));
+    if (seconds < 0.0) return (size_t)rubraview_fmt_cut(out, cap, "{}", PROVEN_ARG(T("Working out the time left...")));
     int h = 0, m = 0, s = 0;
     rubraview_progress_split(seconds, &h, &m, &s);
     char t[64];
     if (h > 0) rubraview_fmt(t, sizeof t, T("{} h {} min"), PROVEN_ARG(h), PROVEN_ARG(m));
     else if (m > 0) rubraview_fmt(t, sizeof t, T("{} min {} s"), PROVEN_ARG(m), PROVEN_ARG(s));
     else rubraview_fmt(t, sizeof t, T("{} s"), PROVEN_ARG(s));
-    int n = rubraview_fmt(out, cap, T("About {} left"), PROVEN_ARG(t));
+    int n = rubraview_fmt_cut(out, cap, T("About {} left"), PROVEN_ARG(t));
     return n > 0 ? (size_t)n : 0;
 }
 
@@ -112,13 +112,13 @@ double progress_rows(app_state_t *app, rubraview_pal_rect_t c, double y, double 
         char a[32], b[32];
         rubraview_picker_size_text(a, sizeof a, v->done);
         rubraview_picker_size_text(b, sizeof b, v->total);
-        int n = rubraview_fmt(seg[nseg], sizeof seg[nseg], T("{} of {}  ·  {} %"), PROVEN_ARG(a), PROVEN_ARG(b), PROVEN_ARG(pct));
+        int n = rubraview_fmt_cut(seg[nseg], sizeof seg[nseg], T("{} of {}  ·  {} %"), PROVEN_ARG(a), PROVEN_ARG(b), PROVEN_ARG(pct));
         if (n > 0) { len[nseg] = n; col[nseg++] = COLOR_TEXT; }
     }
     if (v->files_total > 0) {
         uint32_t at = v->files_at > v->files_total ? v->files_total : v->files_at;
-        int n = v->bytes ? rubraview_fmt(seg[nseg], sizeof seg[nseg], T("Files: {} of {}"), PROVEN_ARG((size_t)at), PROVEN_ARG((size_t)v->files_total))
-                         : rubraview_fmt(seg[nseg], sizeof seg[nseg], T("Files: {} of {}  ·  {} %"), PROVEN_ARG((size_t)at), PROVEN_ARG((size_t)v->files_total), PROVEN_ARG(pct));
+        int n = v->bytes ? rubraview_fmt_cut(seg[nseg], sizeof seg[nseg], T("Files: {} of {}"), PROVEN_ARG((size_t)at), PROVEN_ARG((size_t)v->files_total))
+                         : rubraview_fmt_cut(seg[nseg], sizeof seg[nseg], T("Files: {} of {}  ·  {} %"), PROVEN_ARG((size_t)at), PROVEN_ARG((size_t)v->files_total), PROVEN_ARG(pct));
         if (n > 0) { len[nseg] = n; col[nseg++] = COLOR_TEXT; }
     }
     double left = rubraview_progress_left(&app->prog_rate, done, total, rubraview_pal_time_now_seconds());
@@ -129,9 +129,9 @@ double progress_rows(app_state_t *app, rubraview_pal_rect_t c, double y, double 
         if (v->bytes) {
             char per[32];
             rubraview_picker_size_text(per, sizeof per, (uint64_t)(app->prog_rate.rate > 0.0 ? app->prog_rate.rate : 0.0));
-            n = rubraview_fmt(seg[nseg], sizeof seg[nseg], T("{}/s"), PROVEN_ARG(per));
+            n = rubraview_fmt_cut(seg[nseg], sizeof seg[nseg], T("{}/s"), PROVEN_ARG(per));
         } else {
-            n = rubraview_fmt(seg[nseg], sizeof seg[nseg], T("{:.1} files/s"), PROVEN_ARG(app->prog_rate.rate > 0.0 ? app->prog_rate.rate : 0.0));
+            n = rubraview_fmt_cut(seg[nseg], sizeof seg[nseg], T("{:.1} files/s"), PROVEN_ARG(app->prog_rate.rate > 0.0 ? app->prog_rate.rate : 0.0));
         }
         if (n > 0) { len[nseg] = n; col[nseg++] = THEMED(TEXT, 0xB0F0F0F0u); }
     }

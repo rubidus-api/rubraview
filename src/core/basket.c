@@ -39,10 +39,10 @@ static bool basket_holds(const rubraview_basket_t *k, proven_u8str_view_t path, 
 static bool basket_grow(rubraview_basket_t *k) {
     if (k->count < k->capacity) return true;
     size_t cap = k->capacity ? k->capacity * 2 : 16;
-    char **grown = (char **)rubraview_realloc((proven_mem_mut_t){ .ptr = (proven_byte_t *)(void *)k->paths, .size = cap * sizeof(char *) });
+    char **grown = (char **)rubraview_realloc(k->paths, cap * sizeof(char *));
     if (!grown) return false;
     k->paths = grown;
-    char **more = (char **)rubraview_realloc((proven_mem_mut_t){ .ptr = (proven_byte_t *)(void *)k->entries, .size = cap * sizeof(char *) });
+    char **more = (char **)rubraview_realloc(k->entries, cap * sizeof(char *));
     if (!more) return false;   /* paths grown, capacity not: the next try grows both again */
     k->entries = more;
     k->capacity = cap;

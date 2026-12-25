@@ -19,6 +19,7 @@
 #include "rubraview/stream.h"
 #include "rubraview/pal/pal_audio.h"
 #include "rubraview/pal/pal_filmcache.h"
+#include "rubraview/pal/pal_child_win32.h"
 
 /*
  * RV-176 (D-208, owner 2026-10-26: "FFmpeg를 별도 프로세스로", every use at once, on as it comes, Windows'
@@ -187,9 +188,7 @@ static bool map_make(mh_map_t *m, uint64_t bytes, char name[RUBRAVIEW_MHOST_NAME
 }
 
 /* A mapping the other side named: only a name of our form, only as large as it said and no more is used. */
-static bool map_open(mh_map_t *m, proven_u8str_view_t name_view, bool write) {
-    const char *name = (const char *)name_view.ptr;
-    uint64_t bytes = (uint64_t)name_view.size;
+static bool map_open(mh_map_t *m, const char name[RUBRAVIEW_MHOST_NAME], uint64_t bytes, bool write) {
     *m = (mh_map_t){ 0 };
     char copy[RUBRAVIEW_MHOST_NAME];
     proven_sys_mem_copy(copy, name, sizeof copy);
@@ -367,27 +366,11 @@ static bool child_start(mh_child_t *c, rubraview_mhost_mode_t mode, const rubrav
     rubraview_wfmt(line, sizeof line / sizeof line[0], "\"{}\" --media-host {} {} {} {}", PROVEN_ARG(rubraview_wide_view(exe)),
                PROVEN_ARG((unsigned long long)((unsigned long long)(uintptr_t)c->mapping)), PROVEN_ARG((unsigned long long)((unsigned long long)(uintptr_t)c->request)),
                PROVEN_ARG((unsigned long long)((unsigned long long)(uintptr_t)c->reply)), PROVEN_ARG((unsigned long long)((unsigned long long)(uintptr_t)c->room)));
-    SIZE_T attr_size = 0;
-    InitializeProcThreadAttributeList(NULL, 1, 0, &attr_size);
-    LPPROC_THREAD_ATTRIBUTE_LIST attrs = (LPPROC_THREAD_ATTRIBUTE_LIST)rubraview_alloc(attr_size);
-    if (!attrs || !InitializeProcThreadAttributeList(attrs, 1, 0, &attr_size)) { rubraview_free(attrs); child_free(c); return false; }
-    HANDLE inherit[4] = { c->mapping, c->request, c->reply, c->room };   /* these and nothing else of ours */
-    UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit, sizeof inherit, NULL, NULL);
-    STARTUPINFOEXW si = { .StartupInfo = { .cb = sizeof(STARTUPINFOEXW) }, .lpAttributeList = attrs };
-    PROCESS_INFORMATION pi = { 0 };
-    c->job = CreateJobObjectW(NULL, NULL);
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = { 0 };
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
-    if (c->job) SetInformationJobObject(c->job, JobObjectExtendedLimitInformation, &limits, sizeof limits);
-    BOOL started = CreateProcessW(exe, line, NULL, NULL, TRUE, CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW,
-                                  NULL, NULL, &si.StartupInfo, &pi);
-    DeleteProcThreadAttributeList(attrs);
-    rubraview_free(attrs);
-    if (!started) { child_free(c); return false; }
-    if (c->job) AssignProcessToJobObject(c->job, pi.hProcess);
-    ResumeThread(pi.hThread);
-    CloseHandle(pi.hThread);
-    c->process = pi.hProcess;
+    HANDLE give[4] = { c->mapping, c->request, c->reply, c->room };   /* these and nothing else of ours */
+    rubraview_child_t child;
+    if (!rubraview_pal_child_start(&child, exe, line, NULL, give, 4, NULL)) { child_free(c); return false; }
+    c->process = child.process;
+    c->job = child.job;
     c->folders_serial = atomic_load(&g_folders_serial);
     live_note(c->process, c->block, true);
     c->beat_at = now_seconds();
@@ -432,7 +415,7 @@ static bool reply_map(mh_child_t *c, uint64_t limit, mh_map_t *m) {
     char name[RUBRAVIEW_MHOST_NAME];
     proven_sys_mem_copy(name, c->block->reply_map, sizeof name);
     uint64_t bytes = c->block->reply_map_bytes;
-    return rubraview_mhost_size_ok(bytes, limit) && map_open(m, rubraview_bytes_view(name, bytes), false);
+    return rubraview_mhost_size_ok(bytes, limit) && map_open(m, name, bytes, false);
 }
 
 /* ======================================================================================== */
@@ -655,7 +638,7 @@ static void *remote_open(proven_u8str_view_t path, rubraview_media_failure_t *ou
         remote_close(p);
         return NULL;
     }
-    if (p->opened.info.has_video && !map_open(&p->frames, rubraview_bytes_view(p->opened.frame_map, p->opened.frame_bytes * RUBRAVIEW_MHOST_SLOTS), false)) {
+    if (p->opened.info.has_video && !map_open(&p->frames, p->opened.frame_map, p->opened.frame_bytes * RUBRAVIEW_MHOST_SLOTS, false)) {
         rubraview_fmt(g_open_why, sizeof g_open_why, "its pictures' memory could not be opened ({})", PROVEN_ARG((unsigned long)GetLastError()));
         remote_close(p);
         return NULL;
@@ -1393,7 +1376,7 @@ static int32_t child_subtitle(child_play_t *cp) {
 static bool child_payload(mh_map_t *m, bool write) {
     char name[RUBRAVIEW_MHOST_NAME];
     proven_sys_mem_copy(name, g_child_block->request_map, sizeof name);
-    return map_open(m, rubraview_bytes_view(name, g_child_block->request_map_bytes), write);
+    return map_open(m, name, g_child_block->request_map_bytes, write);
 }
 
 static uint8_t *child_jxl_room(void *context, int32_t width, int32_t height) {
@@ -1413,7 +1396,7 @@ static uint8_t *child_frames_add(void *context, int32_t width, int32_t height, d
     if (f->used + bytes > f->cap) {
         size_t cap = f->cap ? f->cap : bytes * 4;
         while (cap < f->used + bytes) cap *= 2;
-        uint8_t *grown = (uint8_t *)rubraview_realloc(rubraview_mem_mut(f->data, cap));
+        uint8_t *grown = (uint8_t *)rubraview_realloc(f->data, cap);
         if (!grown) return NULL;
         f->data = grown;
         f->cap = cap;

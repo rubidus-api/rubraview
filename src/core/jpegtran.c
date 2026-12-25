@@ -132,7 +132,7 @@ static void jt_dest_init(j_compress_ptr cinfo) {
 static boolean jt_dest_grow(j_compress_ptr cinfo) {
     jt_dest_t *d = (jt_dest_t*)cinfo->dest;
     size_t cap = d->cap * 2u;
-    unsigned char *grown = cap > d->cap ? rubraview_realloc(rubraview_mem_mut(d->buffer, cap)) : NULL;
+    unsigned char *grown = cap > d->cap ? rubraview_realloc(d->buffer, cap) : NULL;
     if (!grown) ERREXIT1(cinfo, JERR_OUT_OF_MEMORY, 1);
     d->pub.next_output_byte = grown + d->cap;
     d->pub.free_in_buffer = cap - d->cap;

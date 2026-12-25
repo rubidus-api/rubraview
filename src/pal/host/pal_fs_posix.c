@@ -369,10 +369,12 @@ bool rubraview_pal_fs_write_file_atomic(proven_u8str_view_t path, proven_u8str_v
     char temp[4096], final[4096];
     proven_sys_mem_copy(final, path.ptr, path.size);
     final[path.size] = '\0';
-    int n = rubraview_fmt(temp, sizeof(temp), "{}.{}.tmp", PROVEN_ARG(final), PROVEN_ARG((long)getpid()));
+    int n = rubraview_fmt(temp, sizeof(temp), "{}.{}-1.tmp", PROVEN_ARG(final), PROVEN_ARG((long)getpid()));
     if (n <= 0 || (size_t)n >= sizeof(temp)) return false;
     if (rubraview_pal_fs_write_file((proven_u8str_view_t){ .ptr = (const proven_byte_t *)temp, .size = (size_t)n }, contents) && rename(temp, final) == 0) return true;
-    remove(temp);
+    /* RV-411 (RFC-0017 F-3): in place only where no file could be made beside it. One made and not whole is a disk that
+       would not take the text: it would take the old file's place with nothing. */
+    if (remove(temp) == 0) return false;
     return rubraview_pal_fs_write_file(path, contents);
 }
 

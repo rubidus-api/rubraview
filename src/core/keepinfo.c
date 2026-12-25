@@ -1215,7 +1215,7 @@ proven_u8str_view_t rubraview_details_txt_candidate(proven_arena_t *arena, prove
     proven_u8str_view_t ext = rubraview_path_ext(picture_path);
     size_t base = picture_path.size - ext.size;
     char tail[16];
-    int t = k == 0 ? rubraview_fmt(tail, sizeof(tail), ".txt") : rubraview_fmt(tail, sizeof(tail), "-{}.txt", PROVEN_ARG((unsigned)k));
+    int t = k == 0 ? rubraview_fmt_cut(tail, sizeof(tail), ".txt") : rubraview_fmt_cut(tail, sizeof(tail), "-{}.txt", PROVEN_ARG((unsigned)k));
     if (t <= 0) return empty;
     proven_result_mem_mut_t res = proven_arena_alloc(arena, base + (size_t)t + 1);
     if (!proven_is_ok(res.err)) return empty;
@@ -1262,7 +1262,7 @@ proven_u8str_view_t rubraview_details_txt_path(proven_arena_t *arena, proven_u8s
     size_t base = written.size - ext.size;
     for (unsigned k = 0; k < 10000; ++k) {
         char tail[16];
-        int t = k == 0 ? rubraview_fmt(tail, sizeof(tail), ".txt") : rubraview_fmt(tail, sizeof(tail), "-{}.txt", PROVEN_ARG((unsigned)k));
+        int t = k == 0 ? rubraview_fmt_cut(tail, sizeof(tail), ".txt") : rubraview_fmt_cut(tail, sizeof(tail), "-{}.txt", PROVEN_ARG((unsigned)k));
         if (t <= 0) return empty;
         proven_result_mem_mut_t res = proven_arena_alloc(arena, base + (size_t)t + 1);
         if (!proven_is_ok(res.err)) return empty;

@@ -20,7 +20,10 @@
 #include "rubraview/media_head.h"   /* RV-319: rubraview_media_mf_content_type */
 #include "rubraview/adpcm.h"        /* RV-319 (R366) */
 #include "rubraview/pal/pal_filmcache.h"
+#include "rubraview/pal/pal_fs.h"
 #include <stdio.h>
+
+#define MF_PATH 4096   /* a film's path in UTF-16, NUL and all (RFC-0017 F-14) */
 
 /*
  * Media Foundation backend for the media PAL (D-8). Video comes out of the
@@ -44,6 +47,8 @@
 #define MAX_DIMENSION 16384
 #define OPEN_TIMEOUT_MS 15000
 #define NO_GENERATION UINT64_MAX
+/* A reader that answers every number with another error than "no such stream" is not asked for ever. */
+#define STREAMS_MAX 256u
 #define NO_STREAM ((DWORD)-1)
 #define PCM_RING_SECONDS 2          /* more than the audio/video interleave of any sane file */
 #define AUDIO_ROOM_SAMPLES 16384    /* room wanted before reading the next sample */
@@ -60,9 +65,11 @@ typedef struct media_slot {
 } media_slot_t;
 
 typedef struct mf_media {
+    atomic_int refs;                        /* RV-411: the caller's and the decode thread's; the last frees it */
+    bool sound_stuck;                       /* a sound thread that would not end still reads `pcm`: never freed */
     HANDLE thread;
     HANDLE opened;                          /* set by the thread once it has said yes or no */
-    WCHAR path[MAX_PATH * 2];
+    WCHAR path[MF_PATH];
     /* Written by the thread before `opened`. */
     bool ok;
     rubraview_media_failure_t failure;
@@ -558,7 +565,7 @@ typedef struct w64_istream {
     int16_t *pcm;
     uint64_t pcm_block;               /* the block in `pcm`; UINT64_MAX none */
     uint32_t pcm_frames;
-    WCHAR name[MAX_PATH * 2 + 8];   /* the path with ".wav" after it: the kind Media Foundation reads it as */
+    WCHAR name[MF_PATH + 8];   /* the path with ".wav" after it: the kind Media Foundation reads it as */
 } w64_istream_t;
 
 static uint64_t w64_size(const w64_istream_t *c) { return c->head_len + c->body_len; }
@@ -723,7 +730,7 @@ static w64_istream_t *w64_open(const WCHAR *path) {
     bool aiff = len >= 5 && path[len - 5] == L'.' && (path[len - 4] | 0x20) == L'a' && (path[len - 3] | 0x20) == L'i' &&
                 (path[len - 2] | 0x20) == L'f' && (path[len - 1] | 0x20) == L'f';
     if (!w64 && !wav && !aif && !aiff) return NULL;
-    if (len + 5 > MAX_PATH * 2 + 8) return NULL;
+    if (len + 5 > MF_PATH + 8) return NULL;
     HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
                               FILE_ATTRIBUTE_NORMAL, NULL);
     if (file == INVALID_HANDLE_VALUE) return NULL;
@@ -893,7 +900,7 @@ static bool open_reader_now(mf_media_t *m, IMFSourceReader **out_reader, bool on
     m->tracks = rubraview_tracks_create();
     DWORD video_stream = NO_STREAM, audio_stream = NO_STREAM, first_audio = NO_STREAM;
     uint32_t fourcc = 0;
-    for (DWORD s = 0; ; ++s) {
+    for (DWORD s = 0; s < STREAMS_MAX; ++s) {
         IMFMediaType *type = NULL;
         hr = IMFSourceReader_GetNativeMediaType(reader, s, 0, &type);
         if (hr == (HRESULT)MF_E_INVALIDSTREAMNUMBER) break;
@@ -910,7 +917,7 @@ static bool open_reader_now(mf_media_t *m, IMFSourceReader **out_reader, bool on
     }
     if (audio_stream == NO_STREAM) audio_stream = first_audio;
     for (int pass = 0; pass < 2; ++pass) {   /* the chosen sound first, then everything else */
-        for (DWORD s = 0; ; ++s) {
+        for (DWORD s = 0; s < STREAMS_MAX; ++s) {
             IMFMediaType *type = NULL;
             hr = IMFSourceReader_GetNativeMediaType(reader, s, 0, &type);
             if (hr == (HRESULT)MF_E_INVALIDSTREAMNUMBER) break;
@@ -1038,7 +1045,7 @@ static bool open_reader_now(mf_media_t *m, IMFSourceReader **out_reader, bool on
         m->heard_first_pts = -1.0;
         size_t capacity = (size_t)rate * channels * PCM_RING_SECONDS;
         if (decodable) {
-            m->pcm_storage = (float*)rubraview_malloc_product(capacity, sizeof(float), 1);
+            m->pcm_storage = m->sound_stuck ? NULL : (float*)rubraview_malloc_product(capacity, sizeof(float), 1);
             if (m->pcm_storage && rubraview_pcm_ring_init(&m->pcm, m->pcm_storage, capacity)) {
                 m->audio = rubraview_pal_audio_open(rate, channels, &m->pcm);
             }
@@ -1101,7 +1108,7 @@ static bool open_reader_now(mf_media_t *m, IMFSourceReader **out_reader, bool on
             PropVariantClear(&pv);
         }
         DWORD count = 0;
-        for (DWORD s = 0; ; ++s) {
+        for (DWORD s = 0; s < STREAMS_MAX; ++s) {
             IMFMediaType *type = NULL;
             hr = IMFSourceReader_GetNativeMediaType(reader, s, 0, &type);
             if (hr == (HRESULT)MF_E_INVALIDSTREAMNUMBER) break;
@@ -1161,12 +1168,19 @@ static bool copy_sample(mf_media_t *m, IMFSample *sample, uint8_t *dst) {
            easy to get upside down. */
         BYTE *scan0 = NULL;
         LONG pitch = 0;
+        /* RV-411 (RFC-0017 F-9): a film whose picture shrinks on the way hands over a smaller buffer than the size it
+           opened with; its picture is left out rather than read past its end. */
+        DWORD whole = 0;
+        bool known = SUCCEEDED(IMF2DBuffer_GetContiguousLength(two_d, &whole));
         if (SUCCEEDED(IMF2DBuffer_Lock2D(two_d, &scan0, &pitch)) && scan0) {
-            for (int32_t y = 0; y < m->height; ++y) {
-                proven_sys_mem_copy(dst + (size_t)y * row, scan0 + (ptrdiff_t)y * pitch, row);
+            size_t step = pitch < 0 ? (size_t)-(ptrdiff_t)pitch : (size_t)pitch;
+            if (step >= row && (!known || (uint64_t)whole >= (uint64_t)row * (uint64_t)m->height)) {
+                for (int32_t y = 0; y < m->height; ++y) {
+                    proven_sys_mem_copy(dst + (size_t)y * row, scan0 + (ptrdiff_t)y * pitch, row);
+                }
+                ok = true;
             }
             IMF2DBuffer_Unlock2D(two_d);
-            ok = true;
         }
         IMF2DBuffer_Release(two_d);
     } else {
@@ -1367,11 +1381,18 @@ static void deliver_audio(mf_media_t *m, IMFSample *sample, double pts, double *
    put in the state the caller asked of the old one. On the decode thread. */
 static bool mf_reopen_audio(mf_media_t *m, UINT32 rate, UINT32 channels) {
     AcquireSRWLockExclusive(&m->audio_lock);
-    rubraview_pal_audio_close(m->audio);
+    if (!rubraview_pal_audio_close(m->audio)) {   /* its ring is not ours to make anew */
+        m->audio = NULL;
+        m->pcm_storage = NULL;
+        m->sound_stuck = true;
+        m->audio_stream = NO_STREAM;
+        ReleaseSRWLockExclusive(&m->audio_lock);
+        return false;
+    }
     m->audio = NULL;
     rubraview_free(m->pcm_storage);
     size_t capacity = (size_t)rate * channels * PCM_RING_SECONDS;
-    m->pcm_storage = (float*)rubraview_malloc_product(capacity, sizeof(float), 1);
+    m->pcm_storage = m->sound_stuck ? NULL : (float*)rubraview_malloc_product(capacity, sizeof(float), 1);
     if (m->pcm_storage && rubraview_pcm_ring_init(&m->pcm, m->pcm_storage, capacity)) {
         m->audio = rubraview_pal_audio_open(rate, channels, &m->pcm);
     }
@@ -1650,9 +1671,9 @@ static bool make_manager(mf_media_t *m) {
 
 /* Whatever a failed open_reader left behind, so it can be tried again. */
 static void undo_open(mf_media_t *m) {
-    rubraview_pal_audio_close(m->audio);
+    if (!rubraview_pal_audio_close(m->audio)) m->sound_stuck = true;
+    else rubraview_free(m->pcm_storage);
     m->audio = NULL;
-    rubraview_free(m->pcm_storage);
     m->pcm_storage = NULL;
     for (int i = 0; i < SLOT_COUNT; ++i) {
         rubraview_free(m->slots[i].pixels);
@@ -1707,6 +1728,8 @@ static bool first_picture_arrives_now(mf_media_t *m, IMFSourceReader *reader, bo
     *refused = false;
     return false;
 }
+
+static void mf_let_go(mf_media_t *media);
 
 static DWORD WINAPI decode_thread(LPVOID arg) {
     mf_media_t *m = (mf_media_t*)arg;
@@ -1799,23 +1822,17 @@ static DWORD WINAPI decode_thread(LPVOID arg) {
     if (reader) IMFSourceReader_Release(reader);
     if (mf) g_mf.shutdown();
     if (com) CoUninitialize();
+    mf_let_go(m);
     return 0;
 }
 
-/* ---- caller's thread ---- */
-
-static void mf_close(void *handle) {
-    mf_media_t *media = (mf_media_t*)handle;
-    if (!media) return;
-    atomic_store_explicit(&media->quit, true, memory_order_release);
-    rubraview_pal_time_room_made(media->room);
-    if (media->thread) {
-        WaitForSingleObject(media->thread, 10000);
-        CloseHandle(media->thread);
-    }
+/* RV-411 (RFC-0017 F-8): the last of the two that hold the film frees it. A thread kept inside Windows by a network
+   place that does not answer goes on using all of this after the film was closed. */
+static void mf_let_go(mf_media_t *media) {
+    if (atomic_fetch_sub_explicit(&media->refs, 1, memory_order_acq_rel) != 1) return;
     if (media->opened) CloseHandle(media->opened);
     /* The output thread reads the PCM storage, so it goes before the storage does. */
-    rubraview_pal_audio_close(media->audio);
+    if (!rubraview_pal_audio_close(media->audio) || media->sound_stuck) return;
     rubraview_free(media->pcm_storage);
     if (media->room) CloseHandle(media->room);   /* after the sound thread, which sets it */
     for (int i = 0; i < SLOT_COUNT; ++i) {
@@ -1829,6 +1846,22 @@ static void mf_close(void *handle) {
     rubraview_free(media);
 }
 
+/* ---- caller's thread ---- */
+
+static void mf_leave(mf_media_t *media, DWORD wait_ms) {
+    atomic_store_explicit(&media->quit, true, memory_order_release);
+    rubraview_pal_time_room_made(media->room);
+    if (media->thread) {
+        if (WaitForSingleObject(media->thread, wait_ms) != WAIT_OBJECT_0) rubraview_pal_media_log("mf: closed while its thread is still held");
+        CloseHandle(media->thread);
+    }
+    mf_let_go(media);
+}
+
+static void mf_close(void *handle) {
+    if (handle) mf_leave((mf_media_t*)handle, 10000);
+}
+
 static void *mf_open(proven_u8str_view_t path, rubraview_media_failure_t *out_failure, rubraview_media_info_t *out_info,
                      const rubraview_media_gpu_t *gpu) {
     *out_failure = RUBRAVIEW_MEDIA_FAIL_FILE;
@@ -1837,8 +1870,8 @@ static void *mf_open(proven_u8str_view_t path, rubraview_media_failure_t *out_fa
         rubraview_fmt(g_mf_open_why, sizeof(g_mf_open_why), "Media Foundation DLLs unavailable");
         return NULL;
     }
-    if (path.size == 0 || path.size >= MAX_PATH * 4) {
-        rubraview_fmt(g_mf_open_why, sizeof(g_mf_open_why), "path empty or too long");
+    if (path.size == 0) {
+        rubraview_fmt(g_mf_open_why, sizeof(g_mf_open_why), "path empty");
         return NULL;
     }
 
@@ -1848,11 +1881,8 @@ static void *mf_open(proven_u8str_view_t path, rubraview_media_failure_t *out_fa
     if (gpu) m->gpu = *gpu;
     if (m->gpu.device) IUnknown_AddRef((IUnknown*)m->gpu.device);
 
-    char narrow[MAX_PATH * 4];
-    proven_sys_mem_copy(narrow, path.ptr, path.size);
-    narrow[path.size] = '\0';
-    if (MultiByteToWideChar(CP_UTF8, 0, narrow, -1, m->path, (int)(sizeof(m->path) / sizeof(m->path[0]))) <= 0) {
-        rubraview_fmt(g_mf_open_why, sizeof(g_mf_open_why), "path conversion to UTF-16 failed");
+    if (!rubraview_pal_path_wide(path, m->path, MF_PATH)) {   /* RFC-0017 F-14: a long one in Windows' literal form */
+        rubraview_fmt(g_mf_open_why, sizeof(g_mf_open_why), "path too long, or not UTF-8");
         rubraview_free(m);
         return NULL;
     }
@@ -1873,10 +1903,12 @@ static void *mf_open(proven_u8str_view_t path, rubraview_media_failure_t *out_fa
     m->room = CreateEventW(NULL, FALSE, FALSE, NULL);   /* RV-274; none: the sleeps of before */
     m->pcm.room = m->room;
     m->opened = CreateEventW(NULL, TRUE, FALSE, NULL);
+    atomic_init(&m->refs, 2);
     m->thread = m->opened ? CreateThread(NULL, 0, decode_thread, m, 0, NULL) : NULL;
+    if (!m->thread) atomic_store_explicit(&m->refs, 1, memory_order_release);
     if (!m->thread || WaitForSingleObject(m->opened, OPEN_TIMEOUT_MS) != WAIT_OBJECT_0) {
         rubraview_fmt(g_mf_open_why, sizeof(g_mf_open_why), "{}", PROVEN_ARG(m->thread ? "Media Foundation open timed out (15 s)" : "decode thread could not be started"));
-        mf_close(m);
+        mf_leave(m, 0);   /* 15 s were waited already */
         return NULL;
     }
 

@@ -1485,12 +1485,12 @@ char *rubraview_shape_cache_serialize(const rubraview_shape_cache_t *cache, size
     for (size_t i = 0; i < n; ++i) cap += order[i]->len + 96;
     char *out = (char *)rubraview_alloc(cap);
     if (!out) { rubraview_free(order); return NULL; }
-    size_t at = (size_t)rubraview_fmt(out, cap, "{}", PROVEN_ARG(FACTS_HEAD));
+    size_t at = (size_t)rubraview_fmt_cut(out, cap, "{}", PROVEN_ARG(FACTS_HEAD));
     for (size_t i = 0; i < n; ++i) {
         const struct rubraview_shape_slot *s = order[i];
         char secs[32] = "-";
-        if (s->seconds >= 0.0) rubraview_fmt(secs, sizeof(secs), "{:.3}", PROVEN_ARG((double)s->seconds));
-        int k = rubraview_fmt(out + at, cap - at, "{}\t{}\t{}\t{}\t{}\t", PROVEN_ARG((long long)s->mtime), PROVEN_ARG((int)s->width), PROVEN_ARG((int)s->height), PROVEN_ARG(secs), PROVEN_ARG((int)s->shape));
+        if (s->seconds >= 0.0) rubraview_fmt_cut(secs, sizeof(secs), "{:.3}", PROVEN_ARG((double)s->seconds));
+        int k = rubraview_fmt_cut(out + at, cap - at, "{}\t{}\t{}\t{}\t{}\t", PROVEN_ARG((long long)s->mtime), PROVEN_ARG((int)s->width), PROVEN_ARG((int)s->height), PROVEN_ARG(secs), PROVEN_ARG((int)s->shape));
         if (k < 0 || (size_t)k + s->len + 2 > cap - at) break;
         at += (size_t)k;
         proven_sys_mem_copy(out + at, s->path, s->len);

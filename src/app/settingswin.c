@@ -194,7 +194,7 @@ static size_t settings_info(void *user, proven_u8str_view_t source, char *buffer
                      : T("not found (or not 9.x) - Media Foundation only")));
         char encoders[96];   /* RV-139: what it can write pictures with */
         if (place > 0 && n > 0 && (size_t)n < capacity && rubraview_pal_ffmpeg_image_encoders(rubraview_mem_mut(encoders, sizeof(encoders))) && encoders[0]) {
-            int m = rubraview_fmt(buffer + n, capacity - (size_t)n, T("; writes AVIF / JPEG XL with {}"), PROVEN_ARG(encoders));
+            int m = rubraview_fmt_cut(buffer + n, capacity - (size_t)n, T("; writes AVIF / JPEG XL with {}"), PROVEN_ARG(encoders));
             if (m > 0) n += m;
         }
     } else if (proven_u8str_view_eq(source, PROVEN_LIT("ffmpeg.filters"))) {   /* RFC-0009 D */
@@ -546,7 +546,7 @@ static void ap_group_name(app_state_t *app, bool first) {
     while (name.size && name.ptr[0] == ' ') { name.ptr++; name.size--; }
     while (name.size && name.ptr[name.size - 1] == ' ') name.size--;
     char ini[160];
-    int n = rubraview_fmt(ini, sizeof ini, "[common]\nx = \"{}\"\n", PROVEN_ARG(key));
+    int n = rubraview_fmt_cut(ini, sizeof ini, "[common]\nx = \"{}\"\n", PROVEN_ARG(key));
     rubraview_keymap_t one = n > 0 && eq < line.size ? rubraview_keymap_parse(app->arena, app_keep(app, rubraview_bytes_view(ini, n))) : (rubraview_keymap_t){0};
     char text[200];
     if (app->keymap_off) rubraview_fmt(text, sizeof text, "{}", PROVEN_ARG(T("keymap.ini is not used: turn Use keymap.ini on to change a key")));
@@ -902,7 +902,6 @@ static void lang_apply(app_state_t *app) {
     app->needs_relayout = true;
 }
 
-void load_keymap(app_state_t *app);
 /* ---- RV-311: applying the settings by table ----
    Most settings are read where they are used and need nothing here. A setting whose change has to do something at
    once (lay the pages out again, list the folder again, load the keymap ...) is a row: the settings it watches and
@@ -1194,7 +1193,7 @@ static void keys_file_chosen(app_state_t *app, void *ctx, bool accepted, const p
     if (!app->sw->open) return;   /* the window closed meanwhile */
     if (writing) {
         proven_u8str_view_t text = rubraview_keymap_serialize(app->arena, &app->keymap);
-        settings_say(app, text.size > 0 && rubraview_pal_fs_write_file(picked.paths[0], text)
+        settings_say(app, text.size > 0 && rubraview_pal_fs_write_file_atomic(picked.paths[0], text)
                               ? T("keys exported") : T("could not write that file"));
         return;
     }
@@ -1522,7 +1521,7 @@ static void shell_thumbs_action(app_state_t *app, bool all) {
     words[0] = 0;
     for (size_t i = 0; i < sizeof KINDS / sizeof KINDS[0]; ++i) {
         if (!KINDS[i].on) continue;
-        n += (size_t)rubraview_fmt(words + n, sizeof words - n, "{}{}", PROVEN_ARG(n ? "," : ""), PROVEN_ARG(KINDS[i].ext));
+        n += (size_t)rubraview_fmt_cut(words + n, sizeof words - n, "{}{}", PROVEN_ARG(n ? "," : ""), PROVEN_ARG(KINDS[i].ext));
     }
     if (n == 0) rubraview_fmt(words, sizeof words, "none");
     int code = SHELL_FAILED;
@@ -3111,7 +3110,7 @@ static void sw_draw(app_state_t *app) {
             const rubraview_key_binding_t *b = &app->keymap.bindings[bi];
             const char *words = rubraview_action_words(b->action);
             if (words) words = rubraview_tr(words);
-            int k = rubraview_fmt(tip, sizeof(tip), "{}: {}", PROVEN_ARG(rubraview_bytes_view(b->action.ptr, (int)b->action.size)), PROVEN_ARG(words ? words : T("(no words for it)")));
+            int k = rubraview_fmt_cut(tip, sizeof(tip), "{}: {}", PROVEN_ARG(rubraview_bytes_view(b->action.ptr, (int)b->action.size)), PROVEN_ARG(words ? words : T("(no words for it)")));
             n = k > 0 ? (size_t)k : 0;
         } else if (app->sw->tip_shown && app->sw->tip_key >= 0 && g_keys_layout) {
             n = keys_hover_text(app, app->sw->tip_key, "\n", app->sw->tip_key % 8 != 7, tip, sizeof tip);   /* a circle: its key named */

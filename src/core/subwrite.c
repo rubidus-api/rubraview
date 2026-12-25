@@ -39,14 +39,14 @@ static void open_tags(emit_t *e, look_t l) {
         if (l.colour != NO_COLOUR) {
             char t[24];
             uint32_t bgr = ((l.colour & 0xFFu) << 16) | (l.colour & 0xFF00u) | ((l.colour >> 16) & 0xFFu);
-            int n = rubraview_fmt(t, sizeof t, "{{\\c&H{:06X}&}}", PROVEN_ARG(bgr));
+            int n = rubraview_fmt_cut(t, sizeof t, "{{\\c&H{:06X}&}}", PROVEN_ARG(bgr));
             if (n > 0) put(e->o, t, (size_t)n);
         }
         return;
     }
     if (l.colour != NO_COLOUR) {
         char t[40];
-        int n = rubraview_fmt(t, sizeof t, "<font color=\"#{:06X}\">", PROVEN_ARG(l.colour));
+        int n = rubraview_fmt_cut(t, sizeof t, "<font color=\"#{:06X}\">", PROVEN_ARG(l.colour));
         if (n > 0) put(e->o, t, (size_t)n);
     }
     if (l.bold) puts8(e->o, "<b>");
@@ -267,12 +267,12 @@ static void put_time(out_t *o, rubraview_subtitle_format_t f, double s) {
     if (f == RUBRAVIEW_SUBTITLE_ASS || f == RUBRAVIEW_SUBTITLE_LRC) {
         long long cs = llround(s * 100.0);
         n = f == RUBRAVIEW_SUBTITLE_LRC
-          ? rubraview_fmt(t, sizeof t, "[{:02}:{:02}.{:02}]", PROVEN_ARG(cs / 6000), PROVEN_ARG(cs / 100 % 60), PROVEN_ARG(cs % 100))
-          : rubraview_fmt(t, sizeof t, "{}:{:02}:{:02}.{:02}", PROVEN_ARG(cs / 360000), PROVEN_ARG(cs / 6000 % 60), PROVEN_ARG(cs / 100 % 60), PROVEN_ARG(cs % 100));
+          ? rubraview_fmt_cut(t, sizeof t, "[{:02}:{:02}.{:02}]", PROVEN_ARG(cs / 6000), PROVEN_ARG(cs / 100 % 60), PROVEN_ARG(cs % 100))
+          : rubraview_fmt_cut(t, sizeof t, "{}:{:02}:{:02}.{:02}", PROVEN_ARG(cs / 360000), PROVEN_ARG(cs / 6000 % 60), PROVEN_ARG(cs / 100 % 60), PROVEN_ARG(cs % 100));
     } else {
         long long ms = llround(s * 1000.0);
-        n = f == RUBRAVIEW_SUBTITLE_SMI ? rubraview_fmt(t, sizeof t, "{}", PROVEN_ARG(ms))
-          : rubraview_fmt(t, sizeof t, "{:02}:{:02}:{:02}{}{:03}", PROVEN_ARG(ms / 3600000), PROVEN_ARG(ms / 60000 % 60), PROVEN_ARG(ms / 1000 % 60),
+        n = f == RUBRAVIEW_SUBTITLE_SMI ? rubraview_fmt_cut(t, sizeof t, "{}", PROVEN_ARG(ms))
+          : rubraview_fmt_cut(t, sizeof t, "{:02}:{:02}:{:02}{}{:03}", PROVEN_ARG(ms / 3600000), PROVEN_ARG(ms / 60000 % 60), PROVEN_ARG(ms / 1000 % 60),
                           PROVEN_ARG((char)(f == RUBRAVIEW_SUBTITLE_VTT ? '.' : ',')), PROVEN_ARG(ms % 1000));
     }
     if (n > 0) put(o, t, (size_t)n);
@@ -373,7 +373,7 @@ proven_u8str_view_t rubraview_subtitle_written_as(proven_arena_t *arena, const r
             case RUBRAVIEW_SUBTITLE_VTT:
                 if (format == RUBRAVIEW_SUBTITLE_SRT) {
                     char t[16];
-                    int n = rubraview_fmt(t, sizeof t, "{}\r\n", PROVEN_ARG(number));
+                    int n = rubraview_fmt_cut(t, sizeof t, "{}\r\n", PROVEN_ARG(number));
                     if (n > 0) put(&o, t, (size_t)n);
                 }
                 put_time(&o, format, start); puts8(&o, " --> "); put_time(&o, format, end); puts8(&o, "\r\n");

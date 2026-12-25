@@ -269,7 +269,7 @@ void layout_save(app_state_t *app) {
         const double v[4] = { app->card_kept[k].left, app->card_kept[k].top, app->card_kept[k].width, app->card_kept[k].height };
         for (int p = 0; p < 5; ++p) {
             char key[48];
-            int n = rubraview_fmt(key, sizeof key, "{}_{}", PROVEN_ARG(card_kind_key(k)), PROVEN_ARG(p < 4 ? PART[p] : "sized"));
+            int n = rubraview_fmt_cut(key, sizeof key, "{}_{}", PROVEN_ARG(card_kind_key(k)), PROVEN_ARG(p < 4 ? PART[p] : "sized"));
             proven_u8str_view_t kv = app_keep(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)key, .size = n > 0 ? (size_t)n : 0 });
             if (p < 4) rubraview_ini_set_float(app->arena, &doc, PROVEN_LIT("cards"), kv, v[p]);
             else rubraview_ini_set_int(app->arena, &doc, PROVEN_LIT("cards"), kv, app->card_kept[k].sized ? 1 : 0);

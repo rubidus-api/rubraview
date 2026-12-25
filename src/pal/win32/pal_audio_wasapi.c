@@ -561,17 +561,20 @@ static DWORD WINAPI audio_thread(LPVOID arg) {
     return 0;
 }
 
-void rubraview_pal_audio_close(rubraview_audio_out_t *out) {
-    if (!out) return;
+bool rubraview_pal_audio_close(rubraview_audio_out_t *out) {
+    if (!out) return true;
     atomic_store_explicit(&out->quit, true, memory_order_release);
     if (out->wake) SetEvent(out->wake);
     if (out->thread) {
-        WaitForSingleObject(out->thread, 5000);
+        /* RV-411 (RFC-0017 F-8): a driver that holds the thread longer still has `out` and its ring in hand: both are left */
+        bool ended = WaitForSingleObject(out->thread, 5000) == WAIT_OBJECT_0;
         CloseHandle(out->thread);
+        if (!ended) return false;
     }
     if (out->ready) CloseHandle(out->ready);
     if (out->wake) CloseHandle(out->wake);
     rubraview_free(out);
+    return true;
 }
 
 rubraview_audio_out_t *rubraview_pal_audio_open(uint32_t sample_rate, uint32_t channels,

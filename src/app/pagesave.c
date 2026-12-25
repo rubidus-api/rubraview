@@ -662,7 +662,7 @@ int details_keep(proven_u8str_view_t source, proven_u8str_view_t written, proven
                 if (details_beside(&work, source, &beside, NULL)) { rubraview_details_merge(&work, &details, &beside); own = true; }
                 if (own) {
                     rubraview_details_put_t put = rubraview_details_put(&work, format, out, &details);
-                    if (put.file.ptr != out.ptr) said = rubraview_pal_fs_write_file(written, put.file) ? DETAILS_IN_FILE : DETAILS_FAILED;
+                    if (put.file.ptr != out.ptr) said = rubraview_pal_fs_write_file_atomic(written, put.file) ? DETAILS_IN_FILE : DETAILS_FAILED;
                     if (!put.all_kept && said != DETAILS_FAILED && options->keep_details >= RUBRAVIEW_KEEP_DETAILS_OR_TXT && named.size > 0) {
                         /* the one this picture has already, written again; else a free name */
                         rubraview_details_src_t had;
@@ -675,7 +675,7 @@ int details_keep(proven_u8str_view_t source, proven_u8str_view_t written, proven
                             if (proven_is_ok(res.err)) {
                                 proven_sys_mem_copy(res.value.ptr, "\xEF\xBB\xBF", 3);
                                 proven_sys_mem_copy(res.value.ptr + 3, txt.ptr, txt.size);
-                                said = rubraview_pal_fs_write_file(txt_path, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)(const char*)res.value.ptr, .size = txt.size + 3 })
+                                said = rubraview_pal_fs_write_file_atomic(txt_path, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)(const char*)res.value.ptr, .size = txt.size + 3 })
                                            ? DETAILS_TXT : DETAILS_FAILED;
                             }
                         }
@@ -705,7 +705,7 @@ static int save_job_work(save_job_t *job) {
         proven_u8str_view_t bytes = save_read_whole(source, &mem);
         int result = SAVE_UNREADABLE;
         if (bytes.size > 0 && job->route == RUBRAVIEW_EXPORT_COPY) {
-            result = rubraview_pal_fs_write_file(out_path, bytes) ? SAVE_OK : SAVE_UNWRITABLE;
+            result = rubraview_pal_fs_write_file_atomic(out_path, bytes) ? SAVE_OK : SAVE_UNWRITABLE;
         } else if (bytes.size > 0) {
             /* the strip's output is at most the input: room for it beside */
             size_t room = bytes.size * 2u + (1u << 20);
@@ -719,7 +719,7 @@ static int save_job_work(save_job_t *job) {
                                                  job->options.jpeg_optimise, job->options.jpeg_restart_rows, !job->options.privacy_clean)
                     : rubraview_jpegtran_strip_metadata(&work, rubraview_mem_view((const uint8_t*)bytes.ptr, bytes.size));
                 result = stripped.err != RUBRAVIEW_JPEGTRAN_OK ? SAVE_UNREADABLE
-                       : rubraview_pal_fs_write_file(out_path, stripped.data) ? SAVE_OK : SAVE_UNWRITABLE;
+                       : rubraview_pal_fs_write_file_atomic(out_path, stripped.data) ? SAVE_OK : SAVE_UNWRITABLE;
                 rubraview_free(work_mem);
             }
         }
@@ -965,7 +965,7 @@ void panel_write_current(app_state_t *app, bool apply_edit) {
     if (renumbered) {
         char line[1200];
         proven_u8str_view_t as = rubraview_path_basename(out_path);
-        int n = rubraview_fmt(line, sizeof line, T("{} is already there: saving the copy as {}"),
+        int n = rubraview_fmt_cut(line, sizeof line, T("{} is already there: saving the copy as {}"),
                               PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)name.size)), PROVEN_ARG(rubraview_bytes_view(as.ptr, (int)as.size)));
         osd_say(app, n > 0 ? (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n } : TU8("saving a copy..."));
     } else {

@@ -218,7 +218,7 @@ static bool probe(job_t *j, proven_u8str_view_t dir, int *code) {
         return r.ok;
     }
     int cn = rubraview_fmt(cmd, sizeof cmd, "\"{}\" --ffmpeg-probe \"{}\"", PROVEN_ARG(j->exe), PROVEN_ARG(dir));
-    return cn > 0 && rubraview_pal_process_run_wait((proven_u8str_view_t){ .ptr = (const proven_byte_t *)cmd, .size = (size_t)cn }, 30000, code) && *code == 0;
+    return cn > 0 && (size_t)cn < sizeof cmd && rubraview_pal_process_run_wait((proven_u8str_view_t){ .ptr = (const proven_byte_t *)cmd, .size = (size_t)cn }, 30000, code) && *code == 0;
 }
 
 /* A folder of this very build left from before (removed while its DLLs were in use, or named no longer) is whole:
@@ -290,7 +290,7 @@ static void install_from(job_t *j, proven_arena_t *a, proven_u8str_view_t archiv
         return;
     }
     char mark[256];
-    int mk = rubraview_fmt(mark, sizeof mark, "{}  {}\n", PROVEN_ARG(j->sha256), PROVEN_ARG(j->name));
+    int mk = rubraview_fmt_cut(mark, sizeof mark, "{}  {}\n", PROVEN_ARG(j->sha256), PROVEN_ARG(j->name));
     (void)rubraview_pal_fs_write_file(rubraview_path_join(a, dest, PROVEN_LIT(MARK_FILE)), (proven_u8str_view_t){ .ptr = (const proven_byte_t *)mark, .size = mk > 0 ? (size_t)mk : 0 });
     if (fault_is("noload")) (void)rubraview_pal_fs_write_file(rubraview_path_join(a, dest, view_of(j->tool == TOOL_GMIC ? "gmic.exe" : j->need[0])), PROVEN_LIT("MZ spoiled for a check"));
     int code;

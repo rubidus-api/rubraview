@@ -927,7 +927,7 @@ static void serialize_format2(proven_arena_t *arena, rubraview_ini_doc_t *doc, c
     if (keymap->has_use)
         rubraview_ini_set_string(arena, doc, PROVEN_LIT("keymap"), PROVEN_LIT("use"), keymap->use ? PROVEN_LIT("true") : PROVEN_LIT("false"));
     if (keymap->has_card_delay) {
-        int n = rubraview_fmt(text, sizeof text, "{}", PROVEN_ARG((unsigned long long)keymap->card_delay_ms));
+        int n = rubraview_fmt_cut(text, sizeof text, "{}", PROVEN_ARG((unsigned long long)keymap->card_delay_ms));
         rubraview_ini_set_string(arena, doc, PROVEN_LIT("keymap"), PROVEN_LIT("card_delay_ms"), keep_text(arena, text, n > 0 ? (size_t)n : 0));
     }
     for (size_t e = 0; e < keymap->extra_count; ++e)

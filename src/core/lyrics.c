@@ -1,6 +1,7 @@
 #include "rubraview/core.h"
 #include "rubraview/lyrics.h"
 #include "rubraview/number.h"
+#include "rubraview/sort.h"
 #include <string.h>
 #include <stdlib.h>
 
@@ -77,17 +78,12 @@ static bool parse_lrc_stamp(proven_u8str_view_t s, double *out) {
     return true;
 }
 
-static void sort_lyrics(rubraview_lyric_line_t *lines, size_t count) {
-    for (size_t i = 1; i < count; ++i) {
-        rubraview_lyric_line_t key = lines[i];
-        size_t j = i;
-        while (j > 0 && lines[j - 1].time_seconds > key.time_seconds) {
-            lines[j] = lines[j - 1];
-            j--;
-        }
-        lines[j] = key;
-    }
+static int by_time(const void *a, const void *b) {
+    double x = ((const rubraview_lyric_line_t *)a)->time_seconds, y = ((const rubraview_lyric_line_t *)b)->time_seconds;
+    return x < y ? -1 : x > y ? 1 : 0;
 }
+
+static void sort_lyrics(rubraview_lyric_line_t *lines, size_t count) { rubraview_sort_stable(lines, count, sizeof *lines, by_time); }
 
 rubraview_lyrics_t rubraview_lyrics_parse(proven_arena_t *arena, proven_u8str_view_t text) {
     rubraview_lyrics_t lyrics = {0};

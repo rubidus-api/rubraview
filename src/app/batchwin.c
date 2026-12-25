@@ -588,7 +588,7 @@ static void batch_file_chosen(app_state_t *app, void *ctx, bool accepted, const 
             int n = rubraview_fmt(with, sizeof(with), "{}.rvbatch", PROVEN_ARG(rubraview_bytes_view(path.ptr, (int)path.size)));
             if (n > 0 && (size_t)n < sizeof(with)) path = app_keep(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)with, .size = (size_t)n });
         }
-        osd_say(app, rubraview_pal_fs_write_file(path, batch_text(app)) ? TU8("the choices were saved") : TU8("could not write the file"));
+        osd_say(app, rubraview_pal_fs_write_file_atomic(path, batch_text(app)) ? TU8("the choices were saved") : TU8("could not write the file"));
         return;
     }
     proven_u8str_view_t text = rubraview_pal_fs_read_file(app->arena, path, 64u * 1024u);

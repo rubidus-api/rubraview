@@ -46,8 +46,8 @@ void lyrics_sync(app_state_t *app, double seconds, bool reset) {
     char amount[32], line[96];
     double s = app->lyrics_shift;
     int an = rubraview_fmt(amount, sizeof amount, "{}{:.1} s", PROVEN_ARG(s > 0.0 ? "+" : s < 0.0 ? "-" : ""), PROVEN_ARG(fabs(s)));
-    int n = s != 0.0 && an > 0 ? rubraview_fmt(line, sizeof line, T("lyrics {}"), PROVEN_ARG(amount))
-                               : rubraview_fmt(line, sizeof line, "{}", PROVEN_ARG(T("lyrics at their own times")));
+    int n = s != 0.0 && an > 0 ? rubraview_fmt_cut(line, sizeof line, T("lyrics {}"), PROVEN_ARG(amount))
+                               : rubraview_fmt_cut(line, sizeof line, "{}", PROVEN_ARG(T("lyrics at their own times")));
     if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
 }
 
@@ -250,7 +250,7 @@ void draw_lyricbox(app_state_t *app, int32_t win_w, int32_t win_h) {
         if (time_w > 0.0) {
             double t = rubraview_lyrics_time_of(lyrics, index);
             char clock[16];
-            int cn = t >= 0.0 ? rubraview_fmt(clock, sizeof clock, "{}:{:02}", PROVEN_ARG((int)(t / 60.0)), PROVEN_ARG((int)t % 60)) : 0;
+            int cn = t >= 0.0 ? rubraview_fmt_cut(clock, sizeof clock, "{}:{:02}", PROVEN_ARG((int)(t / 60.0)), PROVEN_ARG((int)t % 60)) : 0;
             rubraview_pal_rect_t tr = times == 1 ? (rubraview_pal_rect_t){ row.x, row.y, time_w, row.height }
                                                  : (rubraview_pal_rect_t){ row.x + row.width - time_w, row.y, time_w, row.height };
             if (cn > 0) rubraview_pal_render_draw_text(r, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)clock, .size = (size_t)cn }, tr,

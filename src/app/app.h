@@ -2699,6 +2699,7 @@ void rename_take_text(app_state_t *app, proven_u8str_view_t text);
 void password_eye_toggle(app_state_t *app);
 void archwork_pack_ask_answer(app_state_t *app, bool yes);     /* D-267 */
 /* RV-240: where an extraction goes, asked in a card; what to do when it is done */
+void archwork_password_typed(app_state_t *app, proven_u8str_view_t password);
 void archwork_extract_dest_typed(app_state_t *app);
 void archwork_extract_dest_dropped(app_state_t *app);
 void archwork_extract_dest_browse(app_state_t *app);
@@ -3031,6 +3032,7 @@ void music_words_from_track(app_state_t *app);   /* RV-406: the subtitle in use 
 void subs_insert_here(app_state_t *app);          /* RV-407 (R456): an empty line where the film is */
 void subs_end_here(app_state_t *app);
 void subs_new_file(app_state_t *app);
+void subs_blank_file(app_state_t *app, proven_u8str_view_t path);
 void subs_make(app_state_t *app, rubraview_subtitle_format_t format, proven_u8str_view_t words, proven_u8str_view_t path);
 bool lyrics_track_load(app_state_t *app, proven_u8str_view_t lrc_path);   /* RV-369: media.c */
 /* RV-369: the lyrics box (lyricbox.c) */

@@ -18,7 +18,7 @@ void report_startup_failure(void) {
     uint32_t hr = rubraview_pal_render_last_hresult();
 
     char message[512];
-    int n = rubraview_fmt(message, sizeof(message),
+    int n = rubraview_fmt_cut(message, sizeof(message),
         "Rubraview " RUBRAVIEW_VERSION_STRING " could not start its graphics.\r\n\r\n"
         "It failed while {}.\r\n"
         "Windows reported error 0x{:08X}.\r\n\r\n"

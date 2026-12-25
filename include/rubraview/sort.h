@@ -52,6 +52,12 @@ int rubraview_path_natcmp(proven_u8str_view_t a, proven_u8str_view_t b);
 void rubraview_sort_paths(proven_u8str_view_t *paths, size_t count, rubraview_sort_mode_t mode, bool ascending);
 
 /**
+ * RV-411 (RFC-0017 F-16): `count` things of `size` bytes in order, those that compare equal as they stood. In one pass
+ * when they are in order already, as a file's lines mostly are; else n log n, whatever order a file was made in.
+ */
+void rubraview_sort_stable(void *base, size_t count, size_t size, int (*cmp)(const void *a, const void *b));
+
+/**
  * RV-031: the full multi-criteria sort (§3.2.3), carrying the metadata
  * that name-only sorting cannot: modification/creation time and file
  * size. The caller populates these from its own directory listing (this

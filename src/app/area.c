@@ -341,7 +341,7 @@ static void area_text_poll(app_state_t *app, bool leaving) {
 static DWORD WINAPI area_cut_run(LPVOID param) {
     area_cut_t *c = (area_cut_t *)param;
     if (c->writing) {
-        c->result = rubraview_pal_fs_write_file(cstr(c->out), c->made) ? CUT_WRITTEN : CUT_UNWRITTEN;
+        c->result = rubraview_pal_fs_write_file_atomic(cstr(c->out), c->made) ? CUT_WRITTEN : CUT_UNWRITTEN;
     } else {
         c->result = CUT_UNREAD;
         proven_u8str_view_t bytes = c->mem ? (proven_u8str_view_t){ (const proven_byte_t *)c->mem, c->size } : save_read_whole(cstr(c->source), &c->mem);

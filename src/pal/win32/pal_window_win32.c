@@ -222,6 +222,356 @@ static void update_dpi_scale(struct rubraview_window *w) {
     w->dpi_scale = 1.0;
 }
 
+/* Files dropped on the window. */
+static LRESULT wm_drop(struct rubraview_window *w, HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+    (void)msg;
+    (void)lparam;
+    (void)hwnd;
+    /* §3.19.2. The paths are copied out here because the drop
+       handle must be freed before returning. */
+    HDROP drop = (HDROP)wparam;
+    UINT dropped = DragQueryFileW(drop, 0xFFFFFFFFu, NULL, 0);
+    if (dropped > 16) dropped = 16;
+
+    rubraview_window_event_t event = { .kind = RUBRAVIEW_WINDOW_EVENT_DROP };
+    POINT at;
+    if (DragQueryPoint(drop, &at)) {
+        event.drop.has_point = true;
+        event.drop.x = (double)at.x;
+        event.drop.y = (double)at.y;
+    }
+    for (UINT i = 0; i < dropped; ++i) {
+        WCHAR wide[MAX_PATH * 2];
+        if (DragQueryFileW(drop, i, wide, (UINT)(sizeof(wide) / sizeof(wide[0]))) == 0) continue;
+
+        int written = WideCharToMultiByte(CP_UTF8, 0, wide, -1, w->drop_storage[event.drop.count],
+                                          (int)sizeof(w->drop_storage[0]), NULL, NULL);
+        if (written <= 1) continue;
+
+        event.drop.paths[event.drop.count] = w->drop_storage[event.drop.count];
+        event.drop.path_lengths[event.drop.count] = (size_t)(written - 1);
+        event.drop.count++;
+    }
+    DragFinish(drop);
+
+    if (event.drop.count > 0) queue_push(w, event);
+    return 0;
+}
+
+/* What another launch hands over: its command line. */
+static LRESULT wm_copydata(struct rubraview_window *w, HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+    (void)msg;
+    (void)wparam;
+    /* §3.19.1: the second instance sent us its file and exited. */
+    COPYDATASTRUCT *data = (COPYDATASTRUCT*)lparam;
+    if (!data || !data->lpData || data->cbData == 0) return TRUE;
+
+    if (data->dwData == IPC_CHOOSE) {   /* RV-314: kept until the viewer's pump takes it */
+        char *copy = g_chosen_count < IPC_CHOOSE_MAX ? (char*)rubraview_alloc(data->cbData) : NULL;
+        if (copy) {
+            proven_sys_mem_copy(copy, data->lpData, data->cbData);
+            g_chosen[g_chosen_count] = copy;
+            g_chosen_sizes[g_chosen_count++] = data->cbData;
+        }
+        return TRUE;
+    }
+    if (data->dwData == IPC_REQUEST) {
+        /* D-86: a verb and its files, kept until the viewer asks. */
+        char *copy = g_request_count < IPC_REQUEST_MAX ? (char*)rubraview_alloc(data->cbData) : NULL;
+        if (copy) {
+            proven_sys_mem_copy(copy, data->lpData, data->cbData);
+            g_requests[g_request_count] = copy;
+            g_request_sizes[g_request_count++] = data->cbData;
+        }
+        return TRUE;
+    }
+
+    size_t length = data->cbData;
+    if (length >= sizeof(w->drop_storage[0])) length = sizeof(w->drop_storage[0]) - 1;
+    proven_sys_mem_copy(w->drop_storage[0], data->lpData, length);
+    w->drop_storage[0][length] = '\0';
+
+    rubraview_window_event_t event = { .kind = RUBRAVIEW_WINDOW_EVENT_OPEN_REQUEST };
+    event.drop.paths[0] = w->drop_storage[0];
+    event.drop.path_lengths[0] = proven_cstr_len(w->drop_storage[0]);
+    event.drop.count = 1;
+    queue_push(w, event);
+
+    /* Bring this window forward: the reader asked for the file
+       by launching the program again, and it must not be
+       answered by a window they cannot see. */
+    if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+    SetForegroundWindow(hwnd);
+    return TRUE;
+}
+
+/* The frameless window's client area is the whole of it. */
+static LRESULT wm_nccalcsize(struct rubraview_window *w, HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+    /* §3.21.1: returning 0 with wParam TRUE gives the client area
+       the entire window rectangle — no caption, no borders, so
+       100% of the pixels belong to the Direct2D canvas. */
+    if (w->frameless && wparam == TRUE) {
+        /* Maximized, Windows makes the window larger than the screen by its frame on every
+           side; with no frame to take it, that was canvas off the screen — at 100 % the
+           picture's edges were cut, at 90 % they showed (owner, 2026-10-14). The client is
+           the monitor's work area then. Full screen places itself and is left alone. */
+        if (IsZoomed(hwnd) && !w->fullscreen) {
+            /* RV-295 (owner, 2026-11-16: "다른 모니터로 드래그해서 상단에 올리면 ... 테두리만 그 모니터에 최대화되어
+               보이고 그 내용물은 비어있고"): the monitor is the one the window is going to, read from the rectangle
+               Windows proposes — MonitorFromWindow named the one it was leaving, so a window snapped onto another
+               monitor got a client on the old one, outside itself, and nothing of it showed. The client is the
+               proposed rectangle cut to that monitor's work area. */
+            NCCALCSIZE_PARAMS *params = (NCCALCSIZE_PARAMS*)lparam;
+            MONITORINFO mi = { .cbSize = sizeof(mi) };
+            RECT proposed = params->rgrc[0], inside;
+            if (GetMonitorInfoW(MonitorFromRect(&proposed, MONITOR_DEFAULTTONEAREST), &mi))
+                params->rgrc[0] = IntersectRect(&inside, &proposed, &mi.rcWork) ? inside : mi.rcWork;
+        }
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wparam, lparam);
+}
+
+/* Which edge of the frameless window the pointer is on. */
+static LRESULT wm_nchittest(struct rubraview_window *w, HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+    if (w->frameless && !w->fullscreen) {
+        /* §3.21.1: with no visible border, the resize bands must
+           still be hit-testable. */
+        POINT pt = { GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam) };
+        RECT rc;
+        GetWindowRect(hwnd, &rc);
+
+        bool left = pt.x < rc.left + FRAMELESS_RESIZE_BORDER;
+        bool right = pt.x >= rc.right - FRAMELESS_RESIZE_BORDER;
+        bool top = pt.y < rc.top + FRAMELESS_RESIZE_BORDER;
+        bool bottom = pt.y >= rc.bottom - FRAMELESS_RESIZE_BORDER;
+
+        if (top && left) return HTTOPLEFT;
+        if (top && right) return HTTOPRIGHT;
+        if (bottom && left) return HTBOTTOMLEFT;
+        if (bottom && right) return HTBOTTOMRIGHT;
+        if (left) return HTLEFT;
+        if (right) return HTRIGHT;
+        if (top) return HTTOP;
+        if (bottom) return HTBOTTOM;
+        return HTCLIENT;
+    }
+    return DefWindowProcW(hwnd, msg, wparam, lparam);
+}
+
+/* How large and how small the window may be. */
+static LRESULT wm_minmax(struct rubraview_window *w, HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+    /* §3.21.1: a maximized borderless window must stop at the
+       work area so it does not cover the taskbar. Fullscreen
+       (which intentionally covers it) bypasses this. */
+    if (w->frameless && !w->fullscreen) {
+        HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO mi = { .cbSize = sizeof(mi) };
+        if (GetMonitorInfoW(monitor, &mi)) {
+            MINMAXINFO *mmi = (MINMAXINFO*)lparam;
+            mmi->ptMaxPosition.x = mi.rcWork.left - mi.rcMonitor.left;
+            mmi->ptMaxPosition.y = mi.rcWork.top - mi.rcMonitor.top;
+            mmi->ptMaxSize.x = mi.rcWork.right - mi.rcWork.left;
+            mmi->ptMaxSize.y = mi.rcWork.bottom - mi.rcWork.top;
+            return 0;
+        }
+    }
+    return DefWindowProcW(hwnd, msg, wparam, lparam);
+}
+
+/* A key pressed. */
+static LRESULT wm_key(struct rubraview_window *w, HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+    /* RFC-0003 K5: with a Korean IME in Hangul mode, every letter
+       key arrives as VK_PROCESSKEY — the IME took it to compose
+       with, and `F` stopped meaning fullscreen. The key the reader
+       actually pressed is still there to be asked for, so the
+       shortcuts work in either mode. */
+    WPARAM key = wparam;
+    /* A text field is open and the IME is using this key (a jamo,
+       or Backspace inside a syllable): it is the IME's, and
+       handing it on as a key too would delete a letter twice. */
+    if (key == VK_PROCESSKEY && w->text_input) return 0;
+    if (key == VK_PROCESSKEY) {
+        UINT real = ImmGetVirtualKey(hwnd);
+        if (real != 0 && real != VK_PROCESSKEY) key = (WPARAM)real;
+    }
+    const char *name = vk_to_key_name(key);
+    if (name) {
+        rubraview_window_event_t e = { .kind = RUBRAVIEW_WINDOW_EVENT_KEY_DOWN };
+        e.key.combo.modifiers = current_modifiers();
+        e.key.repeat = (lparam & (1 << 30)) != 0;
+        e.key.combo.key_name = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)name, .size = proven_cstr_len(name) };
+        queue_push(w, e);
+    }
+    if (msg == WM_SYSKEYDOWN) return DefWindowProcW(hwnd, msg, wparam, lparam); /* let Alt+F4 and friends reach DefWindowProc */
+    return 0;
+}
+
+/* A letter typed. */
+static LRESULT wm_char(struct rubraview_window *w, HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+    (void)msg;
+    (void)hwnd;
+    if (!w->text_input) return 0;
+    if (w->drop_held) {   /* bit 30: the key was down already, an auto-repeat of the key that opened the field */
+        if (lparam & (1 << 30)) return 0;
+        w->drop_held = false;
+    }
+    WCHAR unit = (WCHAR)wparam;
+    WCHAR pair[2] = { unit, 0 };
+    int units = 1;
+    if (unit >= 0xD800 && unit <= 0xDBFF) { w->high_surrogate = unit; return 0; }
+    if (unit >= 0xDC00 && unit <= 0xDFFF) {
+        if (!w->high_surrogate) return 0;
+        pair[0] = w->high_surrogate;
+        pair[1] = unit;
+        units = 2;
+    }
+    w->high_surrogate = 0;
+    if (units == 1 && (unit < 0x20 || unit == 0x7F)) return 0;   /* Enter, Backspace, Esc come as keys */
+    rubraview_window_event_t e = { .kind = RUBRAVIEW_WINDOW_EVENT_TEXT };
+    int n = WideCharToMultiByte(CP_UTF8, 0, pair, units, e.text.utf8, (int)sizeof(e.text.utf8) - 1, NULL, NULL);
+    if (n > 0) { e.text.length = (size_t)n; queue_push(w, e); }
+    return 0;
+}
+
+/* What an input method has so far, and what it settled on. */
+static LRESULT wm_ime_composition(struct rubraview_window *w, HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+    if (!w->text_input) return DefWindowProcW(hwnd, msg, wparam, lparam);
+    HIMC imc = ImmGetContext(hwnd);
+    if (!imc) return DefWindowProcW(hwnd, msg, wparam, lparam);
+    /* The finished part first, then what is still being built. */
+    static const DWORD PARTS[2] = { GCS_RESULTSTR, GCS_COMPSTR };
+    for (int p = 0; p < 2; ++p) {
+        if (!(lparam & (LPARAM)PARTS[p]) && !(p == 1 && (lparam & (LPARAM)GCS_RESULTSTR))) continue;
+        WCHAR wide[32];
+        LONG bytes = ImmGetCompositionStringW(imc, PARTS[p], wide, sizeof(wide));
+        int units = bytes > 0 ? (int)(bytes / (LONG)sizeof(WCHAR)) : 0;
+        rubraview_window_event_t e = { .kind = p == 0 ? RUBRAVIEW_WINDOW_EVENT_TEXT : RUBRAVIEW_WINDOW_EVENT_COMPOSITION };
+        int n = units > 0 ? WideCharToMultiByte(CP_UTF8, 0, wide, units, e.text.utf8, (int)sizeof(e.text.utf8) - 1, NULL, NULL) : 0;
+        e.text.length = n > 0 ? (size_t)n : 0;
+        if (p == 0 && e.text.length == 0) continue;
+        queue_push(w, e);
+    }
+    ImmReleaseContext(hwnd, imc);
+    return 0;   /* handled: no WM_IME_CHAR, so the text does not come twice */
+}
+
+/* The pointer moved, a button pressed or let go. */
+static LRESULT wm_mouse(struct rubraview_window *w, HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+    (void)wparam;
+    rubraview_window_event_t e = {0};
+    switch (msg) {
+        case WM_MOUSEMOVE: e.kind = RUBRAVIEW_WINDOW_EVENT_MOUSE_MOVE; break;
+        case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN:
+            e.kind = RUBRAVIEW_WINDOW_EVENT_MOUSE_DOWN; break;
+        default: e.kind = RUBRAVIEW_WINDOW_EVENT_MOUSE_UP; break;
+    }
+    switch (msg) {
+        case WM_RBUTTONDOWN: case WM_RBUTTONUP: e.mouse.button = RUBRAVIEW_MOUSE_RIGHT; break;
+        case WM_MBUTTONDOWN: case WM_MBUTTONUP: e.mouse.button = RUBRAVIEW_MOUSE_MIDDLE; break;
+        default: e.mouse.button = RUBRAVIEW_MOUSE_LEFT; break;
+    }
+    e.mouse.x = (double)GET_X_LPARAM(lparam);
+    e.mouse.y = (double)GET_Y_LPARAM(lparam);
+    e.mouse.modifiers = current_modifiers();
+    queue_push(w, e);
+    /* Keep hearing the pointer while a button is held, even past the
+       window's edge: dragging the toolbox out is how it detaches
+       (§3.6.1), and a drag let go outside must still end. */
+    if (e.kind == RUBRAVIEW_WINDOW_EVENT_MOUSE_DOWN) SetCapture(hwnd);
+    else if (e.kind == RUBRAVIEW_WINDOW_EVENT_MOUSE_UP && GetCapture() == hwnd) ReleaseCapture();
+    /* Ask to hear when the pointer leaves: what shows only while it
+       is near (the edge buttons) must go with it. */
+    if (msg == WM_MOUSEMOVE && !w->tracking_leave) {
+        TRACKMOUSEEVENT tme = { .cbSize = sizeof(tme), .dwFlags = TME_LEAVE, .hwndTrack = hwnd };
+        w->tracking_leave = TrackMouseEvent(&tme) != FALSE;
+    }
+    return 0;
+}
+
+/* Two fingers apart, one drawn over the window. */
+static LRESULT wm_gesture(struct rubraview_window *w, HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+    GESTUREINFO gi = { .cbSize = sizeof(GESTUREINFO) };
+    if (!GetGestureInfo((HGESTUREINFO)lparam, &gi)) return DefWindowProcW(hwnd, msg, wparam, lparam);
+
+    POINT centre = { gi.ptsLocation.x, gi.ptsLocation.y };
+    ScreenToClient(hwnd, &centre); /* gesture points arrive in screen space */
+
+    switch (gi.dwID) {
+        case GID_BEGIN:
+            w->gesture_in_progress = true;
+            w->last_zoom_distance = 0;
+            w->last_pan_point = centre;
+            break;
+
+        case GID_END: {
+            w->gesture_in_progress = false;
+            w->last_zoom_distance = 0;
+            rubraview_window_event_t e = { .kind = RUBRAVIEW_WINDOW_EVENT_GESTURE_END };
+            e.gesture.scale_ratio = 1.0;
+            e.gesture.center_x = (double)centre.x;
+            e.gesture.center_y = (double)centre.y;
+            queue_push(w, e);
+            break;
+        }
+
+        case GID_ZOOM: {
+            /* ullArguments carries the distance between the two
+               fingers; the ratio against the previous sample is
+               the zoom factor for this step. */
+            if (w->last_zoom_distance != 0 && gi.ullArguments != 0) {
+                rubraview_window_event_t e = { .kind = RUBRAVIEW_WINDOW_EVENT_GESTURE_ZOOM };
+                e.gesture.scale_ratio = (double)gi.ullArguments / (double)w->last_zoom_distance;
+                e.gesture.center_x = (double)centre.x;
+                e.gesture.center_y = (double)centre.y;
+                queue_push(w, e);
+            }
+            w->last_zoom_distance = gi.ullArguments;
+            break;
+        }
+
+        case GID_PAN: {
+            rubraview_window_event_t e = { .kind = RUBRAVIEW_WINDOW_EVENT_GESTURE_PAN };
+            e.gesture.scale_ratio = 1.0;
+            e.gesture.dx = (double)(centre.x - w->last_pan_point.x);
+            e.gesture.dy = (double)(centre.y - w->last_pan_point.y);
+            e.gesture.center_x = (double)centre.x;
+            e.gesture.center_y = (double)centre.y;
+            if (e.gesture.dx != 0.0 || e.gesture.dy != 0.0) queue_push(w, e);
+            w->last_pan_point = centre;
+            break;
+        }
+
+        default:
+            break;
+    }
+
+    CloseGestureInfoHandle((HGESTUREINFO)lparam);
+    return 0;
+}
+
+/* The pointer's shape. */
+static LRESULT wm_setcursor(struct rubraview_window *w, HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+    /* §3.2.5: hidden over this window's client area only. ShowCursor hid it over every
+       window of the program, the settings window too, where moving it brought nothing back. */
+    if (!w->cursor_visible && LOWORD(lparam) == HTCLIENT) { SetCursor(NULL); return TRUE; }
+    if (w->cursor_shape != RUBRAVIEW_CURSOR_ARROW && LOWORD(lparam) == HTCLIENT) {
+        LPCWSTR res = IDC_ARROW;
+        switch (w->cursor_shape) {
+            case RUBRAVIEW_CURSOR_CROSS:     res = IDC_CROSS; break;
+            case RUBRAVIEW_CURSOR_SIZE_WE:   res = IDC_SIZEWE; break;
+            case RUBRAVIEW_CURSOR_SIZE_NS:   res = IDC_SIZENS; break;
+            case RUBRAVIEW_CURSOR_SIZE_NWSE: res = IDC_SIZENWSE; break;
+            case RUBRAVIEW_CURSOR_SIZE_NESW: res = IDC_SIZENESW; break;
+            case RUBRAVIEW_CURSOR_MOVE:      res = IDC_SIZEALL; break;
+            default:                         res = IDC_ARROW; break;
+        }
+        SetCursor(LoadCursorW(NULL, res));
+        return TRUE;
+    }
+    return DefWindowProcW(hwnd, msg, wparam, lparam);
+}
+
 static LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
     struct rubraview_window *w = (struct rubraview_window*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
 
@@ -233,38 +583,7 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM l
     if (!w) return DefWindowProcW(hwnd, msg, wparam, lparam);
 
     switch (msg) {
-        case WM_DROPFILES: {
-            /* §3.19.2. The paths are copied out here because the drop
-               handle must be freed before returning. */
-            HDROP drop = (HDROP)wparam;
-            UINT dropped = DragQueryFileW(drop, 0xFFFFFFFFu, NULL, 0);
-            if (dropped > 16) dropped = 16;
-
-            rubraview_window_event_t event = { .kind = RUBRAVIEW_WINDOW_EVENT_DROP };
-            POINT at;
-            if (DragQueryPoint(drop, &at)) {
-                event.drop.has_point = true;
-                event.drop.x = (double)at.x;
-                event.drop.y = (double)at.y;
-            }
-            for (UINT i = 0; i < dropped; ++i) {
-                WCHAR wide[MAX_PATH * 2];
-                if (DragQueryFileW(drop, i, wide, (UINT)(sizeof(wide) / sizeof(wide[0]))) == 0) continue;
-
-                int written = WideCharToMultiByte(CP_UTF8, 0, wide, -1, w->drop_storage[event.drop.count],
-                                                  (int)sizeof(w->drop_storage[0]), NULL, NULL);
-                if (written <= 1) continue;
-
-                event.drop.paths[event.drop.count] = w->drop_storage[event.drop.count];
-                event.drop.path_lengths[event.drop.count] = (size_t)(written - 1);
-                event.drop.count++;
-            }
-            DragFinish(drop);
-
-            if (event.drop.count > 0) queue_push(w, event);
-            return 0;
-        }
-
+        case WM_DROPFILES: return wm_drop(w, hwnd, msg, wparam, lparam);
         case WM_SETTINGCHANGE:
             /* RV-375 (R405.9): Windows' apps switched light or dark; the viewer follows it when its theme is System. */
             if (lparam && rubraview_wcmp((const wchar_t *)lparam, L"ImmersiveColorSet") == 0) g_system_colours_changed = 1;
@@ -275,119 +594,10 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM l
             g_config_changed |= wparam == 1 ? 2 : 1;
             return 0;
 
-        case WM_COPYDATA: {
-            /* §3.19.1: the second instance sent us its file and exited. */
-            COPYDATASTRUCT *data = (COPYDATASTRUCT*)lparam;
-            if (!data || !data->lpData || data->cbData == 0) return TRUE;
-
-            if (data->dwData == IPC_CHOOSE) {   /* RV-314: kept until the viewer's pump takes it */
-                char *copy = g_chosen_count < IPC_CHOOSE_MAX ? (char*)rubraview_alloc(data->cbData) : NULL;
-                if (copy) {
-                    proven_sys_mem_copy(copy, data->lpData, data->cbData);
-                    g_chosen[g_chosen_count] = copy;
-                    g_chosen_sizes[g_chosen_count++] = data->cbData;
-                }
-                return TRUE;
-            }
-            if (data->dwData == IPC_REQUEST) {
-                /* D-86: a verb and its files, kept until the viewer asks. */
-                char *copy = g_request_count < IPC_REQUEST_MAX ? (char*)rubraview_alloc(data->cbData) : NULL;
-                if (copy) {
-                    proven_sys_mem_copy(copy, data->lpData, data->cbData);
-                    g_requests[g_request_count] = copy;
-                    g_request_sizes[g_request_count++] = data->cbData;
-                }
-                return TRUE;
-            }
-
-            size_t length = data->cbData;
-            if (length >= sizeof(w->drop_storage[0])) length = sizeof(w->drop_storage[0]) - 1;
-            proven_sys_mem_copy(w->drop_storage[0], data->lpData, length);
-            w->drop_storage[0][length] = '\0';
-
-            rubraview_window_event_t event = { .kind = RUBRAVIEW_WINDOW_EVENT_OPEN_REQUEST };
-            event.drop.paths[0] = w->drop_storage[0];
-            event.drop.path_lengths[0] = proven_cstr_len(w->drop_storage[0]);
-            event.drop.count = 1;
-            queue_push(w, event);
-
-            /* Bring this window forward: the reader asked for the file
-               by launching the program again, and it must not be
-               answered by a window they cannot see. */
-            if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
-            SetForegroundWindow(hwnd);
-            return TRUE;
-        }
-
-        case WM_NCCALCSIZE:
-            /* §3.21.1: returning 0 with wParam TRUE gives the client area
-               the entire window rectangle — no caption, no borders, so
-               100% of the pixels belong to the Direct2D canvas. */
-            if (w->frameless && wparam == TRUE) {
-                /* Maximized, Windows makes the window larger than the screen by its frame on every
-                   side; with no frame to take it, that was canvas off the screen — at 100 % the
-                   picture's edges were cut, at 90 % they showed (owner, 2026-10-14). The client is
-                   the monitor's work area then. Full screen places itself and is left alone. */
-                if (IsZoomed(hwnd) && !w->fullscreen) {
-                    /* RV-295 (owner, 2026-11-16: "다른 모니터로 드래그해서 상단에 올리면 ... 테두리만 그 모니터에 최대화되어
-                       보이고 그 내용물은 비어있고"): the monitor is the one the window is going to, read from the rectangle
-                       Windows proposes — MonitorFromWindow named the one it was leaving, so a window snapped onto another
-                       monitor got a client on the old one, outside itself, and nothing of it showed. The client is the
-                       proposed rectangle cut to that monitor's work area. */
-                    NCCALCSIZE_PARAMS *params = (NCCALCSIZE_PARAMS*)lparam;
-                    MONITORINFO mi = { .cbSize = sizeof(mi) };
-                    RECT proposed = params->rgrc[0], inside;
-                    if (GetMonitorInfoW(MonitorFromRect(&proposed, MONITOR_DEFAULTTONEAREST), &mi))
-                        params->rgrc[0] = IntersectRect(&inside, &proposed, &mi.rcWork) ? inside : mi.rcWork;
-                }
-                return 0;
-            }
-            break;
-
-        case WM_NCHITTEST:
-            if (w->frameless && !w->fullscreen) {
-                /* §3.21.1: with no visible border, the resize bands must
-                   still be hit-testable. */
-                POINT pt = { GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam) };
-                RECT rc;
-                GetWindowRect(hwnd, &rc);
-
-                bool left = pt.x < rc.left + FRAMELESS_RESIZE_BORDER;
-                bool right = pt.x >= rc.right - FRAMELESS_RESIZE_BORDER;
-                bool top = pt.y < rc.top + FRAMELESS_RESIZE_BORDER;
-                bool bottom = pt.y >= rc.bottom - FRAMELESS_RESIZE_BORDER;
-
-                if (top && left) return HTTOPLEFT;
-                if (top && right) return HTTOPRIGHT;
-                if (bottom && left) return HTBOTTOMLEFT;
-                if (bottom && right) return HTBOTTOMRIGHT;
-                if (left) return HTLEFT;
-                if (right) return HTRIGHT;
-                if (top) return HTTOP;
-                if (bottom) return HTBOTTOM;
-                return HTCLIENT;
-            }
-            break;
-
-        case WM_GETMINMAXINFO: {
-            /* §3.21.1: a maximized borderless window must stop at the
-               work area so it does not cover the taskbar. Fullscreen
-               (which intentionally covers it) bypasses this. */
-            if (w->frameless && !w->fullscreen) {
-                HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-                MONITORINFO mi = { .cbSize = sizeof(mi) };
-                if (GetMonitorInfoW(monitor, &mi)) {
-                    MINMAXINFO *mmi = (MINMAXINFO*)lparam;
-                    mmi->ptMaxPosition.x = mi.rcWork.left - mi.rcMonitor.left;
-                    mmi->ptMaxPosition.y = mi.rcWork.top - mi.rcMonitor.top;
-                    mmi->ptMaxSize.x = mi.rcWork.right - mi.rcWork.left;
-                    mmi->ptMaxSize.y = mi.rcWork.bottom - mi.rcWork.top;
-                    return 0;
-                }
-            }
-            break;
-        }
-
+        case WM_COPYDATA: return wm_copydata(w, hwnd, msg, wparam, lparam);
+        case WM_NCCALCSIZE: return wm_nccalcsize(w, hwnd, msg, wparam, lparam);
+        case WM_NCHITTEST: return wm_nchittest(w, hwnd, msg, wparam, lparam);
+        case WM_GETMINMAXINFO: return wm_minmax(w, hwnd, msg, wparam, lparam);
         case WM_SIZE: {
             w->width = (int32_t)LOWORD(lparam);
             w->height = (int32_t)HIWORD(lparam);
@@ -423,57 +633,8 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM l
         }
 
         case WM_KEYDOWN:
-        case WM_SYSKEYDOWN: {
-            /* RFC-0003 K5: with a Korean IME in Hangul mode, every letter
-               key arrives as VK_PROCESSKEY — the IME took it to compose
-               with, and `F` stopped meaning fullscreen. The key the reader
-               actually pressed is still there to be asked for, so the
-               shortcuts work in either mode. */
-            WPARAM key = wparam;
-            /* A text field is open and the IME is using this key (a jamo,
-               or Backspace inside a syllable): it is the IME's, and
-               handing it on as a key too would delete a letter twice. */
-            if (key == VK_PROCESSKEY && w->text_input) return 0;
-            if (key == VK_PROCESSKEY) {
-                UINT real = ImmGetVirtualKey(hwnd);
-                if (real != 0 && real != VK_PROCESSKEY) key = (WPARAM)real;
-            }
-            const char *name = vk_to_key_name(key);
-            if (name) {
-                rubraview_window_event_t e = { .kind = RUBRAVIEW_WINDOW_EVENT_KEY_DOWN };
-                e.key.combo.modifiers = current_modifiers();
-                e.key.repeat = (lparam & (1 << 30)) != 0;
-                e.key.combo.key_name = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)name, .size = proven_cstr_len(name) };
-                queue_push(w, e);
-            }
-            if (msg == WM_SYSKEYDOWN) break; /* let Alt+F4 and friends reach DefWindowProc */
-            return 0;
-        }
-
-        case WM_CHAR: {
-            if (!w->text_input) return 0;
-            if (w->drop_held) {   /* bit 30: the key was down already, an auto-repeat of the key that opened the field */
-                if (lparam & (1 << 30)) return 0;
-                w->drop_held = false;
-            }
-            WCHAR unit = (WCHAR)wparam;
-            WCHAR pair[2] = { unit, 0 };
-            int units = 1;
-            if (unit >= 0xD800 && unit <= 0xDBFF) { w->high_surrogate = unit; return 0; }
-            if (unit >= 0xDC00 && unit <= 0xDFFF) {
-                if (!w->high_surrogate) return 0;
-                pair[0] = w->high_surrogate;
-                pair[1] = unit;
-                units = 2;
-            }
-            w->high_surrogate = 0;
-            if (units == 1 && (unit < 0x20 || unit == 0x7F)) return 0;   /* Enter, Backspace, Esc come as keys */
-            rubraview_window_event_t e = { .kind = RUBRAVIEW_WINDOW_EVENT_TEXT };
-            int n = WideCharToMultiByte(CP_UTF8, 0, pair, units, e.text.utf8, (int)sizeof(e.text.utf8) - 1, NULL, NULL);
-            if (n > 0) { e.text.length = (size_t)n; queue_push(w, e); }
-            return 0;
-        }
-
+        case WM_SYSKEYDOWN: return wm_key(w, hwnd, msg, wparam, lparam);
+        case WM_CHAR: return wm_char(w, hwnd, msg, wparam, lparam);
         case WM_IME_SETCONTEXT:
             /* The field draws the unfinished syllable itself. */
             lparam &= ~(LPARAM)ISC_SHOWUICOMPOSITIONWINDOW;
@@ -483,27 +644,7 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM l
             if (w->text_input) return 0;   /* no IME window of its own */
             break;
 
-        case WM_IME_COMPOSITION: {
-            if (!w->text_input) break;
-            HIMC imc = ImmGetContext(hwnd);
-            if (!imc) break;
-            /* The finished part first, then what is still being built. */
-            static const DWORD PARTS[2] = { GCS_RESULTSTR, GCS_COMPSTR };
-            for (int p = 0; p < 2; ++p) {
-                if (!(lparam & (LPARAM)PARTS[p]) && !(p == 1 && (lparam & (LPARAM)GCS_RESULTSTR))) continue;
-                WCHAR wide[32];
-                LONG bytes = ImmGetCompositionStringW(imc, PARTS[p], wide, sizeof(wide));
-                int units = bytes > 0 ? (int)(bytes / (LONG)sizeof(WCHAR)) : 0;
-                rubraview_window_event_t e = { .kind = p == 0 ? RUBRAVIEW_WINDOW_EVENT_TEXT : RUBRAVIEW_WINDOW_EVENT_COMPOSITION };
-                int n = units > 0 ? WideCharToMultiByte(CP_UTF8, 0, wide, units, e.text.utf8, (int)sizeof(e.text.utf8) - 1, NULL, NULL) : 0;
-                e.text.length = n > 0 ? (size_t)n : 0;
-                if (p == 0 && e.text.length == 0) continue;
-                queue_push(w, e);
-            }
-            ImmReleaseContext(hwnd, imc);
-            return 0;   /* handled: no WM_IME_CHAR, so the text does not come twice */
-        }
-
+        case WM_IME_COMPOSITION: return wm_ime_composition(w, hwnd, msg, wparam, lparam);
         case WM_IME_ENDCOMPOSITION:
             if (w->text_input) {
                 rubraview_window_event_t e = { .kind = RUBRAVIEW_WINDOW_EVENT_COMPOSITION };
@@ -515,37 +656,7 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM l
         case WM_MOUSEMOVE:
         case WM_LBUTTONDOWN: case WM_LBUTTONUP:
         case WM_RBUTTONDOWN: case WM_RBUTTONUP:
-        case WM_MBUTTONDOWN: case WM_MBUTTONUP: {
-            rubraview_window_event_t e = {0};
-            switch (msg) {
-                case WM_MOUSEMOVE: e.kind = RUBRAVIEW_WINDOW_EVENT_MOUSE_MOVE; break;
-                case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN:
-                    e.kind = RUBRAVIEW_WINDOW_EVENT_MOUSE_DOWN; break;
-                default: e.kind = RUBRAVIEW_WINDOW_EVENT_MOUSE_UP; break;
-            }
-            switch (msg) {
-                case WM_RBUTTONDOWN: case WM_RBUTTONUP: e.mouse.button = RUBRAVIEW_MOUSE_RIGHT; break;
-                case WM_MBUTTONDOWN: case WM_MBUTTONUP: e.mouse.button = RUBRAVIEW_MOUSE_MIDDLE; break;
-                default: e.mouse.button = RUBRAVIEW_MOUSE_LEFT; break;
-            }
-            e.mouse.x = (double)GET_X_LPARAM(lparam);
-            e.mouse.y = (double)GET_Y_LPARAM(lparam);
-            e.mouse.modifiers = current_modifiers();
-            queue_push(w, e);
-            /* Keep hearing the pointer while a button is held, even past the
-               window's edge: dragging the toolbox out is how it detaches
-               (§3.6.1), and a drag let go outside must still end. */
-            if (e.kind == RUBRAVIEW_WINDOW_EVENT_MOUSE_DOWN) SetCapture(hwnd);
-            else if (e.kind == RUBRAVIEW_WINDOW_EVENT_MOUSE_UP && GetCapture() == hwnd) ReleaseCapture();
-            /* Ask to hear when the pointer leaves: what shows only while it
-               is near (the edge buttons) must go with it. */
-            if (msg == WM_MOUSEMOVE && !w->tracking_leave) {
-                TRACKMOUSEEVENT tme = { .cbSize = sizeof(tme), .dwFlags = TME_LEAVE, .hwndTrack = hwnd };
-                w->tracking_leave = TrackMouseEvent(&tme) != FALSE;
-            }
-            return 0;
-        }
-
+        case WM_MBUTTONDOWN: case WM_MBUTTONUP: return wm_mouse(w, hwnd, msg, wparam, lparam);
         case WM_MOUSELEAVE: {
             w->tracking_leave = false;
             rubraview_window_event_t e = { .kind = RUBRAVIEW_WINDOW_EVENT_MOUSE_LEAVE };
@@ -586,66 +697,7 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM l
         case 0x02CC: /* WM_TABLET_QUERYSYSTEMGESTURESTATUS */
             return 0x00000001 /* TABLET_DISABLE_PRESSANDHOLD */ | 0x00010000 /* TABLET_DISABLE_FLICKS */;
 
-        case WM_GESTURE: {
-            GESTUREINFO gi = { .cbSize = sizeof(GESTUREINFO) };
-            if (!GetGestureInfo((HGESTUREINFO)lparam, &gi)) break;
-
-            POINT centre = { gi.ptsLocation.x, gi.ptsLocation.y };
-            ScreenToClient(hwnd, &centre); /* gesture points arrive in screen space */
-
-            switch (gi.dwID) {
-                case GID_BEGIN:
-                    w->gesture_in_progress = true;
-                    w->last_zoom_distance = 0;
-                    w->last_pan_point = centre;
-                    break;
-
-                case GID_END: {
-                    w->gesture_in_progress = false;
-                    w->last_zoom_distance = 0;
-                    rubraview_window_event_t e = { .kind = RUBRAVIEW_WINDOW_EVENT_GESTURE_END };
-                    e.gesture.scale_ratio = 1.0;
-                    e.gesture.center_x = (double)centre.x;
-                    e.gesture.center_y = (double)centre.y;
-                    queue_push(w, e);
-                    break;
-                }
-
-                case GID_ZOOM: {
-                    /* ullArguments carries the distance between the two
-                       fingers; the ratio against the previous sample is
-                       the zoom factor for this step. */
-                    if (w->last_zoom_distance != 0 && gi.ullArguments != 0) {
-                        rubraview_window_event_t e = { .kind = RUBRAVIEW_WINDOW_EVENT_GESTURE_ZOOM };
-                        e.gesture.scale_ratio = (double)gi.ullArguments / (double)w->last_zoom_distance;
-                        e.gesture.center_x = (double)centre.x;
-                        e.gesture.center_y = (double)centre.y;
-                        queue_push(w, e);
-                    }
-                    w->last_zoom_distance = gi.ullArguments;
-                    break;
-                }
-
-                case GID_PAN: {
-                    rubraview_window_event_t e = { .kind = RUBRAVIEW_WINDOW_EVENT_GESTURE_PAN };
-                    e.gesture.scale_ratio = 1.0;
-                    e.gesture.dx = (double)(centre.x - w->last_pan_point.x);
-                    e.gesture.dy = (double)(centre.y - w->last_pan_point.y);
-                    e.gesture.center_x = (double)centre.x;
-                    e.gesture.center_y = (double)centre.y;
-                    if (e.gesture.dx != 0.0 || e.gesture.dy != 0.0) queue_push(w, e);
-                    w->last_pan_point = centre;
-                    break;
-                }
-
-                default:
-                    break;
-            }
-
-            CloseGestureInfoHandle((HGESTUREINFO)lparam);
-            return 0;
-        }
-
+        case WM_GESTURE: return wm_gesture(w, hwnd, msg, wparam, lparam);
         case WM_EXITSIZEMOVE: {
             rubraview_window_event_t e = { .kind = RUBRAVIEW_WINDOW_EVENT_MOVED };
             queue_push(w, e);
@@ -657,26 +709,7 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM l
             if (w->tool) return MA_NOACTIVATE;
             break;
 
-        case WM_SETCURSOR:
-            /* §3.2.5: hidden over this window's client area only. ShowCursor hid it over every
-               window of the program, the settings window too, where moving it brought nothing back. */
-            if (!w->cursor_visible && LOWORD(lparam) == HTCLIENT) { SetCursor(NULL); return TRUE; }
-            if (w->cursor_shape != RUBRAVIEW_CURSOR_ARROW && LOWORD(lparam) == HTCLIENT) {
-                LPCWSTR res = IDC_ARROW;
-                switch (w->cursor_shape) {
-                    case RUBRAVIEW_CURSOR_CROSS:     res = IDC_CROSS; break;
-                    case RUBRAVIEW_CURSOR_SIZE_WE:   res = IDC_SIZEWE; break;
-                    case RUBRAVIEW_CURSOR_SIZE_NS:   res = IDC_SIZENS; break;
-                    case RUBRAVIEW_CURSOR_SIZE_NWSE: res = IDC_SIZENWSE; break;
-                    case RUBRAVIEW_CURSOR_SIZE_NESW: res = IDC_SIZENESW; break;
-                    case RUBRAVIEW_CURSOR_MOVE:      res = IDC_SIZEALL; break;
-                    default:                         res = IDC_ARROW; break;
-                }
-                SetCursor(LoadCursorW(NULL, res));
-                return TRUE;
-            }
-            break;
-
+        case WM_SETCURSOR: return wm_setcursor(w, hwnd, msg, wparam, lparam);
         case WM_SYSCOMMAND:
             /* RFC-0002 §6.2 / RFC-0003 §5.5: Alt pressed and released on its
                own would put the window in menu mode and eat the next key.

@@ -13,7 +13,7 @@ static size_t clip(int n, size_t cap) {
 /* More text after what `buf` holds up to `at`; returns the new end. */
 static size_t append_args(char *buf, size_t cap, size_t at, const char *format, const proven_arg_t *fmt_args, size_t fmt_count) {
     if (at + 1 >= cap) return at;
-    int n = rubraview_fmt_args(buf + at, cap - at, format, fmt_args, fmt_count);
+    int n = rubraview_fmt_cut_args(buf + at, cap - at, format, fmt_args, fmt_count);
     return at + clip(n, cap - at);
 }
 #define append(buf, cap, at, format, ...) append_args(buf, cap, at, format, RUBRAVIEW_FMT_ARGS(__VA_ARGS__))
@@ -83,7 +83,7 @@ size_t rubraview_detail_channels(char *buf, size_t cap, uint32_t count, uint32_t
         if (count == 2) return clip(rubraview_fmt(buf, cap, T("stereo")), cap);
         return clip(rubraview_fmt(buf, cap, T("{} channels"), PROVEN_ARG((unsigned)count)), cap);
     }
-    int n = name ? rubraview_fmt(buf, cap, "{}", PROVEN_ARG(name)) : rubraview_fmt(buf, cap, T("{} channels"), PROVEN_ARG((unsigned)count));
+    int n = name ? rubraview_fmt_cut(buf, cap, "{}", PROVEN_ARG(name)) : rubraview_fmt_cut(buf, cap, T("{} channels"), PROVEN_ARG((unsigned)count));
     if (count <= 2 && name) return clip(n, cap);
     size_t at = clip(n, cap);
     bool first = true;
@@ -114,8 +114,8 @@ size_t rubraview_detail_h264_profile(char *buf, size_t cap, uint32_t profile, ui
         default: break;
     }
     size_t at = 0;
-    if (name) at = clip(rubraview_fmt(buf, cap, "{}", PROVEN_ARG(name)), cap);
-    else if (profile) at = clip(rubraview_fmt(buf, cap, T("profile {}"), PROVEN_ARG((unsigned)profile)), cap);
+    if (name) at = clip(rubraview_fmt_cut(buf, cap, "{}", PROVEN_ARG(name)), cap);
+    else if (profile) at = clip(rubraview_fmt_cut(buf, cap, T("profile {}"), PROVEN_ARG((unsigned)profile)), cap);
     if (level) {
         at = append(buf, cap, at, T("{}level {}"), PROVEN_ARG(at ? ", " : ""), PROVEN_ARG((unsigned)(level / 10)));
         if (level % 10) at = append(buf, cap, at, ".{}", PROVEN_ARG((unsigned)(level % 10)));
@@ -128,8 +128,8 @@ size_t rubraview_detail_hevc_profile(char *buf, size_t cap, uint32_t profile, ui
     buf[0] = '\0';
     const char *const NAME[] = { NULL, T("Main"), T("Main 10"), T("Main Still Picture"), T("Range Extensions") };
     size_t at = 0;
-    if (profile >= 1 && profile <= 4) at = clip(rubraview_fmt(buf, cap, "{}", PROVEN_ARG(NAME[profile])), cap);
-    else if (profile) at = clip(rubraview_fmt(buf, cap, T("profile {}"), PROVEN_ARG((unsigned)profile)), cap);
+    if (profile >= 1 && profile <= 4) at = clip(rubraview_fmt_cut(buf, cap, "{}", PROVEN_ARG(NAME[profile])), cap);
+    else if (profile) at = clip(rubraview_fmt_cut(buf, cap, T("profile {}"), PROVEN_ARG((unsigned)profile)), cap);
     if (level) {
         /* general_level_idc is thirty times the level. */
         at = append(buf, cap, at, T("{}level {}"), PROVEN_ARG(at ? ", " : ""), PROVEN_ARG((unsigned)(level / 30)));
@@ -799,7 +799,7 @@ static bool bmff_details(proven_mem_view_t b_view, rubraview_details_t *out, uin
         if (at != body && used + 6 < sizeof(also)) {
             char one[5];
             plain(one, sizeof(one), brand, 4);
-            used += (size_t)rubraview_fmt(also + used, sizeof(also) - used, "{}{}", PROVEN_ARG(used ? " " : ""), PROVEN_ARG(one));
+            used += (size_t)rubraview_fmt_cut(also + used, sizeof(also) - used, "{}{}", PROVEN_ARG(used ? " " : ""), PROVEN_ARG(one));
         }
     }
     if (!avif && !heif && !canon) return false;

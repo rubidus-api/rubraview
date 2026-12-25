@@ -291,7 +291,7 @@ bool net_place_said(app_state_t *app, rubraview_net_reach_t reached, const char 
         case RUBRAVIEW_NET_NOT_FOUND: osd_say(app, TU8("no such network place (the server or its shared folder)")); return false;
         case RUBRAVIEW_NET_ASK: case RUBRAVIEW_NET_FAILED: default: {
             char said[400];
-            int n = rubraview_fmt(said, sizeof said, T("the network place refused: {}"), PROVEN_ARG(why ? why : ""));
+            int n = rubraview_fmt_cut(said, sizeof said, T("the network place refused: {}"), PROVEN_ARG(why ? why : ""));
             if (n > 0) osd_say(app, rubraview_bytes_view(said, n));
             return false;
         }
@@ -574,8 +574,8 @@ void rename_extension_apply(app_state_t *app) {
     }
     rename_end(app);
     char line[128];
-    int written = failed > 0 ? rubraview_fmt(line, sizeof(line), T("{} renamed, {} could not be"), PROVEN_ARG((size_t)done), PROVEN_ARG((size_t)failed))
-                             : rubraview_fmt(line, sizeof(line), T("{} file(s) renamed"), PROVEN_ARG((size_t)done));
+    int written = failed > 0 ? rubraview_fmt_cut(line, sizeof(line), T("{} renamed, {} could not be"), PROVEN_ARG((size_t)done), PROVEN_ARG((size_t)failed))
+                             : rubraview_fmt_cut(line, sizeof(line), T("{} file(s) renamed"), PROVEN_ARG((size_t)done));
     if (written > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)written });
     picker_navigate(app, app->picker_dir);   /* the names on screen have changed */
 }
@@ -1006,9 +1006,7 @@ void address_typed(app_state_t *app) {
     list_add_station(app, cstr(a), cstr(t));
 }
 
-void panel_open_print(app_state_t *app);
 static void print_devices_load(app_state_t *app);
-void print_thumbs_load(app_state_t *app);
 static void print_thumbs_drop(app_state_t *app);
 
 /* D-87: these pictures are to be printed: how is asked first, in the panel. */
@@ -1024,7 +1022,6 @@ void print_paths(app_state_t *app, const proven_u8str_view_t *paths, size_t coun
     print_thumbs_load(app);
     panel_open_print(app);
 }
-
 
 /* D-100: a file opened from Explorer — a double click, the menu's Open,
    a launch with files named. With files already being read it joins the
@@ -1063,7 +1060,7 @@ static void shell_request_act(app_state_t *app, rubraview_shell_verb_t verb, con
     if (count == 0) return;
     {   /* RV-256 */
         char line[160];
-        int n = rubraview_fmt(line, sizeof line, "verb {}, {} path(s), the first:", PROVEN_ARG((int)verb), PROVEN_ARG(count));
+        int n = rubraview_fmt_cut(line, sizeof line, "verb {}, {} path(s), the first:", PROVEN_ARG((int)verb), PROVEN_ARG(count));
         if (n > 0) app_log(app, "explorer", (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
         app_log(app, "explorer", paths[0]);
     }
@@ -1149,7 +1146,7 @@ bool window_taking_input(const app_state_t *app) { return window_asks(app, true)
 
 static void heldq_said(app_state_t *app) {
     char line[96];
-    int n = rubraview_fmt(line, sizeof line, T("{} waiting: they open when this is done"), PROVEN_ARG(rubraview_heldq_count(&app->heldq)));
+    int n = rubraview_fmt_cut(line, sizeof line, T("{} waiting: they open when this is done"), PROVEN_ARG(rubraview_heldq_count(&app->heldq)));
     if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
 }
 
@@ -1311,7 +1308,7 @@ void classify_build(app_state_t *app) {
         if (dir.size == 0) continue;
         any = true;
         proven_u8str_view_t name = rubraview_path_basename(dir);
-        n = rubraview_fmt(words[k], sizeof(words[k]), "{}{}  {}  ({})", PROVEN_ARG(d == mark ? "> " : "  "), PROVEN_ARG((int)d),
+        n = rubraview_fmt_cut(words[k], sizeof(words[k]), "{}{}  {}  ({})", PROVEN_ARG(d == mark ? "> " : "  "), PROVEN_ARG((int)d),
                      PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)(name.size < 120 ? name.size : 120))), PROVEN_ARG((size_t)(c ? rubraview_classify_count(c, d) : (size_t)0)));
         rubraview_panel_add_button(&app->classify_panel, PANEL_CLS_FOLDER + d, (proven_u8str_view_t){ (const proven_byte_t *)words[k], n > 0 ? (size_t)n : 0 });
         ++k;
@@ -1319,15 +1316,15 @@ void classify_build(app_state_t *app) {
     if (!any) rubraview_panel_add_button(&app->classify_panel, PANEL_CLS_SETTINGS, TU8("No folders yet: set them in Settings > Files..."));
     rubraview_panel_add_separator(&app->classify_panel);
     if (mark) {
-        n = rubraview_fmt(words[10], sizeof(words[10]), T("This one goes to {}: press to take it off"), PROVEN_ARG((int)mark));
+        n = rubraview_fmt_cut(words[10], sizeof(words[10]), T("This one goes to {}: press to take it off"), PROVEN_ARG((int)mark));
         rubraview_panel_add_button(&app->classify_panel, PANEL_CLS_HERE, (proven_u8str_view_t){ (const proven_byte_t *)words[10], n > 0 ? (size_t)n : 0 });
     } else {
         rubraview_panel_add_button(&app->classify_panel, PANEL_CLS_HERE, TU8("This one is not set aside (a folder or its digit)"));
     }
     size_t all = c ? rubraview_classify_count(c, 0) : 0;
-    n = rubraview_fmt(words[11], sizeof(words[11]), T("Copy all set aside ({})"), PROVEN_ARG((size_t)all));
+    n = rubraview_fmt_cut(words[11], sizeof(words[11]), T("Copy all set aside ({})"), PROVEN_ARG((size_t)all));
     rubraview_panel_add_button(&app->classify_panel, PANEL_CLS_COPY, (proven_u8str_view_t){ (const proven_byte_t *)words[11], n > 0 ? (size_t)n : 0 });
-    n = rubraview_fmt(words[12], sizeof(words[12]), T("Move all set aside ({})"), PROVEN_ARG((size_t)all));
+    n = rubraview_fmt_cut(words[12], sizeof(words[12]), T("Move all set aside ({})"), PROVEN_ARG((size_t)all));
     rubraview_panel_add_button(&app->classify_panel, PANEL_CLS_MOVE, (proven_u8str_view_t){ (const proven_byte_t *)words[12], n > 0 ? (size_t)n : 0 });
     rubraview_panel_add_button(&app->classify_panel, PANEL_CLS_CLEAR, TU8("Forget what is set aside"));
     if (any) rubraview_panel_add_button(&app->classify_panel, PANEL_CLS_SETTINGS, TU8("The folders: Settings > Files..."));
@@ -1356,7 +1353,7 @@ void classify_mark(app_state_t *app, int32_t digit) {
         return;
     }
     char said[96];
-    int n = rubraview_fmt(said, sizeof(said), T("set aside for {} ({} in all)"), PROVEN_ARG((int)digit), PROVEN_ARG((size_t)(rubraview_classify_count(app->classify, 0))));
+    int n = rubraview_fmt_cut(said, sizeof(said), T("set aside for {} ({} in all)"), PROVEN_ARG((int)digit), PROVEN_ARG((size_t)(rubraview_classify_count(app->classify, 0))));
     osd_say(app, (proven_u8str_view_t){ (const proven_byte_t *)said, n > 0 ? (size_t)n : 0 });
     if ((size_t)current_page_index(app) + 1 < page_count(app)) handle_action(app, PROVEN_LIT("next_page"));
     classify_build(app);
@@ -1388,8 +1385,8 @@ static void classify_run(app_state_t *app, bool moving) {
         else { ++failed; ++i; }   /* kept, still set aside */
     }
     char said[160];
-    int n = failed ? rubraview_fmt(said, sizeof(said), moving ? T("moved {}; {} could not be put there and are still set aside") : T("copied {}; {} could not be put there and are still set aside"), PROVEN_ARG((size_t)done), PROVEN_ARG((size_t)failed))
-                   : rubraview_fmt(said, sizeof(said), moving ? T("moved {}") : T("copied {}"), PROVEN_ARG((size_t)done));
+    int n = failed ? rubraview_fmt_cut(said, sizeof(said), moving ? T("moved {}; {} could not be put there and are still set aside") : T("copied {}; {} could not be put there and are still set aside"), PROVEN_ARG((size_t)done), PROVEN_ARG((size_t)failed))
+                   : rubraview_fmt_cut(said, sizeof(said), moving ? T("moved {}") : T("copied {}"), PROVEN_ARG((size_t)done));
     osd_say(app, (proven_u8str_view_t){ (const proven_byte_t *)said, n > 0 ? (size_t)n : 0 });
     if (went > 0) pages_follow(app, gone, went, NULL, 0, SIZE_MAX, false);
     rubraview_free(gone);
@@ -1436,15 +1433,6 @@ void panel_relayout(app_state_t *app) {
     rubraview_pal_window_get_size(app->window, &w, &h);
     if (w > 0 && h > 0) rubraview_panel_layout(&app->panel, (double)w, (double)h);
 }
-
-void edit_preview_close(app_state_t *app);
-void edit_preview_open(app_state_t *app);
-void media_reopen_on_new_device(app_state_t *app);
-
-void arc_ask_clear(app_state_t *app);
-void print_temp_drop(app_state_t *app);
-
-void px_edit_close(app_state_t *app);
 
 /* RV-137 (owner, 2026-10-18: "선택 영역 곧바로 잘라서 클립보드에 복사"): the picture at
    its own size with the changes in force, cut to the chosen area (an ellipse's
@@ -1575,7 +1563,7 @@ proven_u8str_view_t px_button_label(const app_state_t *app) {
     if (w <= 0 || h <= 0) { w = e->image_width; h = e->image_height; }   /* the whole picture is resized (the owner's edit) */
     /* RV-128: and what it prints at, at the DPI below */
     double dpi = e->resize_dpi > 0.0 ? e->resize_dpi : 300.0;
-    int n = rubraview_fmt(label, sizeof(label), T("Size: {} x {} px ({:.1} x {:.1} cm)..."), PROVEN_ARG((int)w), PROVEN_ARG((int)h), PROVEN_ARG((double)(w / dpi * 2.54)), PROVEN_ARG((double)(h / dpi * 2.54)));
+    int n = rubraview_fmt_cut(label, sizeof(label), T("Size: {} x {} px ({:.1} x {:.1} cm)..."), PROVEN_ARG((int)w), PROVEN_ARG((int)h), PROVEN_ARG((double)(w / dpi * 2.54)), PROVEN_ARG((double)(h / dpi * 2.54)));
     return n > 0 ? (proven_u8str_view_t){ .ptr = (const proven_byte_t *)label, .size = (size_t)n } : TU8("Size in pixels...");
 }
 
@@ -1584,7 +1572,7 @@ proven_u8str_view_t crop_button_label(const app_state_t *app) {
     static char label[64];
     const rubraview_edit_session_t *e = &app->edit;
     if (!e->crop_active) return TU8("Crop: type it, or drag on the picture...");
-    int n = rubraview_fmt(label, sizeof(label), T("Crop: {}, {}  {} x {} px..."), PROVEN_ARG((int)e->crop.x), PROVEN_ARG((int)e->crop.y), PROVEN_ARG((int)e->crop.width), PROVEN_ARG((int)e->crop.height));
+    int n = rubraview_fmt_cut(label, sizeof(label), T("Crop: {}, {}  {} x {} px..."), PROVEN_ARG((int)e->crop.x), PROVEN_ARG((int)e->crop.y), PROVEN_ARG((int)e->crop.width), PROVEN_ARG((int)e->crop.height));
     return n > 0 ? (proven_u8str_view_t){ .ptr = (const proven_byte_t *)label, .size = (size_t)n } : TU8("Crop...");
 }
 
@@ -1761,7 +1749,7 @@ void draw_print_preview(app_state_t *app) {
     char line[200];
     size_t sheets = rubraview_print_sheets(app->print_list_count, o.per_sheet);
     double mm_w = sh->paper_w * 25.4 / sh->dpi_x, mm_h = sh->paper_h * 25.4 / sh->dpi_y;
-    int n = rubraview_fmt(line, sizeof(line), T("sheet {} of {}  -  {:.0} x {:.0} mm"), PROVEN_ARG((int)app->print_preview_sheet + 1), PROVEN_ARG((size_t)sheets), PROVEN_ARG((double)mm_w), PROVEN_ARG((double)mm_h));
+    int n = rubraview_fmt_cut(line, sizeof(line), T("sheet {} of {}  -  {:.0} x {:.0} mm"), PROVEN_ARG((int)app->print_preview_sheet + 1), PROVEN_ARG((size_t)sheets), PROVEN_ARG((double)mm_w), PROVEN_ARG((double)mm_h));
     if (n > 0) draw_outlined_text_aligned(app->renderer, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n },
                                           (rubraview_pal_rect_t){ pad, pad - 4.0 * dpi, right - 2.0 * pad, 28.0 * dpi }, 15.0 * dpi, 2.0, THEMED(TEXT, 0xFFFFFFFFu), RUBRAVIEW_TEXT_LEFT);
 }
@@ -1820,27 +1808,27 @@ proven_u8str_view_t print_row_text(const rubraview_panel_row_t *row, proven_mem_
     int n = 0;
     int32_t v = (int32_t)lround(row->value);
     switch (row->id) {
-        case PANEL_PRINT_TURN:      n = rubraview_fmt(buffer, size, "{}", PROVEN_ARG(rubraview_print_turn_name((rubraview_print_turn_t)v))); break;
-        case PANEL_PRINT_SIZE:      n = rubraview_fmt(buffer, size, "{}", PROVEN_ARG(rubraview_print_size_name((rubraview_print_size_t)v))); break;
-        case PANEL_PRINT_PLACE:     n = rubraview_fmt(buffer, size, "{}", PROVEN_ARG(rubraview_print_place_name((rubraview_print_place_t)v))); break;
-        case PANEL_PRINT_PER_SHEET: n = rubraview_fmt(buffer, size, "{}", PROVEN_ARG((int)rubraview_print_per_sheet_of(v))); break;
+        case PANEL_PRINT_TURN:      n = rubraview_fmt_cut(buffer, size, "{}", PROVEN_ARG(rubraview_print_turn_name((rubraview_print_turn_t)v))); break;
+        case PANEL_PRINT_SIZE:      n = rubraview_fmt_cut(buffer, size, "{}", PROVEN_ARG(rubraview_print_size_name((rubraview_print_size_t)v))); break;
+        case PANEL_PRINT_PLACE:     n = rubraview_fmt_cut(buffer, size, "{}", PROVEN_ARG(rubraview_print_place_name((rubraview_print_place_t)v))); break;
+        case PANEL_PRINT_PER_SHEET: n = rubraview_fmt_cut(buffer, size, "{}", PROVEN_ARG((int)rubraview_print_per_sheet_of(v))); break;
         case PANEL_PRINT_PRINTER:   n = g_print_app && v >= 0 && (size_t)v < g_print_app->print_printer_count
-                                          ? rubraview_fmt(buffer, size, "{}", PROVEN_ARG(g_print_app->print_printer_names[v])) : 0; break;
+                                          ? rubraview_fmt_cut(buffer, size, "{}", PROVEN_ARG(g_print_app->print_printer_names[v])) : 0; break;
         case PANEL_PRINT_PAPER:
             if (g_print_app && v >= 0 && (size_t)v < g_print_app->print_paper_count) {
                 const rubraview_printer_paper_t *p = &g_print_app->print_papers[v];
-                n = rubraview_fmt(buffer, size, "{} ({} x {} mm)", PROVEN_ARG(p->name), PROVEN_ARG((int)lround(p->w_tenth_mm / 10.0)), PROVEN_ARG((int)lround(p->h_tenth_mm / 10.0)));
+                n = rubraview_fmt_cut(buffer, size, "{} ({} x {} mm)", PROVEN_ARG(p->name), PROVEN_ARG((int)lround(p->w_tenth_mm / 10.0)), PROVEN_ARG((int)lround(p->h_tenth_mm / 10.0)));
             }
             break;
-        case PANEL_PRINT_ORIENT:    n = rubraview_fmt(buffer, size, "{}", PROVEN_ARG(v == 1 ? T("upright (portrait)") : v == 2 ? T("on its side (landscape)") : T("as the printer has it"))); break;
-        case PANEL_PRINT_COPIES:    n = rubraview_fmt(buffer, size, "{}", PROVEN_ARG((int)v)); break;
-        case PANEL_PRINT_SHEET:     n = rubraview_fmt(buffer, size, T("sheet {}"), PROVEN_ARG((int)v + 1)); break;
+        case PANEL_PRINT_ORIENT:    n = rubraview_fmt_cut(buffer, size, "{}", PROVEN_ARG(v == 1 ? T("upright (portrait)") : v == 2 ? T("on its side (landscape)") : T("as the printer has it"))); break;
+        case PANEL_PRINT_COPIES:    n = rubraview_fmt_cut(buffer, size, "{}", PROVEN_ARG((int)v)); break;
+        case PANEL_PRINT_SHEET:     n = rubraview_fmt_cut(buffer, size, T("sheet {}"), PROVEN_ARG((int)v + 1)); break;
         case PANEL_PRINT_SCALE:
         case PANEL_PRINT_MARGIN:
-        case PANEL_CONV_LEVEL:      n = rubraview_fmt(buffer, size, "{}", PROVEN_ARG((int)v)); break;
-        case PANEL_CONV_FORMAT:     n = rubraview_fmt(buffer, size, "{}", PROVEN_ARG(v == 1 ? T("7z (CB7)") : T("ZIP (CBZ)"))); break;
+        case PANEL_CONV_LEVEL:      n = rubraview_fmt_cut(buffer, size, "{}", PROVEN_ARG((int)v)); break;
+        case PANEL_CONV_FORMAT:     n = rubraview_fmt_cut(buffer, size, "{}", PROVEN_ARG(v == 1 ? T("7z (CB7)") : T("ZIP (CBZ)"))); break;
         /* The words follow the format on the row above: each has one way of packing. */
-        case PANEL_CONV_METHOD:     n = rubraview_fmt(buffer, size, "{}", PROVEN_ARG(v == 1 ? (g_conv_is_7z ? T("Copy (stored)") : T("Store"))
+        case PANEL_CONV_METHOD:     n = rubraview_fmt_cut(buffer, size, "{}", PROVEN_ARG(v == 1 ? (g_conv_is_7z ? T("Copy (stored)") : T("Store"))
                                                                               : (g_conv_is_7z ? T("LZMA") : T("Deflate")))); break;
         default: break;
     }
@@ -1869,8 +1857,6 @@ void print_now(app_state_t *app) {
     else rubraview_fmt(line, sizeof(line), T("{} sent to the printer, {} could not be read"), PROVEN_ARG((size_t)printed), PROVEN_ARG((size_t)(count - printed)));
     osd_say(app, cstr(line));
 }
-
-bool arc_temp_path(char *dst, size_t cap, const char *tag, proven_u8str_view_t leaf);
 
 void print_temp_drop(app_state_t *app) {
     if (!app->print_temp[0]) return;

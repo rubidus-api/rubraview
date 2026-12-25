@@ -20,7 +20,7 @@
 static proven_u8str_view_t fontpick_sample(void) {
     static char buf[96];
     /* "Abc" in a pack is that language's own short word (한글, かな漢字, ...). */
-    int n = rubraview_fmt(buf, sizeof(buf), "Iil1 aoO0 {}", PROVEN_ARG(T("Abc")));
+    int n = rubraview_fmt_cut(buf, sizeof(buf), "Iil1 aoO0 {}", PROVEN_ARG(T("Abc")));
     return (proven_u8str_view_t){ .ptr = (const proven_byte_t *)buf, .size = n > 0 ? (size_t)n : 0 };
 }
 

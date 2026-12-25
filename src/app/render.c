@@ -62,7 +62,7 @@ static bool box_anchor_wheel(app_state_t *app, double x, double y, double notche
         double size = rubraview_box_widget_size_step(rubraview_settings_get(&app->settings, PROVEN_LIT("ui"), PROVEN_LIT("widget_size")), notches);
         rubraview_settings_set(&app->settings, PROVEN_LIT("ui"), PROVEN_LIT("widget_size"), size);
         g_widget_scale = size / 100.0;   /* at once; the settings file keeps it */
-        n = rubraview_fmt(line, sizeof(line), T("Floating Icon Group size {}%"), PROVEN_ARG((int)lround(size)));
+        n = rubraview_fmt_cut(line, sizeof(line), T("Floating Icon Group size {}%"), PROVEN_ARG((int)lround(size)));
         if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
         note_activity(app);
         return true;
@@ -81,7 +81,7 @@ static bool box_anchor_wheel(app_state_t *app, double x, double y, double notche
         b->anchor_x = x - a * 0.5;
         b->anchor_y = y - a * 0.5;
         app->widget_wheel_until = rubraview_pal_time_now_seconds() + 0.8;
-        n = rubraview_fmt(line, sizeof(line), T("Floating Icon Group size {}%"), PROVEN_ARG((int)lround(size)));
+        n = rubraview_fmt_cut(line, sizeof(line), T("Floating Icon Group size {}%"), PROVEN_ARG((int)lround(size)));
         if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
         note_activity(app);
         return true;
@@ -90,12 +90,12 @@ static bool box_anchor_wheel(app_state_t *app, double x, double y, double notche
         double next = rubraview_box_opacity_step(rubraview_settings_get(&app->settings, PROVEN_LIT("ui"), PROVEN_LIT("widget_opacity")), notches);
         rubraview_settings_set(&app->settings, PROVEN_LIT("ui"), PROVEN_LIT("widget_opacity"), next);
         rubraview_settings_set(&app->settings, PROVEN_LIT("ui"), PROVEN_LIT("toolbox_opacity"), next);   /* its toolbar with it */
-        n = rubraview_fmt(line, sizeof(line), T("Floating Icon Group {}%"), PROVEN_ARG((int)next));
+        n = rubraview_fmt_cut(line, sizeof(line), T("Floating Icon Group {}%"), PROVEN_ARG((int)next));
     } else {
         double scale = (b->scale > 0.0 ? b->scale : 1.0) + (notches > 0.0 ? 0.1 : -0.1);
         rubraview_box_set_size(b, b->columns, scale);
         rubraview_settings_set(&app->settings, PROVEN_LIT("ui"), PROVEN_LIT("toolbox_size"), b->scale * 100.0);
-        n = rubraview_fmt(line, sizeof(line), T("buttons {}%"), PROVEN_ARG((int)lround(b->scale * 100.0)));
+        n = rubraview_fmt_cut(line, sizeof(line), T("buttons {}%"), PROVEN_ARG((int)lround(b->scale * 100.0)));
     }
     if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
     note_activity(app);
@@ -113,7 +113,7 @@ bool box_wheel_opacity(app_state_t *app, double x, double y, double notches, uin
         double next = rubraview_box_opacity_step(box_opacity(app, boxes[i]), notches);
         rubraview_settings_set(&app->settings, PROVEN_LIT("ui"), box_opacity_key(boxes[i]), next);
         char line[48];
-        int n = rubraview_fmt(line, sizeof(line), "{} {}%", PROVEN_ARG(boxes[i]->kind == RUBRAVIEW_BOX_MENU ? T("menu box") : "toolbox"), PROVEN_ARG((int)next));
+        int n = rubraview_fmt_cut(line, sizeof(line), "{} {}%", PROVEN_ARG(boxes[i]->kind == RUBRAVIEW_BOX_MENU ? T("menu box") : "toolbox"), PROVEN_ARG((int)next));
         if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
         note_activity(app);
         return true;
@@ -254,7 +254,7 @@ static int strip_place_text(const app_state_t *app, int32_t hovered, proven_mem_
     char *place = (char *)place_view.ptr;
     size_t size = (size_t)place_view.size;
     int n = (pagebar_shown(app) || app->pagebar_dragging) && hovered < 0
-        ? rubraview_fmt(place, size, "{} / {}", PROVEN_ARG((int)(current_page_index(app) + 1)), PROVEN_ARG((size_t)(page_count(app)))) : 0;
+        ? rubraview_fmt_cut(place, size, "{} / {}", PROVEN_ARG((int)(current_page_index(app) + 1)), PROVEN_ARG((size_t)(page_count(app)))) : 0;
     if (app->media && !app->pagebar_dragging && hovered < 0 && app->media_info.duration_seconds > 0.0) {
         /* The film's time, its volume, speed and repeat: once on the bottom
            strip, which is gone (owner, 2026-09-29). */
@@ -266,7 +266,7 @@ static int strip_place_text(const app_state_t *app, int32_t hovered, proven_mem_
         char sync[32];
         proven_u8str_view_t moved = rubraview_subtitle_offset_text(rubraview_mem_mut(sync, sizeof(sync)), app->subtitle.offset_seconds);
         if (moved.size > 0 && n > 0 && (size_t)n + 3 + moved.size < size) {
-            n += rubraview_fmt(place + n, size - (size_t)n, "   {}", PROVEN_ARG(rubraview_bytes_view(moved.ptr, (int)moved.size)));
+            n += rubraview_fmt_cut(place + n, size - (size_t)n, "   {}", PROVEN_ARG(rubraview_bytes_view(moved.ptr, (int)moved.size)));
         }
     }
     if (anim_plays(app) && !app->pagebar_dragging && hovered < 0) {
@@ -723,10 +723,6 @@ static void draw_box_in(app_state_t *app, const rubraview_box_t *box, const rubr
 /* §3.15.2's three tiers: breadcrumb header, virtualised tile grid,
    action bar. Tiles are large enough to hit with a thumb over Remote
    Desktop, which is the whole reason this picker exists. */
-void draw_outlined_text_aligned(rubraview_renderer_t *renderer, proven_u8str_view_t text, rubraview_pal_rect_t rect,
-                                       double size, double outline, uint32_t argb, rubraview_text_align_t align);
-void draw_outlined_text(rubraview_renderer_t *renderer, proven_u8str_view_t text, rubraview_pal_rect_t rect,
-                               double size, double outline, uint32_t argb);
 
 /* How a page is scaled on screen: Settings › Viewer › Scaling filter,
    read at last (owner, 2026-09-29: "확대축소 품질개선" — it was shown but
@@ -764,8 +760,6 @@ rubraview_interpolation_t page_draw_interpolation(const app_state_t *app, int32_
                                                                                 : page_interpolation(app);
 }
 
-void draw_titlebar(app_state_t *app, double win_w);
-
 /* Where the details view's columns begin (owner, 2026-10-16): Name, Type, Size, Created,
    Modified, Resolution, Length. A narrow window lets Created go first, then Resolution,
    Length and Type, so the name keeps room to be read. A column let go is 0 wide. */
@@ -788,10 +782,10 @@ static void picker_columns_write(app_state_t *app) {
     char buf[160];
     size_t n = 0;
     for (int k = 1; k < RUBRAVIEW_PICKER_SORT_COUNT; ++k)
-        n += (size_t)rubraview_fmt(buf + n, sizeof(buf) - n, "{}{:.0}", PROVEN_ARG(k > 1 ? "," : ""), PROVEN_ARG((double)g_col_w[k]));
+        n += (size_t)rubraview_fmt_cut(buf + n, sizeof(buf) - n, "{}{:.0}", PROVEN_ARG(k > 1 ? "," : ""), PROVEN_ARG((double)g_col_w[k]));
     for (int j = 0; j < RUBRAVIEW_PICKER_SORT_COUNT; ++j)
-        n += (size_t)rubraview_fmt(buf + n, sizeof(buf) - n, "{}{}", PROVEN_ARG(j == 0 ? ";" : ","), PROVEN_ARG((int)g_col_order[j]));
-    if (g_col_w[0] > 0.0) n += (size_t)rubraview_fmt(buf + n, sizeof(buf) - n, ";{:.0}", PROVEN_ARG((double)g_col_w[0]));   /* R393 */
+        n += (size_t)rubraview_fmt_cut(buf + n, sizeof(buf) - n, "{}{}", PROVEN_ARG(j == 0 ? ";" : ","), PROVEN_ARG((int)g_col_order[j]));
+    if (g_col_w[0] > 0.0) n += (size_t)rubraview_fmt_cut(buf + n, sizeof(buf) - n, ";{:.0}", PROVEN_ARG((double)g_col_w[0]));   /* R393 */
     rubraview_settings_set_text(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("picker_columns"), app_keep(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)buf, .size = n }));
     settings_write_if_changed(app, false);
 }
@@ -1083,12 +1077,414 @@ static size_t picker_cell_text(const app_state_t *app, size_t index, int k, char
         case RUBRAVIEW_PICKER_SORT_CREATED:  return no_date ? 0 : picker_date_text(buf, cap, entry->ctime);
         case RUBRAVIEW_PICKER_SORT_MODIFIED: return no_date ? 0 : picker_date_text(buf, cap, entry->mtime);
         case RUBRAVIEW_PICKER_SORT_RESOLUTION: {
-            int w = media.width > 0 && media.height > 0 ? rubraview_fmt(buf, cap, "{} x {}", PROVEN_ARG((int)media.width), PROVEN_ARG((int)media.height)) : 0;
+            int w = media.width > 0 && media.height > 0 ? rubraview_fmt_cut(buf, cap, "{} x {}", PROVEN_ARG((int)media.width), PROVEN_ARG((int)media.height)) : 0;
             return w > 0 ? (size_t)w : 0;
         }
         case RUBRAVIEW_PICKER_SORT_LENGTH:   return media.seconds > 0.0 ? rubraview_format_timecode(rubraview_mem_mut(buf, cap), media.seconds, false).size : 0;
         case RUBRAVIEW_PICKER_SORT_RATING:   return entry->is_directory ? 0 : rating_text(buf, cap, rating_of(entry->path));
         default: return 0;
+    }
+}
+
+/* The open-file screen as it is laid out this frame, for the parts that draw it. */
+typedef struct picker_look {
+    double win_w, win_h, dpi;
+    double top, crumb_h, header_h, action_h;   /* the title's band; Row 1; where the rows begin; the bottom bar */
+    bool details;                              /* the table, not the tiles */
+    rubraview_virtual_range_t visible;         /* the rows on screen: only they are drawn */
+    double cell, cell_w;
+    size_t tile_cols;
+    picker_columns_t cols;
+    uint32_t browse_ink;                       /* RV-387: the mode's colour */
+} picker_look_t;
+
+/* The ‹ › of a strip that is longer than its place. */
+static void draw_strip_arrows(app_state_t *app, const rubraview_hstrip_t *s, double size) {
+    if (!s->overflow) return;
+    rubraview_pal_rect_t la = { s->x, s->y, s->arrow_w, s->height };
+    rubraview_pal_rect_t ra = { s->view_x + s->view_w, s->y, s->arrow_w, s->height };
+    bool lo = s->can_left && pal_rect_has(la, app->pointer_x, app->pointer_y);
+    bool ro = s->can_right && pal_rect_has(ra, app->pointer_x, app->pointer_y);
+    rubraview_pal_render_fill_rect(app->renderer, la, lo ? COLOR_TILE_CURRENT : COLOR_TILE_FILL, 2.0);
+    rubraview_pal_render_stroke_rect(app->renderer, la, COLOR_BOX_BORDER, 1.0, 2.0);
+    rubraview_pal_render_draw_text(app->renderer, PROVEN_LIT("\xE2\x80\xB9"), la, size, s->can_left ? COLOR_TEXT : THEMED(TEXT, 0x45F0F0F0u), RUBRAVIEW_TEXT_CENTER);
+    rubraview_pal_render_fill_rect(app->renderer, ra, ro ? COLOR_TILE_CURRENT : COLOR_TILE_FILL, 2.0);
+    rubraview_pal_render_stroke_rect(app->renderer, ra, COLOR_BOX_BORDER, 1.0, 2.0);
+    rubraview_pal_render_draw_text(app->renderer, PROVEN_LIT("\xE2\x80\xBA"), ra, size, s->can_right ? COLOR_TEXT : THEMED(TEXT, 0x45F0F0F0u), RUBRAVIEW_TEXT_CENTER);
+}
+
+/* The table's rows on screen, then the check box at each one's left. */
+static void picker_draw_rows(app_state_t *app, const picker_look_t *v) {
+    for (size_t i = 0; i < v->visible.count; ++i) {
+        size_t index = v->visible.first + i;
+        if (index >= app->picker_listing.count) break;
+        const rubraview_fs_entry_t *entry = &app->picker_listing.entries[index];
+        double y = v->header_h + (double)index * v->cell - app->picker.scroll_offset;
+        if (y + v->cell < v->header_h || y > v->win_h - v->action_h) continue;
+
+        rubraview_pal_rect_t row = { 4.0 * v->dpi, y, v->win_w - 8.0 * v->dpi, v->cell - 1.0 };
+        bool picked = app->picker_selected && app->picker_selected[index];
+        double thumb_x = 4.0 * v->dpi;   /* R394: in Name's column, wherever it is; the check box is before every column */
+        double font = 14.0 * v->dpi;
+        /* R364 (D-410): the focus a click chose is the strong fill; a ticked row only a tint beside its check box */
+        bool chosen = app->picker_focus_set && index == app->picker.focus;
+        if (chosen) rubraview_pal_render_fill_rect(app->renderer, row, COLOR_TILE_CURRENT, 0.0);
+        else if (picked) rubraview_pal_render_fill_rect(app->renderer, row, PICKER_TICKED_TINT, 0.0);
+        else if (index % 2 == 1) rubraview_pal_render_fill_rect(app->renderer, row, THEMED(HOVER, 0x18FFFFFFu), 0.0);
+        if (index == app->picker.focus) rubraview_pal_render_stroke_rect(app->renderer, row, COLOR_TEXT, 1.0, 0.0);
+
+        /* A small picture where there is one, then the name. */
+        rubraview_texture_t *thumb = (app->picker_thumbs && index < app->picker_thumb_count)
+                                         ? app->picker_thumbs[index].texture : NULL;
+        double side = v->cell - 4.0 * v->dpi;
+        if (thumb) {
+            int32_t tw = 0, th = 0;
+            rubraview_pal_texture_size(thumb, &tw, &th);
+            if (tw > 0 && th > 0) {
+                rubraview_pal_render_draw_texture(app->renderer, thumb, rubraview_mat3x2_multiply(
+                    rubraview_mat3x2_scale(side / (double)tw, side / (double)th),
+                    rubraview_mat3x2_translate(v->cols.name_x + thumb_x, y + 2.0 * v->dpi)), RUBRAVIEW_INTERP_LINEAR);
+            }
+        }
+        char cellbuf[48];
+        double name_x = v->cols.name_x + thumb_x + side + 8.0 * v->dpi;
+        rubraview_pal_rect_t name = { name_x, y, v->cols.x[0] + v->cols.w[0] - name_x - 8.0 * v->dpi, v->cell };
+        if (app->rename_active && app->rename_inplace && app->rename_is_picker && index == app->rename_picker_at) {   /* RV-293 E3 */
+            double nx = fmax(4.0 * v->dpi, name.x);
+            double nw = fmin(v->win_w - 4.0 * v->dpi, name.x + name.width) - nx;
+            if (nw < 120.0 * v->dpi) {
+                nw = fmin(v->win_w - 16.0 * v->dpi, 240.0 * v->dpi);
+                nx = fmax(4.0 * v->dpi, fmin(nx, v->win_w - nw - 4.0 * v->dpi));
+            }
+            app->rename_inplace_rect = (rubraview_pal_rect_t){ nx, name.y, nw, name.height };
+        }
+        draw_name_lines(app, entry->name, name, font, 10.5 * v->dpi, 0.0, entry->is_directory ? THEMED(ACCENT, 0xFFB8D8FFu) : COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
+        for (int k = 1; k < RUBRAVIEW_PICKER_SORT_COUNT; ++k) {
+            if (v->cols.w[k] <= 0.0 || v->cols.x[k] > v->win_w || v->cols.x[k] + v->cols.w[k] < 0.0) continue;
+            size_t n = picker_cell_text(app, index, k, cellbuf, sizeof cellbuf);
+            rubraview_text_align_t align = k == RUBRAVIEW_PICKER_SORT_SIZE ? RUBRAVIEW_TEXT_RIGHT : RUBRAVIEW_TEXT_LEFT;
+            uint32_t ink = COLOR_TEXT;   /* D-286 (owner, 2026-11-07: "확장자나 날짜 등이 흐린 글씨로 나오면 안되죠") */
+            double x_pad = align == RUBRAVIEW_TEXT_LEFT ? 6.0 * v->dpi : 0.0;
+            double w_pad = align == RUBRAVIEW_TEXT_RIGHT ? 14.0 * v->dpi : 10.0 * v->dpi;
+            draw_cell_line(app, (proven_u8str_view_t){ (const proven_byte_t *)cellbuf, n },
+                           (rubraview_pal_rect_t){ v->cols.x[k] + x_pad, y, fmax(0.0, v->cols.w[k] - w_pad), v->cell }, font, ink, align, v->dpi);
+        }
+    }
+
+    for (size_t i = 0; i < v->visible.count; ++i) {   /* 1.22.0: a check box at each row's left */
+        size_t index = v->visible.first + i;
+        if (index >= app->picker_listing.count) break;
+        rubraview_pal_rect_t box = picker_check_rect(app, index, v->win_w, v->dpi);
+        if (box.y + box.height < v->header_h || box.y > v->win_h - v->action_h) continue;
+        draw_picker_check(app, index, v->win_w, v->dpi);
+    }
+}
+
+/* The tiles on screen: the picture or the kind, the name, the stars. */
+static void picker_draw_tiles(app_state_t *app, const picker_look_t *v) {
+    for (size_t i = 0; i < v->visible.count; ++i) {
+        size_t index = v->visible.first + i;
+        if (index >= app->picker_listing.count) break;
+        const rubraview_fs_entry_t *entry = &app->picker_listing.entries[index];
+
+        size_t row = index / v->tile_cols;
+        size_t column = index % v->tile_cols;
+        double x = (double)column * v->cell_w;
+        double y = v->header_h + (double)row * v->cell - app->picker.scroll_offset;
+        if (y + v->cell < v->header_h || y > v->win_h - v->action_h) continue;
+
+        rubraview_pal_rect_t tile = { x + 6.0 * v->dpi, y + 6.0 * v->dpi, v->cell_w - 12.0 * v->dpi, v->cell - 12.0 * v->dpi };
+        bool picked = app->picker_selected && index < app->picker_listing.count && app->picker_selected[index];
+        bool chosen = app->picker_focus_set && index == app->picker.focus;   /* R364 */
+        rubraview_texture_t *thumb = (app->picker_thumbs && index < app->picker_thumb_count)
+                                         ? app->picker_thumbs[index].texture : NULL;
+        rubraview_pal_rect_t caption = { tile.x, tile.y + tile.height * 0.62, tile.width, tile.height * 0.38 };
+        rubraview_pal_rect_t name_at = { tile.x + 4.0 * v->dpi, caption.y, tile.width - 8.0 * v->dpi, caption.height };
+        if (app->rename_active && app->rename_inplace && app->rename_is_picker && index == app->rename_picker_at) {   /* RV-293 E3: the name's place */
+            double rh = fmax(caption.height * 0.6, 24.0 * v->dpi);
+            double rx = fmax(4.0 * v->dpi, tile.x + 2.0);
+            double rw = fmin(v->win_w - 4.0 * v->dpi, tile.x + tile.width - 2.0) - rx;
+            double ry = fmax(v->header_h, fmin(caption.y + caption.height * 0.2, v->win_h - v->action_h - rh));
+            app->rename_inplace_rect = (rubraview_pal_rect_t){ rx, ry, fmax(80.0 * v->dpi, rw), rh };
+        }
+        rubraview_pal_rect_t kind = { tile.x, tile.y + tile.height * 0.2, tile.width, tile.height * 0.3 };
+
+        if (thumb) {
+            /* D-34: the picture fills the tile, soft and a little dark; the
+               name is light with a dark outline so it reads on any picture. */
+            int32_t tw = 0, th = 0;
+            rubraview_pal_texture_size(thumb, &tw, &th);
+            if (tw > 0 && th > 0) {
+                rubraview_mat3x2_t place = rubraview_mat3x2_multiply(
+                    rubraview_mat3x2_scale(tile.width / (double)tw, tile.height / (double)th),
+                    rubraview_mat3x2_translate(tile.x, tile.y));
+                rubraview_pal_render_draw_texture(app->renderer, thumb, place, RUBRAVIEW_INTERP_LINEAR);
+            }
+            if (picked) rubraview_pal_render_fill_rect(app->renderer, tile, THEMED(SELECTION, 0x705B9BD5u), 0.0);
+            rubraview_pal_render_stroke_rect(app->renderer, tile,
+                                             chosen ? COLOR_TILE_CURRENT : picked ? THEMED(ACCENT, 0xFF2E7BD6u) : (index == app->picker.focus ? COLOR_TEXT : COLOR_BOX_BORDER),
+                                             chosen ? 3.0 * v->dpi : picked ? 2.0 * v->dpi : (index == app->picker.focus ? 2.0 : 1.0), 0.0);
+            draw_name_lines(app, entry->name, name_at, v->cell * 0.11, v->cell * 0.085, 2.0 * v->dpi, THEMED(WARNING, 0xFFFFF4D6u), RUBRAVIEW_TEXT_CENTER);   /* R393 */
+            if (entry->is_directory) {
+                draw_outlined_text(app->renderer, TU8("[ folder ]"), kind, v->cell * 0.10, 1.5 * v->dpi, THEMED(ACCENT, 0xFFB8D8FFu));
+            }
+        } else {
+            rubraview_pal_render_fill_rect(app->renderer, tile, chosen ? COLOR_TILE_CURRENT : COLOR_TILE_FILL, 0.0);
+            if (picked && !chosen) rubraview_pal_render_fill_rect(app->renderer, tile, PICKER_TICKED_TINT, 0.0);
+            rubraview_pal_render_stroke_rect(app->renderer, tile,
+                                             picked && !chosen ? THEMED(ACCENT, 0xFF2E7BD6u) : index == app->picker.focus ? COLOR_TEXT : COLOR_BOX_BORDER,
+                                             picked && !chosen ? 2.0 * v->dpi : index == app->picker.focus ? 2.0 : 1.0, 0.0);
+            draw_name_lines(app, entry->name, name_at, v->cell * 0.11, v->cell * 0.085, 0.0, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
+            rubraview_pal_render_draw_text(app->renderer,
+                                           entry->is_directory ? TU8("[ folder ]") : TU8("[ file ]"),
+                                           kind, v->cell * 0.10, COLOR_BOX_BORDER, RUBRAVIEW_TEXT_CENTER);
+        }
+        char stars[32];   /* RV-333: at the tile's bottom left, over whatever the picture is */
+        size_t star_n = entry->is_directory ? 0 : rating_text(stars, sizeof stars, rating_of(entry->path));
+        if (star_n > 0) {
+            double sh = 20.0 * v->dpi, sw = (double)(star_n / 3) * 14.0 * v->dpi + 10.0 * v->dpi;
+            rubraview_pal_rect_t sr = { tile.x + 4.0 * v->dpi, tile.y + tile.height - sh - 4.0 * v->dpi, fmin(sw, tile.width - 8.0 * v->dpi), sh };
+            rubraview_pal_render_fill_rect(app->renderer, sr, THEMED(SHADE, 0xC0000000u), 0.0);
+            rubraview_pal_render_draw_text(app->renderer, rubraview_bytes_view(stars, star_n), sr, 13.0 * v->dpi, THEMED(WARNING, 0xFFFFD24Au), RUBRAVIEW_TEXT_CENTER);
+        }
+        if (y + 12.0 * v->dpi >= v->header_h) draw_picker_check(app, index, v->win_w, v->dpi);   /* 1.22.0 */
+    }
+}
+
+/* The columns' names, on the line the rows scroll under; 1.23.0: in the tiles view too, and a check
+   box at its left end for all of them (owner, 2026-10-19: "테이블의 헤드 역할을 하는 행"). */
+static void picker_draw_heads(app_state_t *app, const picker_look_t *v) {
+    double hy = v->header_h - PICKER_DETAIL_HEAD * v->dpi, hh = PICKER_DETAIL_HEAD * v->dpi, font = 13.0 * v->dpi;
+    rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ 0.0, hy, v->win_w, hh }, COLOR_BAR_FILL, 0.0);
+    /* A click on a column's name sorts by it; again, the other way round (owner, 2026-10-16). */
+    int sorted = (int)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("picker_sort"))) - 1;
+    bool desc = rubraview_settings_get(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("picker_sort_desc")) > 0.5;
+    bool on_heads = app->pointer_y >= hy && app->pointer_y < hy + hh;
+    int hover_edge = (app->col_drag == 0 && on_heads) ? picker_edge_at(app, &v->cols, app->pointer_x, v->dpi) : -1;
+    for (int k = 0; k < RUBRAVIEW_PICKER_SORT_COUNT; ++k) {
+        if (v->cols.w[k] <= 0.0) continue;
+        char head[48];
+        int n = rubraview_fmt_cut(head, sizeof(head), "{}{}", PROVEN_ARG(rubraview_picker_sort_name((rubraview_picker_sort_key_t)k)),
+                         PROVEN_ARG(k == sorted ? (desc ? " \xE2\x96\xBC" : " \xE2\x96\xB2") : ""));
+        bool right = k == RUBRAVIEW_PICKER_SORT_SIZE;
+        double right_pad = right ? 14.0 * v->dpi : 4.0 * v->dpi;
+        double from = k == 0 ? v->cols.name_x + 4.0 * v->dpi : (right ? v->cols.x[k] : v->cols.x[k] + 6.0 * v->dpi);
+        rubraview_pal_rect_t at = { from, hy, fmax(0.0, v->cols.x[k] + v->cols.w[k] - from - right_pad), hh };
+        bool dragging_this = app->col_drag == 2 && app->col_drag_moved && app->col_drag_k == k;
+        if (dragging_this) {
+            rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ v->cols.x[k], hy, v->cols.w[k], hh }, THEMED(HOVER, 0x45FFFFFFu), 0.0);
+            rubraview_pal_render_stroke_rect(app->renderer, (rubraview_pal_rect_t){ v->cols.x[k], hy, v->cols.w[k], hh }, COLOR_TILE_CURRENT, 1.5 * v->dpi, 0.0);
+        } else if (app->col_drag == 0 && hover_edge < 0 && on_heads &&
+                   app->pointer_x >= v->cols.x[k] && app->pointer_x < v->cols.x[k] + v->cols.w[k]) {
+            rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ v->cols.x[k], hy, v->cols.w[k], hh }, COLOR_TILE_FILL, 0.0);
+        }
+        if (n > 0) draw_cell_line(app, (proven_u8str_view_t){ (const proven_byte_t *)head, (size_t)n }, at, font,
+                                  COLOR_TEXT, right ? RUBRAVIEW_TEXT_RIGHT : RUBRAVIEW_TEXT_LEFT, v->dpi);   /* D-286: the sorted one has its arrow */
+    }
+    for (int k = 0; k < RUBRAVIEW_PICKER_SORT_COUNT; ++k) {
+        if (v->cols.w[k] <= 0.0 || rubraview_picker_cols_left_of(&v->cols, g_col_order, k) < 0) continue;
+        bool active_div = (app->col_drag == 1 && app->col_drag_k == k) || hover_edge == k;
+        rubraview_pal_rect_t div_r = active_div
+            ? (rubraview_pal_rect_t){ v->cols.x[k] - 1.0 * v->dpi, hy, 2.0 * v->dpi, hh }
+            : (rubraview_pal_rect_t){ v->cols.x[k], hy + 4.0 * v->dpi, 1.0 * v->dpi, hh - 8.0 * v->dpi };
+        rubraview_pal_render_fill_rect(app->renderer, div_r, active_div ? COLOR_TILE_CURRENT : THEMED(HOVER, 0x45FFFFFFu), 0.0);
+    }
+    if (v->details) {   /* R393: the table's right end, dragged too */
+        bool active_end = (app->col_drag == 1 && app->col_drag_k < 0) || hover_edge == RUBRAVIEW_PICKER_SORT_COUNT;
+        rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ picker_table_end(&v->cols), active_end ? hy : hy + 4.0 * v->dpi, (active_end ? 2.0 : 1.0) * v->dpi, active_end ? hh : hh - 8.0 * v->dpi },
+                                       active_end ? COLOR_TILE_CURRENT : THEMED(HOVER, 0x45FFFFFFu), 0.0);
+    }
+    if (app->col_drag == 2 && app->col_drag_moved) {
+        double drop_x = 0.0;
+        if (rubraview_picker_cols_drop_slot(&v->cols, g_col_order, app->col_drag_k, app->pointer_x, NULL, &drop_x)) {
+            rubraview_pal_render_fill_rect(app->renderer,
+                (rubraview_pal_rect_t){ drop_x - 1.5 * v->dpi, hy, 3.0 * v->dpi, hh }, COLOR_TILE_CURRENT, 0.0);
+        }
+    }
+}
+
+/* RV-317: Row 1: the nav arrows, the breadcrumbs that slide under ‹ ›, the Edit Path button. */
+static void picker_draw_path(app_state_t *app, const picker_look_t *v) {
+    {
+        static const char *const NAV[PICKER_NAV_COUNT] = { "\xE2\x86\xBB", "\xE2\x97\x80", "\xE2\x96\xB2", "\xE2\x96\xB6" };
+        bool can[PICKER_NAV_COUNT] = { !app->picker_in_book, app->picker_back_n > 0, rubraview_picker_parent(app->picker_dir).size > 0, app->picker_fwd_n > 0 };
+        for (int k = 0; k < PICKER_NAV_COUNT; ++k) {
+            rubraview_pal_rect_t b = picker_nav_rect(app, v->dpi, k);
+            bool over = pal_rect_has(b, app->pointer_x, app->pointer_y) && can[k];
+            rubraview_pal_render_fill_rect(app->renderer, b, over ? COLOR_TILE_CURRENT : COLOR_TILE_FILL, 2.0);
+            rubraview_pal_render_stroke_rect(app->renderer, b, COLOR_BOX_BORDER, 1.0, 2.0);
+            if (k == PICKER_NAV_REFRESH) draw_sign(app->renderer, 0xE72Cu, NAV[k], b, b.height * 0.46, can[k] ? COLOR_TEXT : THEMED(TEXT, 0x50F0F0F0u));
+            else rubraview_pal_render_draw_text(app->renderer, cstr(NAV[k]), b, v->crumb_h * 0.34, can[k] ? COLOR_TEXT : THEMED(TEXT, 0x50F0F0F0u), RUBRAVIEW_TEXT_CENTER);
+        }
+    }
+    {
+        rubraview_pal_rect_t edit_r = picker_path_edit_rect(v->dpi, v->win_w, v->top);
+        bool over = pal_rect_has(edit_r, app->pointer_x, app->pointer_y);
+        rubraview_pal_render_fill_rect(app->renderer, edit_r, app->rename_is_path ? COLOR_TILE_CURRENT : over ? THEMED(HOVER, 0x40FFFFFFu) : COLOR_TILE_FILL, 3.0);
+        rubraview_pal_render_stroke_rect(app->renderer, edit_r, COLOR_BOX_BORDER, 1.0, 3.0);
+        draw_sign(app->renderer, 0xE70Fu, "\xE2\x9C\x8E", edit_r, edit_r.height * 0.46, COLOR_TEXT);   /* R364: a pen alone */
+    }
+    {
+        rubraview_breadcrumbs_t crumbs = rubraview_picker_breadcrumbs(app->picker_dir);
+        rubraview_hstrip_t cs = picker_crumbs_strip(app, &crumbs, v->dpi, v->win_w);
+        draw_strip_arrows(app, &cs, v->crumb_h * 0.42);
+        rubraview_pal_rect_t clip_c = { cs.view_x, cs.y - 2.0 * v->dpi, cs.view_w, cs.height + 4.0 * v->dpi };
+        rubraview_pal_render_push_clip(app->renderer, clip_c);
+        double cx = cs.view_x - cs.scroll;
+        /* RV-387: inside an archive, its own chip and those after it in the mode's colour */
+        size_t arc_from = picker_in_archive(app) ? rubraview_picker_archive_crumb(&crumbs, cstr(app->picker_arc_path)) : crumbs.count;
+        for (size_t i = 0; i < crumbs.count; ++i) {
+            double w = picker_chip_width(crumbs.items[i].label, v->dpi);
+            rubraview_pal_rect_t chip = { cx, cs.y, w, cs.height };
+            bool last = i + 1 == crumbs.count;
+            bool over = pal_rect_has(clip_c, app->pointer_x, app->pointer_y) && pal_rect_has(chip, app->pointer_x, app->pointer_y);
+            rubraview_pal_render_fill_rect(app->renderer, chip, over ? THEMED(HOVER, 0x40FFFFFFu) : last ? THEMED(SURFACE_RAISED, 0xFF282828u) : COLOR_TILE_FILL, 2.0);
+            if (i >= arc_from) rubraview_pal_render_fill_rect(app->renderer, chip, (v->browse_ink & 0x00FFFFFFu) | 0x90000000u, 2.0);
+            rubraview_pal_render_stroke_rect(app->renderer, chip, i >= arc_from ? v->browse_ink : COLOR_BOX_BORDER, 1.0, 2.0);
+            rubraview_pal_render_draw_text(app->renderer, crumbs.items[i].label, chip, v->crumb_h * 0.34, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
+            cx += w + 4.0 * v->dpi;
+        }
+        rubraview_pal_render_pop_clip(app->renderer);
+    }
+}
+
+/* RV-317: Row 2: the compact tools under ‹ ›. */
+static void picker_draw_tools(app_state_t *app, const picker_look_t *v) {
+    double row2_y = v->top + v->crumb_h, tool_h = PICKER_TOOL_HEIGHT * v->dpi;
+    rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ 0.0, row2_y, v->win_w, tool_h }, COLOR_BAR_FILL, 0.0);
+    rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ 0.0, row2_y + tool_h - 1.0, v->win_w, 1.0 }, THEMED(HOVER, 0x30FFFFFFu), 0.0);
+    rubraview_hstrip_t ts = picker_tools_strip(app, v->dpi, v->win_w);
+    draw_strip_arrows(app, &ts, tool_h * 0.42);
+    size_t rows = 0, on = 0;
+    for (size_t i = 0; i < app->picker_listing.count; ++i) {
+        if (picker_is_up(app, i)) continue;
+        rows++;
+        if (app->picker_selected && app->picker_selected[i]) on++;
+    }
+    rubraview_pal_rect_t clip_t = { ts.view_x, ts.y - 2.0 * v->dpi, ts.view_w, ts.height + 4.0 * v->dpi };
+    rubraview_pal_render_push_clip(app->renderer, clip_t);
+    int tcount = app->picker_in_book ? PICKER_TOOL_FILTER : PICKER_TOOL_COUNT;
+    for (int k = 0; k < tcount; ++k) {
+        rubraview_pal_rect_t t = picker_tool_rect(app, k, v->dpi);
+        bool two = k == PICKER_TOOL_FAVS || k == PICKER_TOOL_FIRST;   /* R387: each half drawn as a button of its own */
+        bool lit = (k == PICKER_TOOL_SELECT && (app->picker.mode == RUBRAVIEW_PICK_INDIVIDUAL || app->picker.mode == RUBRAVIEW_PICK_RANGE)) ||
+                   (k == PICKER_TOOL_FILTER && app->picker_filter[0]);
+        bool over = !two && pal_rect_has(clip_t, app->pointer_x, app->pointer_y) && pal_rect_has(t, app->pointer_x, app->pointer_y);
+        for (int half = 0; two && half < 2; ++half) {
+            rubraview_pal_rect_t h = picker_tool_half(app, k, half, v->dpi);
+            bool can = k == PICKER_TOOL_FIRST || half == 1 || picker_can_favorite_current(app);
+            bool starred = k == PICKER_TOOL_FAVS && half == 0 && can && rubraview_favorites_contains(&app->favorites, app->picker_dir);
+            bool hl = k == PICKER_TOOL_FIRST ? (half == 0) == picker_folders_first(app) : half == 1 && app->favpop_open;
+            bool ho = can && pal_rect_has(clip_t, app->pointer_x, app->pointer_y) && pal_rect_has(h, app->pointer_x, app->pointer_y);
+            rubraview_pal_render_fill_rect(app->renderer, h, hl ? COLOR_TILE_CURRENT : ho ? THEMED(HOVER, 0x40FFFFFFu) : COLOR_TILE_FILL, 3.0);
+            rubraview_pal_render_stroke_rect(app->renderer, h, COLOR_BOX_BORDER, 1.0, 3.0);
+            if (k == PICKER_TOOL_FIRST)
+                rubraview_pal_render_draw_text(app->renderer, half == 0 ? PROVEN_LIT("Dir") : PROVEN_LIT("File"),
+                                               h, 13.0 * v->dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
+            else if (half == 0)
+                draw_sign(app->renderer, starred ? 0xE735u : 0xE734u, starred ? "\xE2\x98\x85" : "\xE2\x98\x86", h, h.height * 0.46,
+                          !can ? THEMED(TEXT, 0x50F0F0F0u) : starred ? THEMED(WARNING, 0xFFFFC83Du) : COLOR_TEXT);
+            else draw_sign(app->renderer, 0xE82Du, "\xE2\x89\xA1", h, h.height * 0.46, COLOR_TEXT);
+        }
+        if (two) continue;
+        rubraview_pal_render_fill_rect(app->renderer, t, lit ? COLOR_TILE_CURRENT : over ? THEMED(HOVER, 0x40FFFFFFu) : COLOR_TILE_FILL, 3.0);
+        rubraview_pal_render_stroke_rect(app->renderer, t, COLOR_BOX_BORDER, 1.0, 3.0);
+        rubraview_pal_rect_t clr;
+        if (k == PICKER_TOOL_FILTER && over && picker_filter_clear_rect(app, v->dpi, t, &clr) && pal_rect_has(clr, app->pointer_x, app->pointer_y)) {
+            rubraview_pal_render_fill_rect(app->renderer, clr, THEMED(HOVER, 0x40FFFFFFu), 3.0);
+        }
+        char buf[160];
+        proven_u8str_view_t label = picker_tool_label(app, k, buf, sizeof(buf));
+        rubraview_pal_rect_t words = t;
+        if (k == PICKER_TOOL_ALL) {
+            double side = 18.0 * v->dpi;
+            rubraview_pal_rect_t box = { t.x + (t.width - side) * 0.5, t.y + (t.height - side) * 0.5, side, side };   /* R387: no word beside it */
+            bool all = rows > 0 && on == rows;
+            rubraview_pal_render_fill_rect(app->renderer, box, on > 0 ? THEMED(ACCENT, 0xFF2E7BD6u) : THEMED(SURFACE_SUNKEN, 0xB0101010u), 3.0 * v->dpi);
+            rubraview_pal_render_stroke_rect(app->renderer, box, on > 0 ? THEMED(TEXT, 0xFFFFFFFFu) : THEMED(TEXT, 0xC0FFFFFFu), 1.5 * v->dpi, 3.0 * v->dpi);
+            if (on > 0) rubraview_pal_render_draw_text(app->renderer, all ? PROVEN_LIT("\xE2\x9C\x93") : PROVEN_LIT("\xE2\x80\x93"), box,
+                                                       box.height * 0.8, THEMED(TEXT_ON_ACCENT, 0xFFFFFFFFu), RUBRAVIEW_TEXT_CENTER);
+            continue;
+        }
+        if (k == PICKER_TOOL_FIT) {   /* R394: two uprights, and an arrow between them both ways */
+            double cy = t.y + t.height * 0.5, l = t.x + t.width * 0.5 - 10.0 * v->dpi, rr = t.x + t.width * 0.5 + 10.0 * v->dpi, th = 1.6 * v->dpi;
+            rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ l - th, cy - 8.0 * v->dpi, th, 16.0 * v->dpi }, COLOR_TEXT, 0.0);
+            rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ rr, cy - 8.0 * v->dpi, th, 16.0 * v->dpi }, COLOR_TEXT, 0.0);
+            rubraview_pal_render_draw_text(app->renderer, PROVEN_LIT("\xE2\x86\x94"), (rubraview_pal_rect_t){ l, t.y, rr - l, t.height }, 17.0 * v->dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
+            continue;
+        }
+        rubraview_pal_render_draw_text(app->renderer, label, words, 13.5 * v->dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
+    }
+    rubraview_pal_render_pop_clip(app->renderer);
+}
+
+/* RV-227, D-286: the basket's icon (how many are in the baskets at its corner) and the arrow that puts them here. */
+static void picker_draw_baskets(app_state_t *app, const picker_look_t *v) {
+    rubraview_pal_rect_t icons[2] = { picker_basket_rect(app, v->dpi, v->win_w, 1), picker_basket_rect(app, v->dpi, v->win_w, 2) };
+    static const uint32_t ICON[2] = { RUBRAVIEW_ICON_BASKET, RUBRAVIEW_ICON_PUT_HERE };
+    static const char *const LETTER[2] = { "B", "\xE2\x86\x93" };
+    for (int k = 0; k < 2; ++k) {
+        rubraview_pal_rect_t t = icons[k];
+        bool over = pal_rect_has(t, app->pointer_x, app->pointer_y);
+        rubraview_pal_render_fill_rect(app->renderer, t, over ? THEMED(HOVER, 0x40FFFFFFu) : COLOR_TILE_FILL, 3.0);
+        rubraview_pal_render_stroke_rect(app->renderer, t, COLOR_BOX_BORDER, 1.0, 3.0);
+        draw_sign(app->renderer, ICON[k], LETTER[k], t, t.height * 0.46, COLOR_TEXT);
+    }
+    size_t in_baskets = basket_total(app);
+    if (in_baskets > 0) {
+        char basket_buf[24];
+        int bn = rubraview_fmt_cut(basket_buf, sizeof basket_buf, "{}", PROVEN_ARG(in_baskets));
+        double side = icons[0].height * 0.46;
+        rubraview_pal_rect_t badge = { icons[0].x + icons[0].width - side - 2.0 * v->dpi, icons[0].y + 2.0 * v->dpi, side, side * 0.8 };
+        rubraview_pal_render_fill_rect(app->renderer, badge, COLOR_TILE_CURRENT, side * 0.4);
+        rubraview_pal_render_draw_text(app->renderer, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)basket_buf, .size = bn > 0 ? (size_t)bn : 0 },
+                                       badge, side * 0.62, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
+    }
+}
+
+/* Action bar: the buttons, then the selection metrics (§3.15.2 tier three). */
+static void picker_draw_foot(app_state_t *app, const picker_look_t *v) {
+    rubraview_pal_rect_t bar = { 0.0, v->win_h - v->action_h, v->win_w, v->action_h };
+    rubraview_pal_render_fill_rect(app->renderer, bar, COLOR_BAR_FILL, 0.0);
+
+    picker_button_t shown[PICKER_BOTTOM_COUNT];
+    int32_t shown_n = picker_bottom_list(app, shown);   /* D-260 */
+    rubraview_pal_rect_t btn_rects[PICKER_BOTTOM_COUNT];
+    picker_bottom_layout(app, v->win_w, v->win_h, v->dpi, shown, shown_n, btn_rects);
+    for (int32_t i = 0; i < shown_n; ++i) {
+        picker_button_t b = shown[i];
+        rubraview_pal_rect_t rect = btn_rects[i];
+        bool over = pal_rect_has(rect, app->pointer_x, app->pointer_y);
+        rubraview_pal_render_fill_rect(app->renderer, rect, b == PICKER_BTN_OPEN ? COLOR_TILE_CURRENT : over ? THEMED(HOVER, 0x40FFFFFFu) : COLOR_TILE_FILL, 3.0);
+        rubraview_pal_render_stroke_rect(app->renderer, rect, COLOR_BOX_BORDER, 1.0, 3.0);
+        const char *label = b == PICKER_BTN_PLAYLIST ? T("Add to the list") : b == PICKER_BTN_OPEN && app->picker_add_mode ? T("OK")
+                          : b == PICKER_BTN_OPEN && choose_mode_on() ? choose_open_word()
+                          : rubraview_tr(PICKER_BUTTON_LABEL[b]);
+        rubraview_pal_render_draw_text(app->renderer, cstr(label), rect,
+                                       13.5 * v->dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
+    }
+    choose_draw_foot(app, v->win_w, v->win_h, v->dpi);   /* RV-314: the kind, the name */
+    bar.y += PICKER_BUTTON_ROW * v->dpi;
+    bar.height -= PICKER_BUTTON_ROW * v->dpi;
+
+    char status[320];
+    size_t selected = 0;
+    uint64_t bytes = 0;
+    rubraview_picker_selection_metrics(&app->picker, &selected, &bytes);
+    /* RV-387: the mode first, in its words */
+    int lead = rubraview_fmt(status, sizeof(status), "{}   |   ",
+                             PROVEN_ARG(rubraview_tr(rubraview_browse_mode_words(rubraview_browse_mode_of(picker_in_archive(app), app->picker_in_book,
+                                                                                                         choose_mode_on(), app->picker_add_mode)))));
+    if (lead < 0 || (size_t)lead >= sizeof(status)) lead = 0;
+    int written = rubraview_fmt_cut(status + lead, sizeof(status) - (size_t)lead,
+                           T("{} items   |   selected {} ({} bytes)   |   Enter opens, Ctrl+L types a path, Ctrl+D stars, Esc closes"),
+                           PROVEN_ARG((size_t)app->picker_listing.count), PROVEN_ARG((size_t)selected), PROVEN_ARG((unsigned long long)bytes));
+    if (written > 0) written += lead;
+    if (written >= (int)sizeof(status)) written = (int)sizeof(status) - 1;
+    if (written > 0) {
+        rubraview_pal_render_draw_text(app->renderer,
+                                       (proven_u8str_view_t){ .ptr = (const proven_byte_t *)status, .size = (size_t)written },
+                                       bar, 13.0 * v->dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);   /* a status line's size (owner, 2026-10-12: it was 32) */
     }
 }
 
@@ -1110,138 +1506,11 @@ static void draw_picker(app_state_t *app, double win_w, double win_h) {
     size_t tile_cols = (size_t)picker_tile_columns(app);
     double cell_w = win_w / (double)tile_cols;
     picker_columns_t cols = picker_detail_columns(app, win_w, dpi);
+    picker_look_t v = { .win_w = win_w, .win_h = win_h, .dpi = dpi, .top = top, .crumb_h = crumb_h, .header_h = header_h, .action_h = action_h,
+                        .details = details, .visible = visible, .cell = cell, .cell_w = cell_w, .tile_cols = tile_cols, .cols = cols };
 
-    for (size_t i = 0; details && i < visible.count; ++i) {
-        size_t index = visible.first + i;
-        if (index >= app->picker_listing.count) break;
-        const rubraview_fs_entry_t *entry = &app->picker_listing.entries[index];
-        double y = header_h + (double)index * cell - app->picker.scroll_offset;
-        if (y + cell < header_h || y > win_h - action_h) continue;
-
-        rubraview_pal_rect_t row = { 4.0 * dpi, y, win_w - 8.0 * dpi, cell - 1.0 };
-        bool picked = app->picker_selected && app->picker_selected[index];
-        double thumb_x = 4.0 * dpi;   /* R394: in Name's column, wherever it is; the check box is before every column */
-        double font = 14.0 * dpi;
-        /* R364 (D-410): the focus a click chose is the strong fill; a ticked row only a tint beside its check box */
-        bool chosen = app->picker_focus_set && index == app->picker.focus;
-        if (chosen) rubraview_pal_render_fill_rect(app->renderer, row, COLOR_TILE_CURRENT, 0.0);
-        else if (picked) rubraview_pal_render_fill_rect(app->renderer, row, PICKER_TICKED_TINT, 0.0);
-        else if (index % 2 == 1) rubraview_pal_render_fill_rect(app->renderer, row, THEMED(HOVER, 0x18FFFFFFu), 0.0);
-        if (index == app->picker.focus) rubraview_pal_render_stroke_rect(app->renderer, row, COLOR_TEXT, 1.0, 0.0);
-
-        /* A small picture where there is one, then the name. */
-        rubraview_texture_t *thumb = (app->picker_thumbs && index < app->picker_thumb_count)
-                                         ? app->picker_thumbs[index].texture : NULL;
-        double side = cell - 4.0 * dpi;
-        if (thumb) {
-            int32_t tw = 0, th = 0;
-            rubraview_pal_texture_size(thumb, &tw, &th);
-            if (tw > 0 && th > 0) {
-                rubraview_pal_render_draw_texture(app->renderer, thumb, rubraview_mat3x2_multiply(
-                    rubraview_mat3x2_scale(side / (double)tw, side / (double)th),
-                    rubraview_mat3x2_translate(cols.name_x + thumb_x, y + 2.0 * dpi)), RUBRAVIEW_INTERP_LINEAR);
-            }
-        }
-        char cellbuf[48];
-        double name_x = cols.name_x + thumb_x + side + 8.0 * dpi;
-        rubraview_pal_rect_t name = { name_x, y, cols.x[0] + cols.w[0] - name_x - 8.0 * dpi, cell };
-        if (app->rename_active && app->rename_inplace && app->rename_is_picker && index == app->rename_picker_at) {   /* RV-293 E3 */
-            double nx = fmax(4.0 * dpi, name.x);
-            double nw = fmin(win_w - 4.0 * dpi, name.x + name.width) - nx;
-            if (nw < 120.0 * dpi) {
-                nw = fmin(win_w - 16.0 * dpi, 240.0 * dpi);
-                nx = fmax(4.0 * dpi, fmin(nx, win_w - nw - 4.0 * dpi));
-            }
-            app->rename_inplace_rect = (rubraview_pal_rect_t){ nx, name.y, nw, name.height };
-        }
-        draw_name_lines(app, entry->name, name, font, 10.5 * dpi, 0.0, entry->is_directory ? THEMED(ACCENT, 0xFFB8D8FFu) : COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
-        for (int k = 1; k < RUBRAVIEW_PICKER_SORT_COUNT; ++k) {
-            if (cols.w[k] <= 0.0 || cols.x[k] > win_w || cols.x[k] + cols.w[k] < 0.0) continue;
-            size_t n = picker_cell_text(app, index, k, cellbuf, sizeof cellbuf);
-            rubraview_text_align_t align = k == RUBRAVIEW_PICKER_SORT_SIZE ? RUBRAVIEW_TEXT_RIGHT : RUBRAVIEW_TEXT_LEFT;
-            uint32_t ink = COLOR_TEXT;   /* D-286 (owner, 2026-11-07: "확장자나 날짜 등이 흐린 글씨로 나오면 안되죠") */
-            double x_pad = align == RUBRAVIEW_TEXT_LEFT ? 6.0 * dpi : 0.0;
-            double w_pad = align == RUBRAVIEW_TEXT_RIGHT ? 14.0 * dpi : 10.0 * dpi;
-            draw_cell_line(app, (proven_u8str_view_t){ (const proven_byte_t *)cellbuf, n },
-                           (rubraview_pal_rect_t){ cols.x[k] + x_pad, y, fmax(0.0, cols.w[k] - w_pad), cell }, font, ink, align, dpi);
-        }
-    }
-
-    for (size_t i = 0; details && i < visible.count; ++i) {   /* 1.22.0: a check box at each row's left */
-        size_t index = visible.first + i;
-        if (index >= app->picker_listing.count) break;
-        rubraview_pal_rect_t box = picker_check_rect(app, index, win_w, dpi);
-        if (box.y + box.height < header_h || box.y > win_h - action_h) continue;
-        draw_picker_check(app, index, win_w, dpi);
-    }
-
-    for (size_t i = 0; !details && i < visible.count; ++i) {
-        size_t index = visible.first + i;
-        if (index >= app->picker_listing.count) break;
-        const rubraview_fs_entry_t *entry = &app->picker_listing.entries[index];
-
-        size_t row = index / tile_cols;
-        size_t column = index % tile_cols;
-        double x = (double)column * cell_w;
-        double y = header_h + (double)row * cell - app->picker.scroll_offset;
-        if (y + cell < header_h || y > win_h - action_h) continue;
-
-        rubraview_pal_rect_t tile = { x + 6.0 * dpi, y + 6.0 * dpi, cell_w - 12.0 * dpi, cell - 12.0 * dpi };
-        bool picked = app->picker_selected && index < app->picker_listing.count && app->picker_selected[index];
-        bool chosen = app->picker_focus_set && index == app->picker.focus;   /* R364 */
-        rubraview_texture_t *thumb = (app->picker_thumbs && index < app->picker_thumb_count)
-                                         ? app->picker_thumbs[index].texture : NULL;
-        rubraview_pal_rect_t caption = { tile.x, tile.y + tile.height * 0.62, tile.width, tile.height * 0.38 };
-        rubraview_pal_rect_t name_at = { tile.x + 4.0 * dpi, caption.y, tile.width - 8.0 * dpi, caption.height };
-        if (app->rename_active && app->rename_inplace && app->rename_is_picker && index == app->rename_picker_at) {   /* RV-293 E3: the name's place */
-            double rh = fmax(caption.height * 0.6, 24.0 * dpi);
-            double rx = fmax(4.0 * dpi, tile.x + 2.0);
-            double rw = fmin(win_w - 4.0 * dpi, tile.x + tile.width - 2.0) - rx;
-            double ry = fmax(header_h, fmin(caption.y + caption.height * 0.2, win_h - action_h - rh));
-            app->rename_inplace_rect = (rubraview_pal_rect_t){ rx, ry, fmax(80.0 * dpi, rw), rh };
-        }
-        rubraview_pal_rect_t kind = { tile.x, tile.y + tile.height * 0.2, tile.width, tile.height * 0.3 };
-
-        if (thumb) {
-            /* D-34: the picture fills the tile, soft and a little dark; the
-               name is light with a dark outline so it reads on any picture. */
-            int32_t tw = 0, th = 0;
-            rubraview_pal_texture_size(thumb, &tw, &th);
-            if (tw > 0 && th > 0) {
-                rubraview_mat3x2_t place = rubraview_mat3x2_multiply(
-                    rubraview_mat3x2_scale(tile.width / (double)tw, tile.height / (double)th),
-                    rubraview_mat3x2_translate(tile.x, tile.y));
-                rubraview_pal_render_draw_texture(app->renderer, thumb, place, RUBRAVIEW_INTERP_LINEAR);
-            }
-            if (picked) rubraview_pal_render_fill_rect(app->renderer, tile, THEMED(SELECTION, 0x705B9BD5u), 0.0);
-            rubraview_pal_render_stroke_rect(app->renderer, tile,
-                                             chosen ? COLOR_TILE_CURRENT : picked ? THEMED(ACCENT, 0xFF2E7BD6u) : (index == app->picker.focus ? COLOR_TEXT : COLOR_BOX_BORDER),
-                                             chosen ? 3.0 * dpi : picked ? 2.0 * dpi : (index == app->picker.focus ? 2.0 : 1.0), 0.0);
-            draw_name_lines(app, entry->name, name_at, cell * 0.11, cell * 0.085, 2.0 * dpi, THEMED(WARNING, 0xFFFFF4D6u), RUBRAVIEW_TEXT_CENTER);   /* R393 */
-            if (entry->is_directory) {
-                draw_outlined_text(app->renderer, TU8("[ folder ]"), kind, cell * 0.10, 1.5 * dpi, THEMED(ACCENT, 0xFFB8D8FFu));
-            }
-        } else {
-            rubraview_pal_render_fill_rect(app->renderer, tile, chosen ? COLOR_TILE_CURRENT : COLOR_TILE_FILL, 0.0);
-            if (picked && !chosen) rubraview_pal_render_fill_rect(app->renderer, tile, PICKER_TICKED_TINT, 0.0);
-            rubraview_pal_render_stroke_rect(app->renderer, tile,
-                                             picked && !chosen ? THEMED(ACCENT, 0xFF2E7BD6u) : index == app->picker.focus ? COLOR_TEXT : COLOR_BOX_BORDER,
-                                             picked && !chosen ? 2.0 * dpi : index == app->picker.focus ? 2.0 : 1.0, 0.0);
-            draw_name_lines(app, entry->name, name_at, cell * 0.11, cell * 0.085, 0.0, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
-            rubraview_pal_render_draw_text(app->renderer,
-                                           entry->is_directory ? TU8("[ folder ]") : TU8("[ file ]"),
-                                           kind, cell * 0.10, COLOR_BOX_BORDER, RUBRAVIEW_TEXT_CENTER);
-        }
-        char stars[32];   /* RV-333: at the tile's bottom left, over whatever the picture is */
-        size_t star_n = entry->is_directory ? 0 : rating_text(stars, sizeof stars, rating_of(entry->path));
-        if (star_n > 0) {
-            double sh = 20.0 * dpi, sw = (double)(star_n / 3) * 14.0 * dpi + 10.0 * dpi;
-            rubraview_pal_rect_t sr = { tile.x + 4.0 * dpi, tile.y + tile.height - sh - 4.0 * dpi, fmin(sw, tile.width - 8.0 * dpi), sh };
-            rubraview_pal_render_fill_rect(app->renderer, sr, THEMED(SHADE, 0xC0000000u), 0.0);
-            rubraview_pal_render_draw_text(app->renderer, rubraview_bytes_view(stars, star_n), sr, 13.0 * dpi, THEMED(WARNING, 0xFFFFD24Au), RUBRAVIEW_TEXT_CENTER);
-        }
-        if (y + 12.0 * dpi >= header_h) draw_picker_check(app, index, win_w, dpi);   /* 1.22.0 */
-    }
+    if (details) picker_draw_rows(app, &v);
+    else picker_draw_tiles(app, &v);
     if (app->picker_listing.count == 0) {
         double body_h = win_h - action_h - header_h;
         if (body_h > 0.0) {
@@ -1258,58 +1527,7 @@ static void draw_picker(app_state_t *app, double win_w, double win_h) {
        show through (seen on the VM, 2026-09-25). */
     rubraview_pal_rect_t crumb_bar = { 0.0, 0.0, win_w, header_h };
     rubraview_pal_render_fill_rect(app->renderer, crumb_bar, THEMED(SURFACE_SUNKEN, 0xFF101010u), 0.0);
-    {
-        /* The columns' names, on the line the rows scroll under; 1.23.0: in the tiles view too, and a check
-           box at its left end for all of them (owner, 2026-10-19: "테이블의 헤드 역할을 하는 행"). */
-        double hy = header_h - PICKER_DETAIL_HEAD * dpi, hh = PICKER_DETAIL_HEAD * dpi, font = 13.0 * dpi;
-        rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ 0.0, hy, win_w, hh }, COLOR_BAR_FILL, 0.0);
-        /* A click on a column's name sorts by it; again, the other way round (owner, 2026-10-16). */
-        int sorted = (int)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("picker_sort"))) - 1;
-        bool desc = rubraview_settings_get(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("picker_sort_desc")) > 0.5;
-        bool on_heads = app->pointer_y >= hy && app->pointer_y < hy + hh;
-        int hover_edge = (app->col_drag == 0 && on_heads) ? picker_edge_at(app, &cols, app->pointer_x, dpi) : -1;
-        for (int k = 0; k < RUBRAVIEW_PICKER_SORT_COUNT; ++k) {
-            if (cols.w[k] <= 0.0) continue;
-            char head[48];
-            int n = rubraview_fmt(head, sizeof(head), "{}{}", PROVEN_ARG(rubraview_picker_sort_name((rubraview_picker_sort_key_t)k)),
-                             PROVEN_ARG(k == sorted ? (desc ? " \xE2\x96\xBC" : " \xE2\x96\xB2") : ""));
-            bool right = k == RUBRAVIEW_PICKER_SORT_SIZE;
-            double right_pad = right ? 14.0 * dpi : 4.0 * dpi;
-            double from = k == 0 ? cols.name_x + 4.0 * dpi : (right ? cols.x[k] : cols.x[k] + 6.0 * dpi);
-            rubraview_pal_rect_t at = { from, hy, fmax(0.0, cols.x[k] + cols.w[k] - from - right_pad), hh };
-            bool dragging_this = app->col_drag == 2 && app->col_drag_moved && app->col_drag_k == k;
-            if (dragging_this) {
-                rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ cols.x[k], hy, cols.w[k], hh }, THEMED(HOVER, 0x45FFFFFFu), 0.0);
-                rubraview_pal_render_stroke_rect(app->renderer, (rubraview_pal_rect_t){ cols.x[k], hy, cols.w[k], hh }, COLOR_TILE_CURRENT, 1.5 * dpi, 0.0);
-            } else if (app->col_drag == 0 && hover_edge < 0 && on_heads &&
-                       app->pointer_x >= cols.x[k] && app->pointer_x < cols.x[k] + cols.w[k]) {
-                rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ cols.x[k], hy, cols.w[k], hh }, COLOR_TILE_FILL, 0.0);
-            }
-            if (n > 0) draw_cell_line(app, (proven_u8str_view_t){ (const proven_byte_t *)head, (size_t)n }, at, font,
-                                      COLOR_TEXT, right ? RUBRAVIEW_TEXT_RIGHT : RUBRAVIEW_TEXT_LEFT, dpi);   /* D-286: the sorted one has its arrow */
-        }
-        for (int k = 0; k < RUBRAVIEW_PICKER_SORT_COUNT; ++k) {
-            if (cols.w[k] <= 0.0 || rubraview_picker_cols_left_of(&cols, g_col_order, k) < 0) continue;
-            bool active_div = (app->col_drag == 1 && app->col_drag_k == k) || hover_edge == k;
-            rubraview_pal_rect_t div_r = active_div
-                ? (rubraview_pal_rect_t){ cols.x[k] - 1.0 * dpi, hy, 2.0 * dpi, hh }
-                : (rubraview_pal_rect_t){ cols.x[k], hy + 4.0 * dpi, 1.0 * dpi, hh - 8.0 * dpi };
-            rubraview_pal_render_fill_rect(app->renderer, div_r, active_div ? COLOR_TILE_CURRENT : THEMED(HOVER, 0x45FFFFFFu), 0.0);
-        }
-        if (details) {   /* R393: the table's right end, dragged too */
-            bool active_end = (app->col_drag == 1 && app->col_drag_k < 0) || hover_edge == RUBRAVIEW_PICKER_SORT_COUNT;
-            rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ picker_table_end(&cols), active_end ? hy : hy + 4.0 * dpi, (active_end ? 2.0 : 1.0) * dpi, active_end ? hh : hh - 8.0 * dpi },
-                                           active_end ? COLOR_TILE_CURRENT : THEMED(HOVER, 0x45FFFFFFu), 0.0);
-        }
-        if (app->col_drag == 2 && app->col_drag_moved) {
-            double drop_x = 0.0;
-            if (rubraview_picker_cols_drop_slot(&cols, g_col_order, app->col_drag_k, app->pointer_x, NULL, &drop_x)) {
-                rubraview_pal_render_fill_rect(app->renderer,
-                    (rubraview_pal_rect_t){ drop_x - 1.5 * dpi, hy, 3.0 * dpi, hh }, COLOR_TILE_CURRENT, 0.0);
-            }
-        }
-        /* RV-317: Row 2 compact touch toolbar */
-    }
+    picker_draw_heads(app, &v);
     if (top > 0.0) {
         /* What this screen is, and nothing to press. */
         rubraview_pal_rect_t band = { 0.0, 0.0, win_w, top };
@@ -1326,215 +1544,21 @@ static void draw_picker(app_state_t *app, double win_w, double win_h) {
     /* RV-387 (R420, owner 2026-12-12: "경로선택 모드와 압축파일 내부 모드에서는 ... 경로창 배경색을 바꾸는 식으로 확실히 사용자가
        현재상태를 알게"): the mode's colour laid thin over the path bar, and whole in a line under it */
     rubraview_browse_mode_t browse = rubraview_browse_mode_of(picker_in_archive(app), app->picker_in_book, choose_mode_on(), app->picker_add_mode);
-    uint32_t browse_ink = rubraview_browse_mode_colour(browse);
+    uint32_t browse_ink = v.browse_ink = rubraview_browse_mode_colour(browse);
     rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ 0.0, top, win_w, crumb_h }, (browse_ink & 0x00FFFFFFu) | 0x40000000u, 0.0);
     rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ 0.0, top + crumb_h - 3.0 * dpi, win_w, 3.0 * dpi }, browse_ink, 0.0);
-    {
-        static const char *const NAV[PICKER_NAV_COUNT] = { "\xE2\x86\xBB", "\xE2\x97\x80", "\xE2\x96\xB2", "\xE2\x96\xB6" };
-        bool can[PICKER_NAV_COUNT] = { !app->picker_in_book, app->picker_back_n > 0, rubraview_picker_parent(app->picker_dir).size > 0, app->picker_fwd_n > 0 };
-        for (int k = 0; k < PICKER_NAV_COUNT; ++k) {
-            rubraview_pal_rect_t b = picker_nav_rect(app, dpi, k);
-            bool over = pal_rect_has(b, app->pointer_x, app->pointer_y) && can[k];
-            rubraview_pal_render_fill_rect(app->renderer, b, over ? COLOR_TILE_CURRENT : COLOR_TILE_FILL, 2.0);
-            rubraview_pal_render_stroke_rect(app->renderer, b, COLOR_BOX_BORDER, 1.0, 2.0);
-            if (k == PICKER_NAV_REFRESH) draw_sign(app->renderer, 0xE72Cu, NAV[k], b, b.height * 0.46, can[k] ? COLOR_TEXT : THEMED(TEXT, 0x50F0F0F0u));
-            else rubraview_pal_render_draw_text(app->renderer, cstr(NAV[k]), b, crumb_h * 0.34, can[k] ? COLOR_TEXT : THEMED(TEXT, 0x50F0F0F0u), RUBRAVIEW_TEXT_CENTER);
-        }
-    }
-    {
-        rubraview_pal_rect_t edit_r = picker_path_edit_rect(dpi, win_w, top);
-        bool over = pal_rect_has(edit_r, app->pointer_x, app->pointer_y);
-        rubraview_pal_render_fill_rect(app->renderer, edit_r, app->rename_is_path ? COLOR_TILE_CURRENT : over ? THEMED(HOVER, 0x40FFFFFFu) : COLOR_TILE_FILL, 3.0);
-        rubraview_pal_render_stroke_rect(app->renderer, edit_r, COLOR_BOX_BORDER, 1.0, 3.0);
-        draw_sign(app->renderer, 0xE70Fu, "\xE2\x9C\x8E", edit_r, edit_r.height * 0.46, COLOR_TEXT);   /* R364: a pen alone */
-    }
-    {
-        rubraview_breadcrumbs_t crumbs = rubraview_picker_breadcrumbs(app->picker_dir);
-        rubraview_hstrip_t cs = picker_crumbs_strip(app, &crumbs, dpi, win_w);
-        if (cs.overflow) {
-            rubraview_pal_rect_t la = { cs.x, cs.y, cs.arrow_w, cs.height };
-            rubraview_pal_rect_t ra = { cs.view_x + cs.view_w, cs.y, cs.arrow_w, cs.height };
-            bool lo = cs.can_left && pal_rect_has(la, app->pointer_x, app->pointer_y);
-            bool ro = cs.can_right && pal_rect_has(ra, app->pointer_x, app->pointer_y);
-            rubraview_pal_render_fill_rect(app->renderer, la, lo ? COLOR_TILE_CURRENT : COLOR_TILE_FILL, 2.0);
-            rubraview_pal_render_stroke_rect(app->renderer, la, COLOR_BOX_BORDER, 1.0, 2.0);
-            rubraview_pal_render_draw_text(app->renderer, PROVEN_LIT("\xE2\x80\xB9"), la, crumb_h * 0.42, cs.can_left ? COLOR_TEXT : THEMED(TEXT, 0x45F0F0F0u), RUBRAVIEW_TEXT_CENTER);
-            rubraview_pal_render_fill_rect(app->renderer, ra, ro ? COLOR_TILE_CURRENT : COLOR_TILE_FILL, 2.0);
-            rubraview_pal_render_stroke_rect(app->renderer, ra, COLOR_BOX_BORDER, 1.0, 2.0);
-            rubraview_pal_render_draw_text(app->renderer, PROVEN_LIT("\xE2\x80\xBA"), ra, crumb_h * 0.42, cs.can_right ? COLOR_TEXT : THEMED(TEXT, 0x45F0F0F0u), RUBRAVIEW_TEXT_CENTER);
-        }
-        rubraview_pal_rect_t clip_c = { cs.view_x, cs.y - 2.0 * dpi, cs.view_w, cs.height + 4.0 * dpi };
-        rubraview_pal_render_push_clip(app->renderer, clip_c);
-        double cx = cs.view_x - cs.scroll;
-        /* RV-387: inside an archive, its own chip and those after it in the mode's colour */
-        size_t arc_from = picker_in_archive(app) ? rubraview_picker_archive_crumb(&crumbs, cstr(app->picker_arc_path)) : crumbs.count;
-        for (size_t i = 0; i < crumbs.count; ++i) {
-            double w = picker_chip_width(crumbs.items[i].label, dpi);
-            rubraview_pal_rect_t chip = { cx, cs.y, w, cs.height };
-            bool last = i + 1 == crumbs.count;
-            bool over = pal_rect_has(clip_c, app->pointer_x, app->pointer_y) && pal_rect_has(chip, app->pointer_x, app->pointer_y);
-            rubraview_pal_render_fill_rect(app->renderer, chip, over ? THEMED(HOVER, 0x40FFFFFFu) : last ? THEMED(SURFACE_RAISED, 0xFF282828u) : COLOR_TILE_FILL, 2.0);
-            if (i >= arc_from) rubraview_pal_render_fill_rect(app->renderer, chip, (browse_ink & 0x00FFFFFFu) | 0x90000000u, 2.0);
-            rubraview_pal_render_stroke_rect(app->renderer, chip, i >= arc_from ? browse_ink : COLOR_BOX_BORDER, 1.0, 2.0);
-            rubraview_pal_render_draw_text(app->renderer, crumbs.items[i].label, chip, crumb_h * 0.34, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
-            cx += w + 4.0 * dpi;
-        }
-        rubraview_pal_render_pop_clip(app->renderer);
-    }
+    picker_draw_path(app, &v);
     draw_notice_info_button(app, win_w, win_h, dpi);   /* Row 1 right end: notices `i` */
     /* RV-317: Row 2 (6 compact tools with ‹ › overflow arrows + Basket icons) */
-    {
-        double row2_y = top + crumb_h, tool_h = PICKER_TOOL_HEIGHT * dpi;
-        rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ 0.0, row2_y, win_w, tool_h }, COLOR_BAR_FILL, 0.0);
-        rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ 0.0, row2_y + tool_h - 1.0, win_w, 1.0 }, THEMED(HOVER, 0x30FFFFFFu), 0.0);
-        rubraview_hstrip_t ts = picker_tools_strip(app, dpi, win_w);
-        if (ts.overflow) {
-            rubraview_pal_rect_t la = { ts.x, ts.y, ts.arrow_w, ts.height };
-            rubraview_pal_rect_t ra = { ts.view_x + ts.view_w, ts.y, ts.arrow_w, ts.height };
-            bool lo = ts.can_left && pal_rect_has(la, app->pointer_x, app->pointer_y);
-            bool ro = ts.can_right && pal_rect_has(ra, app->pointer_x, app->pointer_y);
-            rubraview_pal_render_fill_rect(app->renderer, la, lo ? COLOR_TILE_CURRENT : COLOR_TILE_FILL, 2.0);
-            rubraview_pal_render_stroke_rect(app->renderer, la, COLOR_BOX_BORDER, 1.0, 2.0);
-            rubraview_pal_render_draw_text(app->renderer, PROVEN_LIT("\xE2\x80\xB9"), la, tool_h * 0.42, ts.can_left ? COLOR_TEXT : THEMED(TEXT, 0x45F0F0F0u), RUBRAVIEW_TEXT_CENTER);
-            rubraview_pal_render_fill_rect(app->renderer, ra, ro ? COLOR_TILE_CURRENT : COLOR_TILE_FILL, 2.0);
-            rubraview_pal_render_stroke_rect(app->renderer, ra, COLOR_BOX_BORDER, 1.0, 2.0);
-            rubraview_pal_render_draw_text(app->renderer, PROVEN_LIT("\xE2\x80\xBA"), ra, tool_h * 0.42, ts.can_right ? COLOR_TEXT : THEMED(TEXT, 0x45F0F0F0u), RUBRAVIEW_TEXT_CENTER);
-        }
-        size_t rows = 0, on = 0;
-        for (size_t i = 0; i < app->picker_listing.count; ++i) {
-            if (picker_is_up(app, i)) continue;
-            rows++;
-            if (app->picker_selected && app->picker_selected[i]) on++;
-        }
-        rubraview_pal_rect_t clip_t = { ts.view_x, ts.y - 2.0 * dpi, ts.view_w, ts.height + 4.0 * dpi };
-        rubraview_pal_render_push_clip(app->renderer, clip_t);
-        int tcount = app->picker_in_book ? PICKER_TOOL_FILTER : PICKER_TOOL_COUNT;
-        for (int k = 0; k < tcount; ++k) {
-            rubraview_pal_rect_t t = picker_tool_rect(app, k, dpi);
-            bool two = k == PICKER_TOOL_FAVS || k == PICKER_TOOL_FIRST;   /* R387: each half drawn as a button of its own */
-            bool lit = (k == PICKER_TOOL_SELECT && (app->picker.mode == RUBRAVIEW_PICK_INDIVIDUAL || app->picker.mode == RUBRAVIEW_PICK_RANGE)) ||
-                       (k == PICKER_TOOL_FILTER && app->picker_filter[0]);
-            bool over = !two && pal_rect_has(clip_t, app->pointer_x, app->pointer_y) && pal_rect_has(t, app->pointer_x, app->pointer_y);
-            for (int half = 0; two && half < 2; ++half) {
-                rubraview_pal_rect_t h = picker_tool_half(app, k, half, dpi);
-                bool can = k == PICKER_TOOL_FIRST || half == 1 || picker_can_favorite_current(app);
-                bool starred = k == PICKER_TOOL_FAVS && half == 0 && can && rubraview_favorites_contains(&app->favorites, app->picker_dir);
-                bool hl = k == PICKER_TOOL_FIRST ? (half == 0) == picker_folders_first(app) : half == 1 && app->favpop_open;
-                bool ho = can && pal_rect_has(clip_t, app->pointer_x, app->pointer_y) && pal_rect_has(h, app->pointer_x, app->pointer_y);
-                rubraview_pal_render_fill_rect(app->renderer, h, hl ? COLOR_TILE_CURRENT : ho ? THEMED(HOVER, 0x40FFFFFFu) : COLOR_TILE_FILL, 3.0);
-                rubraview_pal_render_stroke_rect(app->renderer, h, COLOR_BOX_BORDER, 1.0, 3.0);
-                if (k == PICKER_TOOL_FIRST)
-                    rubraview_pal_render_draw_text(app->renderer, half == 0 ? PROVEN_LIT("Dir") : PROVEN_LIT("File"),
-                                                   h, 13.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
-                else if (half == 0)
-                    draw_sign(app->renderer, starred ? 0xE735u : 0xE734u, starred ? "\xE2\x98\x85" : "\xE2\x98\x86", h, h.height * 0.46,
-                              !can ? THEMED(TEXT, 0x50F0F0F0u) : starred ? THEMED(WARNING, 0xFFFFC83Du) : COLOR_TEXT);
-                else draw_sign(app->renderer, 0xE82Du, "\xE2\x89\xA1", h, h.height * 0.46, COLOR_TEXT);
-            }
-            if (two) continue;
-            rubraview_pal_render_fill_rect(app->renderer, t, lit ? COLOR_TILE_CURRENT : over ? THEMED(HOVER, 0x40FFFFFFu) : COLOR_TILE_FILL, 3.0);
-            rubraview_pal_render_stroke_rect(app->renderer, t, COLOR_BOX_BORDER, 1.0, 3.0);
-            rubraview_pal_rect_t clr;
-            if (k == PICKER_TOOL_FILTER && over && picker_filter_clear_rect(app, dpi, t, &clr) && pal_rect_has(clr, app->pointer_x, app->pointer_y)) {
-                rubraview_pal_render_fill_rect(app->renderer, clr, THEMED(HOVER, 0x40FFFFFFu), 3.0);
-            }
-            char buf[160];
-            proven_u8str_view_t label = picker_tool_label(app, k, buf, sizeof(buf));
-            rubraview_pal_rect_t words = t;
-            if (k == PICKER_TOOL_ALL) {
-                double side = 18.0 * dpi;
-                rubraview_pal_rect_t box = { t.x + (t.width - side) * 0.5, t.y + (t.height - side) * 0.5, side, side };   /* R387: no word beside it */
-                bool all = rows > 0 && on == rows;
-                rubraview_pal_render_fill_rect(app->renderer, box, on > 0 ? THEMED(ACCENT, 0xFF2E7BD6u) : THEMED(SURFACE_SUNKEN, 0xB0101010u), 3.0 * dpi);
-                rubraview_pal_render_stroke_rect(app->renderer, box, on > 0 ? THEMED(TEXT, 0xFFFFFFFFu) : THEMED(TEXT, 0xC0FFFFFFu), 1.5 * dpi, 3.0 * dpi);
-                if (on > 0) rubraview_pal_render_draw_text(app->renderer, all ? PROVEN_LIT("\xE2\x9C\x93") : PROVEN_LIT("\xE2\x80\x93"), box,
-                                                           box.height * 0.8, THEMED(TEXT_ON_ACCENT, 0xFFFFFFFFu), RUBRAVIEW_TEXT_CENTER);
-                continue;
-            }
-            if (k == PICKER_TOOL_FIT) {   /* R394: two uprights, and an arrow between them both ways */
-                double cy = t.y + t.height * 0.5, l = t.x + t.width * 0.5 - 10.0 * dpi, rr = t.x + t.width * 0.5 + 10.0 * dpi, th = 1.6 * dpi;
-                rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ l - th, cy - 8.0 * dpi, th, 16.0 * dpi }, COLOR_TEXT, 0.0);
-                rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ rr, cy - 8.0 * dpi, th, 16.0 * dpi }, COLOR_TEXT, 0.0);
-                rubraview_pal_render_draw_text(app->renderer, PROVEN_LIT("\xE2\x86\x94"), (rubraview_pal_rect_t){ l, t.y, rr - l, t.height }, 17.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
-                continue;
-            }
-            rubraview_pal_render_draw_text(app->renderer, label, words, 13.5 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
-        }
-        rubraview_pal_render_pop_clip(app->renderer);
-    }
+    picker_draw_tools(app, &v);
     /* RV-227, D-286: the basket's icon (how many are in the baskets at its corner) and the arrow that puts them here */
-    if (picker_basket_shown(app)) {
-        rubraview_pal_rect_t icons[2] = { picker_basket_rect(app, dpi, win_w, 1), picker_basket_rect(app, dpi, win_w, 2) };
-        static const uint32_t ICON[2] = { RUBRAVIEW_ICON_BASKET, RUBRAVIEW_ICON_PUT_HERE };
-        static const char *const LETTER[2] = { "B", "\xE2\x86\x93" };
-        for (int k = 0; k < 2; ++k) {
-            rubraview_pal_rect_t t = icons[k];
-            bool over = pal_rect_has(t, app->pointer_x, app->pointer_y);
-            rubraview_pal_render_fill_rect(app->renderer, t, over ? THEMED(HOVER, 0x40FFFFFFu) : COLOR_TILE_FILL, 3.0);
-            rubraview_pal_render_stroke_rect(app->renderer, t, COLOR_BOX_BORDER, 1.0, 3.0);
-            draw_sign(app->renderer, ICON[k], LETTER[k], t, t.height * 0.46, COLOR_TEXT);
-        }
-        size_t in_baskets = basket_total(app);
-        if (in_baskets > 0) {
-            char basket_buf[24];
-            int bn = rubraview_fmt(basket_buf, sizeof basket_buf, "{}", PROVEN_ARG(in_baskets));
-            double side = icons[0].height * 0.46;
-            rubraview_pal_rect_t badge = { icons[0].x + icons[0].width - side - 2.0 * dpi, icons[0].y + 2.0 * dpi, side, side * 0.8 };
-            rubraview_pal_render_fill_rect(app->renderer, badge, COLOR_TILE_CURRENT, side * 0.4);
-            rubraview_pal_render_draw_text(app->renderer, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)basket_buf, .size = bn > 0 ? (size_t)bn : 0 },
-                                           badge, side * 0.62, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
-        }
-    }
-
+    if (picker_basket_shown(app)) picker_draw_baskets(app, &v);
     double hbar = picker_hbar_height(app, dpi);   /* R393 */
     if (hbar > 0.0) rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ 0.0, win_h - action_h - hbar, win_w, hbar }, THEMED(SURFACE_SUNKEN, 0xFF181818u), 0.0);
     draw_scrollbar(app, app->renderer, RVSB_PICKER_H, app->pointer_x, app->pointer_y);
     draw_scrollbar(app, app->renderer, RVSB_PICKER, app->pointer_x, app->pointer_y);   /* RV-170: where the tiles are; it moves them */
 
-    /* Action bar: the buttons, then the selection metrics (§3.15.2 tier three). */
-    rubraview_pal_rect_t bar = { 0.0, win_h - action_h, win_w, action_h };
-    rubraview_pal_render_fill_rect(app->renderer, bar, COLOR_BAR_FILL, 0.0);
-
-    picker_button_t shown[PICKER_BOTTOM_COUNT];
-    int32_t shown_n = picker_bottom_list(app, shown);   /* D-260 */
-    rubraview_pal_rect_t btn_rects[PICKER_BOTTOM_COUNT];
-    picker_bottom_layout(app, win_w, win_h, dpi, shown, shown_n, btn_rects);
-    for (int32_t i = 0; i < shown_n; ++i) {
-        picker_button_t b = shown[i];
-        rubraview_pal_rect_t rect = btn_rects[i];
-        bool over = pal_rect_has(rect, app->pointer_x, app->pointer_y);
-        rubraview_pal_render_fill_rect(app->renderer, rect, b == PICKER_BTN_OPEN ? COLOR_TILE_CURRENT : over ? THEMED(HOVER, 0x40FFFFFFu) : COLOR_TILE_FILL, 3.0);
-        rubraview_pal_render_stroke_rect(app->renderer, rect, COLOR_BOX_BORDER, 1.0, 3.0);
-        const char *label = b == PICKER_BTN_PLAYLIST ? T("Add to the list") : b == PICKER_BTN_OPEN && app->picker_add_mode ? T("OK")
-                          : b == PICKER_BTN_OPEN && choose_mode_on() ? choose_open_word()
-                          : rubraview_tr(PICKER_BUTTON_LABEL[b]);
-        rubraview_pal_render_draw_text(app->renderer, cstr(label), rect,
-                                       13.5 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
-    }
-    choose_draw_foot(app, win_w, win_h, dpi);   /* RV-314: the kind, the name */
-    bar.y += PICKER_BUTTON_ROW * dpi;
-    bar.height -= PICKER_BUTTON_ROW * dpi;
-
-    char status[320];
-    size_t selected = 0;
-    uint64_t bytes = 0;
-    rubraview_picker_selection_metrics(&app->picker, &selected, &bytes);
-    /* RV-387: the mode first, in its words */
-    int lead = rubraview_fmt(status, sizeof(status), "{}   |   ",
-                             PROVEN_ARG(rubraview_tr(rubraview_browse_mode_words(rubraview_browse_mode_of(picker_in_archive(app), app->picker_in_book,
-                                                                                                         choose_mode_on(), app->picker_add_mode)))));
-    if (lead < 0 || (size_t)lead >= sizeof(status)) lead = 0;
-    int written = rubraview_fmt(status + lead, sizeof(status) - (size_t)lead,
-                           T("{} items   |   selected {} ({} bytes)   |   Enter opens, Ctrl+L types a path, Ctrl+D stars, Esc closes"),
-                           PROVEN_ARG((size_t)app->picker_listing.count), PROVEN_ARG((size_t)selected), PROVEN_ARG((unsigned long long)bytes));
-    if (written > 0) written += lead;
-    if (written >= (int)sizeof(status)) written = (int)sizeof(status) - 1;
-    if (written > 0) {
-        rubraview_pal_render_draw_text(app->renderer,
-                                       (proven_u8str_view_t){ .ptr = (const proven_byte_t *)status, .size = (size_t)written },
-                                       bar, 13.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);   /* a status line's size (owner, 2026-10-12: it was 32) */
-    }
-
+    picker_draw_foot(app, &v);
     /* The picker covers the chrome: draw titlebar before floating edit bars/cards so moved inputs stay above it. */
     draw_titlebar(app, win_w);
     draw_rename_box(app, CARD_HOST_MAIN, win_w, win_h, dpi);
@@ -1583,9 +1607,9 @@ static void draw_favpop(app_state_t *app, double win_w, double win_h) {
     rubraview_pal_render_stroke_rect(app->renderer, pal_r(lo.star_btn), COLOR_BOX_BORDER, 1.0, 3.0);
     {
         char sbuf[160];
-        int sn = can_star ? rubraview_fmt(sbuf, sizeof(sbuf), "{}  {}", PROVEN_ARG(starred ? "\xE2\x98\x85" : "\xE2\x98\x86"),
+        int sn = can_star ? rubraview_fmt_cut(sbuf, sizeof(sbuf), "{}  {}", PROVEN_ARG(starred ? "\xE2\x98\x85" : "\xE2\x98\x86"),
                                           PROVEN_ARG(starred ? T("Remove current folder") : T("Add current folder")))
-                          : rubraview_fmt(sbuf, sizeof(sbuf), "{}", PROVEN_ARG(T("Open a folder to star it")));
+                          : rubraview_fmt_cut(sbuf, sizeof(sbuf), "{}", PROVEN_ARG(T("Open a folder to star it")));
         char sfit[160];
         rubraview_pal_rect_t tr = { lo.star_btn.x + 12.0 * dpi, lo.star_btn.y, fmax(0.0, lo.star_btn.width - 24.0 * dpi), lo.star_btn.height };
         proven_u8str_view_t drawn = fit_text_measured(app->renderer, sfit, sizeof(sfit), (proven_u8str_view_t){ (const proven_byte_t *)sbuf, sn > 0 ? (size_t)sn : 0 },
@@ -1599,8 +1623,8 @@ static void draw_favpop(app_state_t *app, double win_w, double win_h) {
         rubraview_pal_render_fill_rect(app->renderer, pal_r(lo.file_btn), !files ? THEMED(SURFACE, 0xFF1A1A1Au) : over_file ? THEMED(HOVER, 0x40FFFFFFu) : COLOR_TILE_FILL, 3.0);
         rubraview_pal_render_stroke_rect(app->renderer, pal_r(lo.file_btn), COLOR_BOX_BORDER, 1.0, 3.0);
         char fbuf[160], ffit[160];
-        int fn = files ? rubraview_fmt(fbuf, sizeof(fbuf), "\xE2\x98\x86  {} ({})", PROVEN_ARG(T("Add picked files")), PROVEN_ARG(files))
-                       : rubraview_fmt(fbuf, sizeof(fbuf), "{}", PROVEN_ARG(T("Pick files to star them")));
+        int fn = files ? rubraview_fmt_cut(fbuf, sizeof(fbuf), "\xE2\x98\x86  {} ({})", PROVEN_ARG(T("Add picked files")), PROVEN_ARG(files))
+                       : rubraview_fmt_cut(fbuf, sizeof(fbuf), "{}", PROVEN_ARG(T("Pick files to star them")));
         rubraview_pal_rect_t tr = { lo.file_btn.x + 12.0 * dpi, lo.file_btn.y, fmax(0.0, lo.file_btn.width - 24.0 * dpi), lo.file_btn.height };
         proven_u8str_view_t drawn = fit_text_measured(app->renderer, ffit, sizeof(ffit), (proven_u8str_view_t){ (const proven_byte_t *)fbuf, fn > 0 ? (size_t)fn : 0 },
                                                       tr.width, 14.0 * dpi);
@@ -2093,7 +2117,7 @@ static void draw_start_guide(app_state_t *app, double win_w, double win_h) {
     proven_u8str_view_t o = action_first_key(app, PROVEN_LIT("open_picker"), kopen, sizeof kopen);
     proven_u8str_view_t hl = action_first_key(app, PROVEN_LIT("toggle_help"), khelp, sizeof khelp);
     proven_u8str_view_t st = action_first_key(app, PROVEN_LIT("open_settings"), kset, sizeof kset);
-    int n = rubraview_fmt(text, sizeof text, T("Drop a picture, a film, a song, an archive or a folder here to open it\n{}: choose one in the file browser\n{}: help    {}: settings"),
+    int n = rubraview_fmt_cut(text, sizeof text, T("Drop a picture, a film, a song, an archive or a folder here to open it\n{}: choose one in the file browser\n{}: help    {}: settings"),
                           PROVEN_ARG(o.size ? o : TU8("Open")), PROVEN_ARG(hl.size ? hl : TU8("Help")), PROVEN_ARG(st.size ? st : TU8("Settings")));
     proven_u8str_view_t body = { (const proven_byte_t *)text, n > 0 ? (size_t)n : 0 };
     double size = 15.0 * dpi, cw = fmin(620.0 * dpi, win_w - 32.0 * dpi), tw = 0.0, th = 0.0;
@@ -2191,7 +2215,7 @@ void render_frame(app_state_t *app) {
             uint64_t done = 0, total = 0;
             rubraview_page_source_progress(&app->source, &done, &total);
             char line[96];
-            int n = rubraview_fmt(line, sizeof(line), T("reading page {}... {} %"), PROVEN_ARG((size_t)(app->page_job->index + 1)),
+            int n = rubraview_fmt_cut(line, sizeof(line), T("reading page {}... {} %"), PROVEN_ARG((size_t)(app->page_job->index + 1)),
                              PROVEN_ARG((int)(total > 0 ? (int)(done * 100u / total) : 0)));
             if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
         } else if (fading) {

@@ -14,9 +14,6 @@
 #include "rubraview/arcedit.h"
 #include "rubraview/dragout.h"
 
-void arc_reopen_at(app_state_t *app, proven_u8str_view_t path, size_t page);
-bool arc_temp_path(char *dst, size_t cap, const char *tag, proven_u8str_view_t leaf);
-
 /* ---- our folders under the temporary folder ---- */
 
 static char **g_made;
@@ -28,7 +25,7 @@ static bool out_folder(char *dst, size_t cap) {
     rubraview_fmt(leaf, sizeof leaf, "{}", PROVEN_ARG(++serial));
     if (!arc_temp_path(dst, cap, "out", proven_u8str_view_from_cstr(leaf))) return false;
     if (!rubraview_pal_fs_make_dirs(proven_u8str_view_from_cstr(dst))) return false;
-    char **more = rubraview_realloc(rubraview_mem_mut(g_made, (g_made_count + 1) * sizeof *g_made));
+    char **more = rubraview_realloc(g_made, (g_made_count + 1) * sizeof *g_made);
     if (!more) return true;   /* made; only not removed at the end */
     g_made = more;
     g_made[g_made_count] = rubraview_strdup(dst);

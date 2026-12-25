@@ -221,7 +221,7 @@ void draw_noticebox(app_state_t *app, double win_w, double win_h, double dpi) {
         rubraview_pal_render_stroke_rect(app->renderer, (rubraview_pal_rect_t){ c.x, c.y, c.width, c.height }, (COLOR_TILE_CURRENT & 0x00FFFFFFu) | 0xFF000000u,
                                          2.0 * dpi, c.width * 0.5);
         char n[16];
-        int len = app->notices.unseen ? rubraview_fmt(n, sizeof n, "{}", PROVEN_ARG(app->notices.unseen)) : rubraview_fmt(n, sizeof n, "i");
+        int len = app->notices.unseen ? rubraview_fmt_cut(n, sizeof n, "{}", PROVEN_ARG(app->notices.unseen)) : rubraview_fmt_cut(n, sizeof n, "i");
         if (len > 0) draw_text_line(app, rubraview_bytes_view(n, len), c, 16.0 * dpi * k, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
         place_font_end(app, before);
         return;
@@ -233,7 +233,7 @@ void draw_noticebox(app_state_t *app, double win_w, double win_h, double dpi) {
     /* the head: how many, and the minimise button */
     rubraview_rect_t head = head_of(app, box, dpi), btn = browser(app) ? (rubraview_rect_t){ head.x + head.width, head.y, 0.0, 0.0 } : button_of(app, box, dpi);
     char title[96];
-    int tl = rubraview_fmt(title, sizeof title, T("Notices ({})"), PROVEN_ARG(app->notices.count));
+    int tl = rubraview_fmt_cut(title, sizeof title, T("Notices ({})"), PROVEN_ARG(app->notices.count));
     if (tl > 0) draw_text_line(app, rubraview_bytes_view(title, tl), (rubraview_rect_t){ head.x + 10.0 * dpi, head.y, head.width - btn.width - 14.0 * dpi, head.height },
                                12.0 * dpi * k, THEMED(TEXT, 0xB0F0F0F0u), RUBRAVIEW_TEXT_LEFT);
     bool over = !browser(app) && rubraview_rect_contains(btn, app->pointer_x, app->pointer_y);

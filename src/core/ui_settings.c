@@ -951,7 +951,7 @@ proven_u8str_view_t rubraview_settings_line_text(const rubraview_settings_view_t
                     }
                     char text[96];
                     bool rtl = has_rtl((proven_u8str_view_t){ .ptr = (const proven_byte_t *)word, .size = proven_cstr_len(word) });
-                    int n = rubraview_fmt(text, sizeof(text), rtl ? "< \xE2\x81\xA8{}\xE2\x81\xA9 >  {}/{}" : "< {} >  {}/{}",
+                    int n = rubraview_fmt_cut(text, sizeof(text), rtl ? "< \xE2\x81\xA8{}\xE2\x81\xA9 >  {}/{}" : "< {} >  {}/{}",
                                      PROVEN_ARG(word), PROVEN_ARG((int)(index + 1)), PROVEN_ARG((int)def->choice_count));
                     put_text(&w, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)text, .size = n > 0 ? (size_t)n : 0 }, room);
                     break;
@@ -969,7 +969,7 @@ proven_u8str_view_t rubraview_settings_line_text(const rubraview_settings_view_t
                     repeat(&w, rubraview_bytes_view("-", cells - filled));
                     put_bytes(&w, rubraview_bytes_view("]", 1), 1);
                     char text[64], digits[48];   /* RV-311: an int bare, a float with its decimals */
-                    int n = rubraview_fmt(text, sizeof(text), " {}", PROVEN_ARG(rubraview_setting_number_text(def, value, digits, sizeof digits)));
+                    int n = rubraview_fmt_cut(text, sizeof(text), " {}", PROVEN_ARG(rubraview_setting_number_text(def, value, digits, sizeof digits)));
                     put_text(&w, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)text, .size = n > 0 ? (size_t)n : 0 }, width - w.cells);
                     if (def->unit.size > 0) {
                         put_bytes(&w, rubraview_bytes_view(" ", 1), 1);

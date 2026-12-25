@@ -555,7 +555,7 @@ proven_u8str_view_t rubraview_lrclib_publish_body(proven_arena_t *arena, const r
     jw_field(&w, "artistName", (const uint8_t *)song->artist, clen(song->artist), &first);
     jw_field(&w, "albumName", (const uint8_t *)song->album, clen(song->album), &first);
     char secs[24];
-    int sn = rubraview_fmt(secs, sizeof secs, ",\"duration\":{}", PROVEN_ARG((int64_t)(song->seconds + 0.5)));
+    int sn = rubraview_fmt_cut(secs, sizeof secs, ",\"duration\":{}", PROVEN_ARG((int64_t)(song->seconds + 0.5)));
     if (sn > 0) jw_raw(&w, secs, (size_t)sn);
     if (plain.size) jw_field(&w, "plainLyrics", (const uint8_t *)plain.ptr, plain.size, &first);
     if (synced.size) jw_field(&w, "syncedLyrics", (const uint8_t *)synced.ptr, synced.size, &first);

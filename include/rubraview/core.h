@@ -77,7 +77,11 @@ static inline proven_result_mem_mut_t rubraview_arena_alloc_array(proven_arena_t
 proven_allocator_t rubraview_heap(void);
 [[nodiscard]] void *rubraview_alloc(proven_size_t bytes);                         /* malloc's: 0 bytes gives a block */
 [[nodiscard]] void *rubraview_alloc_zero(proven_size_t count, proven_size_t size);  /* calloc's: the product checked */
-[[nodiscard]] void *rubraview_realloc(proven_mem_mut_t block_view);           /* realloc's */
+[[nodiscard]] void *rubraview_realloc(void *block, proven_size_t bytes);          /* realloc's: `bytes` is the new size */
+/* RV-411 (RFC-0017 S-4): room for `need` items of `size` bytes in the array `items` that has room for `*cap`: the array as
+ * it is when that is enough, else grown to twice as many (from `first`, at least `need`). NULL when there is no memory or the
+ * size does not fit: `items` and `*cap` are then as they were, still the caller's. The new items are not cleared. */
+[[nodiscard]] void *rubraview_grow(void *items, size_t *cap, size_t need, size_t first, size_t size);
 void rubraview_free(void *block);
 [[nodiscard]] char *rubraview_strdup(const char *text);
 [[nodiscard]] char *rubraview_strndup_view(proven_u8str_view_t text);              /* NUL-ended copy of a view */
@@ -107,6 +111,17 @@ static inline int rubraview_fmt_args(char *buf, proven_size_t cap, const char *f
     return n;
 }
 #define rubraview_fmt(buf, cap, fmt, ...) rubraview_fmt_args((char *)(buf), (cap), (fmt), RUBRAVIEW_FMT_ARGS(__VA_ARGS__))
+/* RV-411 (RFC-0017 F-1, F-2): the same, returning how much of it is in `buf`, always below `cap` (0 when refused): the
+   length to show, to copy, or to go on writing after. rubraview_fmt's own answer may be past the buffer, so it is only
+   compared with `cap`; scripts/check-fmt-length.py refuses it as a length. */
+static inline int rubraview_fmt_cut_args(char *buf, proven_size_t cap, const char *fmt, const proven_arg_t *args, proven_size_t count) {
+    if (!buf || cap == 0) return 0;
+    proven_fmt_result_t r = proven_fmt_to_v2_internal(buf, cap - 1, fmt, args, count);
+    proven_size_t kept = rubraview_fmt_length(r) >= 0 && r.written < cap ? r.written : 0;
+    buf[kept] = 0;
+    return (int)kept;
+}
+#define rubraview_fmt_cut(buf, cap, fmt, ...) rubraview_fmt_cut_args((char *)(buf), (cap), (fmt), RUBRAVIEW_FMT_ARGS(__VA_ARGS__))
 /* A function of ours taking a format and its arguments takes them as proven does: RUBRAVIEW_FMT_ARGS(...) at the call. */
 #define RUBRAVIEW_FMT_ARGS(...) \
     ((const proven_arg_t[]){ proven_arg_none() __VA_OPT__(,) __VA_ARGS__ }), \

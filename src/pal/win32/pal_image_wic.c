@@ -29,6 +29,9 @@
 #include "rubraview/viewport.h"
 #include "rubraview/pal/pal_image_wic_internal.h"
 
+/* The WebP codec ships apart from Windows' own; its GUID is not in every SDK's headers. */
+static const GUID CONTAINER_WEBP = { 0xe094b0e2, 0x67f2, 0x45b3, { 0xb0, 0xea, 0x11, 0x53, 0x37, 0xca, 0x7c, 0xf3 } };
+
 /* A page's texture holds at most this many pixels (512 MB at four bytes
    each); a bigger picture is shown reduced, see finish_decode_frame. */
 #define PAGE_MAX_PIXELS ((uint64_t)128 << 20)
@@ -443,9 +446,8 @@ static rubraview_image_load_result_t finish_decode(rubraview_renderer_t *rendere
         r.frame_count = (uint32_t)count;
         if (count > 1) {
             GUID container = {0};
-            static const GUID WEBP_GUID = { 0xe094b0e2, 0x67f2, 0x45b3, { 0xb0, 0xea, 0x11, 0x53, 0x37, 0xca, 0x7c, 0xf3 } };
             if (SUCCEEDED(IWICBitmapDecoder_GetContainerFormat(decoder, &container)) &&
-                (IsEqualGUID(&container, &GUID_ContainerFormatGif) || IsEqualGUID(&container, &WEBP_GUID))) {
+                (IsEqualGUID(&container, &GUID_ContainerFormatGif) || IsEqualGUID(&container, &CONTAINER_WEBP))) {
                 r.animated = true;
             }
         }
@@ -943,8 +945,8 @@ static uint8_t *anim_jxl_room(void *context, int32_t width, int32_t height, doub
     }
     if ((reader->jxl_count & (reader->jxl_count + 1)) == 0) {       /* 0, 1, 3, 7: room for twice as many */
         size_t room = (reader->jxl_count + 1) * 2;
-        uint8_t **more = (uint8_t**)rubraview_realloc(rubraview_mem_mut(reader->jxl, room * sizeof(uint8_t*)));
-        rubraview_frame_t *frames = more ? (rubraview_frame_t*)rubraview_realloc(rubraview_mem_mut(reader->frames, room * sizeof(rubraview_frame_t))) : NULL;
+        uint8_t **more = (uint8_t**)rubraview_realloc(reader->jxl, room * sizeof(uint8_t*));
+        rubraview_frame_t *frames = more ? (rubraview_frame_t*)rubraview_realloc(reader->frames, room * sizeof(rubraview_frame_t)) : NULL;
         if (more) reader->jxl = more;
         if (frames) reader->frames = frames;
         if (!more || !frames) return NULL;
@@ -958,8 +960,6 @@ static uint8_t *anim_jxl_room(void *context, int32_t width, int32_t height, doub
     return pixels;
 }
 
-/* The WebP codec ships apart from Windows' own; its GUID is not in every SDK's headers. */
-static const GUID ANIM_CONTAINER_WEBP = { 0xe094b0e2, 0x67f2, 0x45b3, { 0xb0, 0xea, 0x11, 0x53, 0x37, 0xca, 0x7c, 0xf3 } };
 
 static bool query_uint(IWICMetadataQueryReader *reader, const WCHAR *name, uint32_t *out) {
     PROPVARIANT value;
@@ -989,31 +989,9 @@ static double anim_delay(double seconds) {
 /* The file whole, read with full sharing and closed at once (see decoder_for_path). */
 static uint8_t *file_read_whole(proven_u8str_view_t path, size_t *out_size) {
     *out_size = 0;
-    if (path.size == 0) return NULL;
     WCHAR wide[4096];
-    if (!rubraview_pal_path_wide(path, wide, 4096)) return NULL;   /* RV-328 */
-
-    HANDLE file = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                              NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
-    if (file == INVALID_HANDLE_VALUE) return NULL;
-    LARGE_INTEGER file_size;
-    if (!GetFileSizeEx(file, &file_size) || file_size.QuadPart <= 0 ||
-        file_size.QuadPart > (LONGLONG)MAX_IMAGE_FILE_BYTES) {
-        CloseHandle(file);
-        return NULL;
-    }
-    DWORD size = (DWORD)file_size.QuadPart;
-    uint8_t *bytes = (uint8_t*)rubraview_alloc(size);
-    DWORD total = 0;
-    while (bytes && total < size) {
-        DWORD got = 0;
-        if (!ReadFile(file, bytes + total, size - total, &got, NULL) || got == 0) break;
-        total += got;
-    }
-    CloseHandle(file);
-    if (!bytes || total != size) { rubraview_free(bytes); return NULL; }
-    *out_size = size;
-    return bytes;
+    if (path.size == 0 || !rubraview_pal_path_wide(path, wide, 4096)) return NULL;   /* RV-328 */
+    return rubraview_pal_read_heap(wide, MAX_IMAGE_FILE_BYTES, true, out_size);
 }
 
 bool rubraview_pal_anim_cut(const rubraview_anim_reader_t *reader) {
@@ -1124,7 +1102,7 @@ rubraview_anim_reader_t *rubraview_pal_anim_open(proven_u8str_view_t path, prove
             return NULL;
         }
         bool gif = IsEqualGUID(&container, &GUID_ContainerFormatGif);
-        bool webp = IsEqualGUID(&container, &ANIM_CONTAINER_WEBP);
+        bool webp = IsEqualGUID(&container, &CONTAINER_WEBP);
         if (!gif && !webp) {
             rubraview_pal_anim_close(reader);
             return NULL;
@@ -1233,7 +1211,7 @@ bool rubraview_pal_anim_read(rubraview_anim_reader_t *reader, size_t index, uint
         size_t need = rubraview_apng_frame_png_size(&reader->apng, index);
         if (need == 0) return false;
         if (need > reader->png_cap) {
-            uint8_t *more = (uint8_t*)rubraview_realloc(rubraview_mem_mut(reader->png, need));
+            uint8_t *more = (uint8_t*)rubraview_realloc(reader->png, need);
             if (!more) return false;
             reader->png = more;
             reader->png_cap = need;
@@ -1623,9 +1601,8 @@ rubraview_decoded_image_t rubraview_pal_image_decode_bgra(proven_u8str_view_t pa
     }
     if (out.frame_count > 1u) {
         GUID container = {0};
-        static const GUID WEBP_GUID = { 0xe094b0e2, 0x67f2, 0x45b3, { 0xb0, 0xea, 0x11, 0x53, 0x37, 0xca, 0x7c, 0xf3 } };
         if (SUCCEEDED(IWICBitmapDecoder_GetContainerFormat(decoder, &container)) &&
-            (IsEqualGUID(&container, &GUID_ContainerFormatGif) || IsEqualGUID(&container, &WEBP_GUID))) {
+            (IsEqualGUID(&container, &GUID_ContainerFormatGif) || IsEqualGUID(&container, &CONTAINER_WEBP))) {
             out.animated = true;
         }
     } else if (rubraview_image_is_animated(mv)) {   /* WIC counts one frame of an APNG, an AVIF or a JPEG XL that moves */
@@ -1855,10 +1832,9 @@ static const char *container_name(const GUID *g) {
     }
     /* WebP, HEIF and AVIF come from codecs that ship apart from Windows'
        own; their GUIDs are not in every SDK's headers. */
-    static const GUID webp = { 0xe094b0e2, 0x67f2, 0x45b3, { 0xb0, 0xea, 0x11, 0x53, 0x37, 0xca, 0x7c, 0xf3 } };
     static const GUID heif = { 0xe1e62521, 0x6787, 0x405b, { 0xa3, 0x39, 0x50, 0x07, 0x15, 0xb5, 0x76, 0x3f } };
     static const GUID avif = { 0x1ee4c3f2, 0x5b9e, 0x4d7a, { 0x8e, 0x9e, 0x47, 0xd8, 0x9a, 0x9f, 0x4f, 0x3a } };
-    if (IsEqualGUID(g, &webp)) return "WebP";
+    if (IsEqualGUID(g, &CONTAINER_WEBP)) return "WebP";
     if (IsEqualGUID(g, &heif)) return "HEIF";
     if (IsEqualGUID(g, &avif)) return "AVIF";
     return "an image";
@@ -2341,7 +2317,7 @@ static void jpeg_rewrite(proven_u8str_view_t path, const rubraview_export_option
             rubraview_jpegtran_result_t made = rubraview_jpegtran_rewrite(&arena, rubraview_mem_view((const uint8_t*)bytes.ptr, bytes.size),
                                                                           options->jpeg_progressive, options->jpeg_optimise,
                                                                           options->jpeg_restart_rows, true);
-            if (made.err == RUBRAVIEW_JPEGTRAN_OK && made.data.size > 0) (void)rubraview_pal_fs_write_file(path, made.data);
+            if (made.err == RUBRAVIEW_JPEGTRAN_OK && made.data.size > 0) (void)rubraview_pal_fs_write_file_atomic(path, made.data);   /* refused: the whole baseline one stays */
         }
     }
     rubraview_free(memory);
@@ -2580,7 +2556,7 @@ static void diag_add_args(proven_mem_mut_t buffer_view, size_t *used, const char
     char *buffer = (char *)buffer_view.ptr;
     size_t size = (size_t)buffer_view.size;
     if (*used + 1 >= size) return;
-    int n = rubraview_fmt_args(buffer + *used, size - *used, fmt, fmt_args, fmt_count);
+    int n = rubraview_fmt_cut_args(buffer + *used, size - *used, fmt, fmt_args, fmt_count);
     if (n > 0) *used += (size_t)n;
     if (*used >= size) *used = size - 1;
 }

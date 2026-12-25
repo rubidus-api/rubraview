@@ -51,7 +51,7 @@ proven_u8str_view_t rubraview_winsizes_serialize(proven_arena_t *arena, const ru
     rubraview_ini_doc_t doc = {0};
     for (size_t i = 0; i < sizes->count; ++i) {
         char name[24];
-        int n = rubraview_fmt(name, sizeof name, "size-{}", PROVEN_ARG((size_t)(i + 1)));
+        int n = rubraview_fmt_cut(name, sizeof name, "size-{}", PROVEN_ARG((size_t)(i + 1)));
         if (n <= 0) continue;
         proven_result_mem_mut_t res = proven_arena_alloc(arena, (size_t)n + 1);
         if (!proven_is_ok(res.err)) break;

@@ -14,8 +14,6 @@
    between are drawn again from the nearest kept one before them. */
 #define ANIM_CACHE_BYTES ((uint64_t)384 << 20)
 
-void next_spread(app_state_t *app);
-
 /* D-82: an animation that plays by itself, and so is handled as a film
    is — a place in seconds, a seek bar, A-B, speed, stop. */
 bool anim_plays(const app_state_t *app) {
@@ -59,7 +57,6 @@ static bool anim_read_frame(void *ctx, size_t index, uint8_t *dst, size_t stride
    animation, copied to the clipboard or written as a PNG beside its file.
    It is asked for (`frame_wanted`) and taken where the next frame's
    pixels are at hand: a paused film is asked for its frame again. */
-double play_position(const app_state_t *app);
 
 /* RV-141 (5): a buffer's size from a picture's, checked — SIZE_MAX, which malloc refuses,
    when it does not fit (a width and a height come out of a file). */
@@ -167,7 +164,7 @@ void wallpaper_set(app_state_t *app, int32_t position, bool this_monitor) {
                 full = rubraview_pal_image_read_pixels_within(&scratch, PROVEN_LIT(""), rubraview_mem_view((const uint8_t*)bytes.data.ptr, bytes.data.size), true, 0, 0);
         }
         proven_u8str_view_t dir = rubraview_pal_fs_expand_env(&scratch, PROVEN_LIT("%LOCALAPPDATA%\\Rubraview"));
-        int n = rubraview_fmt(kept, sizeof kept, "{}\\wallpaper.png", PROVEN_ARG(dir));
+        int n = rubraview_fmt_cut(kept, sizeof kept, "{}\\wallpaper.png", PROVEN_ARG(dir));
         rubraview_export_options_t options = rubraview_export_defaults();
         options.format = RUBRAVIEW_EXPORT_PNG;
         if (n <= 0 || !rubraview_pixbuf_is_valid(&full) || !rubraview_pal_fs_make_dirs(dir) ||
@@ -214,7 +211,7 @@ void frame_take(app_state_t *app, const uint8_t *bgra, int32_t width, int32_t he
     for (size_t i = name.size; i > 0; --i) if (name.ptr[i - 1] == '.') { stem = i - 1; break; }
     double at = app->media ? app->media_position : play_position(app);
     char file[512];
-    int n = rubraview_fmt(file, sizeof(file), "{}_{:02}-{:02}-{:03}{}.png", PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)(stem < 400 ? stem : 400))),
+    int n = rubraview_fmt_cut(file, sizeof(file), "{}_{:02}-{:02}-{:03}{}.png", PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)(stem < 400 ? stem : 400))),
                      PROVEN_ARG((int)(at / 60.0)), PROVEN_ARG((int)fmod(at, 60.0)), PROVEN_ARG((int)(fmod(at, 1.0) * 1000.0)), PROVEN_ARG(of_area ? "_area" : ""));
     if (n <= 0) return;
     proven_u8str_view_t target = rubraview_path_join(app->arena, rubraview_path_dirname(path), (proven_u8str_view_t){ .ptr = (const proven_byte_t *)file, .size = (size_t)n });
@@ -432,7 +429,7 @@ void animation_prepare(app_state_t *app) {
         show_frame(app, 0);
         if (rubraview_pal_anim_cut(app->anim_reader)) {
             char line[128];
-            int n = rubraview_fmt(line, sizeof(line), T("showing the first {} pictures — the rest does not fit in memory"),
+            int n = rubraview_fmt_cut(line, sizeof(line), T("showing the first {} pictures — the rest does not fit in memory"),
                              PROVEN_ARG((size_t)timed_count));
             if (n > 0) {
                 osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
@@ -498,7 +495,6 @@ void animation_tick(app_state_t *app, double dt) {
 
 /* D-82: where what plays is, how long it is, and going there — a film, a
    song or an animation alike. */
-void media_seek_to(app_state_t *app, double seconds);
 double play_position(const app_state_t *app) {
     return app->media ? app->media_position : anim_plays(app) ? rubraview_animation_position(&app->animation) : 0.0;
 }

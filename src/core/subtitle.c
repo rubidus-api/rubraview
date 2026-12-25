@@ -3,6 +3,7 @@
 #include "rubraview/subwrite.h"
 #include "rubraview/lang.h"
 #include "rubraview/number.h"
+#include "rubraview/sort.h"
 #include "rubraview/path.h"
 #include <string.h>
 #include <stdio.h>
@@ -740,19 +741,13 @@ static rubraview_subtitle_format_t sniff(proven_u8str_view_t text) {
     return RUBRAVIEW_SUBTITLE_UNKNOWN;
 }
 
-/* Insertion sort by start time: subtitle files are almost always
-   already in order, which is the case this is fastest on. */
-static void sort_cues(rubraview_subtitle_cue_t *cues, size_t count) {
-    for (size_t i = 1; i < count; ++i) {
-        rubraview_subtitle_cue_t key = cues[i];
-        size_t j = i;
-        while (j > 0 && cues[j - 1].start_seconds > key.start_seconds) {
-            cues[j] = cues[j - 1];
-            j--;
-        }
-        cues[j] = key;
-    }
+static int by_start(const void *a, const void *b) {
+    double x = ((const rubraview_subtitle_cue_t *)a)->start_seconds, y = ((const rubraview_subtitle_cue_t *)b)->start_seconds;
+    return x < y ? -1 : x > y ? 1 : 0;
 }
+
+/* By start time, two that start together as the file has them. */
+static void sort_cues(rubraview_subtitle_cue_t *cues, size_t count) { rubraview_sort_stable(cues, count, sizeof *cues, by_start); }
 
 rubraview_subtitle_track_t rubraview_subtitle_parse(proven_arena_t *arena, proven_u8str_view_t text,
                                                     rubraview_subtitle_format_t format) {
@@ -1257,12 +1252,12 @@ static proven_u8str_view_t write_time(proven_arena_t *arena, rubraview_subtitle_
     long long ms = (long long)(seconds * 1000.0 + 0.5);
     int n;
     if (format == RUBRAVIEW_SUBTITLE_SMI) {
-        n = rubraview_fmt(buf, sizeof(buf), "{}", PROVEN_ARG((long long)ms));
+        n = rubraview_fmt_cut(buf, sizeof(buf), "{}", PROVEN_ARG((long long)ms));
     } else if (format == RUBRAVIEW_SUBTITLE_ASS) {
         long long cs = (long long)(seconds * 100.0 + 0.5);
-        n = rubraview_fmt(buf, sizeof(buf), "{}:{:02}:{:02}.{:02}", PROVEN_ARG((long long)(cs / 360000)), PROVEN_ARG((long long)(cs / 6000 % 60)), PROVEN_ARG((long long)(cs / 100 % 60)), PROVEN_ARG((long long)(cs % 100)));
+        n = rubraview_fmt_cut(buf, sizeof(buf), "{}:{:02}:{:02}.{:02}", PROVEN_ARG((long long)(cs / 360000)), PROVEN_ARG((long long)(cs / 6000 % 60)), PROVEN_ARG((long long)(cs / 100 % 60)), PROVEN_ARG((long long)(cs % 100)));
     } else {
-        n = rubraview_fmt(buf, sizeof(buf), "{:02}:{:02}:{:02}{}{:03}", PROVEN_ARG((long long)(ms / 3600000)), PROVEN_ARG((long long)(ms / 60000 % 60)), PROVEN_ARG((long long)(ms / 1000 % 60)),
+        n = rubraview_fmt_cut(buf, sizeof(buf), "{:02}:{:02}:{:02}{}{:03}", PROVEN_ARG((long long)(ms / 3600000)), PROVEN_ARG((long long)(ms / 60000 % 60)), PROVEN_ARG((long long)(ms / 1000 % 60)),
                      PROVEN_ARG((char)(format == RUBRAVIEW_SUBTITLE_VTT ? '.' : ',')), PROVEN_ARG((long long)(ms % 1000)));
     }
     return n > 0 ? arena_copy(arena, rubraview_bytes_view(buf, (size_t)n)) : PROVEN_LIT("");
@@ -1360,7 +1355,7 @@ static proven_u8str_view_t srt_numbered(proven_arena_t *arena, proven_u8str_view
             if (number < 0) { number = 0; for (size_t k = at; k < digits; ++k) number = number * 10 + (t[k] - '0'); }
             else ++number;
             char buf[24];
-            int k = rubraview_fmt(buf, sizeof buf, "{}", PROVEN_ARG(number));
+            int k = rubraview_fmt_cut(buf, sizeof buf, "{}", PROVEN_ARG(number));
             if (k <= 0 || n + (size_t)k + (past - digits) >= cap) return whole;
             proven_sys_mem_copy(out + n, buf, (size_t)k);
             n += (size_t)k;
@@ -1557,7 +1552,7 @@ proven_u8str_view_t rubraview_subtitle_backup_path(proven_arena_t *arena, proven
     proven_u8str_view_t ext = rubraview_path_ext(path);
     size_t stem = path.size - ext.size;
     char mark[32];
-    int m = rubraview_fmt(mark, sizeof(mark), ".old{}", PROVEN_ARG((unsigned)number));
+    int m = rubraview_fmt_cut(mark, sizeof(mark), ".old{}", PROVEN_ARG((unsigned)number));
     if (m <= 0) return empty;
     proven_result_mem_mut_t res = proven_arena_alloc(arena, path.size + (size_t)m + 1);
     if (!proven_is_ok(res.err)) return empty;
@@ -1583,7 +1578,7 @@ static void lrc_tag(lrc_out_t *o, double seconds) {
     if (!(seconds >= 0.0)) seconds = 0.0;
     long long cs = llround(seconds * 100.0);
     char t[24];
-    int n = rubraview_fmt(t, sizeof t, "[{:02}:{:02}.{:02}]", PROVEN_ARG((long long)(cs / 6000)), PROVEN_ARG((long long)((cs / 100) % 60)), PROVEN_ARG((long long)(cs % 100)));
+    int n = rubraview_fmt_cut(t, sizeof t, "[{:02}:{:02}.{:02}]", PROVEN_ARG((long long)(cs / 6000)), PROVEN_ARG((long long)((cs / 100) % 60)), PROVEN_ARG((long long)(cs % 100)));
     if (n > 0) lrc_put(o, t, (size_t)n);
 }
 

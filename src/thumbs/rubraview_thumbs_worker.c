@@ -18,25 +18,6 @@
 
 typedef struct link { HANDLE in, out; uint64_t size; bool broken; } link_t;
 
-static bool get_all(HANDLE h, void *p, size_t n) {
-    while (n > 0) {
-        DWORD got = 0;
-        if (!ReadFile(h, p, (DWORD)(n > 1u << 20 ? 1u << 20 : n), &got, NULL) || got == 0) return false;
-        p = (uint8_t *)p + got;
-        n -= got;
-    }
-    return true;
-}
-static bool put_all(HANDLE h, const void *p, size_t n) {
-    while (n > 0) {
-        DWORD put = 0;
-        if (!WriteFile(h, p, (DWORD)(n > 1u << 20 ? 1u << 20 : n), &put, NULL) || put == 0) return false;
-        p = (const uint8_t *)p + put;
-        n -= put;
-    }
-    return true;
-}
-
 static fulta_arc_err_t link_read(void *ctx, uint64_t at, void *buf, size_t n, size_t *got) {
     link_t *l = ctx;
     *got = 0;

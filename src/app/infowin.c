@@ -218,7 +218,7 @@ static void info_gather(app_state_t *app) {
                 rubraview_info_heading(a, &info, T("Display"));
                 if (m->path_decoder[0]) {
                     char dec[256];
-                    int dn = rubraview_fmt(dec, sizeof(dec), "{}", PROVEN_ARG(rubraview_tr(m->path_decoder)));
+                    int dn = rubraview_fmt_cut(dec, sizeof(dec), "{}", PROVEN_ARG(rubraview_tr(m->path_decoder)));
                     if (dn > 0 && m->decode_threads > 0) rubraview_fmt(dec + dn, sizeof(dec) - (size_t)dn, T(", {} threads"), PROVEN_ARG((int)m->decode_threads));
                     else if (dn > 0 && m->decode_threads < 0) rubraview_fmt(dec + dn, sizeof(dec) - (size_t)dn, "{}", PROVEN_ARG(T(", a thread a core")));
                     rubraview_info_add(a, &info, T("Decoder"), cstr(dec));
@@ -282,10 +282,10 @@ static void info_gather(app_state_t *app) {
                     const rubraview_track_t *tr = &app->tracks.tracks[t];
                     char label[24];
                     rubraview_fmt(label, sizeof(label), "{} {}", PROVEN_ARG(track_kind_name(tr->kind)), PROVEN_ARG((size_t)(t + 1)));
-                    int n = rubraview_fmt(b, sizeof(b), "{}", PROVEN_ARG(rubraview_bytes_view(tr->codec.ptr, (int)tr->codec.size)));
-                    if (tr->channels > 0 && n > 0) n += rubraview_fmt(b + n, sizeof(b) - (size_t)n, T(", {} ch"), PROVEN_ARG((int)tr->channels));
-                    if (tr->language.size && n > 0) n += rubraview_fmt(b + n, sizeof(b) - (size_t)n, ", {}", PROVEN_ARG(rubraview_bytes_view(tr->language.ptr, (int)tr->language.size)));
-                    if (tr->title.size && n > 0) n += rubraview_fmt(b + n, sizeof(b) - (size_t)n, ", \"{}\"", PROVEN_ARG(rubraview_bytes_view(tr->title.ptr, (int)tr->title.size)));
+                    int n = rubraview_fmt_cut(b, sizeof(b), "{}", PROVEN_ARG(rubraview_bytes_view(tr->codec.ptr, (int)tr->codec.size)));
+                    if (tr->channels > 0 && n > 0) n += rubraview_fmt_cut(b + n, sizeof(b) - (size_t)n, T(", {} ch"), PROVEN_ARG((int)tr->channels));
+                    if (tr->language.size && n > 0) n += rubraview_fmt_cut(b + n, sizeof(b) - (size_t)n, ", {}", PROVEN_ARG(rubraview_bytes_view(tr->language.ptr, (int)tr->language.size)));
+                    if (tr->title.size && n > 0) n += rubraview_fmt_cut(b + n, sizeof(b) - (size_t)n, ", \"{}\"", PROVEN_ARG(rubraview_bytes_view(tr->title.ptr, (int)tr->title.size)));
                     if (n > 0) rubraview_info_add(a, &info, label, (proven_u8str_view_t){ (const proven_byte_t *)b, (size_t)n < sizeof(b) ? (size_t)n : sizeof(b) - 1 });
                 }
             }
@@ -604,7 +604,7 @@ void info_show(app_state_t *app) {
 #define INFO_DIM        THEMED(TEXT_DIM, 0xFF8A9099u)
 
 static double info_foot_height(const app_state_t *app, char *out_foot, size_t cap, int *out_n, int32_t w, double dpi) {
-    int n = rubraview_fmt(out_foot, cap, T(" {}{}drag to mark   |   Ctrl+C copies (all when nothing is marked)   |   Ctrl+A   |   Esc"),
+    int n = rubraview_fmt_cut(out_foot, cap, T(" {}{}drag to mark   |   Ctrl+C copies (all when nothing is marked)   |   Ctrl+A   |   Esc"),
                           PROVEN_ARG(app->info_message), PROVEN_ARG(app->info_message[0] ? "   |   " : ""));
     if (out_n) *out_n = n;
     double pad = 8.0 * dpi, wrap_w = (double)w - 2.0 * pad;
@@ -930,7 +930,7 @@ void help_show(app_state_t *app) {
 #define HELP_TOP_ROWS 3
 
 static double help_foot_height(const app_state_t *app, char *out_foot, size_t cap, int *out_written, int32_t w, double dpi) {
-    int written = rubraview_fmt(out_foot, cap, T(" {}{}keys, then the licences at the end   |   drag to mark, Ctrl+C copies   |   ?, F1 or Esc closes"),
+    int written = rubraview_fmt_cut(out_foot, cap, T(" {}{}keys, then the licences at the end   |   drag to mark, Ctrl+C copies   |   ?, F1 or Esc closes"),
                                 PROVEN_ARG(app->help_message), PROVEN_ARG(app->help_message[0] ? "   |   " : ""));
     if (out_written) *out_written = written;
     double pad = 8.0 * dpi, wrap_w = (double)w - 2.0 * pad;
@@ -1007,7 +1007,7 @@ void draw_help_window(app_state_t *app) {
     double text_col = cw * (double)shown_key_cols;
     if ((double)h - app->help_foot_h >= ch * 2.0) {
         char top[160];
-        int n = rubraview_fmt(top, sizeof(top), T("Rubraview {}, released {}"), PROVEN_ARG(RUBRAVIEW_VERSION_STRING), PROVEN_ARG(RUBRAVIEW_RELEASE_DATE));
+        int n = rubraview_fmt_cut(top, sizeof(top), T("Rubraview {}, released {}"), PROVEN_ARG(RUBRAVIEW_VERSION_STRING), PROVEN_ARG(RUBRAVIEW_RELEASE_DATE));
         if (n > 0) rubraview_pal_render_draw_text_mono(r, (proven_u8str_view_t){ (const proven_byte_t *)top, (size_t)n }, keys_col, 0.0, fs, HELP_HEADING);
         proven_u8str_view_t url = PROVEN_LIT(RUBRAVIEW_PROJECT_URL);
         rubraview_pal_render_draw_text_mono(r, url, keys_col, ch, fs, HELP_LINK);

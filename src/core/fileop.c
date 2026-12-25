@@ -94,15 +94,9 @@ void rubraview_fileop_free(rubraview_fileop_t *op) {
 /* An item at the end; its index, or -1. The array may move: callers hold indexes, not pointers, across it. */
 static ptrdiff_t push(rubraview_fileop_t *op, char *source, char *target, int32_t parent, bool merged_child) {
     if (!source || !target) { rubraview_free(source); rubraview_free(target); return -1; }
-    if (op->count == op->capacity) {
-        size_t cap = op->capacity ? op->capacity * 2 : 16;
-        rubraview_fileop_item_t *grown = (rubraview_fileop_item_t *)rubraview_alloc_zero(cap, sizeof *grown);
-        if (!grown) { rubraview_free(source); rubraview_free(target); return -1; }
-        if (op->count) proven_sys_mem_copy(grown, op->items, op->count * sizeof *grown);
-        rubraview_free(op->items);
-        op->items = grown;
-        op->capacity = cap;
-    }
+    rubraview_fileop_item_t *grown = rubraview_grow(op->items, &op->capacity, op->count + 1, 16, sizeof *grown);
+    if (!grown) { rubraview_free(source); rubraview_free(target); return -1; }
+    op->items = grown;
     op->items[op->count] = (rubraview_fileop_item_t){ .source = source, .target = target, .parent = parent, .merged_child = merged_child };
     return (ptrdiff_t)op->count++;
 }

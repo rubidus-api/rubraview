@@ -56,8 +56,8 @@ void draw_files_window(app_state_t *app) {
     proven_u8str_view_t what = (app->list_is_set || outer) ? TU8("Playlist")
                  : in_archive ? rubraview_path_basename(app->source.archive_path)
                  : rubraview_path_basename(app->source_dir);
-    int hn = current >= 0 ? rubraview_fmt(head, sizeof(head), "{} / {}   {}", PROVEN_ARG((int)(current + 1)), PROVEN_ARG((size_t)count), PROVEN_ARG(rubraview_bytes_view(what.ptr, (int)(what.size < 560 ? what.size : 560))))
-                          : rubraview_fmt(head, sizeof(head), "{}   {}", PROVEN_ARG((size_t)count), PROVEN_ARG(rubraview_bytes_view(what.ptr, (int)(what.size < 560 ? what.size : 560))));
+    int hn = current >= 0 ? rubraview_fmt_cut(head, sizeof(head), "{} / {}   {}", PROVEN_ARG((int)(current + 1)), PROVEN_ARG((size_t)count), PROVEN_ARG(rubraview_bytes_view(what.ptr, (int)(what.size < 560 ? what.size : 560))))
+                          : rubraview_fmt_cut(head, sizeof(head), "{}   {}", PROVEN_ARG((size_t)count), PROVEN_ARG(rubraview_bytes_view(what.ptr, (int)(what.size < 560 ? what.size : 560))));
     rubraview_pal_rect_t head_box = { lw->x, lw->y, lw->width, title_h };
     rubraview_pal_render_fill_rect(r, head_box, COLOR_TILE_FILL, 0.0);
     double title_left = lw->x + lw->row_height * 0.4;
@@ -120,10 +120,10 @@ void draw_files_window(app_state_t *app) {
         proven_u8str_view_t name = list_item_name(app, i);
         int32_t cur_bp = current_page_index(app);
         int m = (outer && i == app->book_row && page_count(app) > 0 && cur_bp >= 0)
-            ? rubraview_fmt(line, sizeof(line), "{:4}   {}  [{} / {}]", PROVEN_ARG((size_t)(i + 1)),
+            ? rubraview_fmt_cut(line, sizeof(line), "{:4}   {}  [{} / {}]", PROVEN_ARG((size_t)(i + 1)),
                             PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)(name.size < 560 ? name.size : 560))),
                             PROVEN_ARG((size_t)(cur_bp + 1)), PROVEN_ARG((size_t)page_count(app)))
-            : rubraview_fmt(line, sizeof(line), "{:4}   {}", PROVEN_ARG((size_t)(i + 1)),
+            : rubraview_fmt_cut(line, sizeof(line), "{:4}   {}", PROVEN_ARG((size_t)(i + 1)),
                             PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)(name.size < 600 ? name.size : 600))));
         double tw = row.x + row.width - text_left - lw->row_height * 0.9 - size_w;
         rubraview_pal_rect_t text = { text_left + lw->row_height * 0.3, row.y, tw, row.height };
@@ -190,10 +190,10 @@ void draw_files_window(app_state_t *app) {
                 uint64_t bytes = outer ? ((size_t)page < app->book_list_n ? app->book_list[page].size_bytes : 0) : rubraview_page_source_entry_size(&app->source, (size_t)page);
                 if (bytes > 0) files_size_text(size_text, sizeof(size_text), bytes); else size_text[0] = '\0';
                 if (app->files_preview_state == FILES_PREVIEW_SHOWN) {
-                    fn = bytes > 0 ? rubraview_fmt(facts, sizeof(facts), "{} x {}   {}", PROVEN_ARG((int)app->files_preview_w), PROVEN_ARG((int)app->files_preview_h), PROVEN_ARG(size_text))
-                                   : rubraview_fmt(facts, sizeof(facts), "{} x {}", PROVEN_ARG((int)app->files_preview_w), PROVEN_ARG((int)app->files_preview_h));
+                    fn = bytes > 0 ? rubraview_fmt_cut(facts, sizeof(facts), "{} x {}   {}", PROVEN_ARG((int)app->files_preview_w), PROVEN_ARG((int)app->files_preview_h), PROVEN_ARG(size_text))
+                                   : rubraview_fmt_cut(facts, sizeof(facts), "{} x {}", PROVEN_ARG((int)app->files_preview_w), PROVEN_ARG((int)app->files_preview_h));
                 } else if (bytes > 0) {
-                    fn = rubraview_fmt(facts, sizeof(facts), "{}", PROVEN_ARG(size_text));
+                    fn = rubraview_fmt_cut(facts, sizeof(facts), "{}", PROVEN_ARG(size_text));
                 }
                 if (fn > 0 && line2.width > 0.0)
                     rubraview_pal_render_draw_text(r, fit_text_measured(r, cut, sizeof(cut), (proven_u8str_view_t){ (const proven_byte_t *)facts, (size_t)fn }, line2.width, font * 0.9),

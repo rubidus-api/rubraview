@@ -9,6 +9,7 @@
 #include "rubraview/pal/pal_plugin.h"
 #include "rubraview/plugin_filter.h"
 #include "rubraview/lang.h"
+#include "rubraview/pal/pal_child_win32.h"
 
 /*
  * RFC-0007 (RV-138, D-186): a plug-in is somebody else's code, so it runs in a child process: this same
@@ -62,20 +63,6 @@ static WORD pe_machine(proven_mem_view_t b_view) {
     return (WORD)(b[pe + 4] | b[pe + 5] << 8);
 }
 
-static bool read_whole(const WCHAR *path, uint8_t **data, size_t *size) {
-    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (f == INVALID_HANDLE_VALUE) return false;
-    LARGE_INTEGER len;
-    bool ok = GetFileSizeEx(f, &len) && len.QuadPart > 0 && len.QuadPart < (1LL << 30);
-    uint8_t *buf = ok ? (uint8_t*)rubraview_alloc((size_t)len.QuadPart) : NULL;
-    DWORD got = 0;
-    ok = buf && ReadFile(f, buf, (DWORD)len.QuadPart, &got, NULL) && got == (DWORD)len.QuadPart;
-    CloseHandle(f);
-    if (!ok) { rubraview_free(buf); return false; }
-    *data = buf;
-    *size = (size_t)len.QuadPart;
-    return true;
-}
 
 /* The child started on `mapping`, waited for: true when it ended by itself with the block DONE. */
 static bool child_run(HANDLE mapping, rubraview_plugin_shared_t *shared, const char *dll_utf8, DWORD limit_ms,
@@ -86,48 +73,32 @@ static bool child_run(HANDLE mapping, rubraview_plugin_shared_t *shared, const c
     rubraview_wfmt(line, sizeof(line) / sizeof(line[0]), "\"{}\" --filter-host {} \"{}\"", PROVEN_ARG(rubraview_wide_view(exe)),
                PROVEN_ARG((unsigned long long)((unsigned long long)(uintptr_t)mapping)), PROVEN_ARG(rubraview_wide_view(dll)));
 
-    SIZE_T attr_size = 0;
-    InitializeProcThreadAttributeList(NULL, 1, 0, &attr_size);
-    LPPROC_THREAD_ATTRIBUTE_LIST attrs = (LPPROC_THREAD_ATTRIBUTE_LIST)rubraview_alloc(attr_size);
-    if (!attrs || !InitializeProcThreadAttributeList(attrs, 1, 0, &attr_size)) { rubraview_free(attrs); *why = N_("the plug-in could not be started"); return false; }
-    HANDLE inherit[1] = { mapping };   /* the mapping and nothing else of ours */
-    UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit, sizeof(inherit), NULL, NULL);
-    STARTUPINFOEXW si = { .StartupInfo = { .cb = sizeof(STARTUPINFOEXW) }, .lpAttributeList = attrs };
-    PROCESS_INFORMATION pi = {0};
-    HANDLE job = CreateJobObjectW(NULL, NULL);
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {0};
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
-    if (job) SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits));
-    BOOL started = CreateProcessW(exe, line, NULL, NULL, TRUE, CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW,
-                                  NULL, NULL, &si.StartupInfo, &pi);
-    DeleteProcThreadAttributeList(attrs);
-    rubraview_free(attrs);
-    if (!started) { if (job) CloseHandle(job); *why = N_("the plug-in could not be started"); return false; }
-    if (job) AssignProcessToJobObject(job, pi.hProcess);
-    ResumeThread(pi.hThread);
-    CloseHandle(pi.hThread);
+    rubraview_child_t child;
+    if (!rubraview_pal_child_start(&child, exe, line, NULL, &mapping, 1, NULL)) { *why = N_("the plug-in could not be started"); return false; }
 
     ULONGLONG begun = GetTickCount64(), cancelled_at = 0;
     bool ended = false, cut = false;
     while (!ended) {
-        ended = WaitForSingleObject(pi.hProcess, 50) == WAIT_OBJECT_0;
+        ended = WaitForSingleObject(child.process, 50) == WAIT_OBJECT_0;
         if (ended) break;
         ULONGLONG now = GetTickCount64();
-        if (tick && !cancelled_at && tick(context, shared->progress)) {
+        double progress = shared->progress;   /* the child's number: 0 to 1, and no NaN, before it is shown */
+        progress = progress > 0.0 ? progress < 1.0 ? progress : 1.0 : 0.0;
+        if (tick && !cancelled_at && tick(context, progress)) {
             shared->cancel = 1;
             cancelled_at = now;
         }
         if ((limit_ms && now - begun > limit_ms) || (cancelled_at && now - cancelled_at > CANCEL_GRACE_MS)) {
-            if (job) TerminateJobObject(job, 4); else TerminateProcess(pi.hProcess, 4);
-            WaitForSingleObject(pi.hProcess, 2000);
+            if (child.job) TerminateJobObject(child.job, 4); else TerminateProcess(child.process, 4);
+            WaitForSingleObject(child.process, 2000);
             cut = true;
             break;
         }
     }
     DWORD code = 0;
-    GetExitCodeProcess(pi.hProcess, &code);
-    CloseHandle(pi.hProcess);
-    if (job) CloseHandle(job);
+    GetExitCodeProcess(child.process, &code);
+    CloseHandle(child.process);
+    if (child.job) CloseHandle(child.job);
     if (cut) { *why = cancelled_at ? N_("the plug-in did not stop when asked; it was ended") : N_("the plug-in did not answer in time; it was ended"); return false; }
     if (shared->state == RUBRAVIEW_PLUGIN_DONE && code == 0) return true;
     if (cancelled_at) { *why = N_("cancelled"); return false; }
@@ -186,7 +157,7 @@ size_t rubraview_pal_plugins_find(proven_u8str_view_t folder, rubraview_plugin_t
         utf8_of(full, p->path, sizeof(p->path));
         uint8_t *data = NULL;
         size_t size = 0;
-        if (!read_whole(full, &data, &size)) { p->why = N_("it could not be read"); count++; continue; }
+        if (!(data = rubraview_pal_read_heap(full, (1u << 30) - 1u, false, &size))) { p->why = N_("it could not be read"); count++; continue; }
         rubraview_sha256(rubraview_mem_view(data, size), p->sha256);
         WORD machine = pe_machine(rubraview_mem_view(data, size));
         rubraview_free(data);

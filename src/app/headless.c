@@ -354,12 +354,13 @@ static bool batch_name_sized(proven_arena_t *arena, batch_ctx_t *bc, proven_u8st
     name = rubraview_batch_replace_all(arena, name, PROVEN_LIT("{h}"), cstr(hs));
     proven_u8str_view_t target = rubraview_path_join(arena, out_dir, name);
     if (target.size == 0) return batch_sizing_fails(*out_path, "its name could not be made: not kept");
+    bool over = false;
     if (rubraview_pal_fs_exists(target)) {
         if (bc->cli->exists == 1) { batch_say(target, "is there already: left as it is"); (void)rubraview_pal_fs_delete(*out_path); return false; }
         if (bc->cli->exists == 2) target = rubraview_filing_target(arena, out_dir, name, filing_exists, NULL);
-        else (void)rubraview_pal_fs_delete(target);
+        else over = true;   /* in one step: the old one is there until the new one has its name (RFC-0017 F-7) */
     }
-    if (target.size == 0 || !rubraview_pal_fs_move(*out_path, target)) return batch_sizing_fails(*out_path, "could not be given its name: not kept");
+    if (target.size == 0 || !(over ? rubraview_pal_fs_replace(*out_path, target) : rubraview_pal_fs_move(*out_path, target))) return batch_sizing_fails(*out_path, "could not be given its name: not kept");
     *out_path = target;
     return true;
 }
@@ -409,7 +410,7 @@ static bool batch_process(proven_arena_t *arena, const rubraview_batch_job_t *jo
         sized_name = output_name;
         char temp[64];
         proven_u8str_view_t ext = rubraview_path_ext(output_name);
-        int n = rubraview_fmt(temp, sizeof(temp), "rubraview-sizing-{}{}", PROVEN_ARG((long long)bc->counter), PROVEN_ARG(rubraview_bytes_view((const char *)ext.ptr, (int)(ext.size < 16 ? ext.size : 16))));
+        int n = rubraview_fmt_cut(temp, sizeof(temp), "rubraview-sizing-{}{}", PROVEN_ARG((long long)bc->counter), PROVEN_ARG(rubraview_bytes_view((const char *)ext.ptr, (int)(ext.size < 16 ? ext.size : 16))));
         proven_result_mem_mut_t m = n > 0 ? proven_arena_alloc(arena, (size_t)n + 1) : (proven_result_mem_mut_t){ .err = PROVEN_ERR_NOMEM };
         if (!proven_is_ok(m.err)) return false;
         proven_sys_mem_copy(m.value.ptr, temp, (size_t)n + 1);
@@ -462,7 +463,7 @@ static bool batch_process(proven_arena_t *arena, const rubraview_batch_job_t *jo
                 bool dpi_ok = options.dpi <= 0.0 || (turned.err == RUBRAVIEW_JPEGTRAN_OK &&
                               rubraview_jpeg_set_dpi(rubraview_mem_mut((uint8_t*)(uintptr_t)turned.data.ptr, turned.data.size), options.dpi));
                 if (turned.err == RUBRAVIEW_JPEGTRAN_OK && dpi_ok) {
-                    if (rubraview_pal_fs_write_file(out_path, turned.data)) {
+                    if (rubraview_pal_fs_write_file_atomic(out_path, turned.data)) {
                         if (sized_name.size > 0 && !batch_name_sized(arena, bc, out_dir, sized_name, &out_path)) return bc->cli->exists == 1;
                         bc->written++;
                         batch_keep_date(arena, bc, input->path, out_path);
@@ -681,7 +682,7 @@ static proven_u8str_view_t batch_list_file(app_state_t *app) {
         text[at++] = '\n';
     }
     char *name = text + total;
-    int name_len = rubraview_fmt(name, (size_t)written + 64, "{}rubraview-batch-{}-{}.txt", PROVEN_ARG(dir),
+    int name_len = rubraview_fmt_cut(name, (size_t)written + 64, "{}rubraview-batch-{}-{}.txt", PROVEN_ARG(dir),
                             PROVEN_ARG((unsigned long)GetCurrentProcessId()), PROVEN_ARG((unsigned long)GetTickCount()));
     if (name_len <= 0) return none;
     proven_u8str_view_t path = { .ptr = (const proven_byte_t *)name, .size = (size_t)name_len };
@@ -763,7 +764,7 @@ static void batch_start(app_state_t *app) {
             return;
         }
         char list_arg[1100];
-        int n = rubraview_fmt(list_arg, sizeof(list_arg), "--paths-from={}", PROVEN_ARG(rubraview_bytes_view(list.ptr, (int)list.size)));
+        int n = rubraview_fmt_cut(list_arg, sizeof(list_arg), "--paths-from={}", PROVEN_ARG(rubraview_bytes_view(list.ptr, (int)list.size)));
         append_arg_cstr(line, sizeof(line), &pos, "--paths-temp");
         if (n > 0) append_arg(line, sizeof(line), &pos, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)list_arg, .size = (size_t)n });
     } else {

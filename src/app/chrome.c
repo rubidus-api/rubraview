@@ -445,7 +445,7 @@ static void draw_wheel_strip(app_state_t *app) {
                 rubraview_pal_render_draw_texture_opacity(app->renderer, tex, fit, RUBRAVIEW_INTERP_LINEAR, shown);
             } else {
                 char number[24];
-                int n = rubraview_fmt(number, sizeof(number), "{}", PROVEN_ARG((size_t)(index + 1)));
+                int n = rubraview_fmt_cut(number, sizeof(number), "{}", PROVEN_ARG((size_t)(index + 1)));
                 rubraview_pal_render_fill_rect(app->renderer, cell, strip_fade(COLOR_TILE_FILL, shown), 3.0);
                 if (n > 0) rubraview_pal_render_draw_text(app->renderer, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)number, .size = (size_t)n }, cell,
                                                           14.0 * dpi, strip_fade(COLOR_TEXT, shown), RUBRAVIEW_TEXT_CENTER);
@@ -505,7 +505,7 @@ void draw_chrome(app_state_t *app, double win_w, double win_h) {
         rubraview_pal_render_stroke_rect(app->renderer, prompt, COLOR_BOX_BORDER, 1.0, 3.0);
 
         char line[128];
-        int written = rubraview_fmt(line, sizeof(line), T("Resume page {} / {}  (Enter)"),
+        int written = rubraview_fmt_cut(line, sizeof(line), T("Resume page {} / {}  (Enter)"),
                                PROVEN_ARG((int)(app->resume_page + 1)), PROVEN_ARG((size_t)(page_count(app))));
         if (written > 0) {
             rubraview_pal_render_draw_text(app->renderer,
@@ -683,7 +683,7 @@ void draw_music_words(app_state_t *app, int32_t win_w, int32_t win_h) {
             else if (app->music_cue.album_performer.size > 0) cue_tags.artist = app->music_cue.album_performer;
             if (app->music_cue.album_title.size > 0) cue_tags.album = app->music_cue.album_title;
             static char number[16];
-            int n = rubraview_fmt(number, sizeof(number), "{}/{}", PROVEN_ARG((int)ct->number), PROVEN_ARG((size_t)app->music_cue.count));
+            int n = rubraview_fmt_cut(number, sizeof(number), "{}/{}", PROVEN_ARG((int)ct->number), PROVEN_ARG((size_t)app->music_cue.count));
             if (n > 0) cue_tags.track_number = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)number, .size = (size_t)n };
         }
     }
@@ -708,11 +708,11 @@ void draw_music_words(app_state_t *app, int32_t win_w, int32_t win_h) {
     /* The name, and who made it. */
     if (has_name) {
         if (t->title.size > 0 && t->artist.size > 0) {
-            n = rubraview_fmt(line, sizeof(line), "{}  —  {}",
+            n = rubraview_fmt_cut(line, sizeof(line), "{}  —  {}",
                          PROVEN_ARG(rubraview_bytes_view(t->title.ptr, (int)t->title.size)), PROVEN_ARG(rubraview_bytes_view(t->artist.ptr, (int)t->artist.size)));
         } else {
             proven_u8str_view_t one = t->title.size > 0 ? t->title : t->artist;
-            n = rubraview_fmt(line, sizeof(line), "{}", PROVEN_ARG(rubraview_bytes_view(one.ptr, (int)one.size)));
+            n = rubraview_fmt_cut(line, sizeof(line), "{}", PROVEN_ARG(rubraview_bytes_view(one.ptr, (int)one.size)));
         }
         if (n > 0) {
             rubraview_pal_rect_t rect = { 0.0, bottom, (double)win_w, size * 1.6 };
@@ -723,7 +723,7 @@ void draw_music_words(app_state_t *app, int32_t win_w, int32_t win_h) {
     }
     /* The record, its year, and the track's number on it. */
     if (has_record) {
-        n = rubraview_fmt(line, sizeof(line), "{}{}{}{}{}{}",
+        n = rubraview_fmt_cut(line, sizeof(line), "{}{}{}{}{}{}",
                      PROVEN_ARG(rubraview_bytes_view(t->album.ptr, (int)t->album.size)),
                      PROVEN_ARG(t->album.size > 0 && t->year.size > 0 ? "  (" : ""),
                      PROVEN_ARG(rubraview_bytes_view(t->year.ptr, (int)t->year.size)),
@@ -741,15 +741,15 @@ void draw_music_words(app_state_t *app, int32_t win_w, int32_t win_h) {
     {
         char what[160];
         int w = 0;
-        if (t->codec.size > 0) w += rubraview_fmt(what + w, sizeof(what) - (size_t)w, "{}", PROVEN_ARG(rubraview_bytes_view(t->codec.ptr, (int)t->codec.size)));
-        if (t->bitrate_kbps > 0) w += rubraview_fmt(what + w, sizeof(what) - (size_t)w, T("{}{} kbps"), PROVEN_ARG(w > 0 ? "  ·  " : ""), PROVEN_ARG((unsigned)t->bitrate_kbps));
+        if (t->codec.size > 0) w += rubraview_fmt_cut(what + w, sizeof(what) - (size_t)w, "{}", PROVEN_ARG(rubraview_bytes_view(t->codec.ptr, (int)t->codec.size)));
+        if (t->bitrate_kbps > 0) w += rubraview_fmt_cut(what + w, sizeof(what) - (size_t)w, T("{}{} kbps"), PROVEN_ARG(w > 0 ? "  ·  " : ""), PROVEN_ARG((unsigned)t->bitrate_kbps));
         if (t->sample_rate > 0) {
-            w += rubraview_fmt(what + w, sizeof(what) - (size_t)w, T("{}{:.1} kHz"), PROVEN_ARG(w > 0 ? "  ·  " : ""),
+            w += rubraview_fmt_cut(what + w, sizeof(what) - (size_t)w, T("{}{:.1} kHz"), PROVEN_ARG(w > 0 ? "  ·  " : ""),
                           PROVEN_ARG((double)t->sample_rate / 1000.0));
         }
-        if (t->bits_per_sample > 0) w += rubraview_fmt(what + w, sizeof(what) - (size_t)w, T("  ·  {} bit"), PROVEN_ARG((unsigned)t->bits_per_sample));
+        if (t->bits_per_sample > 0) w += rubraview_fmt_cut(what + w, sizeof(what) - (size_t)w, T("  ·  {} bit"), PROVEN_ARG((unsigned)t->bits_per_sample));
         if (t->channels > 0) {
-            w += rubraview_fmt(what + w, sizeof(what) - (size_t)w, "  ·  {}",
+            w += rubraview_fmt_cut(what + w, sizeof(what) - (size_t)w, "  ·  {}",
                           PROVEN_ARG(t->channels == 1 ? "mono" : t->channels == 2 ? "stereo" : "multi"));
         }
         if (w > 0) {

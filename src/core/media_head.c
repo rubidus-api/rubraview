@@ -43,7 +43,7 @@ static bool load(rubraview_head_src_t *src, unsigned slot, uint64_t at, size_t l
     if (len == 0 || src->reads >= RUBRAVIEW_HEAD_MAX_READS || src->bytes + len > RUBRAVIEW_HEAD_MAX_BYTES) return false;
     rubraview_head_window_t *w = &src->win[slot];
     if (w->cap < len) {
-        uint8_t *grown = (uint8_t *)rubraview_realloc(rubraview_mem_mut(w->data, len));
+        uint8_t *grown = (uint8_t *)rubraview_realloc(w->data, len);
         if (!grown) return false;
         w->data = grown;
         w->cap = len;
@@ -95,7 +95,7 @@ const uint8_t *rubraview_head_bytes(rubraview_head_src_t *src, uint64_t at, size
 
 static void *scratch(rubraview_head_src_t *src, size_t size) {
     if (src->scratch_cap < size) {
-        void *grown = rubraview_realloc(rubraview_mem_mut(src->scratch, size));
+        void *grown = rubraview_realloc(src->scratch, size);
         if (!grown) return NULL;
         src->scratch = grown;
         src->scratch_cap = size;
@@ -243,7 +243,7 @@ static bool read_tiff(rubraview_head_src_t *src, rubraview_media_facts_t *out) {
     for (size_t i = 0; i < (size_t)count; ++i, e += entry) {
         uint16_t tag = u16(e), type = u16(e + 2);
         const uint8_t *v = e + (big ? 12 : 8);
-        uint64_t value = type == 3 ? u16(v) : type == 4 ? u32(v) : type == 16 ? (big_endian ? be64(v) : le64(v)) : 0;
+        uint64_t value = type == 3 ? u16(v) : type == 4 ? u32(v) : type == 16 && big ? (big_endian ? be64(v) : le64(v)) : 0;   /* eight bytes only in a BigTIFF's entry (RFC-0017 F-19) */
         if (tag == 256) w = value;
         else if (tag == 257) h = value;
         else if (tag == 274 && value >= 1 && value <= 8) orientation = (int32_t)value;

@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "rubraview/pal/pal_filmcache.h"
+#include "rubraview/path.h"
 #include "rubraview/filmcache.h"
 #include "rubraview/pal/pal_media.h"
 
@@ -60,7 +61,7 @@ static void say_args(const char *format, const proven_arg_t *fmt_args, size_t fm
     DWORD n = GetEnvironmentVariableW(L"RUBRAVIEW_FILMCACHE_LOG", file, MAX_PATH);
     if (n == 0 || n >= MAX_PATH) return;
     char line[512];
-    int head = rubraview_fmt(line, sizeof line, "{} ", PROVEN_ARG((unsigned long)GetCurrentProcessId()));
+    int head = rubraview_fmt_cut(line, sizeof line, "{} ", PROVEN_ARG((unsigned long)GetCurrentProcessId()));
     int body = rubraview_fmt_args(line + head, sizeof line - (size_t)head - 1, format, fmt_args, fmt_count);
     if (head < 0 || body < 0) return;
     size_t len = proven_cstr_len(line);
@@ -373,7 +374,9 @@ void rubraview_pal_filmcache_forget(proven_u8str_view_t path) {
     WCHAR folder[WPATH], stem[17];
     char name[17];
     if (!folder_at(folder, WPATH, false)) return;
-    rubraview_filmcache_name(name, path);
+    char literal[WPATH * 3];   /* a long path's copy is named by the literal form it was opened with (RFC-0017 F-14) */
+    size_t n = rubraview_path_win_wants_literal(path) ? rubraview_path_win_literal(path, literal, sizeof literal) : 0;
+    rubraview_filmcache_name(name, n > 0 ? rubraview_bytes_view(literal, n) : path);
     MultiByteToWideChar(CP_UTF8, 0, name, -1, stem, 17);
     AcquireSRWLockShared(&g_list_lock);
     bool open = stem_open(stem);
@@ -700,8 +703,6 @@ void rubraview_pal_filmcache_own_stats(rubraview_filmcache_stats_t *out) {
     }
     ReleaseSRWLockShared(&g_list_lock);
 }
-
-void rubraview_mhost_children_cache(rubraview_filmcache_stats_t *add);   /* pal_media_host.c */
 
 void rubraview_pal_filmcache_stats(rubraview_filmcache_stats_t *out) {
     if (!out) return;

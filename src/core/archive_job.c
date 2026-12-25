@@ -484,17 +484,13 @@ size_t rubraview_archive_index_pick(const rubraview_archive_index_t *index, cons
 /* RV-370 (R409.4): an entry that could not be written, kept to be asked about; counted as failed either way. */
 static void failed_at(rubraview_extract_job_t *job, size_t *cap, size_t index, const fulta_arc_entry_t *e, const char *path, const char *reason) {
     job->failed++;
-    if (job->failure_count == *cap) {
-        size_t more = *cap ? *cap * 2 : 16;
-        rubraview_extract_parked_t *grown = (rubraview_extract_parked_t *)rubraview_alloc(more * sizeof *grown);
-        if (!grown) return;
-        if (job->failures) proven_sys_mem_copy(grown, job->failures, job->failure_count * sizeof *grown);
-        rubraview_free(job->failures);
-        job->failures = grown;
-        *cap = more;
-    }
+    rubraview_extract_parked_t *grown = rubraview_grow(job->failures, cap, job->failure_count + 1, 16, sizeof *grown);
+    if (!grown) return;
+    job->failures = grown;
+    char *kept = rubraview_strdup(path ? path : "");
+    if (!kept) return;   /* counted; no row without its name (RFC-0017 F-13) */
     job->failures[job->failure_count++] = (rubraview_extract_parked_t){ .index = index, .size = e ? e->size : 0, .mtime = e ? entry_seconds(e) : 0,
-                                                                       .path = rubraview_strdup(path ? path : ""), .reason = reason };
+                                                                       .path = kept, .reason = reason };
 }
 
 /* RV-379: before anything is written, every picked file whose place is taken and whose rule is RECYCLE: the one there
@@ -519,14 +515,9 @@ int rubraview_extract_row_op(uint8_t kind) {
 
 static void row_add(rubraview_extract_job_t *job, size_t *cap, uint8_t kind, const char *path) {
     if (!job->record || !path || !path[0]) return;
-    if (job->row_count == *cap) {
-        size_t more = *cap ? *cap * 2 : 64;
-        rubraview_extract_row_t *grown = (rubraview_extract_row_t *)rubraview_realloc(
-            (proven_mem_mut_t){ .ptr = (proven_byte_t *)job->rows, .size = more * sizeof *grown });
-        if (!grown) return;   /* out of memory: that row is not kept (its undo will not know it) */
-        job->rows = grown;
-        *cap = more;
-    }
+    rubraview_extract_row_t *grown = rubraview_grow(job->rows, cap, job->row_count + 1, 64, sizeof *grown);
+    if (!grown) return;   /* out of memory: that row is not kept (its undo will not know it) */
+    job->rows = grown;
     char *p = rubraview_strdup(path);
     if (!p) return;
     job->rows[job->row_count++] = (rubraview_extract_row_t){ .kind = kind, .path = p };
@@ -578,13 +569,9 @@ static void recycle_first(rubraview_extract_job_t *job, fulta_arc_t *arc, char s
         if (!place_of(job, e->name, sep, rel, sizeof rel)) continue;
         int w = rubraview_fmt(path, sizeof path, "{}{}{}", PROVEN_ARG(job->root), PROVEN_ARG((char)sep), PROVEN_ARG(rel));
         if (w <= 0 || (size_t)w >= sizeof path || !rubraview_pal_fs_exists(view(path))) continue;
-        if (n == cap) {
-            size_t more = cap ? cap * 2 : 64;
-            char **grown = (char **)rubraview_realloc((proven_mem_mut_t){ .ptr = (proven_byte_t *)paths, .size = more * sizeof *grown });
-            if (!grown) break;
-            paths = grown;
-            cap = more;
-        }
+        char **grown = rubraview_grow(paths, &cap, n + 1, 64, sizeof *grown);
+        if (!grown) break;
+        paths = grown;
         if (!(paths[n] = rubraview_strdup(path))) break;
         n++;
     }
@@ -668,18 +655,14 @@ void rubraview_extract_run(rubraview_extract_job_t *job) {
         bool there = rubraview_pal_fs_exists(pv);
         rubraview_exists_rule_t rule = rule_of(job, i);
         if (there && rule == RUBRAVIEW_EXISTS_PARK) {   /* RV-258: kept to be asked */
-            if (job->parked_count == parked_cap) {
-                size_t cap = parked_cap ? parked_cap * 2 : 16;
-                rubraview_extract_parked_t *grown = (rubraview_extract_parked_t *)rubraview_alloc(cap * sizeof *grown);
-                if (!grown) { job->failed++; continue; }
-                if (job->parked) proven_sys_mem_copy(grown, job->parked, job->parked_count * sizeof *grown);
-                rubraview_free(job->parked);
-                job->parked = grown;
-                parked_cap = cap;
-            }
+            rubraview_extract_parked_t *grown = rubraview_grow(job->parked, &parked_cap, job->parked_count + 1, 16, sizeof *grown);
+            if (!grown) { job->failed++; continue; }
+            job->parked = grown;
+            char *kept = rubraview_strdup(path);
+            if (!kept) { job->failed++; continue; }   /* no row without its name (RFC-0017 F-13) */
             job->parked[job->parked_count++] = (rubraview_extract_parked_t){
                 .index = i, .size = e->size, .mtime = entry_seconds(e),
-                .path = rubraview_strdup(path) };
+                .path = kept };
             atomic_fetch_add(&job->done, e->size);
             continue;
         }
@@ -783,13 +766,9 @@ static void list_add(pack_list_t *l, const char *name, proven_u8str_view_t path_
     const char *path = (const char *)path_view.ptr;
     uint64_t size = (uint64_t)path_view.size;
     if (l->failed) return;
-    if (l->count == l->cap) {
-        size_t cap = l->cap ? l->cap * 2 : 64;
-        pack_item_t *more = rubraview_realloc(rubraview_mem_mut(l->items, cap * sizeof *more));
-        if (!more) { l->failed = true; return; }
-        l->items = more;
-        l->cap = cap;
-    }
+    pack_item_t *more = rubraview_grow(l->items, &l->cap, l->count + 1, 64, sizeof *more);
+    if (!more) { l->failed = true; return; }
+    l->items = more;
     pack_item_t it = { .name = dup_n(rubraview_bytes_view(name, proven_cstr_len(name))), .path = dup_n(rubraview_bytes_view(path, proven_cstr_len(path))), .size = size, .mtime = mtime, .dir = dir };
     if (!it.name || !it.path) { rubraview_free(it.name); rubraview_free(it.path); l->failed = true; return; }
     l->items[l->count++] = it;
@@ -867,7 +846,7 @@ static fulta_arc_err_t mem_write(void *ctx, const void *data, size_t n) {
     mem_sink_t *m = ctx;
     if (m->size + n > m->cap) {
         size_t cap = (m->size + n) * 2 + 64;
-        uint8_t *more = rubraview_realloc(rubraview_mem_mut(m->data, cap));
+        uint8_t *more = rubraview_realloc(m->data, cap);
         if (!more) return FULTA_ARC_ERR_NOMEM;
         m->data = more;
         m->cap = cap;

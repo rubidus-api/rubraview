@@ -109,7 +109,7 @@ void tick_timers(app_state_t *app, double dt) {
             if (tile >= 0 && tile < app->toolbox_tile_count && proven_u8str_view_eq(app->toolbox_tiles[tile].action, PROVEN_LIT("media_volume"))) {
                 /* RV-237: resting on the volume says it */
                 bool muted = rubraview_settings_get(&app->settings, PROVEN_LIT("audio"), PROVEN_LIT("mute")) > 0.5;
-                int n = rubraview_fmt(hint_scratch, sizeof(hint_scratch), muted ? T("Volume {}% (muted)") : T("Volume {}%"), PROVEN_ARG(volume_percent(app)));
+                int n = rubraview_fmt_cut(hint_scratch, sizeof(hint_scratch), muted ? T("Volume {}% (muted)") : T("Volume {}%"), PROVEN_ARG(volume_percent(app)));
                 if (n > 0) hint = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)hint_scratch, .size = (size_t)n };
             }
             if (hint.size == 0 && tile >= 0 && tile < app->toolbox_tile_count) {
@@ -129,7 +129,7 @@ void tick_timers(app_state_t *app, double dt) {
             rubraview_pal_window_get_size(app->window, &pw, &ph);
             double dpi = rubraview_pal_window_dpi_scale(app->window);
             if (!app->picker_in_book && pal_rect_has(picker_nav_rect(app, dpi, PICKER_NAV_REFRESH), app->pointer_x, app->pointer_y)) {   /* R386 */
-                int n = rubraview_fmt(hint_scratch, sizeof(hint_scratch), "{} (F5)", PROVEN_ARG(T("Refresh")));
+                int n = rubraview_fmt_cut(hint_scratch, sizeof(hint_scratch), "{} (F5)", PROVEN_ARG(T("Refresh")));
                 if (n > 0) hint = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)hint_scratch, .size = (size_t)n };
             }
             rubraview_hstrip_t strip = picker_tools_strip(app, dpi, (double)pw);   /* R387: the tools with no words */
@@ -147,16 +147,16 @@ void tick_timers(app_state_t *app, double dt) {
                          pal_rect_has(picker_tool_rect(app, PICKER_TOOL_SORT, dpi), app->pointer_x, app->pointer_y)) {   /* R387.1: said here, not by a message */
                     int key = (int)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("picker_sort"))) - 1;
                     bool desc = rubraview_settings_get(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("picker_sort_desc")) > 0.5;
-                    int k = rubraview_fmt(hint_scratch, sizeof(hint_scratch), T("by {}, {}"),
+                    int k = rubraview_fmt_cut(hint_scratch, sizeof(hint_scratch), T("by {}, {}"),
                                           PROVEN_ARG(rubraview_picker_sort_name((rubraview_picker_sort_key_t)(key < 0 ? 0 : key))), PROVEN_ARG(desc ? T("Falling") : T("Rising")));
                     if (k > 0) hint = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)hint_scratch, .size = (size_t)k };
                 }
-                int n = say ? rubraview_fmt(hint_scratch, sizeof(hint_scratch), "{}", PROVEN_ARG(say)) : 0;
+                int n = say ? rubraview_fmt_cut(hint_scratch, sizeof(hint_scratch), "{}", PROVEN_ARG(say)) : 0;
                 if (n > 0) hint = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)hint_scratch, .size = (size_t)n };
             }
             rubraview_pal_rect_t edit_r = picker_path_edit_rect(dpi, (double)pw, picker_top(app));
             if (pal_rect_has(edit_r, app->pointer_x, app->pointer_y)) {
-                int n = rubraview_fmt(hint_scratch, sizeof(hint_scratch), "{} (Ctrl+L)", PROVEN_ARG(T("Edit path")));
+                int n = rubraview_fmt_cut(hint_scratch, sizeof(hint_scratch), "{} (Ctrl+L)", PROVEN_ARG(T("Edit path")));
                 if (n > 0) hint = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)hint_scratch, .size = (size_t)n };
             }
         }

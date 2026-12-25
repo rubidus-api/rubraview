@@ -13,7 +13,7 @@
 
 static proven_u8str_view_t adjust_key(int i, char *buf, size_t cap) {
     const rubraview_vgrade_range_t *r = rubraview_vgrade_range((rubraview_vgrade_value_t)i);
-    int n = rubraview_fmt(buf, cap, "adjust_{}", PROVEN_ARG(r ? r->key : ""));
+    int n = rubraview_fmt_cut(buf, cap, "adjust_{}", PROVEN_ARG(r ? r->key : ""));
     return (proven_u8str_view_t){ (const proven_byte_t *)buf, n > 0 ? (size_t)n : 0 };
 }
 
@@ -64,8 +64,8 @@ static void film_refused(app_state_t *app, bool *flag, proven_u8str_view_t what)
     *flag = true;
     const char *why = rubraview_pal_render_vgrade_why(app->renderer);
     char line[256];
-    int n = why ? rubraview_fmt(line, sizeof(line), T("{}: {}"), PROVEN_ARG(what), PROVEN_ARG(rubraview_tr(why)))
-                : rubraview_fmt(line, sizeof(line), "{}", PROVEN_ARG(what));
+    int n = why ? rubraview_fmt_cut(line, sizeof(line), T("{}: {}"), PROVEN_ARG(what), PROVEN_ARG(rubraview_tr(why)))
+                : rubraview_fmt_cut(line, sizeof(line), "{}", PROVEN_ARG(what));
     osd_say(app, (proven_u8str_view_t){ (const proven_byte_t *)line, n > 0 ? (size_t)n : 0 });
 }
 

@@ -85,13 +85,9 @@ static bool walk_stopped(const rubraview_walk_t *w) { return w->stop && atomic_l
 
 static bool walk_push(rubraview_walk_t *w, const rubraview_fs_entry_t *e) {
     if (w->n >= w->max) { w->capped = true; return false; }
-    if (w->n == w->cap) {
-        size_t cap = w->cap ? w->cap * 2 : 256;
-        rubraview_fs_entry_t *grown = (rubraview_fs_entry_t *)rubraview_realloc(rubraview_mem_mut(w->entries, cap * sizeof *grown));
-        if (!grown) { w->capped = true; return false; }
-        w->entries = grown;
-        w->cap = cap;
-    }
+    rubraview_fs_entry_t *grown = rubraview_grow(w->entries, &w->cap, w->n + 1, 256, sizeof *grown);
+    if (!grown) { w->capped = true; return false; }
+    w->entries = grown;
     w->entries[w->n++] = *e;
     if (w->found) atomic_fetch_add(w->found, 1);
     return true;

@@ -148,7 +148,7 @@ bool rubraview_shellreq_collect(rubraview_shellreq_collector_t *c, rubraview_she
     if (need > c->text_cap) {
         size_t grown = c->text_cap ? c->text_cap : 1024;
         while (grown < need) grown *= 2;
-        char *more = (char*)rubraview_realloc(rubraview_mem_mut(c->text, grown));
+        char *more = (char*)rubraview_realloc(c->text, grown);
         if (!more) return false;
         c->text = more;
         c->text_cap = grown;

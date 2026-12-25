@@ -30,8 +30,11 @@
 #include "rubraview/pal/pal_hdr.h"
 #include "rubraview/export.h"
 #include "rubraview/stream.h"
+#include "rubraview/path.h"
 #include "rubraview/pal/pal_media_host.h"
 #include "rubraview/pal/pal_filmcache.h"
+
+#define FF_PATH 8192   /* a film's path in UTF-8, NUL and all (RFC-0017 F-14) */
 
 /*
  * The FFmpeg backend (D-8, RV-016). The DLLs are loaded at run time and
@@ -74,9 +77,11 @@ typedef struct ff_slot {
 #define VP_INPUTS 48   /* the decoder's pool slices a view was made for */
 
 typedef struct ff_media {
+    atomic_int refs;              /* RV-411: the caller's and the decode thread's; the last frees it */
+    bool sound_stuck;             /* a sound thread that would not end still reads `pcm`: never freed */
     HANDLE thread, opened;
     struct ff_subread *subread;   /* RV-404: a subtitle stream being read, or NULL */
-    char path[MAX_PATH * 4];
+    char path[FF_PATH];
 
     bool ok;
     rubraview_media_failure_t failure;
@@ -769,8 +774,8 @@ static void cache_let_go(ff_decode_t *d) {
 static bool open_cached(ff_media_t *m, ff_decode_t *d) {
     enum { IO_BYTES = 256 * 1024 };
     if (!g_ff.avformat_alloc_context || !g_ff.avio_alloc_context || !g_ff.avio_context_free || !g_ff.av_malloc || !g_ff.av_free) return false;
-    WCHAR wide[MAX_PATH * 4];
-    if (MultiByteToWideChar(CP_UTF8, 0, m->path, -1, wide, MAX_PATH * 4) <= 0) return false;
+    WCHAR wide[FF_PATH / 2];
+    if (MultiByteToWideChar(CP_UTF8, 0, m->path, -1, wide, FF_PATH / 2) <= 0) return false;
     d->cache = rubraview_pal_filmcache_open_ex(wide, m->gpu.open_ahead);   /* RV-261: memory too */
     if (!d->cache) return false;
     d->cache_at = 0;
@@ -1176,8 +1181,8 @@ static bool open_input(ff_media_t *m, ff_decode_t *d) {
         bool from_cache = open_cached(m, d);
         int err = 0;
         if (!from_cache && ((err = g_ff.avformat_open_input(&d->format, m->path, NULL, NULL)) < 0 || !d->format)) {
-            WCHAR wide[MAX_PATH * 4];
-            bool exists = MultiByteToWideChar(CP_UTF8, 0, m->path, -1, wide, MAX_PATH * 4) > 0 &&
+            WCHAR wide[FF_PATH / 2];
+            bool exists = MultiByteToWideChar(CP_UTF8, 0, m->path, -1, wide, FF_PATH / 2) > 0 &&
                           GetFileAttributesW(wide) != INVALID_FILE_ATTRIBUTES;
             char eb[96];
             ff_err_text(err, eb);
@@ -1547,7 +1552,7 @@ static bool ff_drain(AVCodecContext *codec, AVPacket *packet, AVFormatContext *m
             packet->stream_index = stream;
             ok = g_ff.av_write_frame(mux, packet) >= 0;
         } else {
-            uint8_t *grown = (uint8_t*)rubraview_realloc(rubraview_mem_mut(*bytes, *size + (size_t)packet->size));
+            uint8_t *grown = (uint8_t*)rubraview_realloc(*bytes, *size + (size_t)packet->size);
             if (grown) { proven_sys_mem_copy(grown + *size, packet->data, (size_t)packet->size); *bytes = grown; *size += (size_t)packet->size; }
             ok = grown != NULL;
         }
@@ -2335,11 +2340,11 @@ static void decode_loop(ff_media_t *m, ff_decode_t *d) {
                     /* A different format is a different device and a
                        different ring; the old sound is dropped, not mixed. */
                     AcquireSRWLockExclusive(&m->audio_lock);
-                    rubraview_pal_audio_close(m->audio);
+                    if (!rubraview_pal_audio_close(m->audio)) m->sound_stuck = true;   /* its ring is not ours to make anew */
+                    else rubraview_free(m->pcm_storage);
                     m->audio = NULL;
-                    rubraview_free(m->pcm_storage);
                     size_t capacity = (size_t)m->audio_rate * m->audio_channels * PCM_RING_SECONDS;
-                    m->pcm_storage = (float*)rubraview_malloc_product(capacity, sizeof(float), 1);
+                    m->pcm_storage = m->sound_stuck ? NULL : (float*)rubraview_malloc_product(capacity, sizeof(float), 1);
                     if (m->pcm_storage && rubraview_pcm_ring_init(&m->pcm, m->pcm_storage, capacity)) {
                         m->audio = rubraview_pal_audio_open(m->audio_rate, m->audio_channels, &m->pcm);
                     }
@@ -2442,6 +2447,8 @@ static void decode_loop(ff_media_t *m, ff_decode_t *d) {
     for (size_t i = 0; i < PENDING_PICTURES; ++i) if (pending[i]) g_ff.av_packet_free(&pending[i]);
 }
 
+static void ff_let_go(ff_media_t *m);
+
 static DWORD WINAPI decode_thread(LPVOID arg) {
     ff_media_t *m = (ff_media_t*)arg;
     ff_decode_t d = {0};
@@ -2456,6 +2463,7 @@ static DWORD WINAPI decode_thread(LPVOID arg) {
     m->hdr_pass = NULL;
     rubraview_pal_hdr_pass_free(m->sdr_pass);   /* D-334 follow-up */
     m->sdr_pass = NULL;
+    ff_let_go(m);
     return 0;
 }
 
@@ -2463,18 +2471,11 @@ static DWORD WINAPI decode_thread(LPVOID arg) {
 
 static void subread_drop(ff_media_t *m);
 
-static void ff_close(void *handle) {
-    ff_media_t *m = (ff_media_t*)handle;
-    if (!m) return;
-    subread_drop(m);
-    atomic_store_explicit(&m->quit, true, memory_order_release);
-    rubraview_pal_time_room_made(m->room);
-    if (m->thread) {
-        WaitForSingleObject(m->thread, 10000);
-        CloseHandle(m->thread);
-    }
+/* RV-411 (RFC-0017 F-8): the last of the two that hold the film frees it, as Media Foundation's (mf_let_go). */
+static void ff_let_go(ff_media_t *m) {
+    if (atomic_fetch_sub_explicit(&m->refs, 1, memory_order_acq_rel) != 1) return;
     if (m->opened) CloseHandle(m->opened);
-    rubraview_pal_audio_close(m->audio);
+    if (!rubraview_pal_audio_close(m->audio) || m->sound_stuck) return;
     rubraview_free(m->pcm_storage);
     if (m->room && m->room_owned) CloseHandle(m->room);   /* a child's stays with the child, for its next film */
     for (int i = 0; i < SLOT_COUNT; ++i) {
@@ -2487,6 +2488,21 @@ static void ff_close(void *handle) {
     rubraview_free(m);
 }
 
+static void ff_leave(ff_media_t *m, DWORD wait_ms) {
+    subread_drop(m);
+    atomic_store_explicit(&m->quit, true, memory_order_release);
+    rubraview_pal_time_room_made(m->room);
+    if (m->thread) {
+        if (WaitForSingleObject(m->thread, wait_ms) != WAIT_OBJECT_0) rubraview_pal_media_log("ff: closed while its thread is still held");
+        CloseHandle(m->thread);
+    }
+    ff_let_go(m);
+}
+
+static void ff_close(void *handle) {
+    if (handle) ff_leave((ff_media_t*)handle, 10000);
+}
+
 static void *ff_open_with(proven_u8str_view_t path, rubraview_media_failure_t *out_failure, rubraview_media_info_t *out_info,
                           const rubraview_media_gpu_t *gpu, const rubraview_ffmpeg_hosting_t *hosting) {
     *out_failure = RUBRAVIEW_MEDIA_FAIL_FILE;
@@ -2495,7 +2511,7 @@ static void *ff_open_with(proven_u8str_view_t path, rubraview_media_failure_t *o
         rubraview_fmt(g_ff_open_why, sizeof(g_ff_open_why), "FFmpeg DLLs not loaded");
         return NULL;
     }
-    if (path.size == 0 || path.size >= MAX_PATH * 4) {
+    if (path.size == 0 || path.size >= FF_PATH - 16) {   /* 16: the literal form's head */
         rubraview_fmt(g_ff_open_why, sizeof(g_ff_open_why), "path empty or too long");
         return NULL;
     }
@@ -2511,8 +2527,11 @@ static void *ff_open_with(proven_u8str_view_t path, rubraview_media_failure_t *o
     if (gpu) m->gpu = *gpu;
     if (m->gpu.device) IUnknown_AddRef((IUnknown*)m->gpu.device);
     if (m->gpu.shader_device) IUnknown_AddRef((IUnknown*)m->gpu.shader_device);   /* RV-150, the same way */
-    proven_sys_mem_copy(m->path, path.ptr, path.size);   /* FFmpeg takes UTF-8 paths on Windows */
-    m->path[path.size] = '\0';
+    /* FFmpeg takes UTF-8 paths on Windows; a long one, or a name Windows would change, in its literal form (F-14) */
+    if (rubraview_stream_is_address(path) || !rubraview_path_win_wants_literal(path) || rubraview_path_win_literal(path, m->path, sizeof m->path) == 0) {
+        proven_sys_mem_copy(m->path, path.ptr, path.size);
+        m->path[path.size] = '\0';
+    }
     m->station = rubraview_stream_is_address(path);
     m->video_stream = -1;
     m->audio_stream = -1;
@@ -2536,10 +2555,12 @@ static void *ff_open_with(proven_u8str_view_t path, rubraview_media_failure_t *o
     m->pcm.room = m->room;
 
     m->opened = CreateEventW(NULL, TRUE, FALSE, NULL);
+    atomic_init(&m->refs, 2);
     m->thread = m->opened ? CreateThread(NULL, 0, decode_thread, m, 0, NULL) : NULL;
+    if (!m->thread) atomic_store_explicit(&m->refs, 1, memory_order_release);
     if (!m->thread || WaitForSingleObject(m->opened, OPEN_TIMEOUT_MS) != WAIT_OBJECT_0) {
         rubraview_fmt(g_ff_open_why, sizeof(g_ff_open_why), "{}", PROVEN_ARG(m->thread ? "FFmpeg open timed out (15 s)" : "FFmpeg decode thread could not be started"));
-        ff_close(m);
+        ff_leave(m, 0);   /* 15 s were waited already */
         return NULL;
     }
     *out_failure = m->failure;
@@ -2692,7 +2713,7 @@ static size_t ff_timecode(char *out, size_t capacity, double seconds) {
     int ms = total_ms % 1000, total_s = total_ms / 1000;
     int sec = total_s % 60, total_m = total_s / 60;
     int min = total_m % 60, hour = total_m / 60;
-    int written = rubraview_fmt(out, capacity, "{:02}:{:02}:{:02},{:03}", PROVEN_ARG((int)hour), PROVEN_ARG((int)min), PROVEN_ARG((int)sec), PROVEN_ARG((int)ms));
+    int written = rubraview_fmt_cut(out, capacity, "{:02}:{:02}:{:02},{:03}", PROVEN_ARG((int)hour), PROVEN_ARG((int)min), PROVEN_ARG((int)sec), PROVEN_ARG((int)ms));
     return written > 0 ? (size_t)written : 0;
 }
 
@@ -2734,7 +2755,7 @@ typedef struct ff_subread {
     atomic_int  refs;
     atomic_bool stop, done;
     int32_t stream;
-    char    path[MAX_PATH * 4];
+    char    path[FF_PATH];
     char   *text;
     size_t  len;
 } ff_subread_t;
@@ -2796,7 +2817,7 @@ static void subread_walk(ff_subread_t *r) {
            must hold no blank line of its own or the parser would read
            one cue as two. */
         if (text_len > 0 && used + (size_t)text_len + 64 < SUBTITLE_BLOB_MAX) {
-            used += (size_t)rubraview_fmt(blob + used, SUBTITLE_BLOB_MAX - used, "{}\n{} --> {}\n",
+            used += (size_t)rubraview_fmt_cut(blob + used, SUBTITLE_BLOB_MAX - used, "{}\n{} --> {}\n",
                                      PROVEN_ARG((int)(++number)), PROVEN_ARG(rubraview_bytes_view(from, (int)from_len)), PROVEN_ARG(rubraview_bytes_view(to, (int)to_len)));
             for (int i = 0; i < text_len; ++i) {
                 char c = (char)text[i];

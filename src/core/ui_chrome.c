@@ -53,9 +53,9 @@ proven_u8str_view_t rubraview_osd_format(proven_mem_mut_t buffer_view,
        2026-09-29), and the status line keeps what only it says. */
     int written;
     if (file_name.size == 0 && total == 0) {
-        written = rubraview_fmt(buffer, buffer_size, "{} x {}  |  {:.0}%", PROVEN_ARG((int)width), PROVEN_ARG((int)height), PROVEN_ARG((double)zoom_percent));
+        written = rubraview_fmt_cut(buffer, buffer_size, "{} x {}  |  {:.0}%", PROVEN_ARG((int)width), PROVEN_ARG((int)height), PROVEN_ARG((double)zoom_percent));
     } else {
-        written = rubraview_fmt(buffer, buffer_size, "{}  |  {} x {}  |  {:.0}%  |  {} / {}",
+        written = rubraview_fmt_cut(buffer, buffer_size, "{}  |  {} x {}  |  {:.0}%  |  {} / {}",
                            PROVEN_ARG(rubraview_bytes_view(file_name.ptr ? (const char *)file_name.ptr : "", (int)file_name.size)),
                            PROVEN_ARG((int)width), PROVEN_ARG((int)height), PROVEN_ARG((double)zoom_percent),
                            PROVEN_ARG((size_t)(total > 0 ? index + 1 : 0)), PROVEN_ARG((size_t)total));
@@ -111,7 +111,7 @@ proven_u8str_view_t rubraview_osd_right(proven_mem_mut_t buffer_view, size_t ind
     size_t buffer_size = (size_t)buffer_view.size;
     if (!buffer || buffer_size == 0) return PROVEN_LIT("");
     size_t at = 0;
-    #define OSD_PUT(...) do { if (at < buffer_size) { int w_ = rubraview_fmt(buffer + at, buffer_size - at, __VA_ARGS__); \
+    #define OSD_PUT(...) do { if (at < buffer_size) { int w_ = rubraview_fmt_cut(buffer + at, buffer_size - at, __VA_ARGS__); \
                               if (w_ > 0) { at += (size_t)w_; } \
                               if (at >= buffer_size) { at = buffer_size - 1; } } } while (0)
     if (reduced) OSD_PUT("{}", PROVEN_ARG(T("shown reduced  |  ")));

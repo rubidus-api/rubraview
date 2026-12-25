@@ -260,7 +260,7 @@ static proven_u8str_view_t arena_text(proven_arena_t *arena, const char *text, i
 
 void rubraview_ini_set_int(proven_arena_t *arena, rubraview_ini_doc_t *doc, proven_u8str_view_t section, proven_u8str_view_t key, long long value) {
     char buffer[32];
-    int n = rubraview_fmt(buffer, sizeof(buffer), "{}", PROVEN_ARG((long long)value));
+    int n = rubraview_fmt_cut(buffer, sizeof(buffer), "{}", PROVEN_ARG((long long)value));
     set_kind(arena, doc, section, key, arena_text(arena, buffer, n), RUBRAVIEW_INI_INT);
 }
 

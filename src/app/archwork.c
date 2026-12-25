@@ -600,19 +600,15 @@ static void archwork_take_done(archwork_t *w, const uint8_t *fields, size_t len)
         int64_t mtime = rubraview_jobwire_get_i64(&m);
         proven_u8str_view_t path = rubraview_jobwire_get_str(&m);
         if (m.bad) break;
-        if (w->parked_n == w->parked_cap) {
-            size_t cap = w->parked_cap ? w->parked_cap * 2 : 16;
-            xpark_t *grown = rubraview_alloc(cap * sizeof *grown);
-            if (!grown) break;
-            if (w->parked) proven_sys_mem_copy(grown, w->parked, w->parked_n * sizeof *grown);
-            rubraview_free(w->parked);
-            w->parked = grown;
-            w->parked_cap = cap;
-        }
+        xpark_t *grown = rubraview_grow(w->parked, &w->parked_cap, w->parked_n + 1, 16, sizeof *grown);
+        if (!grown) break;
+        w->parked = grown;
+        char *kept = rubraview_strndup_view(path);
+        if (!kept) break;   /* no row without its name (RFC-0017 F-13) */
         xpark_t *x = &w->parked[w->parked_n++];
         *x = (xpark_t){ .archive = arc < w->count ? arc : 0 };
         rubraview_fmt(x->root, sizeof x->root, "{}", PROVEN_ARG(root));
-        x->p = (rubraview_extract_parked_t){ .index = (size_t)entry, .size = size, .mtime = mtime, .path = rubraview_strndup_view(path) };
+        x->p = (rubraview_extract_parked_t){ .index = (size_t)entry, .size = size, .mtime = mtime, .path = kept };
     }
 }
 
@@ -776,15 +772,9 @@ static size_t xrows_take(app_state_t *app, archwork_t *w) {
     size_t added = 0;
     for (size_t i = 0; i < w->parked_n; ++i) {
         xpark_t *x = &w->parked[i];
-        if (g_xn == g_xcap) {
-            size_t cap = g_xcap ? g_xcap * 2 : 32;
-            xrow_t *grown = rubraview_alloc(cap * sizeof *grown);
-            if (!grown) break;
-            if (g_x) proven_sys_mem_copy(grown, g_x, g_xn * sizeof *grown);
-            rubraview_free(g_x);
-            g_x = grown;
-            g_xcap = cap;
-        }
+        xrow_t *grown = rubraview_grow(g_x, &g_xcap, g_xn + 1, 32, sizeof *grown);
+        if (!grown) break;
+        g_x = grown;
         rubraview_fs_entry_t st = {0};
         (void)rubraview_pal_fs_stat(app->arena, proven_u8str_view_from_cstr(x->p.path), &st);
         char coming[RUBRAVIEW_ARCHIVE_PATH * 2];

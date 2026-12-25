@@ -158,6 +158,7 @@ static void kept_take(const rubraview_fileop_t *op, bool failed_too) {
         rubraview_fileop_item_t c = *it;
         c.source = rubraview_strdup(it->source ? it->source : "");
         c.target = rubraview_strdup(it->target ? it->target : "");
+        if (!c.source || !c.target) { rubraview_free(c.source); rubraview_free(c.target); continue; }   /* no row without its names (RFC-0017 F-13) */
         c.parent = it->parent >= 0 && (size_t)it->parent < i && map[it->parent] >= 0 ? map[it->parent] : -1;
         if (it->state == RUBRAVIEW_FILEOP_FAILED) c.why = cause_words(it);   /* the viewer's log says the cause */
         map[i] = (int32_t)K.count;
@@ -199,13 +200,9 @@ static bool pipe_read_some(void) {
     DWORD avail = 0;
     if (!PeekNamedPipe(P.pipe, NULL, 0, NULL, &avail, NULL)) { InterlockedExchange(&P.broken, 1); return false; }
     if (avail == 0) return true;
-    if (P.in_len + avail > P.in_cap) {
-        size_t cap = P.in_cap ? P.in_cap : 4096;
-        while (cap < P.in_len + avail) cap *= 2;
-        uint8_t *more = (uint8_t *)rubraview_realloc((proven_mem_mut_t){ .ptr = (proven_byte_t *)P.in, .size = cap });
-        if (!more) return true;
-        P.in = more; P.in_cap = cap;
-    }
+    uint8_t *more = rubraview_grow(P.in, &P.in_cap, P.in_len + avail, 4096, 1);
+    if (!more) return true;
+    P.in = more;
     DWORD got = 0;
     if (!ReadFile(P.pipe, P.in + P.in_len, avail, &got, NULL)) { InterlockedExchange(&P.broken, 1); return false; }
     P.in_len += got;
@@ -493,7 +490,7 @@ static void pw_draw(jp_win_t *w, const rubraview_jobwire_progress_t *p, bool end
             (void)rubraview_progress_speed_text(ac, sizeof ac, w->final_pack_avg);
             (void)rubraview_progress_speed_text(aw, sizeof aw, w->final_write_avg);
             y += 4.0 * dpi;
-            n = rubraview_fmt(line, sizeof line, T("Average — Compress: {}, Write: {}"), PROVEN_ARG(ac), PROVEN_ARG(aw));
+            n = rubraview_fmt_cut(line, sizeof line, T("Average — Compress: {}, Write: {}"), PROVEN_ARG(ac), PROVEN_ARG(aw));
             y += pw_wrap(r, line, n, pad, y, width, 12.0 * dpi, PW_DIM, dpi);
         }
         if (w->asking_failed) {   /* RV-370 (R409.2): each failure, its likely cause, from where to where */
@@ -511,7 +508,7 @@ static void pw_draw(jp_win_t *w, const rubraview_jobwire_progress_t *p, bool end
             }
             if (total_failed > shown_n) {
                 y += 4.0 * dpi;
-                n = rubraview_fmt(line, sizeof line, T("and {} more"), PROVEN_ARG(total_failed - shown_n));
+                n = rubraview_fmt_cut(line, sizeof line, T("and {} more"), PROVEN_ARG(total_failed - shown_n));
                 y += pw_wrap(r, line, n, pad, y, width, 12.0 * dpi, PW_DIM, dpi);
             }
         }
@@ -521,11 +518,11 @@ static void pw_draw(jp_win_t *w, const rubraview_jobwire_progress_t *p, bool end
         size_t ni = 0;
         (void)rubraview_picker_size_text(a, sizeof a, p->bytes_done);
         (void)rubraview_picker_size_text(b, sizeof b, p->bytes_total);
-        int nc = rubraview_fmt(s_counts, sizeof s_counts, T("{} of {} files, {} of {} ({}%)"),
+        int nc = rubraview_fmt_cut(s_counts, sizeof s_counts, T("{} of {} files, {} of {} ({}%)"),
                                PROVEN_ARG(p->done + p->skipped + p->failed), PROVEN_ARG(p->total),
                                PROVEN_ARG(a), PROVEN_ARG(b), PROVEN_ARG(rubraview_progress_percent(done, total)));
         items[ni++] = (jp_item_t){ s_counts, nc, PW_TEXT };
-        int ne = stopping ? rubraview_fmt(s_eta, sizeof s_eta, "{}", PROVEN_ARG(T("stopping after the file in hand...")))
+        int ne = stopping ? rubraview_fmt_cut(s_eta, sizeof s_eta, "{}", PROVEN_ARG(T("stopping after the file in hand...")))
                           : (int)time_left_text(s_eta, sizeof s_eta, rubraview_progress_left(&w->rate, done, total, now));
         items[ni++] = (jp_item_t){ s_eta, ne, PW_DIM };
         if (w->show_pack_speed && w->pack_phase == 1) {
@@ -534,21 +531,21 @@ static void pw_draw(jp_win_t *w, const rubraview_jobwire_progress_t *p, bool end
             double avg_c = rubraview_progress_average(&w->rate, done, now);
             (void)rubraview_progress_speed_text(ic, sizeof ic, inst_c);
             (void)rubraview_progress_speed_text(ac, sizeof ac, avg_c);
-            int nk = rubraview_fmt(s_comp, sizeof s_comp, T("Compress: {} (avg {})"), PROVEN_ARG(ic), PROVEN_ARG(ac));
+            int nk = rubraview_fmt_cut(s_comp, sizeof s_comp, T("Compress: {} (avg {})"), PROVEN_ARG(ic), PROVEN_ARG(ac));
             items[ni++] = (jp_item_t){ s_comp, nk, PW_DIM };
             if (w->write_known) {
                 double inst_w = w->write_rate.have_rate ? w->write_rate.instant_rate : -1.0;
                 double avg_w = rubraview_progress_average(&w->write_rate, w->write_done, now);
                 (void)rubraview_progress_speed_text(iw, sizeof iw, inst_w);
                 (void)rubraview_progress_speed_text(aw, sizeof aw, avg_w);
-                int nw = rubraview_fmt(s_write, sizeof s_write, T("Write: {} (avg {})"), PROVEN_ARG(iw), PROVEN_ARG(aw));
+                int nw = rubraview_fmt_cut(s_write, sizeof s_write, T("Write: {} (avg {})"), PROVEN_ARG(iw), PROVEN_ARG(aw));
                 items[ni++] = (jp_item_t){ s_write, nw, PW_DIM };
             }
         }
         y += pw_flow(r, items, ni, pad, y, width, 12.5 * dpi, 14.0 * dpi, 3.0 * dpi, dpi);
         if (p->clashes > 0) {
             y += 4.0 * dpi;
-            n = rubraview_fmt(line, sizeof line, T("{} names already there wait in the other window"), PROVEN_ARG(p->clashes));
+            n = rubraview_fmt_cut(line, sizeof line, T("{} names already there wait in the other window"), PROVEN_ARG(p->clashes));
             y += pw_wrap(r, line, n, pad, y, width, 12.0 * dpi, PW_DIM, dpi);
         }
     }
@@ -721,7 +718,7 @@ static void note_write(void) {
     if (!g_note_path[0]) return;
     char text[4096];
     size_t n = rubraview_jobnote_format(&g_note, text, sizeof text);
-    if (n) (void)rubraview_pal_fs_write_file(cstr(g_note_path), (proven_u8str_view_t){ .ptr = (const proven_byte_t *)text, .size = n });
+    if (n) (void)rubraview_pal_fs_write_file_atomic(cstr(g_note_path), (proven_u8str_view_t){ .ptr = (const proven_byte_t *)text, .size = n });
 }
 
 static void note_begin(proven_u8str_view_t dir, bool moving, proven_u8str_view_t where, proven_u8str_view_t first, uint64_t count) {
@@ -843,13 +840,9 @@ static void archive_add(void) {
 
 /* One archive's run taken in: the names taken (to be asked by the viewer) and (RV-370) the entries that failed. */
 static void jp_push(jp_park_t **list, size_t *n, size_t *cap, uint32_t archive, const char *root, rubraview_extract_parked_t p, uint8_t rule) {
-    if (*n == *cap) {
-        size_t more = *cap ? *cap * 2 : 16;
-        jp_park_t *grown = (jp_park_t *)rubraview_realloc((proven_mem_mut_t){ .ptr = (proven_byte_t *)*list, .size = more * sizeof *grown });
-        if (!grown) { rubraview_free(p.path); return; }
-        *list = grown;
-        *cap = more;
-    }
+    jp_park_t *grown = rubraview_grow(*list, cap, *n + 1, 16, sizeof *grown);
+    if (!grown) { rubraview_free(p.path); return; }
+    *list = grown;
     jp_park_t *x = &(*list)[(*n)++];
     x->archive = archive;
     rubraview_fmt(x->root, sizeof x->root, "{}", PROVEN_ARG(root));
@@ -868,13 +861,9 @@ static uint8_t rule_in(const rubraview_extract_job_t *ex, size_t index) {
 static void row_keep(uint8_t kind, char *path, bool copy) {
     char *p = copy ? rubraview_strdup(path) : path;
     if (!p) return;
-    if (A.rn == A.rcap) {
-        size_t more = A.rcap ? A.rcap * 2 : 64;
-        rubraview_extract_row_t *grown = (rubraview_extract_row_t *)rubraview_realloc((proven_mem_mut_t){ .ptr = (proven_byte_t *)A.rows, .size = more * sizeof *grown });
-        if (!grown) { rubraview_free(p); return; }
-        A.rows = grown;
-        A.rcap = more;
-    }
+    rubraview_extract_row_t *grown = rubraview_grow(A.rows, &A.rcap, A.rn + 1, 64, sizeof *grown);
+    if (!grown) { rubraview_free(p); return; }
+    A.rows = grown;
     A.rows[A.rn++] = (rubraview_extract_row_t){ .kind = kind, .path = p };
 }
 
@@ -1467,13 +1456,488 @@ static void undo_send_end(void) {
     SetEvent(P.wake);
 }
 
+/* What the loop of jobproc_main and its parts share. */
+typedef struct jp_main {
+    clashui_t ui;
+    jp_win_t pw;
+    rubraview_lang_t lang;
+    proven_arena_t *arena;
+    char *temp_dir;            /* a page out of an archive, written for the job */
+    bool started, ended;
+    double began, last_progress, noted;
+    uint32_t seen_version;
+    rubraview_jobwire_progress_t sent, shown;
+} jp_main_t;
+
+typedef enum pass { PASS_AGAIN, PASS_END } pass_t;
+
+/* The archive's worker once more. No thread to be had: as if it had ended at once, so what stopped it is asked again. */
+static void archive_again(jp_main_t *l) {
+    InterlockedExchange(&A.done, 0);
+    if (A.thread) CloseHandle(A.thread);
+    A.thread = CreateThread(NULL, 0, archive_worker, NULL, 0, NULL);
+    if (!A.thread) InterlockedExchange(&A.done, 1);
+    l->ended = false;
+}
+
+/* The viewer's messages, as many as have come. Not 0: the exit code, the child is to end. */
+static int main_messages(jp_main_t *l) {
+    if (!pipe_read_some()) return 0;
+    size_t at = 0, used = 0;
+    rubraview_jobwire_msg_t m;
+    int got;
+    while ((got = rubraview_jobwire_take(P.in + at, P.in_len - at, &m, &used)) == 1) {
+        at += used;
+        if (m.type == RUBRAVIEW_JOBWIRE_START && !l->started) {
+            l->started = start_job(l->arena, &m, &l->ui, &l->lang, &l->temp_dir, &l->pw);
+            if (!l->started) return 3;
+            if (!J.quiet) (void)pw_show(&l->pw, l->arena, l->ui.ui_font, rubraview_pal_time_now_seconds());
+        } else if (m.type == RUBRAVIEW_JOBWIRE_ARCHIVE && !l->started) {   /* RV-292 */
+            l->started = start_archive(l->arena, &m, &l->ui, &l->lang, &l->pw);
+            if (!l->started) return 3;
+            if (!A.quiet && !A.asking) (void)pw_show(&l->pw, l->arena, l->ui.ui_font, rubraview_pal_time_now_seconds());
+        } else if (m.type == RUBRAVIEW_JOBWIRE_UNDO && !l->started && !U.on) {   /* RV-378 */
+            rubraview_jobwire_get_undo(&m, &U.head);
+            if (!rubraview_jobwire_done(&m) || U.head.count == 0) return 3;
+            U.on = true;
+            U.e.serial = U.head.serial;
+            U.arena = l->arena;
+        } else if (m.type == RUBRAVIEW_JOBWIRE_STEPS && U.on && !l->started) {
+            if (!rubraview_jobwire_get_steps(&m, &U.e, U.head.count)) return 3;
+            if (U.e.count == U.head.count) {   /* all here: to work */
+                U.e.state = U.head.redo ? RUBRAVIEW_FHIST_UNDONE : RUBRAVIEW_FHIST_DONE;
+                U.thread = CreateThread(NULL, 0, undo_worker, NULL, 0, NULL);
+                if (!U.thread) return 3;
+                l->started = true;
+            }
+        } else if (m.type == RUBRAVIEW_JOBWIRE_STOP) {
+            if (l->pw.asking_failed) l->pw.failed_pressed = 3;   /* RV-370: stopped from the viewer while asked: given up */
+            InterlockedExchange(&J.stop, 1);
+            if (J.wake) SetEvent(J.wake);
+            InterlockedExchange(&A.stop, 1);   /* RV-292 */
+            atomic_store(&A.ex.cancel, true);
+            atomic_store(&A.pk.cancel, true);
+            atomic_store(&A.aj.cancel, true);
+        } else if (m.type == RUBRAVIEW_JOBWIRE_SHOW_CLASHES) {
+            if (l->ui.nrows) (void)clashui_show(&l->ui, l->arena);
+        }
+    }
+    if (got < 0) InterlockedExchange(&P.broken, 1);   /* not our viewer's: no more is read */
+    if (at > 0) {
+        proven_sys_mem_move(P.in, P.in + at, P.in_len - at);
+        P.in_len -= at;
+    }
+    return 0;
+}
+
+/* RV-378: an undo: how far, then the entry back. */
+static pass_t undo_pass(jp_main_t *l) {
+    double t = rubraview_pal_time_now_seconds();
+    bool fin = InterlockedCompareExchange(&U.done, 0, 0) != 0;
+    if (t - l->last_progress > 0.25 || fin) {
+        rubraview_jobwire_progress_t now = { .total = U.e.count, .done = atomic_load(&U.at) };
+        send_with(put_progress, &now);
+        l->last_progress = t;
+    }
+    if (fin) {
+        WaitForSingleObject(U.thread, INFINITE);
+        undo_send_end();
+        return PASS_END;
+    }
+    Sleep(30);
+    return PASS_AGAIN;
+}
+
+/* RV-294: the Compress window, then the work. */
+static pass_t pack_ask_pass(jp_main_t *l) {
+    int v = packwin_pump(&A.pack);
+    packwin_draw(&A.pack);
+    if (v > 0 && !pack_begin(&l->pw, l->arena, l->ui.ui_font)) v = -1;
+    if (v < 0) {   /* not compressed: said to the viewer, nothing left behind */
+        packwin_close(&A.pack);
+        packwin_free(&A.pack);
+        A.asking = false;
+        A.pk.result = RUBRAVIEW_ARCHIVE_CANCELLED;
+        archive_send_done();
+        note_end();
+        return PASS_END;
+    }
+    (void)MsgWaitForMultipleObjects(0, NULL, FALSE, 30, QS_ALLINPUT);
+    return PASS_AGAIN;
+}
+
+/* How far it is: to the viewer, and into the window's speeds. */
+static void archive_say(jp_main_t *l, rubraview_jobwire_progress_t now, double t) {
+    send_with(put_progress, &now);
+    l->last_progress = t;
+    if (A.kind == RUBRAVIEW_JOBWIRE_COMPRESS) {
+        int ph = (int)now.skipped;
+        if (ph == 1 && l->pw.pack_phase != 1) {
+            rubraview_progress_begin(&l->pw.rate, t);
+            rubraview_progress_begin(&l->pw.write_rate, t);
+            l->pw.write_known = rubraview_pal_process_write_bytes(&l->pw.write_from);
+            l->pw.write_done = 0;
+            l->pw.have_final_speed = false;
+        } else if (l->pw.pack_phase == 1 && ph != 1 && !l->pw.have_final_speed) {
+            uint64_t cur_w = 0;
+            if (l->pw.write_known && rubraview_pal_process_write_bytes(&cur_w) && cur_w >= l->pw.write_from)
+                l->pw.write_done = cur_w - l->pw.write_from;
+            uint64_t pack_bytes = l->shown.bytes_total > 0 ? l->shown.bytes_total : l->pw.rate.last_done;
+            l->pw.final_pack_avg = rubraview_progress_average(&l->pw.rate, pack_bytes, t);
+            l->pw.final_write_avg = l->pw.write_known ? rubraview_progress_average(&l->pw.write_rate, l->pw.write_done, t) : -1.0;
+            l->pw.have_final_speed = l->pw.final_pack_avg >= 0.0;
+        }
+        l->pw.pack_phase = ph;
+        rubraview_progress_sample(&l->pw.rate, now.bytes_done, t);
+        if (ph == 1 && l->pw.write_known) {
+            uint64_t cur_w = 0;
+            if (rubraview_pal_process_write_bytes(&cur_w)) {
+                l->pw.write_done = cur_w >= l->pw.write_from ? cur_w - l->pw.write_from : 0;
+                rubraview_progress_sample(&l->pw.write_rate, l->pw.write_done, t);
+            }
+        }
+    } else {
+        rubraview_progress_sample(&l->pw.rate, now.bytes_done, t);
+    }
+    l->shown = now;
+    l->shown.done = now.done; l->shown.total = now.total; l->shown.skipped = 0; l->shown.failed = 0;
+    l->pw.dirty = true;
+}
+
+/* The work is done: a question that is left (a password, older parts, names taken, entries not written), or the summary. */
+static void archive_ended(jp_main_t *l, rubraview_jobwire_progress_t now, double t) {
+    l->ended = true;
+    g_ended_at = t;
+    WaitForSingleObject(A.thread, 5000);
+    if (A.kind == RUBRAVIEW_JOBWIRE_COMPRESS && l->pw.pack_phase == 1 && !l->pw.have_final_speed) {
+        uint64_t cur_w = 0;
+        if (l->pw.write_known && rubraview_pal_process_write_bytes(&cur_w) && cur_w >= l->pw.write_from)
+            l->pw.write_done = cur_w - l->pw.write_from;
+        uint64_t pack_bytes = now.bytes_done > 0 ? now.bytes_done : l->pw.rate.last_done;
+        l->pw.final_pack_avg = rubraview_progress_average(&l->pw.rate, pack_bytes, t);
+        l->pw.final_write_avg = l->pw.write_known ? rubraview_progress_average(&l->pw.write_rate, l->pw.write_done, t) : -1.0;
+        l->pw.have_final_speed = l->pw.final_pack_avg >= 0.0;
+    }
+    if (A.kind == RUBRAVIEW_JOBWIRE_COMPRESS && A.pk.older_parts && A.pk.set_name[0] && !l->pw.open && !A.quiet)
+        (void)pw_show(&l->pw, l->arena, l->ui.ui_font, t);   /* RV-312: asked here, never in the main window */
+    bool locked = A.kind == RUBRAVIEW_JOBWIRE_EXTRACT && !A.quiet &&
+                  (A.ex.result == RUBRAVIEW_ARCHIVE_PASSWORD_NEEDED || A.ex.result == RUBRAVIEW_ARCHIVE_PASSWORD_WRONG);
+    if (locked && !l->pw.open) (void)pw_show(&l->pw, l->arena, l->ui.ui_font, t);
+    if (locked && l->pw.open) {   /* RV-312: the password asked here, the main window left alone */
+        (void)rubraview_fmt(l->pw.summary, sizeof l->pw.summary,
+                            A.ex.result == RUBRAVIEW_ARCHIVE_PASSWORD_WRONG ? T("wrong password for {}: type it again, then Enter")
+                                                                             : T("{} is locked: type its password, then Enter"),
+                            PROVEN_ARG(rubraview_path_basename(cstr(A.names[A.at < A.n ? A.at : A.n - 1]))));
+        editbox_begin(&l->pw.pw_ec, l->pw.pw_buf, sizeof l->pw.pw_buf, false);
+        l->pw.pw_comp[0] = '\0';
+        l->pw.asking_pw = true;
+        l->pw.yes = T("Extract");
+        rubraview_pal_window_text_input(l->pw.window, true);
+        rubraview_pal_window_text_ime(l->pw.window, false);
+        l->pw.dirty = true;
+    } else if (A.kind == RUBRAVIEW_JOBWIRE_COMPRESS && A.pk.older_parts && A.pk.set_name[0] && l->pw.open) {
+        /* D-267, RV-294: asked here, where the password is: the older set's parts to the Recycle Bin and again */
+        char parts[64][RUBRAVIEW_PACK_PART_PATH];
+        size_t np = rubraview_pack_set_parts(A.pk.format, A.pk.set_name, parts, 64);
+        (void)rubraview_fmt(l->pw.summary, sizeof l->pw.summary, T("Parts of an older split {} are in the way ({} files)."),
+                            PROVEN_ARG(rubraview_path_basename(cstr(A.pk.set_name))), PROVEN_ARG(np));
+        l->pw.yes = T("Recycle them and compress");
+        l->pw.dirty = true;
+    } else if (A.kind == RUBRAVIEW_JOBWIRE_EXTRACT && A.pn > 0 && !A.step && A.stop == 0 &&   /* RV-380: the viewer gone too; RV-381: Explorer's Extract as well */
+               A.ex.result != RUBRAVIEW_ARCHIVE_CANCELLED && (A.pans = (int8_t *)rubraview_alloc(A.pn)) != NULL) {
+        /* RV-380 (R414.1): the names taken, asked here in place of the progress window, then written here */
+        for (size_t k = 0; k < A.pn; ++k) A.pans[k] = -1;
+        l->ui.answer = ar_answer;
+        l->ui.answer_all = ar_answer_all;
+        l->ui.closed = ar_closed;
+        l->ui.recycle_set = NULL;      /* a copy's choices, not an extraction's */
+        l->ui.for_good_set = NULL;
+        l->ui.can_drop = false;
+        l->ui.extraction = true;
+        A.asking_names = true;
+        g_names_dirty = false;
+        (void)names_refresh(&l->ui);
+        if (clashui_show(&l->ui, l->arena)) { if (l->pw.open) rubraview_pal_window_set_visible(l->pw.window, false); }
+        else ar_closed(NULL);   /* no window: left as they are */
+    } else if (A.kind == RUBRAVIEW_JOBWIRE_EXTRACT && A.fn > 0 && !A.step && A.stop == 0 && A.ex.result != RUBRAVIEW_ARCHIVE_CANCELLED) {   /* RV-380: the viewer gone too */
+        /* RV-370 (R409.4): the entries that could not be written, asked about here */
+        if (!l->pw.open) (void)pw_show(&l->pw, l->arena, l->ui.ui_font, t);
+        else rubraview_pal_window_set_visible(l->pw.window, true);
+        l->pw.asking_failed = true;
+        l->pw.failed_pressed = 0;
+        pw_grow(&l->pw);
+        (void)rubraview_fmt(l->pw.summary, sizeof l->pw.summary, T("extracted {} files; {} could not be written"), PROVEN_ARG(A.written), PROVEN_ARG(A.fn));
+        if (!l->pw.head_run[0]) proven_sys_mem_copy(l->pw.head_run, l->pw.head, sizeof l->pw.head);
+        (void)rubraview_fmt(l->pw.head, sizeof l->pw.head, T("{} could not be written: what now?"), PROVEN_ARG(A.fn));
+        g_how = 2;
+        l->pw.dirty = true;
+    } else {
+        archive_send_done();
+        note_end();
+        archive_summary(&l->pw);
+        if (A.step && A.kind == RUBRAVIEW_JOBWIRE_EXTRACT && A.ex.result == RUBRAVIEW_ARCHIVE_DONE && A.failed == 0 && l->pw.open)
+            pw_close(&l->pw);   /* RV-295: the next step's window says the rest */
+    }
+}
+
+/* RV-380: the names window; when every name is answered, the second round. */
+static void archive_names(jp_main_t *l) {
+    (void)clashui_pump(&l->ui);
+    clashui_tick(&l->ui);
+    if (A.stop != 0) ar_closed(NULL);   /* stopped from the viewer while asked: left as they are */
+    if (g_names_dirty) { g_names_dirty = false; if (names_refresh(&l->ui) == 0) A.asking_names = false; }
+    clashui_draw(&l->ui);
+    if (!A.asking_names) {
+        clashui_close(&l->ui);
+        size_t to_write = 0;
+        for (size_t k = 0; k < A.pn; ++k) to_write += A.pans[k] != RUBRAVIEW_FILEOP_ANSWER_SKIP;
+        A.names_round = true;
+        archive_again(l);
+        head_again(&l->pw);
+        (void)rubraview_fmt(l->pw.head, sizeof l->pw.head, T("writing the answered: {} files"), PROVEN_ARG(to_write));
+        if (l->pw.open) rubraview_pal_window_set_visible(l->pw.window, true);
+        l->pw.dirty = true;
+    }
+}
+
+/* RV-312: on with the password typed, from the archive it stopped at. */
+static void archive_password(jp_main_t *l) {
+    l->pw.yes_pressed = false;
+    proven_u8str_view_t typed = rubraview_textedit_text(&l->pw.pw_ec.te);
+    if (typed.size > 0) {
+        if (A.password) { secure_wipe(rubraview_mem_mut(A.password, proven_cstr_len(A.password))); rubraview_free(A.password); }
+        A.password = rubraview_strndup_view(typed);
+        secure_wipe(rubraview_mem_mut(l->pw.pw_buf, sizeof l->pw.pw_buf));
+        l->pw.asking_pw = false;
+        l->pw.yes = NULL;
+        rubraview_pal_window_text_input(l->pw.window, false);
+        archive_again(l);
+        head_again(&l->pw);   /* R399 */
+        l->pw.dirty = true;
+    }
+}
+
+/* RV-370 (R409.3): what to do with the entries that could not be written was answered: another round, or the end. */
+static void archive_failed(jp_main_t *l) {
+    int pressed = l->pw.failed_pressed;
+    l->pw.failed_pressed = 0;
+    char *into = NULL;
+    if (pressed == 2) {
+        rubraview_file_dialog_opts_t o = { .title = T("A folder for the files that could not be written"), .default_dir = A.last_root, .folder_mode = true,
+                                           .parent_window_handle = l->pw.window ? rubraview_pal_window_native_handle(l->pw.window) : NULL };
+        rubraview_file_dialog_result_t picked = rubraview_pal_file_dialog_pick_folder(l->arena, &o);
+        if (picked.accepted && picked.count > 0) into = rubraview_strndup_view(picked.paths[0]);
+        else pressed = 0;   /* cancelled: still asked */
+    }
+    if (pressed == 1 || pressed == 2) {
+        rubraview_free(A.retry_into);
+        A.retry_into = into;
+        A.retry = true;
+        size_t again = A.fn;
+        archive_again(l);
+        l->pw.asking_failed = false;
+        head_again(&l->pw);
+        (void)rubraview_fmt(l->pw.head, sizeof l->pw.head, T("extracting again: {} files"), PROVEN_ARG(again));
+    } else if (pressed == 3) {
+        l->pw.asking_failed = false;
+        archive_send_done();
+        note_end();
+        archive_summary(&l->pw);
+        pw_close(&l->pw);
+    }
+    l->pw.dirty = true;
+}
+
+/* D-267: the older set's parts to the Recycle Bin, and the set made again. */
+static void archive_older_parts(jp_main_t *l) {
+    char parts[64][RUBRAVIEW_PACK_PART_PATH];
+    size_t np = rubraview_pack_set_parts(A.pk.format, A.pk.set_name, parts, 64), gone = 0;
+    proven_u8str_view_t paths[64];
+    uint8_t how[64];
+    for (size_t i = 0; i < np; ++i) paths[i] = cstr(parts[i]);
+    (void)rubraview_remove_ask_once(paths, np, how, rubraview_pal_fs_has_bin, rubraview_pal_fs_purge_many_asking);   /* RV-403 */
+    for (size_t i = 0; i < np; ++i) {
+        bool purged = how[i] == RUBRAVIEW_REMOVE_GONE, went = purged || (how[i] == RUBRAVIEW_REMOVE_RECYCLE && rubraview_pal_fs_recycle(paths[i]));
+        gone += went ? 1u : 0u;
+        if (went) row_keep(purged || rubraview_pal_fs_recycle_was_delete() ? RUBRAVIEW_EXTRACT_ROW_WRITTEN_OVER : RUBRAVIEW_EXTRACT_ROW_RECYCLED, parts[i], true);   /* RV-378 */
+    }
+    l->pw.yes = NULL;
+    l->pw.yes_pressed = false;
+    if (gone == np) {   /* again, as it was asked */
+        A.pk.result = RUBRAVIEW_ARCHIVE_DONE;
+        A.pk.why[0] = A.pk.written[0] = '\0';
+        A.pk.older_parts = false;
+        A.pk.files = A.pk.folders = 0;
+        atomic_store(&A.pk.cancel, false);
+        archive_again(l);
+        head_again(&l->pw);   /* R399 */
+    } else {
+        (void)rubraview_fmt(A.pk.why, sizeof A.pk.why, "{}", PROVEN_ARG(T("the older parts could not all be moved to the Recycle Bin")));
+        A.pk.older_parts = false;
+        archive_send_done();
+        note_end();
+        archive_summary(&l->pw);
+    }
+}
+
+/* RV-292: an extraction or a compression. */
+static pass_t archive_pass(jp_main_t *l) {
+    double t = rubraview_pal_time_now_seconds();
+    bool fin = InterlockedCompareExchange(&A.done, 0, 0) != 0;
+    rubraview_jobwire_progress_t now = archive_progress();
+    if (t - l->last_progress > 0.25 || fin) archive_say(l, now, t);
+    if (t - l->noted > 3.0 && !fin && g_note_path[0]) { g_note.done = now.done; note_write(); l->noted = t; }
+    if (fin && !l->ended) archive_ended(l, now, t);
+    if (l->ended && A.asking_names) archive_names(l); /* RV-380: the names window; when every name is answered, the second round */
+    if (l->ended && l->pw.asking_pw && l->pw.yes_pressed) archive_password(l); /* RV-312: on with the password, from the archive it stopped at */
+    if (l->ended) pw_where_went(&l->pw, l->arena);
+    if (l->ended && l->pw.asking_failed && l->pw.failed_pressed) archive_failed(l); /* RV-370 (R409.3): another round, or the end */
+    if (l->ended && l->pw.yes && !l->pw.asking_pw && l->pw.yes_pressed) archive_older_parts(l);
+    if (l->ended && l->pw.open && !l->pw.yes && !l->pw.asking_pw && g_close_box && g_how == 0 && t - g_ended_at >= (double)g_close_after) pw_close(&l->pw);   /* RV-299, R400 */
+    if (l->ended && l->pw.asking_failed && l->pw.open && pw_pump(&l->pw)) l->pw.failed_pressed = 3;   /* RV-370: closed while asked: given up */
+    else if (pw_pump(&l->pw)) {
+        if (!l->ended) { InterlockedExchange(&A.stop, 1); atomic_store(&A.ex.cancel, true); atomic_store(&A.pk.cancel, true); }
+        else if (l->pw.asking_pw) { l->pw.asking_pw = false; l->pw.yes = NULL; archive_send_done(); note_end(); }   /* RV-312: left locked */
+        else if (l->pw.yes) { l->pw.yes = NULL; A.pk.older_parts = false; archive_send_done(); note_end(); }   /* the question left: not compressed */
+        pw_close(&l->pw);
+    }
+    pw_draw(&l->pw, &l->shown, l->ended, A.stop != 0, t);
+    if (l->ended && !l->pw.open && !A.asking_names) return PASS_END;   /* RV-381: Explorer's Extract has no window here while its names are asked */
+    (void)MsgWaitForMultipleObjects(0, NULL, FALSE, 40, QS_ALLINPUT);
+    return PASS_AGAIN;
+}
+
+/* The clashes as the worker has them now (J.lock held). */
+static void copy_rows(jp_main_t *l, bool skipping) {
+    l->seen_version = J.version;
+    clashui_row_t *rows = J.nrows ? (clashui_row_t *)rubraview_alloc_zero(J.nrows, sizeof *rows) : NULL;
+    size_t n = 0;
+    for (size_t i = 0; rows && i < J.nrows; ++i) {
+        rows[n] = J.rows[i];
+        rows[n].source = rubraview_strdup(J.rows[i].source);
+        rows[n].target = rubraview_strdup(J.rows[i].target);
+        if (rows[n].source && rows[n].target) n++;   /* no row without its names (RFC-0017 F-13) */
+        else { rubraview_free(rows[n].source); rubraview_free(rows[n].target); }
+    }
+    bool grew = n > l->ui.nrows;
+    clashui_set_rows(&l->ui, rows, n);
+    if (n == 0) clashui_close(&l->ui);
+    else if (grew && !skipping) (void)clashui_show(&l->ui, l->arena);   /* new questions: the window comes */
+}
+
+/* The job's end, told to the viewer once. */
+static void copy_end(jp_main_t *l, double t) {
+    l->pw.asking_failed = false;
+    kept_take(&J.op, true);
+    size_t failed_all = 0;
+    for (size_t i = 0; i < K.count; ++i) if (K.items[i].state == RUBRAVIEW_FILEOP_FAILED && !K.items[i].sidecar) failed_all++;
+    send_items_and_end(J.stop != 0);
+    note_end();   /* RV-292: it ended as it should (finished or stopped) */
+    if (l->temp_dir) (void)rubraview_pal_fs_delete_tree(cstr(l->temp_dir));   /* a page out of an archive, written for the job */
+    pw_summary(&l->pw);
+    head_end(&l->pw, l->pw.moving ? T("Moved into {}") : T("Copied into {}"), l->pw.moving ? T("Moving into {} stopped") : T("Copying into {} stopped"),
+             l->pw.moving ? T("Moving into {} ended with errors") : T("Copying into {} ended with errors"), J.stop ? 1 : failed_all ? 2 : 0);   /* R399 */
+    clashui_close(&l->ui);
+    if (J.quiet) {   /* RV-297 (owner, 2026-11-16: "창이 자동으로 닫혀야 ... 메인 창에서 잠시 메시지만"): the viewer says it */
+        bool well = failed_all == 0 && J.stop == 0;
+        if (well) pw_close(&l->pw);
+        else if (!l->pw.open) (void)pw_show(&l->pw, l->arena, l->ui.ui_font, t);   /* what went wrong is read here */
+    }
+}
+
+/* A copy or a move: the worker's rows and counts, its questions, its end. */
+static pass_t copy_pass(jp_main_t *l) {
+    /* the worker's rows and counts */
+    rubraview_jobwire_progress_t now;
+    bool finished, skipping;
+    AcquireSRWLockExclusive(&J.lock);
+    now = J.progress;
+    now.bytes_done += atomic_load(&J.copied);
+    finished = J.finished;
+    skipping = J.skip_clashes;
+    if (J.version != l->seen_version) copy_rows(l, skipping);
+    ReleaseSRWLockExclusive(&J.lock);
+    double t = rubraview_pal_time_now_seconds();
+    if (proven_sys_mem_cmp(&now, &l->sent, sizeof now) != 0 && (t - l->last_progress > 0.25 || finished)) {
+        send_with(put_progress, &now);
+        l->sent = now;
+        l->last_progress = t;
+        rubraview_progress_sample(&l->pw.rate, now.bytes_total ? now.bytes_done : now.done, t);
+        l->pw.dirty = true;
+        l->shown = now;
+    }
+    if (t - l->noted > 3.0 && !finished) {   /* RV-292: how far, now and then */
+        g_note.done = now.done + now.skipped + now.failed;
+        note_write();
+        l->noted = t;
+    }
+    bool for_good = false, give_up = false;   /* RV-370: the job's end, told to the viewer once; Give up closes the window */
+    if (finished && !l->ended) {
+        l->ended = true;
+        g_ended_at = t;
+        WaitForSingleObject(J.worker, 5000);
+        size_t failed_now = 0;
+        for (size_t i = 0; i < J.op.count; ++i) if (round_top(i)) failed_now++;
+        if (failed_now && J.stop == 0 && !P.broken) {   /* RV-370 (R409.2): asked what to do with them */
+            l->pw.asking_failed = true;
+            l->pw.failed_pressed = 0;
+            pw_grow(&l->pw);
+            pw_summary_of(&l->pw, J.op.items, J.op.count);
+            if (!l->pw.head_run[0]) proven_sys_mem_copy(l->pw.head_run, l->pw.head, sizeof l->pw.head);
+            (void)rubraview_fmt(l->pw.head, sizeof l->pw.head, T("{} could not be written: what now?"), PROVEN_ARG(failed_now));
+            g_how = 2;
+            clashui_close(&l->ui);
+            if (!l->pw.open) (void)pw_show(&l->pw, l->arena, l->ui.ui_font, t);
+            else rubraview_pal_window_set_visible(l->pw.window, true);
+            l->pw.dirty = true;
+        } else for_good = true;
+    }
+    if (l->ended && l->pw.asking_failed && l->pw.failed_pressed) {   /* RV-370 (R409.3): another round, or the end */
+        int pressed = l->pw.failed_pressed;
+        l->pw.failed_pressed = 0;
+        const char *into = NULL;
+        if (pressed == 2) {
+            rubraview_file_dialog_opts_t o = { .title = T("A folder for the files that could not be written"), .default_dir = J.op.dir, .folder_mode = true,
+                                               .parent_window_handle = l->pw.window ? rubraview_pal_window_native_handle(l->pw.window) : NULL };
+            rubraview_file_dialog_result_t picked = rubraview_pal_file_dialog_pick_folder(l->arena, &o);
+            if (picked.accepted && picked.count > 0) into = rubraview_strndup_view(picked.paths[0]);
+            else pressed = 0;   /* cancelled: still asked */
+        }
+        if (pressed == 1 || pressed == 2) {
+            if (round_again(&l->pw, into)) { l->ended = false; l->sent = (rubraview_jobwire_progress_t){ .total = UINT64_MAX }; }
+            else { l->pw.asking_failed = false; for_good = true; }
+        } else if (pressed == 3) { l->pw.asking_failed = false; for_good = true; give_up = true; }
+        rubraview_free((void *)into);
+        l->pw.dirty = true;
+    }
+    if (for_good) copy_end(l, t);
+    if (J.quiet && !J.quiet_shown && !l->ended && !l->pw.open && t - J.began > 1.5) {   /* a long one shows how far it is, once */
+        J.quiet_shown = true;
+        (void)pw_show(&l->pw, l->arena, l->ui.ui_font, t);
+    }
+    (void)clashui_pump(&l->ui);
+    clashui_tick(&l->ui);
+    clashui_draw(&l->ui);
+    if (l->ended && l->pw.open && g_close_box && g_how == 0 && t - g_ended_at >= (double)g_close_after) pw_close(&l->pw);   /* RV-299, R400 */
+    if (l->ended) pw_where_went(&l->pw, l->arena);   /* RV-312 */
+    if (give_up) pw_close(&l->pw);   /* RV-370 */
+    if (pw_pump(&l->pw)) {   /* closed: while it works, the job stops after the file in hand */
+        if (!l->ended) { InterlockedExchange(&J.stop, 1); SetEvent(J.wake); }
+        if (l->ended && l->pw.asking_failed) l->pw.failed_pressed = 3;   /* RV-370: closed while asked: given up (next pass) */
+        else pw_close(&l->pw);
+    }
+    pw_draw(&l->pw, &l->shown, l->ended, J.stop != 0, t);
+    if (l->ended && !l->ui.open && !l->pw.open) return PASS_END;
+    (void)MsgWaitForMultipleObjects(0, NULL, FALSE, 40, QS_ALLINPUT);
+    return PASS_AGAIN;
+}
+
 int jobproc_main(const wchar_t *pipe_name) {
     rubraview_pal_window_helper_process();   /* RV-312: its windows never take another launch's request */
     SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS);
     if (FAILED(CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE))) return 1;
     static rubraview_mem_t mem;
     if (!rubraview_mem_init(&mem)) { CoUninitialize(); return 1; }
-    proven_arena_t *arena = &mem.persist.arena;
 
     for (int tries = 0; tries < 50; ++tries) {   /* the viewer made it just before starting us */
         P.pipe = CreateFileW(pipe_name, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
@@ -1484,453 +1948,29 @@ int jobproc_main(const wchar_t *pipe_name) {
     P.wake = CreateEventW(NULL, FALSE, FALSE, NULL);
     P.thread = P.wake ? CreateThread(NULL, 0, writer, NULL, 0, NULL) : NULL;
 
-    clashui_t ui = { .answer = ui_answer, .answer_all = ui_answer_all, .closed = ui_closed, .recycle_set = ui_recycle, .for_good_set = ui_for_good, .can_drop = true };
-    static jp_win_t pw;
-    static rubraview_lang_t lang;
-    char *temp_dir = NULL;
-    bool started = false, ended = false;
-    double began = rubraview_pal_time_now_seconds(), last_progress = 0.0;
-    uint32_t seen_version = 0;
-    rubraview_jobwire_progress_t sent = { .total = UINT64_MAX }, shown = {0};
-    double noted = 0.0;
+    static jp_main_t loop;   /* large: not on the stack */
+    jp_main_t *l = &loop;
+    l->ui = (clashui_t){ .answer = ui_answer, .answer_all = ui_answer_all, .closed = ui_closed, .recycle_set = ui_recycle, .for_good_set = ui_for_good, .can_drop = true };
+    l->arena = &mem.persist.arena;
+    l->began = rubraview_pal_time_now_seconds();
+    l->sent.total = UINT64_MAX;
     int code = 0;
 
     for (;;) {
         /* the viewer's messages */
-        if (pipe_read_some()) {
-            size_t at = 0, used = 0;
-            rubraview_jobwire_msg_t m;
-            int got;
-            while ((got = rubraview_jobwire_take(P.in + at, P.in_len - at, &m, &used)) == 1) {
-                at += used;
-                if (m.type == RUBRAVIEW_JOBWIRE_START && !started) {
-                    started = start_job(arena, &m, &ui, &lang, &temp_dir, &pw);
-                    if (!started) { code = 3; goto out; }
-                    if (!J.quiet) (void)pw_show(&pw, arena, ui.ui_font, rubraview_pal_time_now_seconds());
-                } else if (m.type == RUBRAVIEW_JOBWIRE_ARCHIVE && !started) {   /* RV-292 */
-                    started = start_archive(arena, &m, &ui, &lang, &pw);
-                    if (!started) { code = 3; goto out; }
-                    if (!A.quiet && !A.asking) (void)pw_show(&pw, arena, ui.ui_font, rubraview_pal_time_now_seconds());
-                } else if (m.type == RUBRAVIEW_JOBWIRE_UNDO && !started && !U.on) {   /* RV-378 */
-                    rubraview_jobwire_get_undo(&m, &U.head);
-                    if (!rubraview_jobwire_done(&m) || U.head.count == 0) { code = 3; goto out; }
-                    U.on = true;
-                    U.e.serial = U.head.serial;
-                    U.arena = arena;
-                } else if (m.type == RUBRAVIEW_JOBWIRE_STEPS && U.on && !started) {
-                    if (!rubraview_jobwire_get_steps(&m, &U.e, U.head.count)) { code = 3; goto out; }
-                    if (U.e.count == U.head.count) {   /* all here: to work */
-                        U.e.state = U.head.redo ? RUBRAVIEW_FHIST_UNDONE : RUBRAVIEW_FHIST_DONE;
-                        U.thread = CreateThread(NULL, 0, undo_worker, NULL, 0, NULL);
-                        if (!U.thread) { code = 3; goto out; }
-                        started = true;
-                    }
-                } else if (m.type == RUBRAVIEW_JOBWIRE_STOP) {
-                    if (pw.asking_failed) pw.failed_pressed = 3;   /* RV-370: stopped from the viewer while asked: given up */
-                    InterlockedExchange(&J.stop, 1);
-                    if (J.wake) SetEvent(J.wake);
-                    InterlockedExchange(&A.stop, 1);   /* RV-292 */
-                    atomic_store(&A.ex.cancel, true);
-                    atomic_store(&A.pk.cancel, true);
-                    atomic_store(&A.aj.cancel, true);
-                } else if (m.type == RUBRAVIEW_JOBWIRE_SHOW_CLASHES) {
-                    if (ui.nrows) (void)clashui_show(&ui, arena);
-                }
-            }
-            if (got < 0) InterlockedExchange(&P.broken, 1);   /* not our viewer's: no more is read */
-            if (at > 0) {
-                proven_sys_mem_move(P.in, P.in + at, P.in_len - at);
-                P.in_len -= at;
-            }
-        }
-        if (!started) {
-            if (P.broken || rubraview_pal_time_now_seconds() - began > (U.on ? 60.0 : 15.0)) { code = 4; goto out; }
+        if ((code = main_messages(l)) != 0) goto out;
+        if (!l->started) {
+            if (P.broken || rubraview_pal_time_now_seconds() - l->began > (U.on ? 60.0 : 15.0)) { code = 4; goto out; }
             Sleep(20);
             continue;
         }
-        if (U.on) {   /* RV-378: an undo: how far, then the entry back */
-            double t = rubraview_pal_time_now_seconds();
-            bool fin = InterlockedCompareExchange(&U.done, 0, 0) != 0;
-            if (t - last_progress > 0.25 || fin) {
-                rubraview_jobwire_progress_t now = { .total = U.e.count, .done = atomic_load(&U.at) };
-                send_with(put_progress, &now);
-                last_progress = t;
-            }
-            if (fin) {
-                WaitForSingleObject(U.thread, INFINITE);
-                undo_send_end();
-                break;
-            }
-            Sleep(30);
-            continue;
-        }
-        if (A.on && A.asking) {   /* RV-294: the Compress window, then the work */
-            int v = packwin_pump(&A.pack);
-            packwin_draw(&A.pack);
-            if (v > 0 && !pack_begin(&pw, arena, ui.ui_font)) v = -1;
-            if (v < 0) {   /* not compressed: said to the viewer, nothing left behind */
-                packwin_close(&A.pack);
-                packwin_free(&A.pack);
-                A.asking = false;
-                A.pk.result = RUBRAVIEW_ARCHIVE_CANCELLED;
-                archive_send_done();
-                note_end();
-                break;
-            }
-            (void)MsgWaitForMultipleObjects(0, NULL, FALSE, 30, QS_ALLINPUT);
-            continue;
-        }
-        if (A.on) {   /* RV-292: an extraction or a compression */
-            double t = rubraview_pal_time_now_seconds();
-            bool fin = InterlockedCompareExchange(&A.done, 0, 0) != 0;
-            rubraview_jobwire_progress_t now = archive_progress();
-            if (t - last_progress > 0.25 || fin) {
-                send_with(put_progress, &now);
-                last_progress = t;
-                if (A.kind == RUBRAVIEW_JOBWIRE_COMPRESS) {
-                    int ph = (int)now.skipped;
-                    if (ph == 1 && pw.pack_phase != 1) {
-                        rubraview_progress_begin(&pw.rate, t);
-                        rubraview_progress_begin(&pw.write_rate, t);
-                        pw.write_known = rubraview_pal_process_write_bytes(&pw.write_from);
-                        pw.write_done = 0;
-                        pw.have_final_speed = false;
-                    } else if (pw.pack_phase == 1 && ph != 1 && !pw.have_final_speed) {
-                        uint64_t cur_w = 0;
-                        if (pw.write_known && rubraview_pal_process_write_bytes(&cur_w) && cur_w >= pw.write_from)
-                            pw.write_done = cur_w - pw.write_from;
-                        uint64_t pack_bytes = shown.bytes_total > 0 ? shown.bytes_total : pw.rate.last_done;
-                        pw.final_pack_avg = rubraview_progress_average(&pw.rate, pack_bytes, t);
-                        pw.final_write_avg = pw.write_known ? rubraview_progress_average(&pw.write_rate, pw.write_done, t) : -1.0;
-                        pw.have_final_speed = pw.final_pack_avg >= 0.0;
-                    }
-                    pw.pack_phase = ph;
-                    rubraview_progress_sample(&pw.rate, now.bytes_done, t);
-                    if (ph == 1 && pw.write_known) {
-                        uint64_t cur_w = 0;
-                        if (rubraview_pal_process_write_bytes(&cur_w)) {
-                            pw.write_done = cur_w >= pw.write_from ? cur_w - pw.write_from : 0;
-                            rubraview_progress_sample(&pw.write_rate, pw.write_done, t);
-                        }
-                    }
-                } else {
-                    rubraview_progress_sample(&pw.rate, now.bytes_done, t);
-                }
-                shown = now;
-                shown.done = now.done; shown.total = now.total; shown.skipped = 0; shown.failed = 0;
-                pw.dirty = true;
-            }
-            if (t - noted > 3.0 && !fin && g_note_path[0]) { g_note.done = now.done; note_write(); noted = t; }
-            if (fin && !ended) {
-                ended = true;
-                g_ended_at = t;
-                WaitForSingleObject(A.thread, 5000);
-                if (A.kind == RUBRAVIEW_JOBWIRE_COMPRESS && pw.pack_phase == 1 && !pw.have_final_speed) {
-                    uint64_t cur_w = 0;
-                    if (pw.write_known && rubraview_pal_process_write_bytes(&cur_w) && cur_w >= pw.write_from)
-                        pw.write_done = cur_w - pw.write_from;
-                    uint64_t pack_bytes = now.bytes_done > 0 ? now.bytes_done : pw.rate.last_done;
-                    pw.final_pack_avg = rubraview_progress_average(&pw.rate, pack_bytes, t);
-                    pw.final_write_avg = pw.write_known ? rubraview_progress_average(&pw.write_rate, pw.write_done, t) : -1.0;
-                    pw.have_final_speed = pw.final_pack_avg >= 0.0;
-                }
-                if (A.kind == RUBRAVIEW_JOBWIRE_COMPRESS && A.pk.older_parts && A.pk.set_name[0] && !pw.open && !A.quiet)
-                    (void)pw_show(&pw, arena, ui.ui_font, t);   /* RV-312: asked here, never in the main window */
-                bool locked = A.kind == RUBRAVIEW_JOBWIRE_EXTRACT && !A.quiet &&
-                              (A.ex.result == RUBRAVIEW_ARCHIVE_PASSWORD_NEEDED || A.ex.result == RUBRAVIEW_ARCHIVE_PASSWORD_WRONG);
-                if (locked && !pw.open) (void)pw_show(&pw, arena, ui.ui_font, t);
-                if (locked && pw.open) {   /* RV-312: the password asked here, the main window left alone */
-                    (void)rubraview_fmt(pw.summary, sizeof pw.summary,
-                                        A.ex.result == RUBRAVIEW_ARCHIVE_PASSWORD_WRONG ? T("wrong password for {}: type it again, then Enter")
-                                                                                         : T("{} is locked: type its password, then Enter"),
-                                        PROVEN_ARG(rubraview_path_basename(cstr(A.names[A.at < A.n ? A.at : A.n - 1]))));
-                    editbox_begin(&pw.pw_ec, pw.pw_buf, sizeof pw.pw_buf, false);
-                    pw.pw_comp[0] = '\0';
-                    pw.asking_pw = true;
-                    pw.yes = T("Extract");
-                    rubraview_pal_window_text_input(pw.window, true);
-                    rubraview_pal_window_text_ime(pw.window, false);
-                    pw.dirty = true;
-                } else if (A.kind == RUBRAVIEW_JOBWIRE_COMPRESS && A.pk.older_parts && A.pk.set_name[0] && pw.open) {
-                    /* D-267, RV-294: asked here, where the password is: the older set's parts to the Recycle Bin and again */
-                    char parts[64][RUBRAVIEW_PACK_PART_PATH];
-                    size_t np = rubraview_pack_set_parts(A.pk.format, A.pk.set_name, parts, 64);
-                    (void)rubraview_fmt(pw.summary, sizeof pw.summary, T("Parts of an older split {} are in the way ({} files)."),
-                                        PROVEN_ARG(rubraview_path_basename(cstr(A.pk.set_name))), PROVEN_ARG(np));
-                    pw.yes = T("Recycle them and compress");
-                    pw.dirty = true;
-                } else if (A.kind == RUBRAVIEW_JOBWIRE_EXTRACT && A.pn > 0 && !A.step && A.stop == 0 &&   /* RV-380: the viewer gone too; RV-381: Explorer's Extract as well */
-                           A.ex.result != RUBRAVIEW_ARCHIVE_CANCELLED && (A.pans = (int8_t *)rubraview_alloc(A.pn)) != NULL) {
-                    /* RV-380 (R414.1): the names taken, asked here in place of the progress window, then written here */
-                    for (size_t k = 0; k < A.pn; ++k) A.pans[k] = -1;
-                    ui.answer = ar_answer;
-                    ui.answer_all = ar_answer_all;
-                    ui.closed = ar_closed;
-                    ui.recycle_set = NULL;      /* a copy's choices, not an extraction's */
-                    ui.for_good_set = NULL;
-                    ui.can_drop = false;
-                    ui.extraction = true;
-                    A.asking_names = true;
-                    g_names_dirty = false;
-                    (void)names_refresh(&ui);
-                    if (clashui_show(&ui, arena)) { if (pw.open) rubraview_pal_window_set_visible(pw.window, false); }
-                    else ar_closed(NULL);   /* no window: left as they are */
-                } else if (A.kind == RUBRAVIEW_JOBWIRE_EXTRACT && A.fn > 0 && !A.step && A.stop == 0 && A.ex.result != RUBRAVIEW_ARCHIVE_CANCELLED) {   /* RV-380: the viewer gone too */
-                    /* RV-370 (R409.4): the entries that could not be written, asked about here */
-                    if (!pw.open) (void)pw_show(&pw, arena, ui.ui_font, t);
-                    else rubraview_pal_window_set_visible(pw.window, true);
-                    pw.asking_failed = true;
-                    pw.failed_pressed = 0;
-                    pw_grow(&pw);
-                    (void)rubraview_fmt(pw.summary, sizeof pw.summary, T("extracted {} files; {} could not be written"), PROVEN_ARG(A.written), PROVEN_ARG(A.fn));
-                    if (!pw.head_run[0]) proven_sys_mem_copy(pw.head_run, pw.head, sizeof pw.head);
-                    (void)rubraview_fmt(pw.head, sizeof pw.head, T("{} could not be written: what now?"), PROVEN_ARG(A.fn));
-                    g_how = 2;
-                    pw.dirty = true;
-                } else {
-                    archive_send_done();
-                    note_end();
-                    archive_summary(&pw);
-                    if (A.step && A.kind == RUBRAVIEW_JOBWIRE_EXTRACT && A.ex.result == RUBRAVIEW_ARCHIVE_DONE && A.failed == 0 && pw.open)
-                        pw_close(&pw);   /* RV-295: the next step's window says the rest */
-                }
-            }
-            if (ended && A.asking_names) {   /* RV-380: the names window; when every name is answered, the second round */
-                (void)clashui_pump(&ui);
-                clashui_tick(&ui);
-                if (A.stop != 0) ar_closed(NULL);   /* stopped from the viewer while asked: left as they are */
-                if (g_names_dirty) { g_names_dirty = false; if (names_refresh(&ui) == 0) A.asking_names = false; }
-                clashui_draw(&ui);
-                if (!A.asking_names) {
-                    clashui_close(&ui);
-                    size_t to_write = 0;
-                    for (size_t k = 0; k < A.pn; ++k) to_write += A.pans[k] != RUBRAVIEW_FILEOP_ANSWER_SKIP;
-                    A.names_round = true;
-                    InterlockedExchange(&A.done, 0);
-                    CloseHandle(A.thread);
-                    A.thread = CreateThread(NULL, 0, archive_worker, NULL, 0, NULL);
-                    ended = false;
-                    head_again(&pw);
-                    (void)rubraview_fmt(pw.head, sizeof pw.head, T("writing the answered: {} files"), PROVEN_ARG(to_write));
-                    if (pw.open) rubraview_pal_window_set_visible(pw.window, true);
-                    pw.dirty = true;
-                }
-            }
-            if (ended && pw.asking_pw && pw.yes_pressed) {   /* RV-312: on with the password, from the archive it stopped at */
-                pw.yes_pressed = false;
-                proven_u8str_view_t typed = rubraview_textedit_text(&pw.pw_ec.te);
-                if (typed.size > 0) {
-                    if (A.password) { secure_wipe(rubraview_mem_mut(A.password, proven_cstr_len(A.password))); rubraview_free(A.password); }
-                    A.password = rubraview_strndup_view(typed);
-                    secure_wipe(rubraview_mem_mut(pw.pw_buf, sizeof pw.pw_buf));
-                    pw.asking_pw = false;
-                    pw.yes = NULL;
-                    rubraview_pal_window_text_input(pw.window, false);
-                    InterlockedExchange(&A.done, 0);
-                    CloseHandle(A.thread);
-                    A.thread = CreateThread(NULL, 0, archive_worker, NULL, 0, NULL);
-                    ended = false;
-                    head_again(&pw);   /* R399 */
-                    pw.dirty = true;
-                }
-            }
-            if (ended) pw_where_went(&pw, arena);
-            if (ended && pw.asking_failed && pw.failed_pressed) {   /* RV-370 (R409.3): another round, or the end */
-                int pressed = pw.failed_pressed;
-                pw.failed_pressed = 0;
-                char *into = NULL;
-                if (pressed == 2) {
-                    rubraview_file_dialog_opts_t o = { .title = T("A folder for the files that could not be written"), .default_dir = A.last_root, .folder_mode = true,
-                                                       .parent_window_handle = pw.window ? rubraview_pal_window_native_handle(pw.window) : NULL };
-                    rubraview_file_dialog_result_t picked = rubraview_pal_file_dialog_pick_folder(arena, &o);
-                    if (picked.accepted && picked.count > 0) into = rubraview_strndup_view(picked.paths[0]);
-                    else pressed = 0;   /* cancelled: still asked */
-                }
-                if (pressed == 1 || pressed == 2) {
-                    rubraview_free(A.retry_into);
-                    A.retry_into = into;
-                    A.retry = true;
-                    size_t again = A.fn;
-                    InterlockedExchange(&A.done, 0);
-                    CloseHandle(A.thread);
-                    A.thread = CreateThread(NULL, 0, archive_worker, NULL, 0, NULL);
-                    ended = false;
-                    pw.asking_failed = false;
-                    head_again(&pw);
-                    (void)rubraview_fmt(pw.head, sizeof pw.head, T("extracting again: {} files"), PROVEN_ARG(again));
-                } else if (pressed == 3) {
-                    pw.asking_failed = false;
-                    archive_send_done();
-                    note_end();
-                    archive_summary(&pw);
-                    pw_close(&pw);
-                }
-                pw.dirty = true;
-            }
-            if (ended && pw.yes && !pw.asking_pw && pw.yes_pressed) {
-                char parts[64][RUBRAVIEW_PACK_PART_PATH];
-                size_t np = rubraview_pack_set_parts(A.pk.format, A.pk.set_name, parts, 64), gone = 0;
-                proven_u8str_view_t paths[64];
-                uint8_t how[64];
-                for (size_t i = 0; i < np; ++i) paths[i] = cstr(parts[i]);
-                (void)rubraview_remove_ask_once(paths, np, how, rubraview_pal_fs_has_bin, rubraview_pal_fs_purge_many_asking);   /* RV-403 */
-                for (size_t i = 0; i < np; ++i) {
-                    bool purged = how[i] == RUBRAVIEW_REMOVE_GONE, went = purged || (how[i] == RUBRAVIEW_REMOVE_RECYCLE && rubraview_pal_fs_recycle(paths[i]));
-                    gone += went ? 1u : 0u;
-                    if (went) row_keep(purged || rubraview_pal_fs_recycle_was_delete() ? RUBRAVIEW_EXTRACT_ROW_WRITTEN_OVER : RUBRAVIEW_EXTRACT_ROW_RECYCLED, parts[i], true);   /* RV-378 */
-                }
-                pw.yes = NULL;
-                pw.yes_pressed = false;
-                if (gone == np) {   /* again, as it was asked */
-                    A.pk.result = RUBRAVIEW_ARCHIVE_DONE;
-                    A.pk.why[0] = A.pk.written[0] = '\0';
-                    A.pk.older_parts = false;
-                    A.pk.files = A.pk.folders = 0;
-                    atomic_store(&A.pk.cancel, false);
-                    InterlockedExchange(&A.done, 0);
-                    CloseHandle(A.thread);
-                    A.thread = CreateThread(NULL, 0, archive_worker, NULL, 0, NULL);
-                    ended = false;
-                    head_again(&pw);   /* R399 */
-                } else {
-                    (void)rubraview_fmt(A.pk.why, sizeof A.pk.why, "{}", PROVEN_ARG(T("the older parts could not all be moved to the Recycle Bin")));
-                    A.pk.older_parts = false;
-                    archive_send_done();
-                    note_end();
-                    archive_summary(&pw);
-                }
-            }
-            if (ended && pw.open && !pw.yes && !pw.asking_pw && g_close_box && g_how == 0 && t - g_ended_at >= (double)g_close_after) pw_close(&pw);   /* RV-299, R400 */
-            if (ended && pw.asking_failed && pw.open && pw_pump(&pw)) pw.failed_pressed = 3;   /* RV-370: closed while asked: given up */
-            else if (pw_pump(&pw)) {
-                if (!ended) { InterlockedExchange(&A.stop, 1); atomic_store(&A.ex.cancel, true); atomic_store(&A.pk.cancel, true); }
-                else if (pw.asking_pw) { pw.asking_pw = false; pw.yes = NULL; archive_send_done(); note_end(); }   /* RV-312: left locked */
-                else if (pw.yes) { pw.yes = NULL; A.pk.older_parts = false; archive_send_done(); note_end(); }   /* the question left: not compressed */
-                pw_close(&pw);
-            }
-            pw_draw(&pw, &shown, ended, A.stop != 0, t);
-            if (ended && !pw.open && !A.asking_names) break;   /* RV-381: Explorer's Extract has no window here while its names are asked */
-            (void)MsgWaitForMultipleObjects(0, NULL, FALSE, 40, QS_ALLINPUT);
-            continue;
-        }
-        /* the worker's rows and counts */
-        rubraview_jobwire_progress_t now;
-        bool finished, skipping;
-        AcquireSRWLockExclusive(&J.lock);
-        now = J.progress;
-        now.bytes_done += atomic_load(&J.copied);
-        finished = J.finished;
-        skipping = J.skip_clashes;
-        if (J.version != seen_version) {
-            seen_version = J.version;
-            clashui_row_t *rows = J.nrows ? (clashui_row_t *)rubraview_alloc_zero(J.nrows, sizeof *rows) : NULL;
-            size_t n = 0;
-            for (size_t i = 0; rows && i < J.nrows; ++i) {
-                rows[n] = J.rows[i];
-                rows[n].source = rubraview_strdup(J.rows[i].source);
-                rows[n].target = rubraview_strdup(J.rows[i].target);
-                n++;
-            }
-            bool grew = n > ui.nrows;
-            clashui_set_rows(&ui, rows, n);
-            if (n == 0) clashui_close(&ui);
-            else if (grew && !skipping) (void)clashui_show(&ui, arena);   /* new questions: the window comes */
-        }
-        ReleaseSRWLockExclusive(&J.lock);
-        double t = rubraview_pal_time_now_seconds();
-        if (proven_sys_mem_cmp(&now, &sent, sizeof now) != 0 && (t - last_progress > 0.25 || finished)) {
-            send_with(put_progress, &now);
-            sent = now;
-            last_progress = t;
-            rubraview_progress_sample(&pw.rate, now.bytes_total ? now.bytes_done : now.done, t);
-            pw.dirty = true;
-            shown = now;
-        }
-        if (t - noted > 3.0 && !finished) {   /* RV-292: how far, now and then */
-            g_note.done = now.done + now.skipped + now.failed;
-            note_write();
-            noted = t;
-        }
-        bool for_good = false, give_up = false;   /* RV-370: the job's end, told to the viewer once; Give up closes the window */
-        if (finished && !ended) {
-            ended = true;
-            g_ended_at = t;
-            WaitForSingleObject(J.worker, 5000);
-            size_t failed_now = 0;
-            for (size_t i = 0; i < J.op.count; ++i) if (round_top(i)) failed_now++;
-            if (failed_now && J.stop == 0 && !P.broken) {   /* RV-370 (R409.2): asked what to do with them */
-                pw.asking_failed = true;
-                pw.failed_pressed = 0;
-                pw_grow(&pw);
-                pw_summary_of(&pw, J.op.items, J.op.count);
-                if (!pw.head_run[0]) proven_sys_mem_copy(pw.head_run, pw.head, sizeof pw.head);
-                (void)rubraview_fmt(pw.head, sizeof pw.head, T("{} could not be written: what now?"), PROVEN_ARG(failed_now));
-                g_how = 2;
-                clashui_close(&ui);
-                if (!pw.open) (void)pw_show(&pw, arena, ui.ui_font, t);
-                else rubraview_pal_window_set_visible(pw.window, true);
-                pw.dirty = true;
-            } else for_good = true;
-        }
-        if (ended && pw.asking_failed && pw.failed_pressed) {   /* RV-370 (R409.3): another round, or the end */
-            int pressed = pw.failed_pressed;
-            pw.failed_pressed = 0;
-            const char *into = NULL;
-            if (pressed == 2) {
-                rubraview_file_dialog_opts_t o = { .title = T("A folder for the files that could not be written"), .default_dir = J.op.dir, .folder_mode = true,
-                                                   .parent_window_handle = pw.window ? rubraview_pal_window_native_handle(pw.window) : NULL };
-                rubraview_file_dialog_result_t picked = rubraview_pal_file_dialog_pick_folder(arena, &o);
-                if (picked.accepted && picked.count > 0) into = rubraview_strndup_view(picked.paths[0]);
-                else pressed = 0;   /* cancelled: still asked */
-            }
-            if (pressed == 1 || pressed == 2) {
-                if (round_again(&pw, into)) { ended = false; sent = (rubraview_jobwire_progress_t){ .total = UINT64_MAX }; }
-                else { pw.asking_failed = false; for_good = true; }
-            } else if (pressed == 3) { pw.asking_failed = false; for_good = true; give_up = true; }
-            rubraview_free((void *)into);
-            pw.dirty = true;
-        }
-        if (for_good) {
-            pw.asking_failed = false;
-            kept_take(&J.op, true);
-            size_t failed_all = 0;
-            for (size_t i = 0; i < K.count; ++i) if (K.items[i].state == RUBRAVIEW_FILEOP_FAILED && !K.items[i].sidecar) failed_all++;
-            send_items_and_end(J.stop != 0);
-            note_end();   /* RV-292: it ended as it should (finished or stopped) */
-            if (temp_dir) (void)rubraview_pal_fs_delete_tree(cstr(temp_dir));   /* a page out of an archive, written for the job */
-            pw_summary(&pw);
-            head_end(&pw, pw.moving ? T("Moved into {}") : T("Copied into {}"), pw.moving ? T("Moving into {} stopped") : T("Copying into {} stopped"),
-                     pw.moving ? T("Moving into {} ended with errors") : T("Copying into {} ended with errors"), J.stop ? 1 : failed_all ? 2 : 0);   /* R399 */
-            clashui_close(&ui);
-            if (J.quiet) {   /* RV-297 (owner, 2026-11-16: "창이 자동으로 닫혀야 ... 메인 창에서 잠시 메시지만"): the viewer says it */
-                bool well = failed_all == 0 && J.stop == 0;
-                if (well) pw_close(&pw);
-                else if (!pw.open) (void)pw_show(&pw, arena, ui.ui_font, t);   /* what went wrong is read here */
-            }
-        }
-        if (J.quiet && !J.quiet_shown && !ended && !pw.open && t - J.began > 1.5) {   /* a long one shows how far it is, once */
-            J.quiet_shown = true;
-            (void)pw_show(&pw, arena, ui.ui_font, t);
-        }
-        (void)clashui_pump(&ui);
-        clashui_tick(&ui);
-        clashui_draw(&ui);
-        if (ended && pw.open && g_close_box && g_how == 0 && t - g_ended_at >= (double)g_close_after) pw_close(&pw);   /* RV-299, R400 */
-        if (ended) pw_where_went(&pw, arena);   /* RV-312 */
-        if (give_up) pw_close(&pw);   /* RV-370 */
-        if (pw_pump(&pw)) {   /* closed: while it works, the job stops after the file in hand */
-            if (!ended) { InterlockedExchange(&J.stop, 1); SetEvent(J.wake); }
-            if (ended && pw.asking_failed) pw.failed_pressed = 3;   /* RV-370: closed while asked: given up (next pass) */
-            else pw_close(&pw);
-        }
-        pw_draw(&pw, &shown, ended, J.stop != 0, t);
-        if (ended && !ui.open && !pw.open) break;
-        (void)MsgWaitForMultipleObjects(0, NULL, FALSE, 40, QS_ALLINPUT);
+        pass_t pass = U.on ? undo_pass(l) : A.on && A.asking ? pack_ask_pass(l) : A.on ? archive_pass(l) : copy_pass(l);
+        if (pass == PASS_END) break;
     }
 
 out:
-    clashui_close(&ui);
-    pw_close(&pw);
+    clashui_close(&l->ui);
+    pw_close(&l->pw);
     if (A.thread) { InterlockedExchange(&A.stop, 1); atomic_store(&A.ex.cancel, true); atomic_store(&A.pk.cancel, true);
                     WaitForSingleObject(A.thread, 10000); CloseHandle(A.thread); }
     InterlockedExchange(&J.quit, 1);
@@ -1942,7 +1982,7 @@ out:
     if (P.thread) { WaitForSingleObject(P.thread, U.on ? 60000 : 3000); CloseHandle(P.thread); }   /* RV-378: a large entry back */
     rubraview_fhist_entry_free(&U.e);
     CloseHandle(P.pipe);
-    rubraview_free(temp_dir);
+    rubraview_free(l->temp_dir);
     rubraview_mem_release(&mem);
     CoUninitialize();
     return code;

@@ -20,23 +20,15 @@ void filmcache_for(app_state_t *app, proven_u8str_view_t path) {
 
 /* ---- video pages (M5 slice 1: D-8, D-9) ---- */
 
-void osd_say(app_state_t *app, proven_u8str_view_t text);
-
 static void vobsub_clear(app_state_t *app);
 static void pgs_clear(app_state_t *app);
-int details_keep(proven_u8str_view_t source, proven_u8str_view_t written, proven_u8str_view_t named, rubraview_export_format_t format,
-                        const rubraview_export_options_t *options);
 static void subs_drop(app_state_t *app);
-proven_arena_t *subs_arena(app_state_t *app, size_t need);
 static void music_clear(app_state_t *app);
 static void music_next_close(app_state_t *app);
 static bool bgm_adopt(app_state_t *app);
 static void music_transition_tick(app_state_t *app);
 static void music_promote_next(app_state_t *app);
-void go_to_spread(app_state_t *app, size_t index);
-void update_precache(app_state_t *app);
 static void media_after_end(app_state_t *app);
-void ab_edit_close(app_state_t *app);
 
 static void station_job_leave(app_state_t *app);
 
@@ -106,7 +98,6 @@ void media_close(app_state_t *app) {
    square when it has none. Main thread only: the shell wants the
    apartment this thread already runs. */
 
-void audio_chain_update(app_state_t *app);
 static void music_clear(app_state_t *app) {
     if (app->music_backdrop) rubraview_pal_texture_destroy(app->music_backdrop);
     app->music_backdrop = NULL;
@@ -775,7 +766,6 @@ static void subtitle_restore_offset(app_state_t *app) {
 }
 
 static void subtitle_shown(app_state_t *app, int32_t index);
-void subs_blank_file(app_state_t *app, proven_u8str_view_t path);
 
 /* RV-404: a track inside the film no longer wanted. */
 static void subtitle_wait_drop(app_state_t *app) {
@@ -988,7 +978,7 @@ void subtitle_job_poll(app_state_t *app) {
             else subtitle_select(app, want);
             if (app->subtitle.count > 0) {
                 char line[256];
-                int n = rubraview_fmt(line, sizeof(line), T("subtitles: {}"),
+                int n = rubraview_fmt_cut(line, sizeof(line), T("subtitles: {}"),
                                  PROVEN_ARG(rubraview_bytes_view(app->subtitle_name.ptr, (int)app->subtitle_name.size)));
                 if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
             }
@@ -1232,8 +1222,6 @@ static bool station_try_add(station_job_t *job, proven_u8str_view_t address, boo
     return true;
 }
 
-char *list_text_decode(proven_u8str_view_t raw, size_t *len);
-
 /* RV-158: the list an address names (or, `sniffing`, what an address that would not play answers with), fetched
    and read as a list file is; its stations join the tries. A list it names in turn is not followed. */
 static void station_list_take(station_job_t *job, proven_u8str_view_t address, bool sniffing) {
@@ -1358,7 +1346,7 @@ void station_title_poll(app_state_t *app) {
 /* ---- opening a film, on this thread or ahead on another (RV-261) ---- */
 
 typedef struct film_open {
-    char path[MAX_PATH * 4];
+    char path[8192];   /* as the two that open it take (RFC-0017 F-14) */
     size_t path_size;
     rubraview_decoder_mode_t decoder_mode;
     rubraview_media_backend_t order[2];
@@ -1815,14 +1803,14 @@ static void media_adopt(app_state_t *app, int32_t index, proven_u8str_view_t pat
         char line[256];
         proven_u8str_view_t codec = proven_u8str_view_from_cstr(opened.info.audio_codec[0] ? opened.info.audio_codec : "?");
         int n = sound_ffmpeg_tried
-            ? rubraview_fmt(line, sizeof(line), T("no sound: neither Windows nor FFmpeg decodes this sound ({})"), PROVEN_ARG(codec))
-            : rubraview_fmt(line, sizeof(line), T("no sound: Windows has no decoder for this sound ({}) — FFmpeg's DLLs would play it (Settings › External)"), PROVEN_ARG(codec));
+            ? rubraview_fmt_cut(line, sizeof(line), T("no sound: neither Windows nor FFmpeg decodes this sound ({})"), PROVEN_ARG(codec))
+            : rubraview_fmt_cut(line, sizeof(line), T("no sound: Windows has no decoder for this sound ({}) — FFmpeg's DLLs would play it (Settings › External)"), PROVEN_ARG(codec));
         if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
     } else if (no_sound == RUBRAVIEW_NO_SOUND_DEVICE) {
         char why[128], line[192];
         int n = rubraview_pal_audio_last_failure(why, sizeof(why))
-            ? rubraview_fmt(line, sizeof(line), T("no sound: the device would not open ({})"), PROVEN_ARG(why))
-            : rubraview_fmt(line, sizeof(line), T("no sound: the device would not open"));
+            ? rubraview_fmt_cut(line, sizeof(line), T("no sound: the device would not open ({})"), PROVEN_ARG(why))
+            : rubraview_fmt_cut(line, sizeof(line), T("no sound: the device would not open"));
         if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
     }
     /* §3.14.6: something with sound of its own is on screen now. */
@@ -1834,7 +1822,7 @@ static void media_adopt(app_state_t *app, int32_t index, proven_u8str_view_t pat
     if (opened.info.live) osd_say(app, TU8("live: an internet radio station"));
     if (app->subtitle.count > 0) {
         char line[256];
-        int n = rubraview_fmt(line, sizeof(line), T("subtitles: {}"),
+        int n = rubraview_fmt_cut(line, sizeof(line), T("subtitles: {}"),
                          PROVEN_ARG(rubraview_bytes_view(app->subtitle_name.ptr, (int)app->subtitle_name.size)));
         if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
     }
@@ -2372,7 +2360,6 @@ static int32_t media_follow_page(app_state_t *app) {
 
 /* The film or the song has ended and is holding its last moment: go on as
    the mode says. A slide show decides for itself; A-B repeat never ends. */
-void media_toggle_pause(app_state_t *app);
 static void media_after_end(app_state_t *app) {
     if (app->slideshow_running || repeat_mode(app) == RUBRAVIEW_REPEAT_STOP || app->subs_timing) return;   /* RV-406: a line is being timed */
     /* RV-402: a short film can end before the files beside it are known */
@@ -2527,7 +2514,6 @@ static void music_transition_tick(app_state_t *app) {
 }
 
 /* D-15 A-B repeat: past B, back to A. */
-void media_seek_to(app_state_t *app, double seconds);
 void media_ab_check(app_state_t *app) {
     if (!app->media || app->media_paused || app->ab_a < 0.0 || app->ab_b <= app->ab_a) return;
     if (app->media_position >= app->ab_b) {

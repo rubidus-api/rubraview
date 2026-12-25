@@ -278,9 +278,9 @@ static bool ab_edit_commit(app_state_t *app) {
     app->ab_a = a;
     app->ab_b = b;
     char line[96];
-    int n = a < 0.0 ? rubraview_fmt(line, sizeof(line), T("repeat off"))
-          : b < 0.0 ? rubraview_fmt(line, sizeof(line), T("repeat from {:.3} s"), PROVEN_ARG((double)a))
-                    : rubraview_fmt(line, sizeof(line), T("repeating {:.3} - {:.3} s"), PROVEN_ARG((double)a), PROVEN_ARG((double)b));
+    int n = a < 0.0 ? rubraview_fmt_cut(line, sizeof(line), T("repeat off"))
+          : b < 0.0 ? rubraview_fmt_cut(line, sizeof(line), T("repeat from {:.3} s"), PROVEN_ARG((double)a))
+                    : rubraview_fmt_cut(line, sizeof(line), T("repeating {:.3} - {:.3} s"), PROVEN_ARG((double)a), PROVEN_ARG((double)b));
     if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
     return true;
 }

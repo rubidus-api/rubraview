@@ -122,7 +122,7 @@ static size_t put_quoted(char *out, size_t cap, size_t at, const char *s) {
 size_t rubraview_theme_write(const rubraview_theme_t *t, char *out, size_t cap) {
     if (!t || !out || cap < 64) return 0;
     size_t at = 0;
-    int k = rubraview_fmt(out, cap, "[theme]\nname = ");
+    int k = rubraview_fmt_cut(out, cap, "[theme]\nname = ");
     if (k <= 0) return 0;
     at = (size_t)k;
     at = put_quoted(out, cap, at, t->name);

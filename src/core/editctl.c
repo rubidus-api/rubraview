@@ -75,13 +75,9 @@ static bool push(rubraview_editctl_state_t **list, size_t *n, size_t *cap, rubra
         proven_sys_mem_move(*list, *list + 1, (*n - 1) * sizeof **list);
         (*n)--;
     }
-    if (*n == *cap) {
-        size_t c = *cap ? *cap * 2 : 16;
-        rubraview_editctl_state_t *more = (rubraview_editctl_state_t *)rubraview_realloc((proven_mem_mut_t){ .ptr = (proven_byte_t *)*list, .size = c * sizeof *more });
-        if (!more) return false;
-        *list = more;
-        *cap = c;
-    }
+    rubraview_editctl_state_t *more = rubraview_grow(*list, cap, *n + 1, 16, sizeof *more);
+    if (!more) return false;
+    *list = more;
     (*list)[(*n)++] = s;
     return true;
 }

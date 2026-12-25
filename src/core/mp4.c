@@ -307,7 +307,7 @@ size_t rubraview_mp4_subtitle_cue(const rubraview_mp4_t *mp4, const rubraview_mp
     uint64_t end = 0;
     if (PROVEN_CKD_ADD(&end, s->start, s->duration)) end = s->start;
     if (put_clock(to, sizeof(to), end, t->timescale) <= 0) return 0;
-    int hn = rubraview_fmt(head, sizeof(head), "{}\n{} --> {}\n", PROVEN_ARG((unsigned)counter), PROVEN_ARG(from), PROVEN_ARG(to));
+    int hn = rubraview_fmt_cut(head, sizeof(head), "{}\n{} --> {}\n", PROVEN_ARG((unsigned)counter), PROVEN_ARG(from), PROVEN_ARG(to));
     if (hn <= 0) return 0;
     size_t need = (size_t)hn, n = 0;
     bool line_start = true;
@@ -344,14 +344,9 @@ static void wput(wbuf_t *b, proven_mem_view_t bytes_view) {
     if (b->failed || n == 0) return;
     size_t want = 0;
     if (PROVEN_CKD_ADD(&want, b->len, n)) { b->failed = true; return; }
-    if (want > b->cap) {
-        size_t cap = b->cap ? b->cap : 256;
-        while (cap < want) if (PROVEN_CKD_MUL(&cap, cap, (size_t)2)) { b->failed = true; return; }
-        uint8_t *data = rubraview_realloc(rubraview_mem_mut(b->data, cap));
-        if (!data) { b->failed = true; return; }
-        b->data = data;
-        b->cap = cap;
-    }
+    uint8_t *data = rubraview_grow(b->data, &b->cap, want, 256, 1);
+    if (!data) { b->failed = true; return; }
+    b->data = data;
     proven_sys_mem_copy(b->data + b->len, bytes, n);
     b->len += n;
 }
@@ -460,7 +455,8 @@ static bool shown(const rubraview_subtitle_track_t *t, const rubraview_subtitle_
     return cue->language.size == t->shown_language.size && proven_sys_mem_cmp(cue->language.ptr, t->shown_language.ptr, cue->language.size) == 0;
 }
 
-static uint64_t to_ms(double seconds) { return seconds > 0.0 ? (uint64_t)(seconds * 1000.0 + 0.5) : 0; }
+/* A time past thirty thousand years is a damaged one: held there, where it still fits the number. */
+static uint64_t to_ms(double seconds) { return seconds > 0.0 ? (uint64_t)((seconds < 1e12 ? seconds : 1e12) * 1000.0 + 0.5) : 0; }
 
 bool rubraview_mp4_put_plan(rubraview_mp4_put_t *put, const rubraview_mp4_t *mp4, const rubraview_subtitle_track_t *subtitle,
                             proven_u8str_view_t language, proven_u8str_view_t name, const char **out_why) {
@@ -520,7 +516,7 @@ bool rubraview_mp4_put_plan(rubraview_mp4_put_t *put, const rubraview_mp4_t *mp4
     uint32_t movie_scale = 1000;
     uint64_t mvhd_at = 0, mvhd_end = 0;
     for (uint64_t p = moov.body; p < moov.end && box_at(mp4, p, moov.end, &b); p = b.end) {
-        if (b.type == FOURCC('m', 'v', 'h', 'd')) {
+        if (b.type == FOURCC('m', 'v', 'h', 'd') && b.body < b.end) {
             uint8_t version = mp4->data[b.body];
             /* version, flags, the two times, the timescale, ... then the next track id, last */
             uint64_t scale_at = b.body + 4 + (version == 1 ? 16 : 8), next_at = b.body + (version == 1 ? 108 : 96);

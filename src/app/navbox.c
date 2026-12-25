@@ -201,9 +201,9 @@ void draw_navbox(app_state_t *app) {
         char t1[24], t2[24];
         proven_u8str_view_t a = rubraview_format_timecode(rubraview_mem_mut(t1, sizeof t1), now_at, false);
         proven_u8str_view_t z = rubraview_format_timecode(rubraview_mem_mut(t2, sizeof t2), length, false);
-        n = rubraview_fmt(place, sizeof place, "{} / {}", PROVEN_ARG(a), PROVEN_ARG(z));
+        n = rubraview_fmt_cut(place, sizeof place, "{} / {}", PROVEN_ARG(a), PROVEN_ARG(z));
     } else {
-        n = rubraview_fmt(place, sizeof place, "{} / {}", PROVEN_ARG((size_t)(at >= 0 ? at + 1 : 0)), PROVEN_ARG(page_count(app)));
+        n = rubraview_fmt_cut(place, sizeof place, "{} / {}", PROVEN_ARG((size_t)(at >= 0 ? at + 1 : 0)), PROVEN_ARG(page_count(app)));
     }
     if (n > 0) rubraview_pal_render_draw_text(r, (proven_u8str_view_t){ (const proven_byte_t *)place, (size_t)n },
                                               (rubraview_pal_rect_t){ b.x, b.y - 2.0 * dpi, b.width, b.height * 0.5 }, 10.0 * dpi, THEMED(TEXT, 0xC0F0F0F0u), RUBRAVIEW_TEXT_RIGHT);
@@ -234,7 +234,7 @@ void draw_navbox(app_state_t *app) {
         rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ vt.x + vt.width * vf - vk * 0.5, vr.y + vr.height * 0.5 - vk * 0.5, vk, vk },
                                        over == RUBRAVIEW_NAVBOX_VOLUME || app->navbox_vol_drag ? THEMED(TEXT, 0xFFFFFFFFu) : THEMED(TEXT, 0xFFD8D8D8u), vk * 0.5);
         char pw[24];
-        int pn = rubraview_fmt(pw, sizeof pw, "{}%", PROVEN_ARG(pct));
+        int pn = rubraview_fmt_cut(pw, sizeof pw, "{}%", PROVEN_ARG(pct));
         if (pn > 0) rubraview_pal_render_draw_text(r, (proven_u8str_view_t){ (const proven_byte_t *)pw, (size_t)pn },
                                                    (rubraview_pal_rect_t){ vr.x + vr.width, vr.y, nav->box.x + nav->box.width - vr.x - vr.width - nav->pad * 0.5, vr.height },
                                                    12.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_RIGHT);
@@ -256,8 +256,8 @@ void draw_navbox(app_state_t *app) {
         rubraview_pal_render_fill_rect(r, pb, over == part ? THEMED(HOVER, 0x50FFFFFFu) : COLOR_TILE_FILL, 4.0 * dpi);
         rubraview_pal_render_stroke_rect(r, pb, COLOR_BOX_BORDER, 1.0, 4.0 * dpi);
         char words[200];
-        int wn = dd.size ? rubraview_fmt(words, sizeof words, k ? T("Move to {}") : T("Copy to {}"), PROVEN_ARG(dd))
-                         : rubraview_fmt(words, sizeof words, "{}", PROVEN_ARG(k ? T("Move to the default folder") : T("Copy to the default folder")));
+        int wn = dd.size ? rubraview_fmt_cut(words, sizeof words, k ? T("Move to {}") : T("Copy to {}"), PROVEN_ARG(dd))
+                         : rubraview_fmt_cut(words, sizeof words, "{}", PROVEN_ARG(k ? T("Move to the default folder") : T("Copy to the default folder")));
         if (wn > 0) rubraview_pal_render_draw_text(r, (proven_u8str_view_t){ (const proven_byte_t *)words, (size_t)wn },
                                                    (rubraview_pal_rect_t){ pb.x + 6.0 * dpi, pb.y, pb.width - 12.0 * dpi, pb.height }, 12.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
     }

@@ -97,4 +97,8 @@ int rubraview_wfmt_finish(wchar_t *dst, size_t cap, int utf8_length, const char 
 }
 #endif
 
+/* RV-411 (RFC-0017 S-5): a file whole, in a block of the heap's (rubraview_free): NULL with 0 in `out_size` when it cannot be
+   opened or read, is empty, or is larger than `max`. `beside_writer`: read also while another program has it open to write. */
+[[nodiscard]] uint8_t *rubraview_pal_read_heap(const wchar_t *path, size_t max, bool beside_writer, size_t *out_size);
+
 #endif /* RUBRAVIEW_PAL_WIDE_H */

@@ -328,7 +328,7 @@ void draw_sizecard(app_state_t *app, double win_w, double win_h, double dpi) {
             rubraview_pal_render_stroke_rect(r, mr, THEMED(ACCENT, 0xFFBFD8FFu), 1.0, 1.0);
         }
         char label[32];
-        int ln = rubraview_fmt(label, sizeof label, "{} \xC3\x97 {}", PROVEN_ARG(p->width), PROVEN_ARG(p->height));
+        int ln = rubraview_fmt_cut(label, sizeof label, "{} \xC3\x97 {}", PROVEN_ARG(p->width), PROVEN_ARG(p->height));
         if (ln > 0) rubraview_pal_render_draw_text(r, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)label, .size = (size_t)ln },
                                                    (rubraview_pal_rect_t){ t.x, t.y + g.picture_height, t.width, label_h }, 12.0 * dpi,
                                                    fits ? COLOR_TEXT : THEMED(TEXT, 0x70F0F0F0u), RUBRAVIEW_TEXT_CENTER);

@@ -39,13 +39,9 @@ bool rubraview_apng_is_png(proven_mem_view_t data_view) {
 }
 
 static bool frames_push(rubraview_apng_t *apng, size_t *cap, const rubraview_apng_frame_t *frame) {
-    if (apng->frame_count == *cap) {
-        size_t grown = *cap ? *cap * 2 : 64;
-        rubraview_apng_frame_t *more = (rubraview_apng_frame_t*)rubraview_realloc(rubraview_mem_mut(apng->frames, grown * sizeof(*more)));
-        if (!more) return false;
-        apng->frames = more;
-        *cap = grown;
-    }
+    rubraview_apng_frame_t *more = rubraview_grow(apng->frames, cap, apng->frame_count + 1, 64, sizeof *more);
+    if (!more) return false;
+    apng->frames = more;
     apng->frames[apng->frame_count++] = *frame;
     return true;
 }

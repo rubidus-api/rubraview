@@ -40,8 +40,8 @@ static bool call_start(http_call_t *c, const char *method, const char *url, cons
     wchar_t *wheaders = NULL;
     char head[512];
     int hn = 0;
-    if (content_type) hn += rubraview_fmt(head + hn, sizeof head - (size_t)hn, "Content-Type: {}\r\n", PROVEN_ARG(content_type));
-    if (header && hn >= 0) hn += rubraview_fmt(head + hn, sizeof head - (size_t)hn, "{}\r\n", PROVEN_ARG(header));
+    if (content_type) hn += rubraview_fmt_cut(head + hn, sizeof head - (size_t)hn, "Content-Type: {}\r\n", PROVEN_ARG(content_type));
+    if (header && hn >= 0) hn += rubraview_fmt_cut(head + hn, sizeof head - (size_t)hn, "{}\r\n", PROVEN_ARG(header));
     if (hn > 0) wheaders = wide(head);
     bool ok = false;
     URL_COMPONENTS parts = { .dwStructSize = sizeof parts };
@@ -116,7 +116,7 @@ static bool read_to_memory(HINTERNET request, size_t max_bytes, bool *too_big, r
         if (avail == 0) break;
         if (n + avail > cap) {
             size_t grown = cap * 2 < n + avail ? n + avail : cap * 2;
-            uint8_t *more = (uint8_t *)rubraview_realloc((proven_mem_mut_t){ .ptr = buf, .size = grown + 1 });
+            uint8_t *more = (uint8_t *)rubraview_realloc(buf, grown + 1);
             if (!more) break;
             buf = more;
             cap = grown;

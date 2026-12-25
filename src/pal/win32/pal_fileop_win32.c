@@ -138,9 +138,14 @@ static bool w_replace(void *ctx, const char *target, const char *staged) {
     if (!noted(ReplaceFileW(t, s, kept, REPLACEFILE_IGNORE_MERGE_ERRORS, NULL, NULL) != 0)) return false;
     char utf8[WPATH * 3];
     if (WideCharToMultiByte(CP_UTF8, 0, kept, -1, utf8, (int)sizeof utf8, NULL, NULL) > 0 &&
-        !rubraview_pal_fs_recycle(proven_u8str_view_from_cstr(utf8)))
-        (void)DeleteFileW(kept);   /* the Recycle Bin would not take it (another drive's, too large): the swap stands */
-    return true;
+        rubraview_pal_fs_recycle(proven_u8str_view_from_cstr(utf8))) return true;
+    if (GetFileAttributesW(kept) == INVALID_FILE_ATTRIBUTES) return true;
+    /* RV-411 (RFC-0017 F-4): the Recycle Bin would not take the old one (too large, or the user said no to losing it):
+       nothing was agreed to be lost, so both go back to their names and the item fails. If even that is refused the old
+       one stays beside, under its kept name. */
+    if (!ReplaceFileW(t, kept, s, REPLACEFILE_IGNORE_MERGE_ERRORS, NULL, NULL)) return true;
+    g_err = ERROR_CANCELLED;
+    return false;
 }
 
 static bool w_has_bin(void *ctx, const char *path) {   /* T661 */

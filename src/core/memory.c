@@ -35,9 +35,7 @@ static void note_high_water(rubraview_region_t *r) {
     if (used > r->high_water) r->high_water = used;
 }
 
-bool rubraview_region_init(rubraview_region_t *region, proven_u8str_view_t name_view, size_t limit) {
-    const char *name = (const char *)name_view.ptr;
-    size_t chunk_bytes = (size_t)name_view.size;
+bool rubraview_region_init(rubraview_region_t *region, const char *name, size_t chunk_bytes, size_t limit) {
     if (!region || chunk_bytes == 0) return false;
     *region = (rubraview_region_t){ .name = name, .chunk_bytes = chunk_bytes, .limit = limit < chunk_bytes ? chunk_bytes : limit };
     rubraview_chunk_t *c = chunk_new(chunk_bytes);
@@ -184,13 +182,11 @@ void rubraview_block_pool_release(rubraview_block_pool_t *pool) {
 
 /* ---- two regions in turn ---- */
 
-bool rubraview_halves_init(rubraview_halves_t *h, proven_u8str_view_t name_view, size_t limit) {
-    const char *name = (const char *)name_view.ptr;
-    size_t chunk_bytes = (size_t)name_view.size;
+bool rubraview_halves_init(rubraview_halves_t *h, const char *name, size_t chunk_bytes, size_t limit) {
     if (!h) return false;
     *h = (rubraview_halves_t){0};
-    if (!rubraview_region_init(&h->half[0], rubraview_bytes_view(name, chunk_bytes), limit)) return false;
-    if (rubraview_region_init(&h->half[1], rubraview_bytes_view(name, chunk_bytes), limit)) return true;
+    if (!rubraview_region_init(&h->half[0], name, chunk_bytes, limit)) return false;
+    if (rubraview_region_init(&h->half[1], name, chunk_bytes, limit)) return true;
     rubraview_region_release(&h->half[0]);
     return false;
 }
@@ -240,13 +236,13 @@ static const size_t SCRATCH_BYTES[RUBRAVIEW_SCRATCH_CLASSES] = { 1u * MB, 4u * M
 bool rubraview_mem_init(rubraview_mem_t *mem) {
     if (!mem) return false;
     *mem = (rubraview_mem_t){0};
-    bool ok = rubraview_region_init(&mem->persist, rubraview_bytes_view("persist", 64u * MB), (size_t)1024u * MB) &&
-              rubraview_region_init(&mem->media, rubraview_bytes_view("media", 4u * MB), 256u * MB) &&
-              rubraview_region_init(&mem->bgm, rubraview_bytes_view("bgm", 4u * MB), 64u * MB) &&
-              rubraview_region_init(&mem->recent[0], rubraview_bytes_view("recent", 256u * 1024u), 16u * MB) &&
-              rubraview_region_init(&mem->recent[1], rubraview_bytes_view("recent", 256u * 1024u), 16u * MB) &&
-              rubraview_halves_init(&mem->settings, rubraview_bytes_view("settings", 256u * 1024u), 16u * MB) &&
-              rubraview_halves_init(&mem->subs, rubraview_bytes_view("subs", 4u * MB), 128u * MB) &&
+    bool ok = rubraview_region_init(&mem->persist, "persist", 64u * MB, (size_t)1024u * MB) &&
+              rubraview_region_init(&mem->media, "media", 4u * MB, 256u * MB) &&
+              rubraview_region_init(&mem->bgm, "bgm", 4u * MB, 64u * MB) &&
+              rubraview_region_init(&mem->recent[0], "recent", 256u * 1024u, 16u * MB) &&
+              rubraview_region_init(&mem->recent[1], "recent", 256u * 1024u, 16u * MB) &&
+              rubraview_halves_init(&mem->settings, "settings", 256u * 1024u, 16u * MB) &&
+              rubraview_halves_init(&mem->subs, "subs", 4u * MB, 128u * MB) &&
               rubraview_block_pool_init(&mem->windows, 1u * MB, 8);
     for (int c = 0; ok && c < RUBRAVIEW_SCRATCH_CLASSES; ++c)
         ok = rubraview_block_pool_init(&mem->scratch[c], SCRATCH_BYTES[c], c < 2 ? 2 : 1);   /* the big ones are not kept many */
@@ -384,12 +380,21 @@ void *rubraview_alloc_zero(proven_size_t count, proven_size_t size) {
     return p;
 }
 
-void *rubraview_realloc(proven_mem_mut_t block_view) {
-    void *block = (void *)block_view.ptr;
-    proven_size_t bytes = (proven_size_t)block_view.size;
+void *rubraview_realloc(void *block, proven_size_t bytes) {
     proven_allocator_t h = rubraview_heap();
     proven_result_mem_mut_t r = h.realloc_fn(h.ctx, block, 0, bytes ? bytes : 1, (proven_size_t)alignof(max_align_t));
     return r.err == PROVEN_OK ? r.value.ptr : NULL;
+}
+
+void *rubraview_grow(void *items, size_t *cap, size_t need, size_t first, size_t size) {
+    if (items && need <= *cap) return items;
+    size_t room = *cap ? *cap : first ? first : 1, bytes = 0;
+    if (*cap && PROVEN_CKD_MUL(&room, room, (size_t)2)) return NULL;
+    while (room < need) if (PROVEN_CKD_MUL(&room, room, (size_t)2)) return NULL;
+    if (PROVEN_CKD_MUL(&bytes, room, size)) return NULL;
+    void *grown = rubraview_realloc(items, bytes);
+    if (grown) *cap = room;
+    return grown;
 }
 
 void rubraview_free(void *block) {

@@ -60,14 +60,9 @@ typedef struct taken { uint8_t *data; size_t size, cap; int (*cancel)(void *); v
 
 static bool take(taken_t *t, const void *data, size_t n) {
     if (n > RUBRAVIEW_XTHUMB_MAX_BYTES - t->size) return false;
-    if (t->size + n > t->cap) {
-        size_t cap = t->cap ? t->cap : 1u << 20;
-        while (cap < t->size + n) cap *= 2;
-        uint8_t *more = rubraview_realloc((proven_mem_mut_t){ .ptr = t->data, .size = cap });
-        if (!more) return false;
-        t->data = more;
-        t->cap = cap;
-    }
+    uint8_t *more = rubraview_grow(t->data, &t->cap, t->size + n, 1u << 20, 1);
+    if (!more) return false;
+    t->data = more;
     proven_sys_mem_copy(t->data + t->size, data, n);
     t->size += n;
     return true;

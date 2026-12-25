@@ -383,7 +383,7 @@ void list_row_menu(app_state_t *app, size_t row, double x, double y, bool in_fil
 static proven_u8str_view_t slidepop_delay_text(const app_state_t *app, proven_mem_mut_t buffer_view) {
     char *buffer = (char *)buffer_view.ptr;
     size_t size = (size_t)buffer_view.size;
-    int n = rubraview_fmt(buffer, size, "{:.1} s", PROVEN_ARG((double)app->slideshow.interval_seconds));
+    int n = rubraview_fmt_cut(buffer, size, "{:.1} s", PROVEN_ARG((double)app->slideshow.interval_seconds));
     return (proven_u8str_view_t){ .ptr = (const proven_byte_t *)buffer, .size = n > 0 ? (size_t)n : 0 };
 }
 
@@ -391,8 +391,8 @@ static proven_u8str_view_t slidepop_delay_text(const app_state_t *app, proven_me
    the input card (D-323), as every other value: moved, sized, OK and Cancel, modeless. */
 void number_card_begin(app_state_t *app, int32_t target) {
     char now[32];
-    int n = target == NUMBER_VOLUME ? rubraview_fmt(now, sizeof now, "{}", PROVEN_ARG(volume_percent(app)))
-                                    : rubraview_fmt(now, sizeof now, "{:.1}", PROVEN_ARG((double)app->slideshow.interval_seconds));
+    int n = target == NUMBER_VOLUME ? rubraview_fmt_cut(now, sizeof now, "{}", PROVEN_ARG(volume_percent(app)))
+                                    : rubraview_fmt_cut(now, sizeof now, "{:.1}", PROVEN_ARG((double)app->slideshow.interval_seconds));
     if (target == NUMBER_VOLUME) volpop_close(app); else slidepop_close(app);
     if (app->rename_active) rename_end(app);
     rename_field_begin(app);
@@ -746,7 +746,7 @@ void draw_reading(app_state_t *app, double win_w, double win_h, double dpi) {
     rubraview_pal_render_stroke_rect(app->renderer, box, COLOR_BOX_BORDER, 1.0, 4.0 * dpi);
     int pct = (int)(done * 100u / count);
     char line[128];
-    int k = rubraview_fmt(line, sizeof line, sizes ? T("Reading the sizes: {} / {} ({}%)") : T("Reading the lengths: {} / {} ({}%)"),
+    int k = rubraview_fmt_cut(line, sizeof line, sizes ? T("Reading the sizes: {} / {} ({}%)") : T("Reading the lengths: {} / {} ({}%)"),
                      PROVEN_ARG((size_t)done), PROVEN_ARG((size_t)count), PROVEN_ARG((int)pct));
     rubraview_pal_rect_t text = { box.x + 12.0 * dpi, box.y + 6.0 * dpi, w - 24.0 * dpi, 26.0 * dpi };
     if (k > 0) rubraview_pal_render_draw_text(app->renderer, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)k },
@@ -1455,7 +1455,7 @@ void draw_rename_box(app_state_t *app, int32_t host, double win_w, double win_h,
                 rubraview_pal_render_fill_rect(app->renderer, r, on ? COLOR_TILE_CURRENT : pal_rect_has(r, app->pointer_x, app->pointer_y) ? THEMED(HOVER, 0x40FFFFFFu) : COLOR_TILE_FILL, 2.0 * dpi);
                 char line[128];
                 proven_u8str_view_t to = on ? rubraview_textedit_text(&app->rename_ec.te) : cstr(app->ext_to[k]);
-                int ln = rubraview_fmt(line, sizeof(line), "{}   \xE2\x86\x92   {}", PROVEN_ARG(app->ext_from[k]), PROVEN_ARG(rubraview_bytes_view(to.ptr, (int)(to.size < 64 ? to.size : 64))));
+                int ln = rubraview_fmt_cut(line, sizeof(line), "{}   \xE2\x86\x92   {}", PROVEN_ARG(app->ext_from[k]), PROVEN_ARG(rubraview_bytes_view(to.ptr, (int)(to.size < 64 ? to.size : 64))));
                 if (ln > 0) rubraview_pal_render_draw_text(app->renderer, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)ln },
                                                            (rubraview_pal_rect_t){ r.x + 12.0 * dpi, r.y, r.width - 24.0 * dpi, r.height },
                                                            14.5 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
@@ -1616,7 +1616,7 @@ void draw_ab_edit_box(app_state_t *app, double win_w, double win_h, double dpi) 
             rubraview_pal_render_stroke_rect(app->renderer, r, here ? COLOR_TILE_CURRENT : COLOR_BOX_BORDER, here ? 2.0 : 1.0, 3.0);
             char shown[16];
             proven_u8str_view_t t = ab_part(app, side, part);
-            int n = rubraview_fmt(shown, sizeof(shown), "{}{}", PROVEN_ARG(rubraview_bytes_view(t.ptr, (int)t.size)), PROVEN_ARG(here && caret_lit && !app->ab_edit_fresh ? "|" : ""));
+            int n = rubraview_fmt_cut(shown, sizeof(shown), "{}{}", PROVEN_ARG(rubraview_bytes_view(t.ptr, (int)t.size)), PROVEN_ARG(here && caret_lit && !app->ab_edit_fresh ? "|" : ""));
             if (n > 0) rubraview_pal_render_draw_text(app->renderer, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)shown, .size = (size_t)n }, r, 17.0 * dpi,
                                                       COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
             rubraview_pal_rect_t unit = { r.x + r.width, r.y, AB_UNIT_W * dpi, r.height };
@@ -1635,7 +1635,7 @@ static void px_unit_buttons(app_state_t *app, double dpi) {
         bool ratio = (app->px_edit_ratio & (1u << k)) != 0;
         rubraview_pal_render_fill_rect(app->renderer, b, ratio ? THEMED(ACCENT, 0xFF2E4A6Eu) : THEMED(SURFACE_RAISED, 0xFF3A3A3Au), 3.0);
         char word[64];
-        int n = rubraview_fmt(word, sizeof(word), "{}: {}", PROVEN_ARG(app->px_edit_crop ? CROP[k] : SIZE[k]), PROVEN_ARG(ratio ? T("ratio") : T("pixels")));
+        int n = rubraview_fmt_cut(word, sizeof(word), "{}: {}", PROVEN_ARG(app->px_edit_crop ? CROP[k] : SIZE[k]), PROVEN_ARG(ratio ? T("ratio") : T("pixels")));
         rubraview_pal_render_draw_text(app->renderer, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)word, .size = n > 0 ? (size_t)n : 0 },
                                        b, 13.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
     }
@@ -1680,7 +1680,7 @@ void draw_px_edit_box(app_state_t *app, int32_t host, double win_w, double win_h
         int at = 0;
         for (int32_t k = 0; k < 4 && at < (int)sizeof(line); ++k) {
             bool here = app->px_edit_field == k;
-            int m = rubraview_fmt(line + at, sizeof(line) - (size_t)at, "{}{} {}{}{}{}", PROVEN_ARG(k == 0 ? "" : k == 2 ? "    " : "  "), PROVEN_ARG(NAME[k]),
+            int m = rubraview_fmt_cut(line + at, sizeof(line) - (size_t)at, "{}{} {}{}{}{}", PROVEN_ARG(k == 0 ? "" : k == 2 ? "    " : "  "), PROVEN_ARG(NAME[k]),
                              PROVEN_ARG(here ? "[" : " "), PROVEN_ARG(rubraview_bytes_view(app->px_edit_text[k], (int)app->px_edit_length[k])), PROVEN_ARG(here ? (caret_lit ? "|]" : " ]") : " "),
                              PROVEN_ARG((app->px_edit_ratio & (1u << k)) ? "×" : ""));
             if (m < 0) break;
@@ -1688,7 +1688,7 @@ void draw_px_edit_box(app_state_t *app, int32_t host, double win_w, double win_h
         }
         n = at > (int)sizeof(line) - 1 ? (int)sizeof(line) - 1 : at;
     } else {
-        n = rubraview_fmt(line, sizeof(line), T("Width {}{}{}{}  x  Height {}{}{}{}"),
+        n = rubraview_fmt_cut(line, sizeof(line), T("Width {}{}{}{}  x  Height {}{}{}{}"),
                          PROVEN_ARG(app->px_edit_field == 0 ? "[" : " "), PROVEN_ARG(rubraview_bytes_view(app->px_edit_text[0], (int)app->px_edit_length[0])),
                          PROVEN_ARG(app->px_edit_field == 0 ? (caret_lit ? "|]" : " ]") : " "), PROVEN_ARG((app->px_edit_ratio & 1u) ? "×" : ""),
                          PROVEN_ARG(app->px_edit_field == 1 ? "[" : " "), PROVEN_ARG(rubraview_bytes_view(app->px_edit_text[1], (int)app->px_edit_length[1])),
@@ -2011,10 +2011,10 @@ static void draw_listwin_in(app_state_t *app, double win_w, double win_h) {
     bool outer = list_showing_outer(app);
     const char *what = (app->list_is_set || outer) ? T("Playlist") : app->source.archive_path.size > 0 ? T("In this archive") : T("In this folder");
     char title[96], tfit[96];
-    int n = current >= 0 ? rubraview_fmt(title, sizeof(title), "{}   {} / {}", PROVEN_ARG(what), PROVEN_ARG((int)(current + 1)), PROVEN_ARG((size_t)total))
-                         : rubraview_fmt(title, sizeof(title), "{}   {}", PROVEN_ARG(what), PROVEN_ARG((size_t)total));
+    int n = current >= 0 ? rubraview_fmt_cut(title, sizeof(title), "{}   {} / {}", PROVEN_ARG(what), PROVEN_ARG((int)(current + 1)), PROVEN_ARG((size_t)total))
+                         : rubraview_fmt_cut(title, sizeof(title), "{}   {}", PROVEN_ARG(what), PROVEN_ARG((size_t)total));
     if (n > 0 && list_viewed(app) && (size_t)n < sizeof(title))
-        n += rubraview_fmt(title + n, sizeof(title) - (size_t)n, T("   ({} shown)"), PROVEN_ARG((size_t)count));
+        n += rubraview_fmt_cut(title + n, sizeof(title) - (size_t)n, T("   ({} shown)"), PROVEN_ARG((size_t)count));
     if (n >= (int)sizeof(title)) n = (int)sizeof(title) - 1;
     double title_left = lw->x + lw->row_height * 0.4, title_right = rubraview_listwin_title_text_right(lw);
     rubraview_pal_rect_t head = { title_left, lw->y, title_right > title_left ? title_right - title_left : 0.0, lw->title_height };
@@ -2073,10 +2073,10 @@ static void draw_listwin_in(app_state_t *app, double win_w, double win_h) {
         proven_u8str_view_t name = list_item_name(app, page);
         int32_t cur_bp = current_page_index(app);
         int m = (outer && page == app->book_row && page_count(app) > 0 && cur_bp >= 0)
-            ? rubraview_fmt(line, sizeof(line), "{:4}   {}  [{} / {}]", PROVEN_ARG((size_t)(page + 1)),
+            ? rubraview_fmt_cut(line, sizeof(line), "{:4}   {}  [{} / {}]", PROVEN_ARG((size_t)(page + 1)),
                             PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)(name.size < 440 ? name.size : 440))),
                             PROVEN_ARG((size_t)(cur_bp + 1)), PROVEN_ARG((size_t)page_count(app)))
-            : rubraview_fmt(line, sizeof(line), "{:4}   {}", PROVEN_ARG((size_t)(page + 1)),
+            : rubraview_fmt_cut(line, sizeof(line), "{:4}   {}", PROVEN_ARG((size_t)(page + 1)),
                             PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)(name.size < 480 ? name.size : 480))));
         rubraview_pal_rect_t text = { text_x + lw->row_height * 0.3, row.y, lw->x + lw->width - text_x - lw->row_height * 0.6, row.height };
         if (m > 0) rubraview_pal_render_draw_text(app->renderer,
@@ -2111,7 +2111,7 @@ void draw_eqwin(app_state_t *app, double win_w, double win_h) {
     int preset = eq_preset_now(app);
     proven_u8str_view_t name = eq_preset_label(preset);
     char title[96];
-    int n = rubraview_fmt(title, sizeof(title), T("Equaliser   {}"), PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)name.size)));
+    int n = rubraview_fmt_cut(title, sizeof(title), T("Equaliser   {}"), PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)name.size)));
     rubraview_pal_rect_t head = { w->x + pad, w->y, w->width - w->title_height - pad, w->title_height };
     if (n > 0) rubraview_pal_render_draw_text(app->renderer, (proven_u8str_view_t){ (const proven_byte_t *)title, (size_t)n }, head, w->title_height * 0.45,
                                               COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
@@ -2150,12 +2150,12 @@ void draw_eqwin(app_state_t *app, double win_w, double win_h) {
         uint32_t knob = held ? COLOR_TILE_CURRENT : hover ? THEMED(TEXT, 0xFFFFFFFFu) : THEMED(TEXT, 0xFFD0D0D0u);
         rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ cx - kw * 0.5, ky - kh * 0.5, kw, kh }, knob, 3.0);
         char v[16];
-        int m = rubraview_fmt(v, sizeof(v), "{:+.1}", PROVEN_ARG((double)gains[b]));
+        int m = rubraview_fmt_cut(v, sizeof(v), "{:+.1}", PROVEN_ARG((double)gains[b]));
         rubraview_pal_rect_t top = { col.x, col.y, col.width, w->label_height };
         if (m > 0) rubraview_pal_render_draw_text(app->renderer, (proven_u8str_view_t){ (const proven_byte_t *)v, (size_t)m }, top, w->label_height * 0.55,
                                                   COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
         char f[16];
-        m = freqs[b] >= 1000.0 ? rubraview_fmt(f, sizeof(f), "{}k", PROVEN_ARG(rubraview_g_text((char[32]){0}, (double)(freqs[b] / 1000.0), 6))) : rubraview_fmt(f, sizeof(f), "{}", PROVEN_ARG(rubraview_g_text((char[32]){0}, (double)(freqs[b]), 6)));
+        m = freqs[b] >= 1000.0 ? rubraview_fmt_cut(f, sizeof(f), "{}k", PROVEN_ARG(rubraview_g_text((char[32]){0}, (double)(freqs[b] / 1000.0), 6))) : rubraview_fmt(f, sizeof(f), "{}", PROVEN_ARG(rubraview_g_text((char[32]){0}, (double)(freqs[b]), 6)));
         rubraview_pal_rect_t bottom = { col.x, col.y + col.height - w->label_height, col.width, w->label_height };
         if (m > 0) rubraview_pal_render_draw_text(app->renderer, (proven_u8str_view_t){ (const proven_byte_t *)f, (size_t)m }, bottom, w->label_height * 0.55,
                                                   THEMED(TEXT, 0xC0F0F0F0u), RUBRAVIEW_TEXT_CENTER);
@@ -2259,7 +2259,7 @@ void draw_volpop(app_state_t *app) {
     rubraview_renderer_t *r = app->renderer;
     if (rubraview_pal_time_now_seconds() < app->vol_flash_until) {   /* the wheel's percent, by the button */
         char line[16];
-        int n = rubraview_fmt(line, sizeof(line), "{}%", PROVEN_ARG(volume_percent(app)));
+        int n = rubraview_fmt_cut(line, sizeof(line), "{}%", PROVEN_ARG(volume_percent(app)));
         rubraview_rect_t b = app->vol_flash_at;
         rubraview_pal_rect_t box = { b.x + b.width * 0.5 - 30.0 * s, b.y - 34.0 * s, 60.0 * s, 28.0 * s };
         if (box.y < 0.0) box.y = b.y + b.height + 6.0 * s;
@@ -2285,7 +2285,7 @@ void draw_volpop(app_state_t *app) {
     rubraview_rect_t fr = rubraview_volpop_part(f, s, RUBRAVIEW_VOLPOP_FIELD);
     rubraview_pal_rect_t field = { fr.x, fr.y, fr.width, fr.height };
     char line[16];
-    int nl = rubraview_fmt(line, sizeof(line), "{}%", PROVEN_ARG(volume_percent(app)));
+    int nl = rubraview_fmt_cut(line, sizeof(line), "{}%", PROVEN_ARG(volume_percent(app)));
     proven_u8str_view_t text = { .ptr = (const proven_byte_t *)line, .size = nl > 0 ? (size_t)nl : 0 };
     bool hover = rubraview_rect_contains(fr, app->pointer_x, app->pointer_y);
     rubraview_pal_render_fill_rect(r, field, hover ? THEMED(HOVER, 0x50FFFFFFu) : THEMED(HOVER, 0x28FFFFFFu), 3.0 * s);

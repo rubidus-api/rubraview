@@ -34,7 +34,7 @@ typedef struct rubraview_audio_out rubraview_audio_out_t;
 rubraview_audio_out_t *rubraview_pal_audio_open(uint32_t sample_rate, uint32_t channels,
                                                 rubraview_pcm_ring_t *ring);
 
-void rubraview_pal_audio_close(rubraview_audio_out_t *out);
+bool rubraview_pal_audio_close(rubraview_audio_out_t *out);
 
 /*
  * RV-237 (owner, 2026-11-07): where the sound goes. The output devices Windows has on; Windows' default set for

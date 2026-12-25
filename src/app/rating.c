@@ -45,13 +45,9 @@ static void items_free(rt_item_t *items, size_t n) {
 static int by_key(const void *a, const void *b) { return rubraview_cstr_cmp(((const rt_item_t *)a)->key, ((const rt_item_t *)b)->key); }
 
 static bool item_add(rt_item_t **items, size_t *n, size_t *cap, proven_u8str_view_t key, int32_t rating) {
-    if (*n == *cap) {
-        size_t more = *cap ? *cap * 2 : 64;
-        rt_item_t *grown = rubraview_realloc(rubraview_mem_mut(*items, more * sizeof *grown));
-        if (!grown) return false;
-        *items = grown;
-        *cap = more;
-    }
+    rt_item_t *grown = rubraview_grow(*items, cap, *n + 1, 64, sizeof *grown);
+    if (!grown) return false;
+    *items = grown;
     char *k = rubraview_strndup_view(key);
     if (!k) return false;
     for (char *p = k; *p; ++p) *p = rubraview_ascii_lower(*p);
@@ -320,7 +316,7 @@ static void rate_say(app_state_t *app, int32_t rating, size_t count) {
     char stars[32], line[128];
     rating_text(stars, sizeof stars, rating);
     const char *word = rating < 0 ? T("rejected") : rating == 0 ? T("no rating") : stars;
-    int n = count > 1 ? rubraview_fmt(line, sizeof line, "{}  ({})", PROVEN_ARG(word), PROVEN_ARG(count)) : rubraview_fmt(line, sizeof line, "{}", PROVEN_ARG(word));
+    int n = count > 1 ? rubraview_fmt_cut(line, sizeof line, "{}  ({})", PROVEN_ARG(word), PROVEN_ARG(count)) : rubraview_fmt_cut(line, sizeof line, "{}", PROVEN_ARG(word));
     if (n > 0) osd_say(app, rubraview_bytes_view(line, (size_t)n));
 }
 
@@ -353,7 +349,7 @@ void rating_set_picked(app_state_t *app, int32_t rating) {
     if (failed && done == 0) osd_say(app, cstr(why));
     else if (failed) {
         char line[128];
-        int k = rubraview_fmt(line, sizeof line, T("{} rated, {} could not be"), PROVEN_ARG(done), PROVEN_ARG(failed));
+        int k = rubraview_fmt_cut(line, sizeof line, T("{} rated, {} could not be"), PROVEN_ARG(done), PROVEN_ARG(failed));
         if (k > 0) osd_say(app, rubraview_bytes_view(line, (size_t)k));
     }   /* all of them: the stars in the list say it (R395) */
     rating_changed(app);

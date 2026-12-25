@@ -50,14 +50,12 @@ static void clash_thumbs_wake(void *ctx) { (void)ctx; }
 static size_t thumb_slot(clashui_t *ui, const char *path, uint64_t size, int64_t mtime) {
     for (size_t i = 0; i < ui->ncache; ++i)
         if (ui->cache[i].path && ui->cache[i].size == size && ui->cache[i].mtime == mtime && rubraview_cstr_cmp(ui->cache[i].path, path) == 0) return i;
-    if (ui->ncache == ui->cap) {
-        size_t cap = ui->cap ? ui->cap * 2 : 64;
-        clashui_thumb_t *more = (clashui_thumb_t *)rubraview_realloc((proven_mem_mut_t){ .ptr = (proven_byte_t *)ui->cache, .size = cap * sizeof *more });
-        if (!more) return SIZE_MAX;
-        ui->cache = more;
-        ui->cap = cap;
-    }
-    ui->cache[ui->ncache] = (clashui_thumb_t){ .path = rubraview_strdup(path), .size = size, .mtime = mtime };
+    clashui_thumb_t *more = rubraview_grow(ui->cache, &ui->cap, ui->ncache + 1, 64, sizeof *more);
+    if (!more) return SIZE_MAX;
+    ui->cache = more;
+    char *kept = rubraview_strdup(path);
+    if (!kept) return SIZE_MAX;   /* one without its name would never be found again (RFC-0017 F-13) */
+    ui->cache[ui->ncache] = (clashui_thumb_t){ .path = kept, .size = size, .mtime = mtime };
     return ui->ncache++;
 }
 
@@ -218,8 +216,8 @@ void clashui_draw(clashui_t *ui) {
     double pic = 64.0 * dpi, sbw = 14.0 * dpi;
     rubraview_pal_render_begin(r, CW_BACK);
     char head[200];
-    int n = ui->extraction ? rubraview_fmt(head, sizeof head, T("{} names already there: the rest are written; these after the answers"), PROVEN_ARG(ui->nrows))
-                           : rubraview_fmt(head, sizeof head, T("{} names already there — the other files go on being copied or moved meanwhile"), PROVEN_ARG(ui->nrows));
+    int n = ui->extraction ? rubraview_fmt_cut(head, sizeof head, T("{} names already there: the rest are written; these after the answers"), PROVEN_ARG(ui->nrows))
+                           : rubraview_fmt_cut(head, sizeof head, T("{} names already there — the other files go on being copied or moved meanwhile"), PROVEN_ARG(ui->nrows));
     if (n > 0) rubraview_pal_render_draw_text(r, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)head, .size = (size_t)n },
                                               (rubraview_pal_rect_t){ pad, pad * 0.5, (double)w - 2 * pad, 26.0 * dpi }, 15.0 * dpi, CW_TEXT, RUBRAVIEW_TEXT_LEFT);
     double col0 = pad + 10.0 * dpi, col1 = pad + 64.0 * dpi, pics_x = pad + 100.0 * dpi, text_x = pics_x + 2.0 * pic + 20.0 * dpi, top = 38.0 * dpi;

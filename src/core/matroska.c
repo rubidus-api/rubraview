@@ -453,7 +453,7 @@ size_t rubraview_mkv_subtitle_cue(const rubraview_mkv_track_t *track, unsigned c
     }
 
     char number[24];
-    int n = rubraview_fmt(number, sizeof(number), "{}\n", PROVEN_ARG((unsigned)counter));
+    int n = rubraview_fmt_cut(number, sizeof(number), "{}\n", PROVEN_ARG((unsigned)counter));
     if (n > 0) put(&s, number, (size_t)n);
     put_clock(&s, block->start_ns, false);
     put_text(&s, " --> ");
@@ -525,16 +525,9 @@ static void wput(wbuf_t *b, proven_mem_view_t bytes_view) {
     if (b->failed || n == 0) return;
     size_t want = 0;
     if (PROVEN_CKD_ADD(&want, b->len, n)) { b->failed = true; return; }
-    if (want > b->cap) {
-        size_t cap = b->cap ? b->cap : 256;
-        while (cap < want) {
-            if (PROVEN_CKD_MUL(&cap, cap, (size_t)2)) { b->failed = true; return; }
-        }
-        uint8_t *data = rubraview_realloc(rubraview_mem_mut(b->data, cap));
-        if (!data) { b->failed = true; return; }
-        b->data = data;
-        b->cap = cap;
-    }
+    uint8_t *data = rubraview_grow(b->data, &b->cap, want, 256, 1);
+    if (!data) { b->failed = true; return; }
+    b->data = data;
     proven_sys_mem_copy(b->data + b->len, bytes, n);
     b->len += n;
 }
@@ -705,7 +698,7 @@ bool rubraview_mkv_put_track_from_subtitle(proven_arena_t *arena, const rubravie
             proven_u8str_view_t layer = proven_u8str_view_trim((proven_u8str_view_t){ rest.ptr, commas[0] });
             proven_u8str_view_t tail = { rest.ptr + commas[2], rest.size - commas[2] };   /* ",Style,...,Text" */
             char number[24];
-            int nn = rubraview_fmt(number, sizeof(number), "{},", PROVEN_ARG((size_t)(order++)));
+            int nn = rubraview_fmt_cut(number, sizeof(number), "{},", PROVEN_ARG((size_t)(order++)));
             if (nn <= 0) continue;
             size_t size = (size_t)nn + layer.size + tail.size;
             proven_result_mem_mut_t t = proven_arena_alloc(arena, size + 1);

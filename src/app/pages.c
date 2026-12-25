@@ -98,8 +98,6 @@ static DWORD WINAPI page_job_run(LPVOID param) {
 }
 
 static void page_take_bytes(app_state_t *app, app_page_t *page, size_t index, rubraview_page_bytes_t bytes);
-void update_window_title(app_state_t *app);
-int32_t station_connecting_page(const app_state_t *app);
 
 /* Each pass: a far page that has arrived becomes its texture. */
 void page_job_poll(app_state_t *app) {
@@ -133,8 +131,6 @@ static void page_job_start(app_state_t *app, size_t index) {
     if (!job->thread) { rubraview_free(job); return; }
     app->page_job = job;
 }
-
-app_page_t *ensure_page_loaded_how(app_state_t *app, int32_t index, bool on_screen);
 
 /* RV-398: is this page read and decoded by the decode pool? A folder's file, and a page of an archive in which any
    page can be read on its own; a solid archive's pages keep the way that goes along its stream. */

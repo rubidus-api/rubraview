@@ -241,7 +241,7 @@ void draw_foldercard(app_state_t *app, double win_w, double win_h, double dpi) {
     double x = F.card.x + pad, y = F.card.y + pad, inner = w - 2.0 * pad;
     proven_u8str_view_t name = rubraview_path_basename(current_file_path(app));
     char title[400];
-    int tn = rubraview_fmt(title, sizeof title, T("Copy or move {} to a folder"), PROVEN_ARG(name));
+    int tn = rubraview_fmt_cut(title, sizeof title, T("Copy or move {} to a folder"), PROVEN_ARG(name));
     if (tn > 0) rubraview_pal_render_draw_text(r, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)title, .size = (size_t)tn },
                                                (rubraview_pal_rect_t){ x, y, inner - 30.0 * dpi, title_h }, 15.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
     F.close = (rubraview_pal_rect_t){ F.card.x + w - pad - 26.0 * dpi, y, 26.0 * dpi, 26.0 * dpi };
@@ -267,7 +267,7 @@ void draw_foldercard(app_state_t *app, double win_w, double win_h, double dpi) {
         bool lit = row == F.sel;
         if (lit) rubraview_pal_render_fill_rect(r, line, THEMED(ACCENT, 0x302F7FE0u), 4.0 * dpi);
         char label[48];
-        int ln = row == 0 ? rubraview_fmt(label, sizeof label, "{}", PROVEN_ARG(T("Default"))) : rubraview_fmt(label, sizeof label, "{}", PROVEN_ARG(row));
+        int ln = row == 0 ? rubraview_fmt_cut(label, sizeof label, "{}", PROVEN_ARG(T("Default"))) : rubraview_fmt_cut(label, sizeof label, "{}", PROVEN_ARG(row));
         if (ln > 0) rubraview_pal_render_draw_text(r, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)label, .size = (size_t)ln },
                                                    (rubraview_pal_rect_t){ x + 8.0 * dpi, y, label_w - 8.0 * dpi, line.height }, 13.0 * dpi,
                                                    lit ? COLOR_TEXT : THEMED(TEXT, 0xC0F0F0F0u), RUBRAVIEW_TEXT_LEFT);

@@ -41,7 +41,7 @@ proven_u8str_view_t rubraview_favorites_serialize(proven_arena_t *arena, const r
     rubraview_ini_doc_t doc = {0};
     for (size_t i = 0; i < favorites->count; ++i) {
         char name[32];
-        int n = rubraview_fmt(name, sizeof(name), "favorite-{}", PROVEN_ARG((size_t)(i + 1)));
+        int n = rubraview_fmt_cut(name, sizeof(name), "favorite-{}", PROVEN_ARG((size_t)(i + 1)));
         if (n <= 0) continue;
         proven_result_mem_mut_t res = proven_arena_alloc(arena, (size_t)n + 1);
         if (!proven_is_ok(res.err)) break;

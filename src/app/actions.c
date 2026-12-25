@@ -34,7 +34,7 @@ void menu_rebuild(app_state_t *app) {
     size_t shown = rubraview_recent_newest(&app->recent, newest, RECENT_MAX);
     for (size_t r = 0; r < shown; ++r) {
         char action[32];
-        int n = rubraview_fmt(action, sizeof(action), "open_recent:{}", PROVEN_ARG((size_t)newest[r]));
+        int n = rubraview_fmt_cut(action, sizeof(action), "open_recent:{}", PROVEN_ARG((size_t)newest[r]));
         proven_result_mem_mut_t text = proven_arena_alloc(&arena, (size_t)n + 1);
         if (n <= 0 || !proven_is_ok(text.err)) break;
         proven_sys_mem_copy(text.value.ptr, action, (size_t)n + 1);
@@ -60,8 +60,6 @@ const char *toolbox_profile_name(const app_state_t *app) {
     if (app->source.archive_path.size > 0) return "archive";
     return "image";
 }
-
-void strip_title_plan(app_state_t *app);
 
 void toolbox_refresh(app_state_t *app) {
     const rubraview_boxes_doc_t *doc = rubraview_boxes_document();
@@ -105,7 +103,6 @@ void toolbox_refresh(app_state_t *app) {
 }
 
 /* "1x", "1.25x", "0.5x": two decimals, trailing zeros dropped. */
-int speed_text(proven_mem_mut_t buffer_view, double speed);
 
 /* The speed of what plays: a film or music, or an animation (D-82). */
 void speed_set(app_state_t *app, double speed) {
@@ -121,7 +118,7 @@ void speed_set(app_state_t *app, double speed) {
     char line[32];
     char text[16];
     speed_text(rubraview_mem_mut(text, sizeof(text)), speed);
-    int n = rubraview_fmt(line, sizeof(line), T("speed {}"), PROVEN_ARG(text));
+    int n = rubraview_fmt_cut(line, sizeof(line), T("speed {}"), PROVEN_ARG(text));
     if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
 }
 
@@ -142,7 +139,7 @@ void interval_set(app_state_t *app, double seconds) {
     char text[16];
     char line[40];
     if (rubraview_slideshow_interval_text(rubraview_mem_mut(text, sizeof(text)), app->slideshow.interval_seconds) <= 0) return;
-    int n = rubraview_fmt(line, sizeof(line), T("slide delay {}"), PROVEN_ARG(text));
+    int n = rubraview_fmt_cut(line, sizeof(line), T("slide delay {}"), PROVEN_ARG(text));
     if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
 }
 
@@ -322,8 +319,8 @@ static void media_say_volume(app_state_t *app) {
     char line[48];
     int volume = (int)rubraview_settings_get(&app->settings, PROVEN_LIT("audio"), PROVEN_LIT("volume"));
     bool muted = rubraview_settings_get(&app->settings, PROVEN_LIT("audio"), PROVEN_LIT("mute")) > 0.5;
-    int n = muted ? rubraview_fmt(line, sizeof(line), T("muted ({}%)"), PROVEN_ARG((int)volume))
-                  : rubraview_fmt(line, sizeof(line), T("volume {}%"), PROVEN_ARG((int)volume));
+    int n = muted ? rubraview_fmt_cut(line, sizeof(line), T("muted ({}%)"), PROVEN_ARG((int)volume))
+                  : rubraview_fmt_cut(line, sizeof(line), T("volume {}%"), PROVEN_ARG((int)volume));
     if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
 }
 
@@ -503,36 +500,14 @@ static int numbered_folder(proven_u8str_view_t action, bool *moving) {
 
 static void browser_key_action(app_state_t *app, proven_u8str_view_t action);   /* R436 */
 
-void handle_action(app_state_t *app, proven_u8str_view_t action) {
-    int32_t rate = 0;   /* RV-333 */
-    if (action.size > 0) app_log(app, "action", action);   /* RV-256 */
-    if (text_action(app, action)) return;   /* RFC-0005 */
-    if (action.size == 0) return;
-    if (edit_panel_open(app) && edit_denies(action)) {
-        osd_say(app, TU8("not while Edit is open (E closes it)"));
-        return;
-    }
-    if (edit_panel_open(app)) {   /* pictures only, the rest passed over */
-        if (proven_u8str_view_eq(action, PROVEN_LIT("next_page")) && edit_turn(app, +1, false)) return;
-        if (proven_u8str_view_eq(action, PROVEN_LIT("prev_page")) && edit_turn(app, -1, false)) return;
-        if (proven_u8str_view_eq(action, PROVEN_LIT("first_page")) && edit_turn(app, -1, true)) return;
-        if (proven_u8str_view_eq(action, PROVEN_LIT("last_page")) && edit_turn(app, +1, true)) return;
-    }
-    note_activity(app);
-    /* D-88: while the archive on screen is being written again nothing is
-       opened, closed or changed; Esc stops the writing, and a quit does too. */
-    if (app->arc_job && !proven_u8str_view_eq(action, PROVEN_LIT("quit")) && !proven_u8str_view_eq(action, PROVEN_LIT("close_or_quit"))) {
-        osd_say(app, TU8("the archive is being written (Esc stops it)"));
-        return;
-    }
-    /* D-89: with the question of what the archive becomes open, doing something else is "no". */
-    if (app->arc_ask == ARC_ASK_FORMAT && !proven_u8str_view_eq(action, PROVEN_LIT("quit")) &&
-        !proven_u8str_view_eq(action, PROVEN_LIT("close_or_quit"))) panel_close(app);   /* Esc's own chain closes it */
-    if (area_action(app, action)) return;   /* RV-334: the area's own, and copy and save while one is marked */
+/* handle_action asks these in turn, in this order: true when the action was one of theirs (or nothing is left to do). An
+   action named twice (a film's, then an animation's) belongs to the first whose condition holds. */
 
+/* The program itself: ending it, putting it away. */
+static bool action_program(app_state_t *app, proven_u8str_view_t action) {
     if (proven_u8str_view_eq(action, PROVEN_LIT("quit"))) {
         /* RV-245: Ctrl+Q ends the program; a subtitle not saved is still asked about */
-        if (!subs_may_leave(app)) return;
+        if (!subs_may_leave(app)) return true;
         rubraview_pal_window_request_close(app->window);
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("minimize_mute"))) {
         /* RV-245 (owner 2026-11-07: "즉각적으로 반응하게"): the sound off at once and the window down; on Backquote
@@ -543,21 +518,21 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
         rubraview_pal_window_minimize(app->window);
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("close_or_quit"))) {
         /* Esc closes what is open first; with nothing open the program ends (RV-276, as before RV-245) */
-        if (archwork_busy(app)) { (void)archwork_stop(app); return; }   /* RV-207 */
-        if (dragout_stop(app)) return;   /* RV-223 */
+        if (archwork_busy(app)) { (void)archwork_stop(app); return true; }   /* RV-207 */
+        if (dragout_stop(app)) return true;   /* RV-223 */
         if (app->arc_job && !atomic_load(&app->arc_job->job.cancel)) {
             atomic_store(&app->arc_job->job.cancel, true);
             osd_say(app, PROVEN_LIT("stopping..."));
-            return;
+            return true;
         }
-        if (app->keys_win.open) { keys_window_close(app); return; }   /* R433 */
-        if (app->settings_win.open) { settings_close(app); return; }
-        if (app->undo_list_open) { undo_list_toggle(app); return; }   /* RV-376: the undo history's panel */
-        if (app->panel.open) { panel_close(app); return; }
-        if (app->recentwin.open) { app->recentwin.open = false; return; }   /* the owner's recent window (2026-10-17) */
-        if (app->favwin.open) { app->favwin.open = false; return; }         /* 1.24.0 */
-        if (app->listwin.open) { app->listwin.open = false; return; }
-        if (app->eqwin.open) { app->eqwin.open = false; return; }
+        if (app->keys_win.open) { keys_window_close(app); return true; }   /* R433 */
+        if (app->settings_win.open) { settings_close(app); return true; }
+        if (app->undo_list_open) { undo_list_toggle(app); return true; }   /* RV-376: the undo history's panel */
+        if (app->panel.open) { panel_close(app); return true; }
+        if (app->recentwin.open) { app->recentwin.open = false; return true; }   /* the owner's recent window (2026-10-17) */
+        if (app->favwin.open) { app->favwin.open = false; return true; }         /* 1.24.0 */
+        if (app->listwin.open) { app->listwin.open = false; return true; }
+        if (app->eqwin.open) { app->eqwin.open = false; return true; }
         /* RV-116: an open menu box or toolbox (not pinned) folds first; it used to close the program */
         {
             rubraview_box_t *boxes[2] = { &app->menubox, &app->toolbox };
@@ -569,12 +544,20 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
                     folded = true;
                 }
             }
-            if (folded) { rubraview_menu_reset(&app->menu); sync_menubox_tiles(app); return; }
+            if (folded) { rubraview_menu_reset(&app->menu); sync_menubox_tiles(app); return true; }
         }
-        if (app->close_widget_only) return;   /* RFC-0010: Q, with nothing open, does nothing */
-        if (!subs_may_leave(app)) return;   /* a subtitle not saved is still asked about, as on Ctrl+Q */
+        if (app->close_widget_only) return true;   /* RFC-0010: Q, with nothing open, does nothing */
+        if (!subs_may_leave(app)) return true;   /* a subtitle not saved is still asked about, as on Ctrl+Q */
         rubraview_pal_window_request_close(app->window);
-    } else if (proven_u8str_view_eq(action, PROVEN_LIT("next_page")) && cue_step(app, +1)) {
+    } else {
+        return false;
+    }
+    return true;
+}
+
+/* Pages turned, and the player's sound and lyrics. */
+static bool action_turn(app_state_t *app, proven_u8str_view_t action) {
+    if (proven_u8str_view_eq(action, PROVEN_LIT("next_page")) && cue_step(app, +1)) {
         /* a `.cue`'s next track, in the same file (owner, 2026-09-30) */
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("prev_page")) && cue_step(app, -1)) {
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("next_page"))) {
@@ -587,7 +570,7 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
         audio_chain_update(app);
         char line[64];
         proven_u8str_view_t name = eq_preset_label(preset);
-        int n = rubraview_fmt(line, sizeof(line), T("equaliser: {}"), PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)name.size)));
+        int n = rubraview_fmt_cut(line, sizeof(line), T("equaliser: {}"), PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)name.size)));
         if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("music_lyrics_find"))) {   /* RV-323 (R369) */
         lyricsnet_find(app);
@@ -617,7 +600,15 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
         page_over(app, false);
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("last_page"))) {
         go_to_spread(app, app->layout.count > 0 ? app->layout.count - 1 : 0);
-    } else if (proven_u8str_view_eq(action, PROVEN_LIT("fit_window"))) {
+    } else {
+        return false;
+    }
+    return true;
+}
+
+/* How the picture lies: its fit, zoom, turn, the slide show's interval, what is shown on it. */
+static bool action_view(app_state_t *app, proven_u8str_view_t action) {
+    if (proven_u8str_view_eq(action, PROVEN_LIT("fit_window"))) {
         app->fit_mode = RUBRAVIEW_FIT_WINDOW; reset_view(app);
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("fit_width"))) {
         app->fit_mode = RUBRAVIEW_FIT_WIDTH; reset_view(app);
@@ -693,14 +684,14 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
         if (text_active(app)) {   /* RV-385 (R421): on a text page a turn is the page's own (text_rotate_cw) */
             if (proven_u8str_view_eq(action, PROVEN_LIT("rotate_cw"))) handle_action(app, PROVEN_LIT("text_rotate_cw"));
             else if (proven_u8str_view_eq(action, PROVEN_LIT("rotate_ccw"))) handle_action(app, PROVEN_LIT("text_rotate_ccw"));
-            return;
+            return true;
         }
         if (edit_panel_open(app)) {   /* RV-265 (D-321): in Edit a turn or a mirror is a step of the picture */
             if (proven_u8str_view_eq(action, PROVEN_LIT("rotate_cw"))) edit_turn_apply(app, RUBRAVIEW_STEP_ROTATE, 1);
             else if (proven_u8str_view_eq(action, PROVEN_LIT("rotate_ccw"))) edit_turn_apply(app, RUBRAVIEW_STEP_ROTATE, 3);
             else if (proven_u8str_view_eq(action, PROVEN_LIT("flip_horizontal"))) edit_turn_apply(app, RUBRAVIEW_STEP_FLIP, 0);
             else edit_turn_apply(app, RUBRAVIEW_STEP_FLIP, 1);
-            return;
+            return true;
         }
         if (proven_u8str_view_eq(action, PROVEN_LIT("rotate_cw"))) {
             app->orientation = rubraview_orientation_rotate_cw(app->orientation);
@@ -753,7 +744,15 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
         }
         int32_t page = current_page_index(app);
         if (page >= 0) strip_follow(app, (size_t)page);
-    } else if (proven_u8str_view_eq(action, PROVEN_LIT("layout_single"))) {
+    } else {
+        return false;
+    }
+    return true;
+}
+
+/* Pages side by side, and the shape a picture is shown in. */
+static bool action_layout(app_state_t *app, proven_u8str_view_t action) {
+    if (proven_u8str_view_eq(action, PROVEN_LIT("layout_single"))) {
         layout_set(app, RUBRAVIEW_LAYOUT_CHOICE_SINGLE, false);
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("layout_dual"))) {
         layout_set(app, RUBRAVIEW_LAYOUT_CHOICE_DUAL, false);
@@ -804,7 +803,16 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
         aspect_set(app, rubraview_aspect_next(app->aspect), app->aspect_side);
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("aspect_flip"))) {
         aspect_set(app, app->aspect, !app->aspect_side);
-    } else if (proven_u8str_view_eq(action, PROVEN_LIT("toggle_toolbox"))) {
+    } else {
+        return false;
+    }
+    return true;
+}
+
+/* Favourites, lists, and what is done to files. */
+static bool action_files(app_state_t *app, proven_u8str_view_t action) {
+    int32_t rate = 0;   /* RV-333 */
+    if (proven_u8str_view_eq(action, PROVEN_LIT("toggle_toolbox"))) {
         /* A toolbox that is its own window is put back, not shown twice. */
         if (app->toolbox.state == RUBRAVIEW_BOX_DETACHED) handle_action(app, PROVEN_LIT("toggle_toolbox_detach"));
         else rubraview_box_click_anchor(&app->toolbox);
@@ -922,7 +930,15 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("send_file"))) {
         /* RV-232: a key or a menu asks where, over the picture; the Toolbar's tile lists the same over itself */
         if (current_page_index(app) >= 0) chooser_open_tile(app, action, chooser_main_x(app), chooser_main_y(app), chooser_main_y(app));
-    } else if (proven_u8str_view_eq(action, PROVEN_LIT("toggle_maximize"))) {
+    } else {
+        return false;
+    }
+    return true;
+}
+
+/* Windows and panels, copies made, the volume, what was opened before. */
+static bool action_windows(app_state_t *app, proven_u8str_view_t action) {
+    if (proven_u8str_view_eq(action, PROVEN_LIT("toggle_maximize"))) {
         rubraview_pal_window_toggle_maximize(app->window);   /* RV-234: the title bar's □ on a key */
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("window_sizes"))) {
         if (sizecard_open(app)) sizecard_close(app); else sizecard_show(app);   /* RV-367, R403.6 */
@@ -1034,7 +1050,7 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
                     .show = PICKER_SHOW_KEEP,
                     .target_mode = PICKER_TARGET_OPEN_VIEWER,
                 });
-                return;
+                return true;
             }
             if (rubraview_pal_fs_exists(path)) open_path_or_tree(app, path);
             else osd_say(app, TU8("that file is no longer there"));
@@ -1053,78 +1069,92 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
         rubraview_settings_set(&app->settings, PROVEN_LIT("viewer"), PROVEN_LIT("wheel_strip"), on ? 0.0 : 1.0);
         if (on) app->strip_peek_until = 0.0;   /* one up now goes */
         osd_say(app, on ? TU8("no thumbnails while the wheel turns pages") : TU8("thumbnails while the wheel turns pages"));
-    } else if (proven_u8str_view_starts_with(action, PROVEN_LIT("picker_")) && app->picker_open) {   /* 1.22.0: a tile's right click */
-        if (proven_u8str_view_eq(action, PROVEN_LIT("picker_crumb_open"))) {
-            char dst[PICKER_HIST_PATH];
-            rubraview_fmt(dst, sizeof(dst), "{}", PROVEN_ARG(app->picker_ctx_crumb));
-            if (dst[0]) {
-                favpop_close(app);
-                if (app->rename_active) rename_end(app);
-                picker_navigate_then(app, cstr(dst), &(picker_after_t){ .focus = PICKER_FOCUS_TOP });
-            }
-        } else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_crumb_new_window"))) {
-            if (app->picker_ctx_disk[0]) new_window_browse(app, cstr(app->picker_ctx_disk));
-        } else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_crumb_copy_path"))) {
-            if (app->picker_ctx_disk[0]) {
-                proven_u8str_view_t np = rubraview_path_normalize_win(app->arena, cstr(app->picker_ctx_disk));
-                bool ok = rubraview_pal_clipboard_set_text(app->window, np);
-                osd_say(app, ok ? TU8("its whole path is on the clipboard") : TU8("the clipboard would not take it"));
-            }
-        } else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_crumb_reveal"))) {
-            if (app->picker_ctx_disk[0]) (void)rubraview_pal_shell_open_folder(cstr(app->picker_ctx_disk), false);
-        } else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_crumb_favorite"))) {
-            if (app->picker_ctx_disk[0]) {
-                (void)favorite_toggle_path(app, cstr(app->picker_ctx_disk));
-                if (app->favwin.open) favwin_build(app);
-            }
-        } else {
-            size_t at = app->picker_ctx_index;
-            bool inside = picker_in_archive(app);   /* RV-207: what is listed inside an archive is read and written out, nothing more */
-            if (inside && !picker_archive_allows(action)) {
-                osd_say(app, TU8("inside an archive: extract what you need first"));
-            }
-            else if (inside && proven_u8str_view_eq(action, PROVEN_LIT("picker_extract_folder"))) archwork_extract_inside(app, RUBRAVIEW_EXTRACT_FOLDER, false);
-            else if (inside && proven_u8str_view_eq(action, PROVEN_LIT("picker_extract_smart"))) archwork_extract_inside(app, RUBRAVIEW_EXTRACT_SMART, false);
-            else if (inside && proven_u8str_view_eq(action, PROVEN_LIT("picker_extract_to"))) archwork_extract_inside(app, RUBRAVIEW_EXTRACT_FOLDER, true);
-            else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_new_folder"))) picker_new_folder(app);
-            else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_clip_copy"))) picker_clip_put(app, false);
-            else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_clip_cut"))) picker_clip_put(app, true);
-            else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_paste"))) picker_clip_paste(app);
-            else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_open_item"))) { if (at < app->picker_listing.count) picker_activate(app, at); }
-            else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_open_text"))) picker_open_as_text(app, at);   /* R398 */
-            else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_rate"))) { /* its row's stars do it (R395) */ }
-            else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_look_inside"))) { if (!picker_enter_book(app, at)) osd_say(app, TU8("that is not an archive")); }
-            else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_add_to_list"))) picker_add_to_list(app);
-            else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_make_playlist"))) picker_make_playlist(app);
-            else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_copy_paths"))) picker_copy_paths(app);
-            else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_reveal"))) {
-                if (at < app->picker_listing.count) (void)rubraview_pal_shell_reveal(app->picker_listing.entries[at].path);
-            }
-            else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_rename"))) rename_picker_begin(app, at);
-            else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_change_ext"))) picker_button(app, PICKER_BTN_EXTENSION);   /* 1.24.0: off the bottom */
-            else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_shift_dates"))) exif_type_begin(app, EXIF_TYPE_SHIFT, PROVEN_LIT(""), PROVEN_LIT(""));   /* RV-336 */
-            else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_favorite"))) {   /* 1.24.0: a file or a folder in or out of the favourites */
-                if (at < app->picker_listing.count) { (void)favorite_toggle_path(app, app->picker_listing.entries[at].path); if (app->favwin.open) favwin_build(app); }
-            }
-            else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_copy_to"))) picker_button(app, PICKER_BTN_COPY);
-            else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_move_to"))) picker_button(app, PICKER_BTN_MOVE);
-            else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_recycle"))) {
-                /* asked on the list (a second click); here it goes */
-                rubraview_confirm_press(&app->picker_confirm, PICKER_BTN_RECYCLE, rubraview_pal_time_now_seconds());
-                picker_recycle(app);
-            }
-            /* RV-207 (D-252): the picked archives written out, or the picked files packed */
-            else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_extract_folder"))) archwork_extract(app, RUBRAVIEW_EXTRACT_FOLDER, false);
-            else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_extract_smart"))) archwork_extract(app, RUBRAVIEW_EXTRACT_SMART, false);
-            else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_extract_to"))) archwork_extract(app, RUBRAVIEW_EXTRACT_FOLDER, true);
-            else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_compress_zip"))) archwork_compress_quick(app);
-            else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_compress"))) archwork_compress_ask(app);
-            else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_deselect_all"))) {
-                for (size_t i = 0; app->picker_selected && i < app->picker_listing.count; ++i) app->picker_selected[i] = false;
-                picker_alone_forget(app);   /* R364 */
-                osd_say(app, TU8("nothing picked"));
-            }
+    } else {
+        return false;
+    }
+    return true;
+}
+
+/* The open-file screen's own actions, while it is open. */
+static void action_picker(app_state_t *app, proven_u8str_view_t action) {
+    /* 1.22.0: a tile's right click */
+    if (proven_u8str_view_eq(action, PROVEN_LIT("picker_crumb_open"))) {
+        char dst[PICKER_HIST_PATH];
+        rubraview_fmt(dst, sizeof(dst), "{}", PROVEN_ARG(app->picker_ctx_crumb));
+        if (dst[0]) {
+            favpop_close(app);
+            if (app->rename_active) rename_end(app);
+            picker_navigate_then(app, cstr(dst), &(picker_after_t){ .focus = PICKER_FOCUS_TOP });
         }
+    } else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_crumb_new_window"))) {
+        if (app->picker_ctx_disk[0]) new_window_browse(app, cstr(app->picker_ctx_disk));
+    } else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_crumb_copy_path"))) {
+        if (app->picker_ctx_disk[0]) {
+            proven_u8str_view_t np = rubraview_path_normalize_win(app->arena, cstr(app->picker_ctx_disk));
+            bool ok = rubraview_pal_clipboard_set_text(app->window, np);
+            osd_say(app, ok ? TU8("its whole path is on the clipboard") : TU8("the clipboard would not take it"));
+        }
+    } else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_crumb_reveal"))) {
+        if (app->picker_ctx_disk[0]) (void)rubraview_pal_shell_open_folder(cstr(app->picker_ctx_disk), false);
+    } else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_crumb_favorite"))) {
+        if (app->picker_ctx_disk[0]) {
+            (void)favorite_toggle_path(app, cstr(app->picker_ctx_disk));
+            if (app->favwin.open) favwin_build(app);
+        }
+    } else {
+        size_t at = app->picker_ctx_index;
+        bool inside = picker_in_archive(app);   /* RV-207: what is listed inside an archive is read and written out, nothing more */
+        if (inside && !picker_archive_allows(action)) {
+            osd_say(app, TU8("inside an archive: extract what you need first"));
+        }
+        else if (inside && proven_u8str_view_eq(action, PROVEN_LIT("picker_extract_folder"))) archwork_extract_inside(app, RUBRAVIEW_EXTRACT_FOLDER, false);
+        else if (inside && proven_u8str_view_eq(action, PROVEN_LIT("picker_extract_smart"))) archwork_extract_inside(app, RUBRAVIEW_EXTRACT_SMART, false);
+        else if (inside && proven_u8str_view_eq(action, PROVEN_LIT("picker_extract_to"))) archwork_extract_inside(app, RUBRAVIEW_EXTRACT_FOLDER, true);
+        else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_new_folder"))) picker_new_folder(app);
+        else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_clip_copy"))) picker_clip_put(app, false);
+        else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_clip_cut"))) picker_clip_put(app, true);
+        else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_paste"))) picker_clip_paste(app);
+        else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_open_item"))) { if (at < app->picker_listing.count) picker_activate(app, at); }
+        else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_open_text"))) picker_open_as_text(app, at);   /* R398 */
+        else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_rate"))) { /* its row's stars do it (R395) */ }
+        else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_look_inside"))) { if (!picker_enter_book(app, at)) osd_say(app, TU8("that is not an archive")); }
+        else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_add_to_list"))) picker_add_to_list(app);
+        else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_make_playlist"))) picker_make_playlist(app);
+        else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_copy_paths"))) picker_copy_paths(app);
+        else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_reveal"))) {
+            if (at < app->picker_listing.count) (void)rubraview_pal_shell_reveal(app->picker_listing.entries[at].path);
+        }
+        else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_rename"))) rename_picker_begin(app, at);
+        else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_change_ext"))) picker_button(app, PICKER_BTN_EXTENSION);   /* 1.24.0: off the bottom */
+        else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_shift_dates"))) exif_type_begin(app, EXIF_TYPE_SHIFT, PROVEN_LIT(""), PROVEN_LIT(""));   /* RV-336 */
+        else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_favorite"))) {   /* 1.24.0: a file or a folder in or out of the favourites */
+            if (at < app->picker_listing.count) { (void)favorite_toggle_path(app, app->picker_listing.entries[at].path); if (app->favwin.open) favwin_build(app); }
+        }
+        else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_copy_to"))) picker_button(app, PICKER_BTN_COPY);
+        else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_move_to"))) picker_button(app, PICKER_BTN_MOVE);
+        else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_recycle"))) {
+            /* asked on the list (a second click); here it goes */
+            rubraview_confirm_press(&app->picker_confirm, PICKER_BTN_RECYCLE, rubraview_pal_time_now_seconds());
+            picker_recycle(app);
+        }
+        /* RV-207 (D-252): the picked archives written out, or the picked files packed */
+        else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_extract_folder"))) archwork_extract(app, RUBRAVIEW_EXTRACT_FOLDER, false);
+        else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_extract_smart"))) archwork_extract(app, RUBRAVIEW_EXTRACT_SMART, false);
+        else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_extract_to"))) archwork_extract(app, RUBRAVIEW_EXTRACT_FOLDER, true);
+        else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_compress_zip"))) archwork_compress_quick(app);
+        else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_compress"))) archwork_compress_ask(app);
+        else if (proven_u8str_view_eq(action, PROVEN_LIT("picker_deselect_all"))) {
+            for (size_t i = 0; app->picker_selected && i < app->picker_listing.count; ++i) app->picker_selected[i] = false;
+            picker_alone_forget(app);   /* R364 */
+            osd_say(app, TU8("nothing picked"));
+        }
+    }
+}
+
+/* The open-file screen's own, the boxes and small windows. */
+static bool action_boxes(app_state_t *app, proven_u8str_view_t action) {
+    if (proven_u8str_view_starts_with(action, PROVEN_LIT("picker_")) && app->picker_open) {
+        action_picker(app, action);
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("toggle_titlebar_pin"))) {
         /* 1.20.0 (owner, 2026-10-18: "툴바에 상단 타이틀바 자체를 고정하는 pin"): the title bar stays */
         bool on = rubraview_settings_get(&app->settings, PROVEN_LIT("general"), PROVEN_LIT("titlebar_pinned")) > 0.5;
@@ -1202,11 +1232,19 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
         rubraview_settings_set(&app->settings, PROVEN_LIT("ui"), PROVEN_LIT("menubox_opacity"), percent);
         rubraview_settings_set(&app->settings, PROVEN_LIT("ui"), PROVEN_LIT("toolbox_opacity"), percent);
         char line[32];
-        int n = rubraview_fmt(line, sizeof(line), T("Floating Icon Group {}%"), PROVEN_ARG((int)percent));
+        int n = rubraview_fmt_cut(line, sizeof(line), T("Floating Icon Group {}%"), PROVEN_ARG((int)percent));
         if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
     } else if (window_nudge(app, action)) {
         /* D-16: Ctrl + arrows size the window, Alt + arrows move it. */
-    } else if (app->media && proven_u8str_view_eq(action, PROVEN_LIT("anim_step_forward"))) {
+    } else {
+        return false;
+    }
+    return true;
+}
+
+/* A film or song: seeking, tracks, subtitles. */
+static bool action_film(app_state_t *app, proven_u8str_view_t action) {
+    if (app->media && proven_u8str_view_eq(action, PROVEN_LIT("anim_step_forward"))) {
         media_step(app, true);
     } else if (app->media && proven_u8str_view_eq(action, PROVEN_LIT("anim_step_back"))) {
         media_step(app, false);
@@ -1287,11 +1325,19 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
                 app->subtitle_offset_seconds = app->subtitle.offset_seconds;
             }
             char line[96];
-            int n = app->subtitle.offset_seconds == 0.0 ? rubraview_fmt(line, sizeof(line), T("subtitles in the file's own time"))
-                                                        : rubraview_fmt(line, sizeof(line), T("subtitles {:+.1} s"), PROVEN_ARG((double)app->subtitle.offset_seconds));
+            int n = app->subtitle.offset_seconds == 0.0 ? rubraview_fmt_cut(line, sizeof(line), T("subtitles in the file's own time"))
+                                                        : rubraview_fmt_cut(line, sizeof(line), T("subtitles {:+.1} s"), PROVEN_ARG((double)app->subtitle.offset_seconds));
             if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
         }
-    } else if (anim_plays(app) && proven_u8str_view_eq(action, PROVEN_LIT("media_stop"))) {
+    } else {
+        return false;
+    }
+    return true;
+}
+
+/* An animation, the speed, A-B repeat. */
+static bool action_moving(app_state_t *app, proven_u8str_view_t action) {
+    if (anim_plays(app) && proven_u8str_view_eq(action, PROVEN_LIT("media_stop"))) {
         /* D-82: an animation takes a film's keys and tiles from here on. */
         rubraview_animation_stop(&app->animation);
         show_frame(app, 0);
@@ -1371,18 +1417,26 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
         if (set_a || set_b) {
             /* The point just taken wins; the other goes to the end or the start (owner, 2026-10-15). */
             rubraview_ab_take(&app->ab_a, &app->ab_b, play_position(app), set_a, play_duration(app));
-            n = app->ab_b < 0.0 ? rubraview_fmt(line, sizeof(line), T("repeat from {:.1} s"), PROVEN_ARG((double)app->ab_a))
-                                : rubraview_fmt(line, sizeof(line), T("repeating {:.1} - {:.1} s"), PROVEN_ARG((double)app->ab_a), PROVEN_ARG((double)app->ab_b));
+            n = app->ab_b < 0.0 ? rubraview_fmt_cut(line, sizeof(line), T("repeat from {:.1} s"), PROVEN_ARG((double)app->ab_a))
+                                : rubraview_fmt_cut(line, sizeof(line), T("repeating {:.1} - {:.1} s"), PROVEN_ARG((double)app->ab_a), PROVEN_ARG((double)app->ab_b));
         } else {
             app->ab_a = app->ab_b = -1.0;
-            n = rubraview_fmt(line, sizeof(line), T("repeat off"));
+            n = rubraview_fmt_cut(line, sizeof(line), T("repeat off"));
         }
         if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("anim_speed_up"))) {
         app->animation.speed = rubraview_animation_step_speed(app->animation.speed, true);
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("anim_speed_down"))) {
         app->animation.speed = rubraview_animation_step_speed(app->animation.speed, false);
-    } else if (proven_u8str_view_eq(action, PROVEN_LIT("archive_names_auto"))) {
+    } else {
+        return false;
+    }
+    return true;
+}
+
+/* How an archive's names are read, the next book, the screen. */
+static bool action_book(app_state_t *app, proven_u8str_view_t action) {
+    if (proven_u8str_view_eq(action, PROVEN_LIT("archive_names_auto"))) {
         archive_names_reread(app, RUBRAVIEW_CODEPAGE_AUTO);
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("archive_names_utf8"))) {
         archive_names_reread(app, RUBRAVIEW_CODEPAGE_UTF8);
@@ -1431,7 +1485,48 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
            is two pages with the first page alone since RV-224). */
         int now = (int)rubraview_layout_choice_of(app->layout_opts.mode, app->layout_opts.direction);
         layout_set(app, (rubraview_layout_choice_t)((now + 1) % (int)RUBRAVIEW_LAYOUT_CHOICE_COUNT), true);
+    } else {
+        return false;
     }
+    return true;
+}
+
+void handle_action(app_state_t *app, proven_u8str_view_t action) {
+    if (action.size > 0) app_log(app, "action", action);   /* RV-256 */
+    if (text_action(app, action)) return;   /* RFC-0005 */
+    if (action.size == 0) return;
+    if (edit_panel_open(app) && edit_denies(action)) {
+        osd_say(app, TU8("not while Edit is open (E closes it)"));
+        return;
+    }
+    if (edit_panel_open(app)) {   /* pictures only, the rest passed over */
+        if (proven_u8str_view_eq(action, PROVEN_LIT("next_page")) && edit_turn(app, +1, false)) return;
+        if (proven_u8str_view_eq(action, PROVEN_LIT("prev_page")) && edit_turn(app, -1, false)) return;
+        if (proven_u8str_view_eq(action, PROVEN_LIT("first_page")) && edit_turn(app, -1, true)) return;
+        if (proven_u8str_view_eq(action, PROVEN_LIT("last_page")) && edit_turn(app, +1, true)) return;
+    }
+    note_activity(app);
+    /* D-88: while the archive on screen is being written again nothing is
+       opened, closed or changed; Esc stops the writing, and a quit does too. */
+    if (app->arc_job && !proven_u8str_view_eq(action, PROVEN_LIT("quit")) && !proven_u8str_view_eq(action, PROVEN_LIT("close_or_quit"))) {
+        osd_say(app, TU8("the archive is being written (Esc stops it)"));
+        return;
+    }
+    /* D-89: with the question of what the archive becomes open, doing something else is "no". */
+    if (app->arc_ask == ARC_ASK_FORMAT && !proven_u8str_view_eq(action, PROVEN_LIT("quit")) &&
+        !proven_u8str_view_eq(action, PROVEN_LIT("close_or_quit"))) panel_close(app);   /* Esc's own chain closes it */
+    if (area_action(app, action)) return;   /* RV-334: the area's own, and copy and save while one is marked */
+
+    (void)(action_program(app, action) ||
+           action_turn(app, action) ||
+           action_view(app, action) ||
+           action_layout(app, action) ||
+           action_files(app, action) ||
+           action_windows(app, action) ||
+           action_boxes(app, action) ||
+           action_film(app, action) ||
+           action_moving(app, action) ||
+           action_book(app, action));
 }
 
 /* While the picker is open it owns the keyboard (§3.7.1's modal
@@ -1874,7 +1969,7 @@ void audio_track_set(app_state_t *app, int32_t next) {
     char label[160];
     proven_u8str_view_t text = rubraview_track_label(rubraview_mem_mut(label, sizeof(label)), &app->tracks, next);
     char line[192];
-    int n = rubraview_fmt(line, sizeof(line), T("sound {}"), PROVEN_ARG(rubraview_bytes_view(text.ptr, (int)text.size)));
+    int n = rubraview_fmt_cut(line, sizeof(line), T("sound {}"), PROVEN_ARG(rubraview_bytes_view(text.ptr, (int)text.size)));
     if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
 }
 

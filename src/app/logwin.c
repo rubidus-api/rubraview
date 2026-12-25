@@ -257,7 +257,7 @@ static void log_save_chosen(app_state_t *app, void *ctx, bool accepted, const pr
     char *text = (char *)rubraview_alloc(n + 1);
     if (!text) return;
     rubraview_log_copy(&app->log, text, n + 1);
-    bool ok = rubraview_pal_fs_write_file(target, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)text, .size = n });
+    bool ok = rubraview_pal_fs_write_file_atomic(target, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)text, .size = n });
     rubraview_free(text);
     rubraview_fmt(app->log_message, sizeof app->log_message, "{}", PROVEN_ARG(ok ? T("saved") : T("could not be saved")));
     app_log(app, "log", ok ? target : TU8("could not be saved"));

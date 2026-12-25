@@ -556,14 +556,9 @@ static int run_verb(const WCHAR *verb, WCHAR **paths, size_t count, int32_t x, i
 typedef struct answer { char *buf; size_t len, cap; } answer_t;
 
 static void answer_add(answer_t *a, const char *text, size_t n) {
-    if (a->len + n + 1 > a->cap) {
-        size_t cap = (a->cap ? a->cap * 2 : 8192);
-        while (cap < a->len + n + 1) cap *= 2;
-        char *more = (char *)rubraview_realloc(rubraview_mem_mut(a->buf, cap));
-        if (!more) return;
-        a->buf = more;
-        a->cap = cap;
-    }
+    char *more = rubraview_grow(a->buf, &a->cap, a->len + n + 1, 8192, 1);
+    if (!more) return;
+    a->buf = more;
     proven_sys_mem_copy(a->buf + a->len, text, n);
     a->len += n;
     a->buf[a->len] = '\0';
@@ -639,7 +634,7 @@ static int props_read(const WCHAR *path, const WCHAR *list_file) {
             if (rating) {
                 char n[16];
                 uint32_t r = v.vt == VT_UI4 ? v.ulVal : v.vt == VT_UI2 ? v.uiVal : 0;
-                int len = rubraview_fmt(n, sizeof n, "{}", PROVEN_ARG(r));
+                int len = rubraview_fmt_cut(n, sizeof n, "{}", PROVEN_ARG(r));
                 if (len > 0) answer_add(&a, n, (size_t)len);
             } else {
                 answer_wide(&a, shown);
@@ -756,7 +751,7 @@ static int props_write(WCHAR **paths, size_t count, const WCHAR *list_file) {
             hlog("commit", c);
             if (FAILED(c)) {
                 char line[64];
-                int n = rubraview_fmt(line, sizeof line, "fail\tcommit\t{:x}\n", PROVEN_ARG((uint32_t)c));
+                int n = rubraview_fmt_cut(line, sizeof line, "fail\tcommit\t{:x}\n", PROVEN_ARG((uint32_t)c));
                 if (n > 0) answer_add(&a, line, (size_t)n);
                 code = 13;
             }

@@ -13,11 +13,14 @@
 #include <string.h>
 
 #include "rubraview/pal/pal_tiles.h"
+#include "rubraview/pal/pal_wide.h"
+#include "rubraview/pal/pal_fs.h"
 #include "rubraview/resample.h"
 #include "rubraview/pal/pal_image_wic_internal.h"
 
 #define TILES_WANT_MAX 128
 #define TILES_RESULTS 64
+#define TILES_PATH 4096
 #define TILES_MAX_FILE ((uint64_t)1 << 30)
 
 struct rubraview_tiles {
@@ -28,7 +31,7 @@ struct rubraview_tiles {
 
     /* the page, as last set */
     uint32_t generation;
-    char path[MAX_PATH * 4];
+    char path[TILES_PATH];
     size_t path_len;
     bool exif;
     int32_t picture_w, picture_h;
@@ -52,35 +55,9 @@ struct rubraview_tiles {
    decode does: nothing the viewer holds may lock a user's file). */
 static uint8_t *read_whole(const char *path, size_t path_len, size_t *out_size) {
     *out_size = 0;
-    char narrow[MAX_PATH * 4];
-    WCHAR wide[MAX_PATH * 2];
-    if (path_len == 0 || path_len >= sizeof(narrow)) return NULL;
-    proven_sys_mem_copy(narrow, path, path_len);
-    narrow[path_len] = '\0';
-    if (MultiByteToWideChar(CP_UTF8, 0, narrow, -1, wide, (int)(sizeof(wide) / sizeof(wide[0]))) <= 0) return NULL;
-    HANDLE file = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                              NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
-    if (file == INVALID_HANDLE_VALUE) return NULL;
-    LARGE_INTEGER size;
-    uint8_t *bytes = NULL;
-    if (GetFileSizeEx(file, &size) && size.QuadPart > 0 && (uint64_t)size.QuadPart <= TILES_MAX_FILE) {
-        bytes = (uint8_t*)rubraview_alloc((size_t)size.QuadPart);
-        size_t total = 0;
-        while (bytes && total < (size_t)size.QuadPart) {
-            DWORD got = 0;
-            DWORD ask = (DWORD)((size_t)size.QuadPart - total > (1u << 30) ? (1u << 30) : (size_t)size.QuadPart - total);
-            if (!ReadFile(file, bytes + total, ask, &got, NULL) || got == 0) break;
-            total += got;
-        }
-        if (bytes && total == (size_t)size.QuadPart) {
-            *out_size = total;
-        } else {
-            rubraview_free(bytes);
-            bytes = NULL;
-        }
-    }
-    CloseHandle(file);
-    return bytes;
+    WCHAR wide[TILES_PATH];
+    if (!rubraview_pal_path_wide(rubraview_bytes_view(path, path_len), wide, TILES_PATH)) return NULL;   /* RV-328: a long path too */
+    return rubraview_pal_read_heap(wide, TILES_MAX_FILE, true, out_size);
 }
 
 static void post_result(rubraview_tiles_t *t, rubraview_tile_result_t result) {
@@ -123,7 +100,7 @@ static DWORD WINAPI tiles_thread(LPVOID param) {
         size_t count = t->want_count;
         proven_sys_mem_copy(work, t->want, count * sizeof(work[0]));
         bool reload = t->source_changed || bytes_generation != generation;
-        char path[MAX_PATH * 4];
+        char path[TILES_PATH];
         size_t path_len = t->path_len;
         proven_sys_mem_copy(path, t->path, path_len);
         bool exif = t->exif;

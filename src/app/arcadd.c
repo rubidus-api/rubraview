@@ -90,15 +90,9 @@ static void aa_free(arcadd_t *a) {
 #define AA_ARENA_SPARE (64u * 1024u)
 
 static bool push_item(arcadd_t *a, const char *path, const char *name, uint64_t size, int64_t mtime, size_t top) {
-    if (a->count == a->cap) {
-        size_t cap = a->cap ? a->cap * 2 : 32;
-        aa_item_t *grown = (aa_item_t *)rubraview_alloc_zero(cap, sizeof *grown);
-        if (!grown) return false;
-        if (a->count) proven_sys_mem_copy(grown, a->items, a->count * sizeof *grown);
-        rubraview_free(a->items);
-        a->items = grown;
-        a->cap = cap;
-    }
+    aa_item_t *grown = rubraview_grow(a->items, &a->cap, a->count + 1, 32, sizeof *grown);
+    if (!grown) return false;
+    a->items = grown;
     aa_item_t *it = &a->items[a->count];
     *it = (aa_item_t){ .path = rubraview_strdup(path), .name = rubraview_strdup(name), .size = size, .mtime = mtime,
                        .existing = RUBRAVIEW_ARCHIVE_NO_ITEM, .top = top };
@@ -405,7 +399,7 @@ static void aa_finish(app_state_t *app) {
     }
     if (a->moving && recycled > 0) rubraview_pal_clipboard_clear(app->window);
     char line[260];
-    int w = rubraview_fmt(line, sizeof line, T("into the archive: {} put in, {} replaced, {} the same, {} could not be"),
+    int w = rubraview_fmt_cut(line, sizeof line, T("into the archive: {} put in, {} replaced, {} the same, {} could not be"),
                           PROVEN_ARG(a->added), PROVEN_ARG(a->replaced), PROVEN_ARG(a->same), PROVEN_ARG(a->failed));
     if (w > 0 && a->added + a->replaced > 0)   /* nothing went in: nothing to take back */
         (void)rubraview_fmt(line + w, sizeof line - (size_t)w, "{}", PROVEN_ARG(T("  (Ctrl+Z takes it back)")));

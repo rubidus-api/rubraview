@@ -137,15 +137,6 @@ static void picker_apply_sort(app_state_t *app) {
 }
 
 /* A column's name pressed: by it, rising; pressed again, falling. Kept in Settings › Files. */
-bool picker_is_up(const app_state_t *app, size_t index);
-void picker_filter_set(app_state_t *app, proven_u8str_view_t text);
-void picker_filter_forget(app_state_t *app);
-void ctx_close(app_state_t *app);
-void picker_activate(app_state_t *app, size_t index);
-void slidepop_close(app_state_t *app);
-void listwin_sync(app_state_t *app);
-void list_insert_paths(app_state_t *app, const proven_u8str_view_t *paths, size_t count, size_t to);
-size_t picker_picked_entries(app_state_t *app, rubraview_fs_entry_t **out);
 
 /* The order kept, made again over the whole folder (and filtered again): RV-210, after the facts were read ahead. */
 void picker_resort(app_state_t *app) {
@@ -1080,7 +1071,7 @@ void draw_read_card(app_state_t *app, double win_w, double win_h, double dpi) {
                       : list_file ? T("Reading the playlist...") : dropped ? T("Opening...") : T("Reading what is added to the list...");
     double y = draw_card_frame(app, c, title, where, true, dpi);
     char line[160];
-    int n = rubraview_fmt(line, sizeof line, T("{} found  ·  {} s  ·  Esc stops"), PROVEN_ARG(r ? (size_t)atomic_load(&r->found) : walked_found),
+    int n = rubraview_fmt_cut(line, sizeof line, T("{} found  ·  {} s  ·  Esc stops"), PROVEN_ARG(r ? (size_t)atomic_load(&r->found) : walked_found),
                           PROVEN_ARG(asking ? asked_for : rubraview_readjob_seconds(r ? &app->picker_readjob : viewing ? &app->view_readjob : &app->list_walkjob, rubraview_pal_time_now_seconds())));
     if (n > 0) rubraview_pal_render_draw_text(app->renderer, rubraview_bytes_view(line, n), (rubraview_pal_rect_t){ c.x + pad, y, c.width - 2.0 * pad, line_h },
                                               13.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_LEFT);
@@ -1170,14 +1161,6 @@ proven_u8str_view_t picker_focus_extension(const app_state_t *app) {
     return none;
 }
 
-void rename_extension_begin(app_state_t *app);
-void rename_picker_begin(app_state_t *app, size_t at);
-void ext_switch(app_state_t *app, int32_t row);
-void rename_extension_apply(app_state_t *app);
-void text_find_step(app_state_t *app, bool forward);
-void rename_picker_commit(app_state_t *app);
-void open_set_from_entries(app_state_t *app, rubraview_fs_entry_t *entries, size_t count, proven_u8str_view_t said);
-
 /* The picked files, gathered as a listing the page source can take. */
 
 size_t picker_picked_entries(app_state_t *app, rubraview_fs_entry_t **out) {
@@ -1244,7 +1227,7 @@ void picker_make_playlist(app_state_t *app) {
     char name[32];
     proven_u8str_view_t target = PROVEN_LIT("");
     for (int number = 1; number <= 9999; ++number) {
-        int written = rubraview_fmt(name, sizeof(name), "Playlist{:04}.m3u8", PROVEN_ARG((int)number));
+        int written = rubraview_fmt_cut(name, sizeof(name), "Playlist{:04}.m3u8", PROVEN_ARG((int)number));
         if (written <= 0) return;
         proven_u8str_view_t candidate = rubraview_path_join(app->arena, target_dir,
                                                 (proven_u8str_view_t){ .ptr = (const proven_byte_t *)name, .size = (size_t)written });
@@ -1252,10 +1235,10 @@ void picker_make_playlist(app_state_t *app) {
         if (!rubraview_pal_fs_stat(app->arena, candidate, &taken)) { target = candidate; break; }
     }
     if (target.size == 0) { osd_say(app, TU8("too many playlists in this folder")); return; }
-    if (!rubraview_pal_fs_write_file(target, text)) { osd_say(app, TU8("could not write the playlist")); return; }
+    if (!rubraview_pal_fs_write_file_atomic(target, text)) { osd_say(app, TU8("could not write the playlist")); return; }
 
     char line[96];
-    int written = rubraview_fmt(line, sizeof(line), T("{} file(s) in {}"), PROVEN_ARG((size_t)n), PROVEN_ARG(name));
+    int written = rubraview_fmt_cut(line, sizeof(line), T("{} file(s) in {}"), PROVEN_ARG((size_t)n), PROVEN_ARG(name));
     open_set_from_entries(app, entries, n, written > 0 ? (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)written }
                                                        : TU8("playlist opened"));
 }
@@ -1336,7 +1319,7 @@ void picker_recycle(app_state_t *app) {
     if (!rubraview_confirm_armed(&app->picker_confirm, PICKER_BTN_RECYCLE, now)) {
         rubraview_confirm_press(&app->picker_confirm, PICKER_BTN_RECYCLE, now);
         char line[96];
-        int written = rubraview_fmt(line, sizeof(line), T("press Recycle again to bin {} file(s)"), PROVEN_ARG((size_t)n));
+        int written = rubraview_fmt_cut(line, sizeof(line), T("press Recycle again to bin {} file(s)"), PROVEN_ARG((size_t)n));
         if (written > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)written });
         return;
     }
@@ -1368,9 +1351,9 @@ void picker_recycle(app_state_t *app) {
     }
     rubraview_free(how);
     char line[96];
-    int written = done == 0 ? rubraview_fmt(line, sizeof(line), "{}", PROVEN_ARG(T("nothing was deleted")))   /* a no to Windows' question */
-                : for_good ? rubraview_fmt(line, sizeof(line), T("{} file(s) deleted for good: there is no Recycle Bin there"), PROVEN_ARG(for_good))
-                           : rubraview_fmt(line, sizeof(line), T("{} file(s) in the recycle bin"), PROVEN_ARG((size_t)done));
+    int written = done == 0 ? rubraview_fmt_cut(line, sizeof(line), "{}", PROVEN_ARG(T("nothing was deleted")))   /* a no to Windows' question */
+                : for_good ? rubraview_fmt_cut(line, sizeof(line), T("{} file(s) deleted for good: there is no Recycle Bin there"), PROVEN_ARG(for_good))
+                           : rubraview_fmt_cut(line, sizeof(line), T("{} file(s) in the recycle bin"), PROVEN_ARG((size_t)done));
     if (written > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)written });
     picker_navigate(app, app->picker_dir);
 }
@@ -1396,7 +1379,7 @@ void picker_clip_put(app_state_t *app, bool moving) {
     for (size_t i = 0; i < n; ++i) paths[i] = entries[i].path;
     if (!rubraview_pal_clipboard_set_files(app->window, paths, n, moving)) { osd_say(app, TU8("the clipboard would not take it")); return; }
     char line[128];
-    int written = rubraview_fmt(line, sizeof(line), moving ? T("{} to move: Ctrl+V in another folder") : T("{} to copy: Ctrl+V where they go"), PROVEN_ARG((size_t)n));
+    int written = rubraview_fmt_cut(line, sizeof(line), moving ? T("{} to move: Ctrl+V in another folder") : T("{} to copy: Ctrl+V where they go"), PROVEN_ARG((size_t)n));
     if (written > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)written });
 }
 

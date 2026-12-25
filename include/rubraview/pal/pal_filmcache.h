@@ -61,6 +61,9 @@ typedef struct rubraview_filmcache_stats {
 void rubraview_pal_filmcache_stats(rubraview_filmcache_stats_t *out);
 /* This process's alone (the child puts it where the viewer reads it). */
 void rubraview_pal_filmcache_own_stats(rubraview_filmcache_stats_t *out);
+/* The FFmpeg children's, added to `add`; and what they have read from files and shares (pal_media_host.c). */
+void rubraview_mhost_children_cache(rubraview_filmcache_stats_t *add);
+uint64_t rubraview_mhost_children_read_bytes(void);
 
 /* How many copies there are, and the room they take (`*bytes`). */
 size_t rubraview_pal_filmcache_usage(uint64_t *bytes);

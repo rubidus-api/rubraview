@@ -8,6 +8,7 @@
  */
 #include "app.h"
 #include "rubraview/pal/pal_wide.h"
+#include "rubraview/pal/pal_child_win32.h"
 
 #define ARC_PIPE_BYTES (256u * 1024u)
 
@@ -67,30 +68,13 @@ bool app_child_start(app_child_t *c, const wchar_t *verb) {
               SetHandleInformation(theirs[1], HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
     ok = ok && rubraview_wfmt(line, 1200, "\"{}\" {} {} {}", PROVEN_ARG(rubraview_wide_view(exe)), PROVEN_ARG(rubraview_wide_view(verb)),
                               PROVEN_ARG((unsigned long long)(uintptr_t)theirs[0]), PROVEN_ARG((unsigned long long)(uintptr_t)theirs[1])) > 0;
-    SIZE_T attr_size = 0;
-    InitializeProcThreadAttributeList(NULL, 1, 0, &attr_size);
-    LPPROC_THREAD_ATTRIBUTE_LIST attrs = ok ? (LPPROC_THREAD_ATTRIBUTE_LIST)rubraview_alloc(attr_size) : NULL;
-    ok = attrs && InitializeProcThreadAttributeList(attrs, 1, 0, &attr_size);
-    PROCESS_INFORMATION pi = { 0 };
-    if (ok) {
-        ok = UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, theirs, sizeof theirs, NULL, NULL);
-        STARTUPINFOEXW si = { .StartupInfo = { .cb = sizeof si }, .lpAttributeList = attrs };
-        c->job = CreateJobObjectW(NULL, NULL);
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = { 0 };
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
-        if (c->job) SetInformationJobObject(c->job, JobObjectExtendedLimitInformation, &limits, sizeof limits);
-        ok = ok && CreateProcessW(exe, line, NULL, NULL, TRUE, CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW,
-                                  NULL, NULL, &si.StartupInfo, &pi);
-        DeleteProcThreadAttributeList(attrs);
-    }
-    rubraview_free(attrs);
+    rubraview_child_t child;
+    ok = ok && rubraview_pal_child_start(&child, exe, line, NULL, theirs, 2, NULL);
     if (theirs[0]) CloseHandle(theirs[0]);
     if (theirs[1]) CloseHandle(theirs[1]);
     if (!ok) { app_child_close(c); return false; }
-    c->process = pi.hProcess;
-    if (c->job) AssignProcessToJobObject(c->job, pi.hProcess);
-    ResumeThread(pi.hThread);
-    CloseHandle(pi.hThread);
+    c->process = child.process;
+    c->job = child.job;
     return true;
 }
 
@@ -111,7 +95,7 @@ static bool child_listen(child_t *c, atomic_int *stop, atomic_int *found, rubrav
         if (len + there > cap) {
             size_t more = cap ? cap * 2 : ARC_PIPE_BYTES * 2;
             while (more < len + there) more *= 2;
-            uint8_t *bigger = more <= 2u * RUBRAVIEW_JOBWIRE_MAX ? (uint8_t *)rubraview_realloc((proven_mem_mut_t){ .ptr = (proven_byte_t *)buf, .size = more }) : NULL;
+            uint8_t *bigger = more <= 2u * RUBRAVIEW_JOBWIRE_MAX ? (uint8_t *)rubraview_realloc(buf, more) : NULL;
             if (!bigger) break;
             buf = bigger;
             cap = more;

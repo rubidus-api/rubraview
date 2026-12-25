@@ -224,7 +224,7 @@ static bool theme_write_to(const rubraview_theme_t *from, proven_u8str_view_t pa
     rubraview_fmt(t.name, sizeof t.name, "{}", PROVEN_ARG(rubraview_path_stem(path)));
     static char out[16384];
     size_t len = rubraview_theme_write(&t, out, sizeof out);
-    return len > 0 && rubraview_pal_fs_write_file(path, rubraview_bytes_view(out, len));
+    return len > 0 && rubraview_pal_fs_write_file_atomic(path, rubraview_bytes_view(out, len));
 }
 
 static proven_u8str_view_t as_theme_file(app_state_t *app, proven_u8str_view_t path) {

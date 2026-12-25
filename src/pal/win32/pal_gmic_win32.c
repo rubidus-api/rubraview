@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "rubraview/pal/pal_gmic.h"
+#include "rubraview/pal/pal_child_win32.h"
 
 static bool wide_of(proven_u8str_view_t s, WCHAR *out, int cap) {
     int n = s.size ? MultiByteToWideChar(CP_UTF8, 0, (const char *)s.ptr, (int)s.size, out, cap - 1) : 0;
@@ -166,54 +167,34 @@ rubraview_gmic_exec_t rubraview_pal_gmic_exec(proven_u8str_view_t exe, const pro
     }
     SetHandleInformation(read_end, HANDLE_FLAG_INHERIT, 0);
 
-    SIZE_T attr_size = 0;
-    InitializeProcThreadAttributeList(NULL, 1, 0, &attr_size);
-    LPPROC_THREAD_ATTRIBUTE_LIST attrs = (LPPROC_THREAD_ATTRIBUTE_LIST)rubraview_alloc(attr_size);
-    HANDLE inherit[2] = { write_end, nul };   /* its output and an empty input, nothing else of ours */
-    bool attrs_ok = attrs && InitializeProcThreadAttributeList(attrs, 1, 0, &attr_size) &&
-                    UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit, sizeof(inherit), NULL, NULL);
-    STARTUPINFOEXW si = { .StartupInfo = { .cb = sizeof(STARTUPINFOEXW), .dwFlags = STARTF_USESTDHANDLES,
-                                           .hStdInput = nul, .hStdOutput = write_end, .hStdError = write_end },
-                          .lpAttributeList = attrs_ok ? attrs : NULL };
     /* Its own folder is where it runs: its DLLs and nothing of the viewer's folder */
     WCHAR folder[MAX_PATH + 1];
     rubraview_wcopy_a(folder, program);
     WCHAR *slash = rubraview_wrchr(folder, L'\\');
     if (slash) *slash = L'\0';
-    PROCESS_INFORMATION pi = {0};
-    HANDLE job = CreateJobObjectW(NULL, NULL);
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {0};
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
-    if (job) SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits));
-    BOOL started = attrs_ok && CreateProcessW(program, line, NULL, NULL, TRUE,
-                                              CREATE_SUSPENDED | CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT,
-                                              NULL, slash ? folder : NULL, &si.StartupInfo, &pi);
+    HANDLE give[2] = { write_end, nul };   /* its output and an empty input, nothing else of ours */
+    rubraview_child_t child;
+    bool started = rubraview_pal_child_start(&child, program, line, slash ? folder : NULL, give, 2, (HANDLE[3]){ nul, write_end, write_end });
     ReleaseSRWLockExclusive(&line_lock);
-    if (attrs_ok) DeleteProcThreadAttributeList(attrs);
-    rubraview_free(attrs);
     CloseHandle(write_end);   /* only the child writes now: its end closes when it ends */
     CloseHandle(nul);
     if (!started) {
         CloseHandle(read_end);
-        if (job) CloseHandle(job);
         rubraview_fmt(r.said, sizeof(r.said), "{}", PROVEN_ARG("gmic.exe could not be started"));
         return r;
     }
-    if (job) AssignProcessToJobObject(job, pi.hProcess);
-    ResumeThread(pi.hThread);
-    CloseHandle(pi.hThread);
 
     size_t used = 0;
     ULONGLONG begun = GetTickCount64();
     for (;;) {
-        bool ended = WaitForSingleObject(pi.hProcess, 50) == WAIT_OBJECT_0;
+        bool ended = WaitForSingleObject(child.process, 50) == WAIT_OBJECT_0;
         drain(read_end, &r, &used);
         if (ended) break;
         bool late = timeout_ms && GetTickCount64() - begun > timeout_ms;
         bool stop = tick && tick(context);
         if (late || stop) {
-            if (job) TerminateJobObject(job, 4); else TerminateProcess(pi.hProcess, 4);
-            WaitForSingleObject(pi.hProcess, 2000);
+            if (child.job) TerminateJobObject(child.job, 4); else TerminateProcess(child.process, 4);
+            WaitForSingleObject(child.process, 2000);
             r.cut = true;
             r.cancelled = stop;
             break;
@@ -221,12 +202,12 @@ rubraview_gmic_exec_t rubraview_pal_gmic_exec(proven_u8str_view_t exe, const pro
     }
     drain(read_end, &r, &used);
     DWORD code = 0;
-    GetExitCodeProcess(pi.hProcess, &code);
+    GetExitCodeProcess(child.process, &code);
     r.exit_code = (int)code;
     r.ok = !r.cut && code == 0;
-    CloseHandle(pi.hProcess);
+    CloseHandle(child.process);
     CloseHandle(read_end);
-    if (job) CloseHandle(job);
+    if (child.job) CloseHandle(child.job);
     return r;
 }
 #endif
