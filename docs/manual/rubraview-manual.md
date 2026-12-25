@@ -7,9 +7,9 @@ A viewer for images, comic archives and (later) video, for Windows.
 A build puts everything under `dist/`:
 
 ```
-dist/rubraview-v1.81.0.exe              the viewer, as built
-dist/rubraview-v1.81.0.zip              the release bundle, zipped — the download
-dist/rubraview-v1.81.0.msi              the Windows installer
+dist/rubraview-v1.82.0.exe              the viewer, as built
+dist/rubraview-v1.82.0.zip              the release bundle, zipped — the download
+dist/rubraview-v1.82.0.msi              the Windows installer
 dist/rubraview.exe                      the viewer on its own — the other download
 ```
 
@@ -1799,10 +1799,13 @@ date and folder) and two ticks; a long list scrolls with its bar or the wheel. T
 one coming replaces the one there (that one goes to the Recycle Bin), and
 otherwise it is left. **What is removed: to the Recycle Bin** switches (red) to **deleted for good**: the files
 replaced, a move's sources and a same file's source are then deleted, not recycled, and no undo brings them back. **Apply the ticks** (`Enter`), or answer all at once:
-**Overwrite all**, **Keep both, all**, **Skip all**, **Only the same ones**
+**Overwrite all**, **Keep both, all**, **Skip all**, **Keep those there, remove
+those coming** (whatever is in them; a copy's source goes too, to the Recycle
+Bin or for good as the red switch says), **Same contents: keep one; else both**
 (the same size and bytes: the one there is kept — a move's source goes to
 the Recycle Bin, a copy's is left or recycled as the last button says;
-others are kept as `name (2)`). A folder already there is merged, its files
+others are kept as `name (2)`). Resting the pointer on a button says what it
+does. A folder already there is merged, its files
 asked about the same way. Close the window without answering and the names
 left are skipped (both files stay as they are) while the rest goes on.
 `Ctrl+Z` takes the whole copy or move back. Each copy or move runs in a
@@ -2256,8 +2259,8 @@ here** (the folder in the open-file screen), **Show in Explorer** and
 window's **Close when done** box sets close, and unticked gives back what was
 chosen before. A failure or a stop always stays, to say why. Names already
 there are asked by the extraction itself: its window gives way to a list of
-them (the same choices as a copy's: Overwrite, Keep both, Skip, Only the same
-ones), and once they are answered it writes them and comes back. All of it is
+them (the same choices as a copy's: Overwrite, Keep both, Skip, Same
+contents), and once they are answered it writes them and comes back. All of it is
 the extraction's own process: closing Rubraview meanwhile loses nothing, and the
 main window is never held. Overwrite sends what is there to the Recycle Bin
 first; a file that will not go (another program has it open) is listed with

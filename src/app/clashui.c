@@ -10,7 +10,7 @@
 #define CW_LINE   THEMED(SURFACE_RAISED, 0xFF30353Cu)
 #define CW_ON     THEMED(ACCENT, 0xFF3E8BF0u)
 
-enum { CW_BTN_APPLY = 0, CW_BTN_OVERWRITE, CW_BTN_BOTH, CW_BTN_SKIP, CW_BTN_SAME, CW_BTN_RECYCLE, CW_BTN_FOR_GOOD, CW_BTNS };
+enum { CW_BTN_APPLY = 0, CW_BTN_OVERWRITE, CW_BTN_BOTH, CW_BTN_SKIP, CW_BTN_DROP, CW_BTN_SAME, CW_BTN_RECYCLE, CW_BTN_FOR_GOOD, CW_BTNS };
 static rubraview_pal_rect_t cw_btn[CW_BTNS];
 static rubraview_pal_rect_t cw_box[256][2];
 static size_t cw_box_row[256];
@@ -161,6 +161,53 @@ static void when_text(char *buf, size_t cap, int64_t t) {
     info_local_time(buf, cap, t);
 }
 
+/* RV-409 (R458.2; owner, 2026-12-25: "호버링 하면 각 버튼에 무슨 동작인지 자세한 설명을"): what the button or the column's
+   box under the pointer does, as it is set now. */
+static const char *tip_of(const clashui_t *ui, rubraview_pal_rect_t *at) {
+    for (int c = 0; c < 2; ++c)
+        if (pal_rect_has(cw_head[c], ui->px, ui->py)) {
+            *at = cw_head[c];
+            return c == 0 ? T("Ticks or unticks every file coming. Nothing is done until Apply the ticks.")
+                          : T("Ticks or unticks every file already there. Nothing is done until Apply the ticks.");
+        }
+    int hit = -1;
+    for (int i = 0; i < CW_BTNS; ++i) if (pal_rect_has(cw_btn[i], ui->px, ui->py)) hit = i;
+    if (hit < 0) return NULL;
+    *at = cw_btn[hit];
+    switch (hit) {
+        case CW_BTN_APPLY: return T("Does each row as it is ticked. Both ticked: both kept, the one coming as \"name (2)\". Only coming: it replaces the one there. Only there, or neither: nothing is changed.");
+        case CW_BTN_OVERWRITE:
+            return ui->for_good ? T("Every file coming replaces the one of its name already there, whatever is in them. The ones replaced are deleted for good.")
+                                : T("Every file coming replaces the one of its name already there, whatever is in them. The ones replaced go to the Recycle Bin (deleted where there is none, as on a network drive).");
+        case CW_BTN_BOTH: return T("The files there stay as they are, and each one coming is written beside them as \"name (2)\", \"name (3)\"...");
+        case CW_BTN_SKIP: return T("The files there stay as they are, and those coming are not written: they stay where they came from.");
+        case CW_BTN_DROP:
+            return ui->for_good ? T("The files there stay as they are, and those coming are deleted for good from where they came, in a copy too, even when their contents differ.")
+                                : T("The files there stay as they are, and those coming are removed from where they came, in a copy too, even when their contents differ: to the Recycle Bin (deleted where there is none, as on a network drive).");
+        case CW_BTN_SAME:
+            return ui->can_drop ? T("Compares each pair's contents. The same: the one there is kept and nothing is written; a move then removes the one coming, a copy does as the next button says. Different: both are kept, the one coming as \"name (2)\".")
+                                : T("Compares each pair's contents. The same: the one there is kept and nothing is written. Different: both are kept, the one coming as \"name (2)\".");
+        case CW_BTN_RECYCLE: return T("A switch, for a copy when the contents are the same: the file copied from is left, or goes to the Recycle Bin. Press to change it; nothing is done yet.");
+        case CW_BTN_FOR_GOOD: return T("A switch: what these buttons remove goes to the Recycle Bin, or, while this is red, is deleted for good and cannot be brought back. Press to change it; nothing is done yet.");
+        default: return NULL;
+    }
+}
+
+static void draw_tip(clashui_t *ui, int32_t w, double dpi) {
+    rubraview_pal_rect_t at = { 0 };
+    const char *say = ui->hold.part == RUBRAVIEW_SCROLLBAR_NONE ? tip_of(ui, &at) : NULL;
+    if (!say) return;
+    double in = 10.0 * dpi, size = 13.0 * dpi, most = fmin(460.0 * dpi, (double)w - 4.0 * in), tw = most, th = 20.0 * dpi;
+    (void)rubraview_pal_render_measure_text_wrapped(ui->renderer, cstr(say), size, most, &tw, &th);
+    double bw = fmin(ceil(tw) + 2.0, most) + 2.0 * in, bh = ceil(th) + 1.4 * in;
+    double x = fmax(in, fmin(at.x, (double)w - bw - in)), y = at.y - bh - 6.0 * dpi;
+    if (y < 0.0) y = at.y + at.height + 6.0 * dpi;
+    rubraview_pal_rect_t b = { x, y, bw, bh };
+    rubraview_pal_render_fill_rect(ui->renderer, b, THEMED(SURFACE_RAISED, 0xFF30353Cu) | 0xFF000000u, 4.0 * dpi);
+    rubraview_pal_render_stroke_rect(ui->renderer, b, THEMED(BORDER, 0xFF6A7685u), 1.0, 4.0 * dpi);
+    rubraview_pal_render_draw_text(ui->renderer, cstr(say), (rubraview_pal_rect_t){ x + in, y + 0.7 * in, bw - 2.0 * in, bh - 1.4 * in }, size, CW_TEXT, RUBRAVIEW_TEXT_LEFT);
+}
+
 void clashui_draw(clashui_t *ui) {
     if (!ui->open || !ui->dirty) return;
     ui->dirty = false;
@@ -190,7 +237,7 @@ void clashui_draw(clashui_t *ui) {
         cw_head[c] = b;
     }
     rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ pad * 0.5, top + 45.0 * dpi, (double)w - pad, 1.0 }, CW_LINE, 0.0);
-    const char *words[CW_BTNS] = { T("Apply the ticks"), T("Overwrite all"), T("Keep both, all"), T("Skip all"), T("Only the same ones"),
+    const char *words[CW_BTNS] = { T("Apply the ticks"), T("Overwrite all"), T("Keep both, all"), T("Skip all"), T("Keep those there, remove those coming"), T("Same contents: keep one; else both"),
                                    ui->same_recycles_copy ? T("A copy's same file: its source to the Recycle Bin") : T("A copy's same file: its source left"),
                                    ui->for_good ? T("What is removed: deleted for good") : T("What is removed: to the Recycle Bin") };
     /* RV-315: the answers in rows that wrap; the foot as tall as they make it (RV-313 had two rows fixed) */
@@ -198,7 +245,7 @@ void clashui_draw(clashui_t *ui) {
     uint32_t brow[CW_BTNS] = { 0 };
     int shown_b[CW_BTNS], nb = 0;
     for (int i = 0; i < CW_BTNS; ++i) {
-        if ((i == CW_BTN_RECYCLE && !ui->recycle_set) || (i == CW_BTN_FOR_GOOD && !ui->for_good_set)) { cw_btn[i] = (rubraview_pal_rect_t){ 0 }; continue; }
+        if ((i == CW_BTN_DROP && !ui->can_drop) || (i == CW_BTN_RECYCLE && !ui->recycle_set) || (i == CW_BTN_FOR_GOOD && !ui->for_good_set)) { cw_btn[i] = (rubraview_pal_rect_t){ 0 }; continue; }
         double tw = 0.0;
         (void)rubraview_pal_render_measure_text(r, cstr(words[i]), 13.0 * dpi, &tw);
         bw_of[nb] = fmin(tw + 22.0 * dpi, (double)w - 2.0 * pad);
@@ -295,6 +342,7 @@ void clashui_draw(clashui_t *ui) {
         bool filled = i == 0 || (i == CW_BTN_FOR_GOOD && ui->for_good);   /* RV-368: words on the blue or the red */
         rubraview_pal_render_draw_text(r, cstr(words[i]), b, 13.0 * dpi, filled ? THEMED(TEXT_ON_ACCENT, 0xFFE6E6E6u) : CW_TEXT, RUBRAVIEW_TEXT_CENTER);
     }
+    draw_tip(ui, w, dpi);
     if (!rubraview_pal_render_end(r)) ui->dirty = true;
 }
 
@@ -341,6 +389,7 @@ static void press(clashui_t *ui, double x, double y, uint32_t modifiers) {
         case CW_BTN_OVERWRITE: all = RUBRAVIEW_FILEOP_ANSWER_OVERWRITE; break;
         case CW_BTN_BOTH:      all = RUBRAVIEW_FILEOP_ANSWER_KEEP_BOTH; break;
         case CW_BTN_SKIP:      all = RUBRAVIEW_FILEOP_ANSWER_SKIP; break;
+        case CW_BTN_DROP:      all = RUBRAVIEW_FILEOP_ANSWER_DROP_COMING; break;
         case CW_BTN_SAME:      all = RUBRAVIEW_FILEOP_ANSWER_SAME_ONLY; break;
         case CW_BTN_FOR_GOOD:
             ui->for_good = !ui->for_good;
@@ -378,6 +427,7 @@ size_t clashui_pump(clashui_t *ui) {
             case RUBRAVIEW_WINDOW_EVENT_PAINT: ui->dirty = true; break;
             case RUBRAVIEW_WINDOW_EVENT_MOUSE_WHEEL: ui->scroll += event.mouse.wheel_delta > 0 ? -2 : 2; ui->dirty = true; break;
             case RUBRAVIEW_WINDOW_EVENT_MOUSE_MOVE: ui->px = event.mouse.x; ui->py = event.mouse.y; ui->dirty = true; break;
+            case RUBRAVIEW_WINDOW_EVENT_MOUSE_LEAVE: ui->px = ui->py = -1.0; ui->dirty = true; break;
             case RUBRAVIEW_WINDOW_EVENT_MOUSE_DOWN:
                 if (event.mouse.button != RUBRAVIEW_MOUSE_LEFT) break;
                 if (rubraview_scrollbar_hit(&ui->sb, event.mouse.x, event.mouse.y) != RUBRAVIEW_SCROLLBAR_NONE) {   /* RV-289.6 */

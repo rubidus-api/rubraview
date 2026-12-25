@@ -356,8 +356,8 @@ static void job_ended(app_state_t *app, fj_job_t *job) {
     rubraview_free(moved);
     if (job->from_cut && moving && done > 0) { dragout_clip_pasted(app); if (failed == 0) rubraview_pal_clipboard_clear(app->window); }
     char line[260];
-    int w = rubraview_fmt(line, sizeof line, moving ? T("{} moved, {} replaced, {} the same, {} left, {} could not be  (Ctrl+Z takes it back)")
-                                                   : T("{} copied, {} replaced, {} the same, {} left, {} could not be  (Ctrl+Z takes it back)"),
+    int w = rubraview_fmt(line, sizeof line, moving ? T("{} moved, {} replaced, {} kept as there (the source removed), {} left, {} could not be  (Ctrl+Z takes it back)")
+                                                   : T("{} copied, {} replaced, {} kept as there (the source removed), {} left, {} could not be  (Ctrl+Z takes it back)"),
                           PROVEN_ARG(done), PROVEN_ARG(replaced), PROVEN_ARG(same), PROVEN_ARG(skipped), PROVEN_ARG(failed));
     if (w > 0) {   /* RV-305: said here only for the file on screen, whose job shows no window */
         proven_u8str_view_t said_line = { .ptr = (const proven_byte_t *)line, .size = (size_t)w < sizeof line ? (size_t)w : sizeof line - 1 };

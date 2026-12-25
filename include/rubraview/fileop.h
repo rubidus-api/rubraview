@@ -63,6 +63,8 @@ typedef enum {
     RUBRAVIEW_FILEOP_ANSWER_KEEP_BOTH,   /* the one coming as "name (2).ext", (3) ... */
     RUBRAVIEW_FILEOP_ANSWER_SAME_ONLY,   /* compared: the same — the one there kept (see same_recycles_copy);
                                             different — both kept, the one coming with a suffix */
+    RUBRAVIEW_FILEOP_ANSWER_DROP_COMING, /* RV-409 (R458): the one there kept, whatever is in it; the one coming removed where
+                                            it is, in a copy too (the Recycle Bin, or for good: deletes_for_good). Files only */
 } rubraview_fileop_answer_t;
 
 /* What an item ended as, for the undo and the summary. */
@@ -184,7 +186,7 @@ size_t rubraview_fileop_prepare(rubraview_fileop_t *op);
 bool rubraview_fileop_step(rubraview_fileop_t *op, size_t max);
 
 /* A parked item answered (and put back among the pending ones); false when it is not parked or the answer does
-   not fit it (overwrite or same-only where a file and a folder meet). */
+   not fit it (overwrite, same-only or drop-coming where a file and a folder meet). */
 bool rubraview_fileop_answer(rubraview_fileop_t *op, size_t index, rubraview_fileop_answer_t answer);
 
 /* Every parked item answered the same; how many were. */

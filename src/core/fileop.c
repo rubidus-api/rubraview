@@ -424,6 +424,15 @@ static void add_sidecars(rubraview_fileop_t *op, size_t i) {
     }
 }
 
+/* The one there is kept: the source goes, to the Recycle Bin or for good. */
+static void drop_source(rubraview_fileop_t *op, rubraview_fileop_item_t *it, const char *kept, const char *bin_kept) {
+    bool for_good = discards_for_good(op, it->source);
+    if (!discard(op, it->source)) { fail(op, it, for_good ? kept : bin_kept); return; }
+    it->state = RUBRAVIEW_FILEOP_DONE;
+    it->did = for_good ? RUBRAVIEW_FILEOP_DID_DELETE_SOURCE : RUBRAVIEW_FILEOP_DID_RECYCLE_SOURCE;
+    it->gone_for_good = for_good;
+}
+
 static void execute(rubraview_fileop_t *op, size_t i) {
     rubraview_fileop_item_t *it = &op->items[i];
     if (it->parent >= 0) {
@@ -432,20 +441,21 @@ static void execute(rubraview_fileop_t *op, size_t i) {
     }
     rubraview_fileop_answer_t a = it->answer;
     if (a == RUBRAVIEW_FILEOP_ANSWER_SKIP) { skip(it, "kept as it was there"); return; }
+    if (a == RUBRAVIEW_FILEOP_ANSWER_DROP_COMING) {   /* RV-409: only while another file is there to be kept */
+        rubraview_fileop_stat_t s = { 0 }, t = { 0 };
+        bool there = op->fs.stat(op->fs.ctx, it->source, &s) && s.exists && !s.is_dir && op->fs.stat(op->fs.ctx, it->target, &t) && t.exists && !t.is_dir;
+        if (!there || same_identity(&s, &t)) { skip(it, "no other file is there any more: the source is left"); return; }
+        drop_source(op, it, "the one there is kept; the source could not be deleted", "the one there is kept; the source could not go to the Recycle Bin");
+        return;
+    }
     if (a == RUBRAVIEW_FILEOP_ANSWER_SAME_ONLY) {
         rubraview_fileop_stat_t s = { 0 }, t = { 0 };
         bool same = op->fs.stat(op->fs.ctx, it->source, &s) && op->fs.stat(op->fs.ctx, it->target, &t) && t.exists && !t.is_dir &&
                     (same_identity(&s, &t) || (s.size == t.size && op->fs.same_bytes && op->fs.same_bytes(op->fs.ctx, it->source, it->target) == 1));
         if (same) {
-            if (op->kind == RUBRAVIEW_FILEOP_MOVE || op->same_recycles_copy) {
-                bool source_for_good = discards_for_good(op, it->source);
-                if (discard(op, it->source)) {
-                    it->state = RUBRAVIEW_FILEOP_DONE;
-                    it->did = source_for_good ? RUBRAVIEW_FILEOP_DID_DELETE_SOURCE : RUBRAVIEW_FILEOP_DID_RECYCLE_SOURCE;
-                    it->gone_for_good = it->did == RUBRAVIEW_FILEOP_DID_DELETE_SOURCE;
-                }
-                else fail(op, it, source_for_good ? "the same file is there; the source could not be deleted" : "the same file is there; the source could not go to the Recycle Bin");
-            } else skip(it, "the same file is there");
+            if (op->kind == RUBRAVIEW_FILEOP_MOVE || op->same_recycles_copy)
+                drop_source(op, it, "the same file is there; the source could not be deleted", "the same file is there; the source could not go to the Recycle Bin");
+            else skip(it, "the same file is there");
             return;
         }
         a = RUBRAVIEW_FILEOP_ANSWER_KEEP_BOTH;   /* different: both kept */
@@ -512,7 +522,8 @@ bool rubraview_fileop_step(rubraview_fileop_t *op, size_t max) {
 bool rubraview_fileop_answer(rubraview_fileop_t *op, size_t index, rubraview_fileop_answer_t answer) {
     if (!op || index >= op->count || op->items[index].state != RUBRAVIEW_FILEOP_PARKED || answer == RUBRAVIEW_FILEOP_ANSWER_NONE) return false;
     rubraview_fileop_item_t *it = &op->items[index];
-    if (it->kind_differs && (answer == RUBRAVIEW_FILEOP_ANSWER_OVERWRITE || answer == RUBRAVIEW_FILEOP_ANSWER_SAME_ONLY)) return false;
+    if (it->kind_differs && (answer == RUBRAVIEW_FILEOP_ANSWER_OVERWRITE || answer == RUBRAVIEW_FILEOP_ANSWER_SAME_ONLY ||
+                             answer == RUBRAVIEW_FILEOP_ANSWER_DROP_COMING)) return false;
     it->answer = answer;
     it->state = RUBRAVIEW_FILEOP_PENDING;
     recount(op);
@@ -526,6 +537,7 @@ size_t rubraview_fileop_answer_all(rubraview_fileop_t *op, rubraview_fileop_answ
         rubraview_fileop_answer_t a = answer;
         if (op->items[i].kind_differs && (a == RUBRAVIEW_FILEOP_ANSWER_OVERWRITE || a == RUBRAVIEW_FILEOP_ANSWER_SAME_ONLY))
             a = RUBRAVIEW_FILEOP_ANSWER_KEEP_BOTH;   /* a file and a folder: both kept */
+        if (op->items[i].kind_differs && a == RUBRAVIEW_FILEOP_ANSWER_DROP_COMING) a = RUBRAVIEW_FILEOP_ANSWER_SKIP;   /* not the same thing: left */
         if (rubraview_fileop_answer(op, i, a)) n++;
     }
     return n;

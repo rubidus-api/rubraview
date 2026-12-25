@@ -703,8 +703,8 @@ static void pw_summary_of(jp_win_t *w, const rubraview_fileop_item_t *items, siz
         if (it->overwrote) replaced++;
     }
     (void)rubraview_fmt(w->summary, sizeof w->summary,
-                        w->moving ? T("{} moved, {} replaced, {} the same, {} left, {} could not be  (Ctrl+Z takes it back)")
-                                  : T("{} copied, {} replaced, {} the same, {} left, {} could not be  (Ctrl+Z takes it back)"),
+                        w->moving ? T("{} moved, {} replaced, {} kept as there (the source removed), {} left, {} could not be  (Ctrl+Z takes it back)")
+                                  : T("{} copied, {} replaced, {} kept as there (the source removed), {} left, {} could not be  (Ctrl+Z takes it back)"),
                         PROVEN_ARG(done), PROVEN_ARG(replaced), PROVEN_ARG(same), PROVEN_ARG(skipped), PROVEN_ARG(failed));
     w->dirty = true;
 }
@@ -1484,7 +1484,7 @@ int jobproc_main(const wchar_t *pipe_name) {
     P.wake = CreateEventW(NULL, FALSE, FALSE, NULL);
     P.thread = P.wake ? CreateThread(NULL, 0, writer, NULL, 0, NULL) : NULL;
 
-    clashui_t ui = { .answer = ui_answer, .answer_all = ui_answer_all, .closed = ui_closed, .recycle_set = ui_recycle, .for_good_set = ui_for_good };
+    clashui_t ui = { .answer = ui_answer, .answer_all = ui_answer_all, .closed = ui_closed, .recycle_set = ui_recycle, .for_good_set = ui_for_good, .can_drop = true };
     static jp_win_t pw;
     static rubraview_lang_t lang;
     char *temp_dir = NULL;
@@ -1668,6 +1668,7 @@ int jobproc_main(const wchar_t *pipe_name) {
                     ui.closed = ar_closed;
                     ui.recycle_set = NULL;      /* a copy's choices, not an extraction's */
                     ui.for_good_set = NULL;
+                    ui.can_drop = false;
                     ui.extraction = true;
                     A.asking_names = true;
                     g_names_dirty = false;
