@@ -92,6 +92,9 @@ typedef struct rubraview_subtitle_track {
     proven_u8str_view_t                     source;
     proven_u8str_view_t                     source_path;
     bool                        source_transcoded;
+    /* RV-406 (R455): made here, not read from a file: a line needs no neighbour to be written as, and a save writes
+       the whole (`rubraview_subtitle_written_as`). */
+    bool                        made;
 } rubraview_subtitle_track_t;
 
 /** Guess the format from the filename, before reading anything. */
@@ -155,6 +158,12 @@ bool rubraview_subtitle_cue_remove(rubraview_subtitle_track_t *track, size_t ind
  * from, nothing to show, or no room.
  */
 int32_t rubraview_subtitle_cue_add(proven_arena_t *arena, rubraview_subtitle_track_t *track, double start, double end, proven_u8str_view_t typed);
+
+/**
+ * RV-406 (R455): each line of `words` that says something a cue of its own, the first at `from`, two seconds each, as
+ * `rubraview_subtitle_cue_add` would one at a time. How many came in.
+ */
+size_t rubraview_subtitle_cues_add(proven_arena_t *arena, rubraview_subtitle_track_t *track, double from, proven_u8str_view_t words);
 
 /** Has any cue been moved or edited since the track was read? */
 bool rubraview_subtitle_changed(const rubraview_subtitle_track_t *track);

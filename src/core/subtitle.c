@@ -1,5 +1,6 @@
 #include "rubraview/core.h"
 #include "rubraview/subtitle.h"
+#include "rubraview/subwrite.h"
 #include "rubraview/lang.h"
 #include "rubraview/number.h"
 #include "rubraview/path.h"
@@ -1106,7 +1107,7 @@ int32_t rubraview_subtitle_cue_add(proven_arena_t *arena, rubraview_subtitle_tra
     for (size_t i = 0; i < track->count && !some; ++i) {
         some = !track->cues[i].added && place_in(track, track->cues[i].place.block_at, track->cues[i].place.block_len);
     }
-    if (!some && track->format != RUBRAVIEW_SUBTITLE_LRC) return -1;   /* R404.1: an LRC line is written from nothing */
+    if (!some && !track->made && track->format != RUBRAVIEW_SUBTITLE_LRC) return -1;   /* R404.1: an LRC line is written from nothing; so is a track made here (R455) */
     uint32_t group = 0;
     if (track->format == RUBRAVIEW_SUBTITLE_LRC) {
         for (size_t i = 0; i < track->count; ++i) if (track->cues[i].group > group) group = track->cues[i].group;
@@ -1128,6 +1129,43 @@ int32_t rubraview_subtitle_cue_add(proven_arena_t *arena, rubraview_subtitle_tra
     track->cues = cues;
     track->count++;
     return (int32_t)at;
+}
+
+size_t rubraview_subtitle_cues_add(proven_arena_t *arena, rubraview_subtitle_track_t *track, double from, proven_u8str_view_t words) {
+    if (!arena || !track || !(from >= 0.0)) return 0;
+    size_t lines = 0, added = 0;
+    scanner_t s = { .ptr = (const char *)words.ptr, .len = words.size, .pos = 0 };
+    while (!at_end(&s)) if (proven_u8str_view_trim(next_line(&s)).size > 0) ++lines;
+    if (lines == 0) return 0;
+    /* the first by the usual way (its rules, its place); room for the rest in one go */
+    s.pos = 0;
+    proven_u8str_view_t line = PROVEN_LIT("");
+    while (!at_end(&s) && line.size == 0) line = proven_u8str_view_trim(next_line(&s));
+    if (rubraview_subtitle_cue_add(arena, track, from, from + 2.0, line) < 0) return 0;
+    if (lines == 1) return 1;
+    uint32_t group = 0;
+    for (size_t i = 0; i < track->count; ++i) if (track->cues[i].group > group) group = track->cues[i].group;
+    proven_result_mem_mut_t res = rubraview_arena_alloc_array(arena, track->count + lines, sizeof(rubraview_subtitle_cue_t));
+    if (!proven_is_ok(res.err)) return 1;
+    rubraview_subtitle_cue_t *cues = (rubraview_subtitle_cue_t *)(void *)res.value.ptr;
+    proven_sys_mem_copy(cues, track->cues, track->count * sizeof cues[0]);
+    size_t n = track->count;
+    added = 1;
+    while (!at_end(&s)) {
+        line = proven_u8str_view_trim(next_line(&s));
+        if (line.size == 0) continue;
+        rubraview_subtitle_cue_t made = { .start_seconds = from + 2.0 * (double)added, .end_seconds = from + 2.0 * (double)(added + 1), .added = true,
+                                          .group = group ? ++group : 0,
+                                          .language = track->shown_language.size ? track->shown_language : track->cues[0].language };
+        if (!retype_cue(arena, track, &made, line)) continue;
+        made.text_changed = false;
+        cues[n++] = made;
+        ++added;
+    }
+    track->cues = cues;
+    track->count = n;
+    sort_cues(cues, n);
+    return added;
 }
 
 static proven_u8str_view_t write_time(proven_arena_t *arena, rubraview_subtitle_format_t format, double seconds);
@@ -1293,6 +1331,11 @@ static int patch_order(const void *a, const void *b) {
 }
 
 proven_u8str_view_t rubraview_subtitle_patched(proven_arena_t *arena, const rubraview_subtitle_track_t *track, const char **out_why) {
+    if (track && track->made && track->format != RUBRAVIEW_SUBTITLE_LRC) {   /* R455: no file yet: the whole of it */
+        proven_u8str_view_t whole = rubraview_subtitle_written_as(arena, track, track->format, NULL, NULL);
+        if (whole.size == 0 && out_why) *out_why = N_("there is nothing to write yet");
+        return whole;
+    }
     if (track && track->format == RUBRAVIEW_SUBTITLE_LRC) {   /* R404.1: the LRC writer, not the patches */
         proven_u8str_view_t whole = rubraview_subtitle_lrc_written(arena, track);
         if (whole.size == 0 && out_why) *out_why = "the lyrics could not be written";

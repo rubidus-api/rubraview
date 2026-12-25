@@ -112,7 +112,8 @@ static void music_clear(app_state_t *app) {
     app->music_backdrop = NULL;
     app->music_tags = (rubraview_tags_t){0};
     app->music_tags_read = false;
-    app->music_lyrics = (rubraview_lyrics_t){0};
+    app->music_lyrics = app->music_own_lyrics = (rubraview_lyrics_t){0};
+    app->music_lrc_beside = false;
     app->lyrics_shift = 0.0;   /* RV-369: the sync is the song's */
     app->music_cue = (rubraview_cue_sheet_t){0};
     proven_sys_mem_set(app->viz_peaks, 0, sizeof(app->viz_peaks));
@@ -300,8 +301,18 @@ void music_lyrics_take(app_state_t *app, proven_u8str_view_t text) {
     text = (proven_u8str_view_t){ .ptr = keep.value.ptr, .size = text.size };
     rubraview_lyrics_t l = rubraview_lyrics_parse(ma, text);
     if (l.count == 0) l = rubraview_lyrics_from_text(ma, text);
-    app->music_lyrics = l;
+    app->music_lyrics = app->music_own_lyrics = l;
     app->lyrics_shift = 0.0;   /* RV-369: new words (saved with the sync in them, or another text) */
+}
+
+/* RV-406 (R455.1): the subtitle file in use is the song's words. */
+void music_words_from_track(app_state_t *app) {
+    size_t need = 4096;
+    for (size_t i = 0; i < app->subtitle.count; ++i) need += app->subtitle.cues[i].text.size + 2 * sizeof(rubraview_lyric_line_t) + 32;
+    rubraview_lyrics_t l = rubraview_subtitle_as_lyrics(media_arena(app, need), &app->subtitle);
+    if (l.count == 0) return;
+    app->music_lyrics = l;
+    app->lyrics_shift = app->subtitle.offset_seconds;
 }
 
 /* Read the file's own words once per track. */
@@ -319,6 +330,7 @@ static void music_load(app_state_t *app, proven_u8str_view_t path) {
     proven_arena_t *ma = media_arena(app, 3u << 20);   /* the words: a megabyte at most, and their parse */
     proven_u8str_view_t lrc = rubraview_pal_fs_read_file(ma, rubraview_path_with_ext(ma, path, ".lrc"), 1024u * 1024u);
     if (lrc.size > 0) app->music_lyrics = rubraview_lyrics_parse(ma, lrc);
+    app->music_lrc_beside = app->music_lyrics.count > 0;
     if (app->music_lyrics.count == 0 && app->music_tags.synced_lyrics_count > 0) {
         app->music_lyrics = rubraview_lyrics_from_lines(ma, app->music_tags.synced_lyrics,
                                                         app->music_tags.synced_lyrics_count);
@@ -326,7 +338,7 @@ static void music_load(app_state_t *app, proven_u8str_view_t path) {
     if (app->music_lyrics.count == 0 && app->music_tags.lyrics_text.size > 0) {
         app->music_lyrics = rubraview_lyrics_from_text(ma, app->music_tags.lyrics_text);
     }
-    lyricsnet_song(app, path, app->music_lyrics.count > 0);   /* RV-323: none here: looked for online */
+    app->music_own_lyrics = app->music_lyrics;   /* RV-323: none here, nor in a subtitle file beside it (subtitle_load): looked for online */
     ma = media_arena(app, 3u << 20);   /* the sheet: the same */
     /* A `.cue` of the same name: one file cut into the record's tracks.
        Else a sheet of any name beside it whose FILE names this file
@@ -574,7 +586,7 @@ static rubraview_subtitle_track_t subtitle_read(proven_arena_t *arena,
     return track;
 }
 
-/* RV-369 (R404.2): a song's .lrc, read as the subtitle editor's track (the subtitle region emptied first). */
+/* RV-369 (R404.2): a song's .lrc (RV-406: or a subtitle just written somewhere), read as the subtitle editor's track (the subtitle region emptied first). */
 bool lyrics_track_load(app_state_t *app, proven_u8str_view_t lrc_path) {
     subs_drop(app);
     proven_arena_t *a = subs_arena(app, SUBTITLE_PARSE_BYTES + lrc_path.size + 1);
@@ -582,7 +594,7 @@ bool lyrics_track_load(app_state_t *app, proven_u8str_view_t lrc_path) {
     if (!proven_is_ok(kept.err)) return false;
     proven_sys_mem_copy(kept.value.ptr, lrc_path.ptr, lrc_path.size);
     kept.value.ptr[lrc_path.size] = 0;
-    rubraview_subtitle_candidate_t one = { .path = { .ptr = kept.value.ptr, .size = lrc_path.size }, .format = RUBRAVIEW_SUBTITLE_LRC };
+    rubraview_subtitle_candidate_t one = { .path = { .ptr = kept.value.ptr, .size = lrc_path.size }, .format = rubraview_subtitle_format_for_name(lrc_path) };
     rubraview_subtitle_track_t track = subtitle_read(a, one, NULL);
     if (track.count == 0) return false;
     app->subtitle = track;
@@ -813,6 +825,8 @@ void subtitle_select(app_state_t *app, int32_t index) {
     subs_drop(app);
     app->subtitle_name = PROVEN_LIT("");
     app->tracks.current_subtitle = -1;
+    app->subs_timing = false;
+    if (app->media && !app->media_info.has_video) { app->music_lyrics = app->music_own_lyrics; app->lyrics_shift = 0.0; }   /* RV-406 */
     if (index < 0 || (size_t)index >= app->tracks.count) return;
     const rubraview_track_t *track = &app->tracks.tracks[index];
     if (track->kind != RUBRAVIEW_TRACK_SUBTITLE) return;
@@ -876,6 +890,22 @@ static void subtitle_shown(app_state_t *app, int32_t index) {
     app->subtitle_name = track->title.size > 0 ? track->title : label;
     app->tracks.current_subtitle = index;
     subtitle_restore_offset(app);
+    if (app->media && !app->media_info.has_video) music_words_from_track(app);   /* RV-406 (R455.1) */
+}
+
+/* RV-406 (R455.1): the subtitle to turn on by itself. A song's own .lrc comes first, and only a file beside it counts. */
+static int32_t subtitle_first(app_state_t *app) {
+    bool song = app->media && !app->media_info.has_video;
+    if (song && app->music_lrc_beside) return -1;
+    int32_t want = rubraview_tracks_choose(&app->tracks, RUBRAVIEW_TRACK_SUBTITLE,
+                                           rubraview_settings_get_text(&app->settings, PROVEN_LIT("video"), PROVEN_LIT("subtitle_language")));
+    if (song && want >= 0 && (size_t)want < app->tracks.count && !app->tracks.tracks[want].is_external) return -1;
+    return want;
+}
+
+/* Every file beside the song has been looked at: with no words at all, LRCLIB is asked (RV-323). */
+static void song_words_settled(app_state_t *app, proven_u8str_view_t path) {
+    if (app->media && !app->media_info.has_video && !app->media_info.live) lyricsnet_song(app, path, app->music_lyrics.count > 0);
 }
 
 #define SUB_JOB_ARENA_BYTES (1u << 20)
@@ -948,8 +978,7 @@ void subtitle_job_poll(app_state_t *app) {
         subtitle_entries_add(app, j->entries, j->entry_count);
         /* Never override a manual subtitle pick or explicit off state with late discovery. */
         if (!app->subtitle_user_chose && subtitle_wanted(app) < 0) {
-            int32_t want = rubraview_tracks_choose(&app->tracks, RUBRAVIEW_TRACK_SUBTITLE,
-                                                   rubraview_settings_get_text(&app->settings, PROVEN_LIT("video"), PROVEN_LIT("subtitle_language")));
+            int32_t want = subtitle_first(app);
             /* One inside the film is read by walking the whole file: over a share that is minutes with the film
                standing still, so it is said to be there and left to the reader. */
             if (want >= 0 && (size_t)want < app->tracks.count && !app->tracks.tracks[want].is_external)
@@ -962,6 +991,7 @@ void subtitle_job_poll(app_state_t *app) {
                 if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
             }
         }
+        song_words_settled(app, video_path);
     }
     sub_job_release(j);
 }
@@ -996,13 +1026,14 @@ static void subtitle_load(app_state_t *app, proven_u8str_view_t video_path) {
             if (j->thread) { app->subtitle_job = j; return; }
         }
         sub_job_free(j);
+        song_words_settled(app, video_path);
         return;
     }
     tracks_prepare(app, video_path);
     /* §3.16.2: the preferred language decides; with none set, the first
        file wins. Parsing happens now, and only for the one chosen. */
-    subtitle_select(app, rubraview_tracks_choose(&app->tracks, RUBRAVIEW_TRACK_SUBTITLE,
-                                                 rubraview_settings_get_text(&app->settings, PROVEN_LIT("video"), PROVEN_LIT("subtitle_language"))));
+    subtitle_select(app, subtitle_first(app));
+    song_words_settled(app, video_path);
     /* RV-107: and the sound in the language asked for, when the film has one. */
     proven_u8str_view_t sound = rubraview_settings_get_text(&app->settings, PROVEN_LIT("video"), PROVEN_LIT("audio_language"));
     if (sound.size > 0 && app->media) {
@@ -2341,7 +2372,7 @@ static int32_t media_follow_page(app_state_t *app) {
    the mode says. A slide show decides for itself; A-B repeat never ends. */
 void media_toggle_pause(app_state_t *app);
 static void media_after_end(app_state_t *app) {
-    if (app->slideshow_running || repeat_mode(app) == RUBRAVIEW_REPEAT_STOP) return;
+    if (app->slideshow_running || repeat_mode(app) == RUBRAVIEW_REPEAT_STOP || app->subs_timing) return;   /* RV-406: a line is being timed */
     /* RV-402: a short film can end before the files beside it are known */
     app->media_end_waits = app->source_folder_pending && repeat_mode(app) != RUBRAVIEW_REPEAT_ONE;
     if (app->media_end_waits) return;
@@ -2445,7 +2476,8 @@ static void music_transition_tick(app_state_t *app) {
         .gapless = rubraview_settings_get(&app->settings, PROVEN_LIT("audio"), PROVEN_LIT("gapless")) != 0.0,
         .crossfade_seconds = rubraview_settings_get(&app->settings, PROVEN_LIT("audio"), PROVEN_LIT("crossfade_seconds")),
     };
-    int32_t next = music_next_page(app);
+    /* RV-406 (R455.5): its lines are being worked on: it is not handed over; its end asks as any leaving does */
+    int32_t next = app->subs_timing || rubraview_subtitle_changed(&app->subtitle) ? -1 : music_next_page(app);
     /* The track that was waiting is no longer the one that follows —
        the reader moved on by hand — so it is let go. */
     if (app->next_media && app->next_page != next) music_next_close(app);

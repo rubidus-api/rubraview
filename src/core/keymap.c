@@ -455,7 +455,7 @@ static const rubraview_key_context_info_t CONTEXTS[] = {
     { "multipage",  N_("Pages inside one file"),     N_("a TIFF or an ICO of several pages") },
     { "slideshow",  N_("Slide show"),                N_("while a slide show runs; S starts one") },
     { "playback",   N_("Playing"),                   N_("a film, music, an animation") },
-    { "video",      N_("Films"),                     N_("a film") },
+    { "video",      N_("Films"),                     N_("a film, and a song after its own") },
     { "audio",      N_("Music"),                     N_("music") },
     { "text",       N_("Text"),                      N_("a text page") },
     { "browser",    N_("The open-file screen"),      N_("the open-file screen, before common and its ways to open") },
@@ -480,7 +480,7 @@ static const char *const MODE_OWN[RUBRAVIEW_KEY_MODE_COUNT][3] = {
     [RUBRAVIEW_KEY_MODE_MULTIPAGE] = { "multipage", "image", NULL },
     [RUBRAVIEW_KEY_MODE_ANIMATION] = { "playback", "image", NULL },
     [RUBRAVIEW_KEY_MODE_FILM]      = { "video", "playback", "image" },   /* a film is fitted, zoomed and turned too */
-    [RUBRAVIEW_KEY_MODE_MUSIC]     = { "audio", "playback", NULL },
+    [RUBRAVIEW_KEY_MODE_MUSIC]     = { "audio", "playback", "video" },   /* RV-406 (R455.1): a song's subtitle files are its words, on a film's keys */
     [RUBRAVIEW_KEY_MODE_TEXT]      = { "text", NULL, NULL },
 };
 

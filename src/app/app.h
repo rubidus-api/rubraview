@@ -56,6 +56,7 @@
 #include "rubraview/transform.h"
 #include "rubraview/slideshow.h"
 #include "rubraview/subtitle.h"
+#include "rubraview/subwrite.h"
 #include "rubraview/encoding.h"
 #include "rubraview/glob.h"
 #include "rubraview/archive_job.h"
@@ -881,6 +882,8 @@ typedef struct app_state {
        their falling peaks, and where each lyric line was drawn (a click
        there goes to it). */
     rubraview_lyrics_t         music_lyrics;
+    rubraview_lyrics_t         music_own_lyrics;       /* RV-406: its .lrc's or its tags', while a subtitle file's words are shown */
+    bool                       music_lrc_beside;       /* they are its .lrc's: they come before a subtitle file */
     rubraview_cue_sheet_t      music_cue;
     float                      viz_bands[RUBRAVIEW_SPECTRUM_BANDS], viz_peaks[RUBRAVIEW_SPECTRUM_BANDS];
     double                     viz_last;
@@ -1073,7 +1076,12 @@ typedef struct app_state {
     size_t                     subs_edit_composing_len;
     int32_t                    subs_click_row;     /* for a double click */
     double                     subs_click_at;
-    rubraview_pal_rect_t       subs_part_rect[7];  /* RV-316: wrapped header/toolbar parts (subs_part_t) */
+    bool                       subs_new_line;      /* RV-406: the row typed is a line just made: given up, it goes */
+    bool                       subs_timing;        /* RV-406: Enter gives the line picked the time playing */
+    char                       subs_as_said[640];  /* what the format chosen cannot hold, in the window's head */
+    double                     subs_as_armed;      /* Save as: what is lost was said; again writes it */
+    char                       subs_as_path[2048], subs_as_of[2048];   /* the file chosen, and the film or song it was for */
+    rubraview_pal_rect_t       subs_part_rect[12];  /* RV-316: wrapped header/toolbar parts (subs_part_t) */
     rubraview_window_t        *files_window;
     /* RV-136: the font picker, a window of its own over the settings */
     rubraview_window_t        *fontpick_window;
@@ -3007,6 +3015,8 @@ void picker_act_alone(app_state_t *app, size_t index);
 void picker_alone_forget(app_state_t *app);
 /* RV-323 (R369, R370, D-411): a song's words looked for, edited and uploaded at LRCLIB (src/app/lyricsnet.c) */
 void music_lyrics_take(app_state_t *app, proven_u8str_view_t text);
+void music_words_from_track(app_state_t *app);   /* RV-406: the subtitle in use as the song's words */
+void subs_make(app_state_t *app, rubraview_subtitle_format_t format, proven_u8str_view_t words, proven_u8str_view_t path);
 bool lyrics_track_load(app_state_t *app, proven_u8str_view_t lrc_path);   /* RV-369: media.c */
 /* RV-369: the lyrics box (lyricbox.c) */
 void lyrics_sync(app_state_t *app, double seconds, bool reset);

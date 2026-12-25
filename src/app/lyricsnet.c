@@ -213,6 +213,7 @@ static void keep_words(app_state_t *app, const char *song, const rubraview_lrcli
     bool kept = lrc_path(song, lrc, sizeof lrc) && (replace || !there) && rubraview_pal_fs_write_file_atomic(view_of(lrc), body);
     if (proven_u8str_view_eq(view_of(song), view_of(g_song))) {
         music_lyrics_take(app, body);
+        app->music_lrc_beside = kept && rubraview_lyrics_has_times(body);   /* RV-406 */
         g_song_words = true;
     }
     char line[256];
@@ -355,28 +356,42 @@ void lyricsnet_pick(app_state_t *app, size_t index) {
 void lyricsnet_edit(app_state_t *app) {
     char lrc[SONG_PATH + 8];
     if (!g_song[0] || !lrc_path(g_song, lrc, sizeof lrc)) { osd_say(app, TU8("no song is playing")); return; }
+    if (app->subtitle.made || (app->tracks.current_subtitle >= 0 && app->subtitle.count > 0)) {   /* RV-406: lines being made, or a subtitle file's words shown */
+        if (app->lyrics_shift != 0.0) app->subtitle.offset_seconds = app->lyrics_shift;
+        if (!app->subs_open) subs_show(app);
+        return;
+    }
     rubraview_fs_entry_t st;
-    if (!rubraview_pal_fs_stat(app->arena, view_of(lrc), &st)) {
-        size_t cap = 4096;
-        for (size_t i = 0; i < app->music_lyrics.count; ++i) cap += app->music_lyrics.lines[i].text.size + 16;
+    bool there = rubraview_pal_fs_stat(app->arena, view_of(lrc), &st);
+    if (!there || !app->music_lrc_beside) {
+        /* R455.3: nothing written yet: the words shown, or none, as lines of a new .lrc; Save writes it */
+        size_t cap = 64;
+        for (size_t i = 0; i < app->music_lyrics.count; ++i) cap += app->music_lyrics.lines[i].text.size + 32;
         char *text = (char *)rubraview_alloc(cap);
         if (!text) return;
-        int n = rubraview_fmt(text, cap, "\xEF\xBB\xBF[ar:{}]\r\n[ti:{}]\r\n",
-                              PROVEN_ARG(rubraview_bytes_view(app->music_tags.artist.ptr, (int)app->music_tags.artist.size)),
-                              PROVEN_ARG(rubraview_bytes_view(app->music_tags.title.ptr, (int)app->music_tags.title.size)));
-        size_t at = n > 0 ? (size_t)n : 0;
-        double length = app->media_info.duration_seconds > 0.0 ? app->media_info.duration_seconds : (double)app->music_lyrics.count * 4.0;
+        size_t at = 0;
+        if (there && (app->music_lyrics.count == 0 || app->music_lyrics.untimed)) {   /* a .lrc of words without times: they are the lines */
+            uint8_t *mem = (uint8_t *)rubraview_alloc(4 * WORDS_MAX);
+            proven_arena_t a = proven_arena_create((proven_mem_mut_t){ .ptr = mem, .size = mem ? 4 * WORDS_MAX : 0 });
+            proven_u8str_view_t plain = mem ? rubraview_lyrics_plain_of(&a, rubraview_pal_fs_read_file(&a, view_of(lrc), WORDS_MAX)) : PROVEN_LIT("");
+            subs_make(app, RUBRAVIEW_SUBTITLE_LRC, plain, view_of(lrc));
+            rubraview_free(mem);
+            rubraview_free(text);
+            return;
+        }
         for (size_t i = 0; i < app->music_lyrics.count; ++i) {
             const rubraview_lyric_line_t *l = &app->music_lyrics.lines[i];
-            double t = l->time_seconds >= 0.0 && !app->music_lyrics.untimed ? l->time_seconds
-                     : length * (double)i / (double)app->music_lyrics.count;   /* R404.2: every line a time, to correct */
-            int k = rubraview_fmt(text + at, cap - at, "[{:02}:{:05.2}]{}\r\n", PROVEN_ARG((int64_t)(t / 60.0)),
-                                  PROVEN_ARG(t - 60.0 * (double)(int64_t)(t / 60.0)), PROVEN_ARG(l->text));
+            double t = l->time_seconds + app->music_lyrics.offset_seconds;
+            bool timed = l->time_seconds >= 0.0 && !app->music_lyrics.untimed;
+            if (!(t > 0.0)) t = 0.0;
+            int k = timed ? rubraview_fmt(text + at, cap - at, "[{:02}:{:05.2}]{}\n", PROVEN_ARG((int64_t)(t / 60.0)),
+                                          PROVEN_ARG(t - 60.0 * (double)(int64_t)(t / 60.0)), PROVEN_ARG(l->text))
+                          : rubraview_fmt(text + at, cap - at, "{}\n", PROVEN_ARG(l->text));
             if (k > 0) at += (size_t)k;
         }
-        bool made = rubraview_pal_fs_write_file_atomic(view_of(lrc), (proven_u8str_view_t){ (const proven_byte_t *)text, at });
+        subs_make(app, RUBRAVIEW_SUBTITLE_LRC, (proven_u8str_view_t){ (const proven_byte_t *)text, at }, view_of(lrc));
         rubraview_free(text);
-        if (!made) { osd_say(app, TU8("this folder cannot be written: the lyrics cannot be kept beside the song")); return; }
+        return;
     }
     subs_show_lyrics(app, view_of(lrc));
 }

@@ -7,9 +7,9 @@ A viewer for images, comic archives and (later) video, for Windows.
 A build puts everything under `dist/`:
 
 ```
-dist/rubraview-v1.79.2.exe              the viewer, as built
-dist/rubraview-v1.79.2.zip              the release bundle, zipped — the download
-dist/rubraview-v1.79.2.msi              the Windows installer
+dist/rubraview-v1.80.0.exe              the viewer, as built
+dist/rubraview-v1.80.0.zip              the release bundle, zipped — the download
+dist/rubraview-v1.80.0.msi              the Windows installer
 dist/rubraview.exe                      the viewer on its own — the other download
 ```
 
@@ -1268,7 +1268,11 @@ While it does:
   line's words or times, add and remove lines, and `Ctrl+N` gives the line
   picked the time playing now and goes to the next, to time words as the
   song plays. A line with several times stays one line; Save keeps the file
-  before as `song.old1.lrc`. A
+  before as `song.old1.lrc`. A song with no words at all gets an empty
+  list there: type or paste the lines and time them as a film's subtitle
+  is (below), and Save writes `song.lrc`. A `.srt`, `.vtt`, `.ass` or
+  `.smi` of the song's name shows its words too, when there is no `.lrc`;
+  `B` goes through them. A
   `.cue` beside it (of any name, as long as it names the song; or opened
   itself) cuts one long file into its record's tracks:
   the page names the track playing, and previous / next go track by track
@@ -1360,6 +1364,17 @@ While it does:
   while it works stops it. It needs room on the disk for a second copy of
   the film. The wheel and the arrow keys move the list;
   other keys do what they do in the viewer, so `Space` pauses and
+  **To make a subtitle for a film that has none**, open this window and
+  press **New subtitle**, then type a line and Enter, line after line; or
+  copy the lines anywhere and press **Paste lines** (`Ctrl+V`). Then press
+  **Time lines** and play the film: `Enter` as each line begins gives it
+  its time and goes to the next, `Shift+Enter` ends the last one before
+  the next begins, `Backspace` goes back a line, `Space` pauses, `Esc` is
+  done. **Save** writes `film.srt` beside the film. **Save as...**
+  (`Ctrl+Shift+S`) writes the subtitle shown as `.srt`, `.smi`, `.ass`,
+  `.vtt` or `.lrc`; when that format cannot hold something of it (styles,
+  colours, when a line goes away), that is said first, and a second press
+  writes it.
   `Shift+B` or `Esc` closes it. A DVD's or a Blu-ray's picture subtitles
   are listed by their times only.
 - The Toolbar's **CC** button turns subtitles off and on. Tap it twice

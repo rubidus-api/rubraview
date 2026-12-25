@@ -4926,3 +4926,13 @@ Do not store credentials, private infrastructure details, personal data, private
 - Decision: no flush at the close; the map is saved at once and Windows writes the copy out in its own time.
 - Alternatives: the flush on a thread of its own (the copy stays held, so the same film opened again at once is read without it); a longer wait.
 - Consequences: a power cut within seconds of leaving a film can leave a copy whose map names blocks not written, as it could already while the film played. Clearing the cache mends it.
+
+## D-453: SubRip For Films, LRC For Songs; A Conversion Says What It Loses
+
+- Date: 2026-12-25
+- Status: Accepted (owner, 2026-12-25: "가사 기능 추천대로 진행해 주세요"; SubRip for films: "1 확정").
+- Context: lyrics and subtitles can be made from nothing (RV-406), so each needs a format to be written in.
+- Decision: a new film subtitle is SubRip (`.srt`), UTF-8 with a BOM; new lyrics are LRC. SubRip is read by nearly every player, television and editor, can be put into MKV and MP4 films as it is, holds both times of a line, and is plain text. SAMI has no end time of its own and few players outside Korea read it; SubStation is for placed and styled words, which the editor does not make; WebVTT is the web's. LRC is what LRCLIB takes and gives.
+- Decision: a conversion writes the whole file anew and never touches the one it came from. What the other format cannot hold is said before it is written.
+- Alternatives: Lyricsfile (LRCLIB's YAML with word times), left until its makers call it settled; ASS for films, for its styles.
+- Consequences: SubStation styles are lost in the other four. The words can be made only by hand: speech to text stays out (D-411).

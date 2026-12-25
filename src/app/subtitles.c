@@ -381,7 +381,7 @@ enum { SUBS_NONE = 0, SUBS_TEXT, SUBS_VOBSUB, SUBS_PGS };
 
 static int subs_kind(const app_state_t *app) {
     if (!app->media) return SUBS_NONE;
-    if (app->subtitle.count > 0) return SUBS_TEXT;
+    if (app->subtitle.count > 0 || app->subtitle.made) return SUBS_TEXT;
     if (app->vobsub.count > 0) return SUBS_VOBSUB;
     if (app->pgs.count > 0) return SUBS_PGS;
     return SUBS_NONE;
@@ -524,7 +524,7 @@ static const char *putin_refusal(app_state_t *app) {
         app->source.archive_path.size > 0) return T("no film file is open");
     if (subs_kind(app) != SUBS_TEXT) return T("no text subtitle is on");
     if (app->subtitle.source_path.size == 0) return T("the subtitle on is already inside the film");
-    if (rubraview_subtitle_changed(&app->subtitle)) return T("save the subtitle's changes first");
+    if (app->subtitle.made || rubraview_subtitle_changed(&app->subtitle)) return T("save the subtitle's changes first");
     if (app->takeout.running) return T("subtitles are being taken out");
     /* said before the first press arms it; the film's own bytes decide again in `putin_begin` */
     proven_u8str_view_t film = rubraview_path_basename(app->source.pages[app->media_page].path);
@@ -705,6 +705,8 @@ static void putin_press(app_state_t *app) {
     app->subs_dirty = true;
 }
 
+static void subs_edit_end(app_state_t *app, bool keep);
+
 void subs_close(app_state_t *app) {
     if (!app->subs_open) return;
     rubraview_pal_window_get_frame(app->subs_window, &app->subs_frame[0], &app->subs_frame[1],
@@ -716,16 +718,32 @@ void subs_close(app_state_t *app) {
     app->subs_window = NULL;
     app->subs_open = false;
     app->subs_amount_focus = false;
+    if (app->subs_new_line && app->subs_edit_row >= 0) subs_edit_end(app, false);
     app->subs_edit_row = -1;                     /* a text half typed is given up with the window */
+    app->subs_timing = false;
 }
 
 /* The header and the bar are the list's title; the rows fill the rest. */
-typedef enum { SUBS_PART_ALL = 0, SUBS_PART_EARLIER, SUBS_PART_AMOUNT, SUBS_PART_LATER, SUBS_PART_SAVE, SUBS_PART_TAKEOUT, SUBS_PART_PUTIN } subs_part_t;
+typedef enum { SUBS_PART_ALL = 0, SUBS_PART_EARLIER, SUBS_PART_AMOUNT, SUBS_PART_LATER, SUBS_PART_SAVE, SUBS_PART_TAKEOUT, SUBS_PART_PUTIN,
+               SUBS_PART_TIME, SUBS_PART_PASTE, SUBS_PART_SAVEAS, SUBS_PART_NEW, SUBS_PART_COUNT } subs_part_t;   /* RV-406 */
 
 static double subs_measure(const app_state_t *app, proven_u8str_view_t s, double size, double fallback) {
     double tw = fallback;
     if (app->subs_renderer && s.size > 0) (void)rubraview_pal_render_measure_text(app->subs_renderer, s, size, &tw);
     return tw;
+}
+
+static double subs_button_width(const app_state_t *app, proven_u8str_view_t label, double font, double rh, double dpi, double room) {
+    double w = subs_measure(app, label, font, rh * 2.5) + 12.0 * dpi;
+    return w > room ? room : w;
+}
+
+static proven_u8str_view_t subs_new_label(const app_state_t *app) {
+    return app->media && !app->media_info.has_video ? TU8("New lyrics") : TU8("New subtitle");
+}
+
+static bool subs_as_armed(const app_state_t *app) {
+    return app->subs_as_armed > 0.0 && rubraview_pal_time_now_seconds() - app->subs_as_armed < 10.0;
 }
 
 static void subs_layout_head(app_state_t *app) {
@@ -806,19 +824,24 @@ static void subs_layout_head(app_state_t *app) {
         if (field > room) field = room;
         double cluster = field + pad * 0.5 + rh * 0.8;
         if (cluster > room) cluster = room;
-        double widths[4] = { ew, cluster, lw2, sw }, xs[4] = {0};
-        uint32_t rows_of[4] = {0};
-        size_t rows = rubraview_flow_inline(widths, 4, gap, room, rows_of, xs);
+        double tw = subs_button_width(app, TU8("Time lines"), font, rh, dpi, room), pw = subs_button_width(app, TU8("Paste lines"), font, rh, dpi, room);
+        double aw = subs_button_width(app, subs_as_armed(app) ? TU8("Sure? Write") : TU8("Save as..."), font, rh, dpi, room);
+        double widths[7] = { ew, cluster, lw2, tw, pw, aw, sw }, xs[7] = {0};
+        uint32_t rows_of[7] = {0};
+        size_t rows = rubraview_flow_inline(widths, 7, gap, room, rows_of, xs);
         if (rows == 0) rows = 1;
         double y0 = y + 3.0 * dpi;
         double row_s = bh + 4.0 * dpi;
         app->subs_part_rect[SUBS_PART_EARLIER] = (rubraview_pal_rect_t){ pad + xs[0], y0 + (double)rows_of[0] * row_s, ew, bh };
         app->subs_part_rect[SUBS_PART_AMOUNT]  = (rubraview_pal_rect_t){ pad + xs[1], y0 + (double)rows_of[1] * row_s, field < widths[1] ? field : widths[1], bh };
         app->subs_part_rect[SUBS_PART_LATER]   = (rubraview_pal_rect_t){ pad + xs[2], y0 + (double)rows_of[2] * row_s, lw2, bh };
+        app->subs_part_rect[SUBS_PART_TIME]    = (rubraview_pal_rect_t){ pad + xs[3], y0 + (double)rows_of[3] * row_s, tw, bh };
+        app->subs_part_rect[SUBS_PART_PASTE]   = (rubraview_pal_rect_t){ pad + xs[4], y0 + (double)rows_of[4] * row_s, pw, bh };
+        app->subs_part_rect[SUBS_PART_SAVEAS]  = (rubraview_pal_rect_t){ pad + xs[5], y0 + (double)rows_of[5] * row_s, aw, bh };
         if (rows == 1) {
             app->subs_part_rect[SUBS_PART_SAVE] = (rubraview_pal_rect_t){ lw->width - pad - sw, y0, sw, bh };
         } else {
-            app->subs_part_rect[SUBS_PART_SAVE] = (rubraview_pal_rect_t){ pad + xs[3], y0 + (double)rows_of[3] * row_s, sw, bh };
+            app->subs_part_rect[SUBS_PART_SAVE] = (rubraview_pal_rect_t){ pad + xs[6], y0 + (double)rows_of[6] * row_s, sw, bh };
         }
         y = y0 + (double)rows * bh + (double)(rows - 1) * 4.0 * dpi + 4.0 * dpi;
     } else if (kind != SUBS_NONE) {
@@ -828,6 +851,15 @@ static void subs_layout_head(app_state_t *app) {
         double add = nh + 6.0 * dpi;
         if (add < band) add = band;
         y += add;
+    } else if (app->media && !app->media_info.live) {   /* RV-406: nothing on: one can be made */
+        double nw = subs_button_width(app, subs_new_label(app), font, rh, dpi, room), pw = subs_button_width(app, TU8("Paste lines"), font, rh, dpi, room);
+        double widths[2] = { nw, pw }, xs[2] = {0};
+        uint32_t rows_of[2] = {0};
+        size_t rows = rubraview_flow_inline(widths, 2, gap, room, rows_of, xs);
+        double y0 = y + 3.0 * dpi, row_s = bh + 4.0 * dpi;
+        app->subs_part_rect[SUBS_PART_NEW]   = (rubraview_pal_rect_t){ pad + xs[0], y0 + (double)rows_of[0] * row_s, nw, bh };
+        app->subs_part_rect[SUBS_PART_PASTE] = (rubraview_pal_rect_t){ pad + xs[1], y0 + (double)rows_of[1] * row_s, pw, bh };
+        y = y0 + (double)(rows ? rows : 1) * row_s;
     }
     lw->title_height = y;
 }
@@ -864,7 +896,7 @@ void subs_show(app_state_t *app) {
         return;
     }
     rubraview_window_config_t config = { .title = app->media_info.has_video ? T("Rubraview subtitles") : T("Rubraview lyrics"),   /* RV-369 */
-                                         .width = 620, .height = 560, .owner = app->window, .hidden = true };
+                                         .width = 700, .height = 560, .owner = app->window, .hidden = true };
     app->subs_window = rubraview_pal_window_create(window_block_take(app, &app->subs_block), &config);
     if (!app->subs_window) {
         osd_say(app, TU8("the subtitle list could not be opened"));
@@ -898,7 +930,7 @@ void subs_show(app_state_t *app) {
 }
 
 static rubraview_pal_rect_t subs_part_rect(const app_state_t *app, subs_part_t part) {
-    return (part >= 0 && part <= SUBS_PART_PUTIN) ? app->subs_part_rect[part] : (rubraview_pal_rect_t){0};
+    return (part >= 0 && part < SUBS_PART_COUNT) ? app->subs_part_rect[part] : (rubraview_pal_rect_t){0};
 }
 
 static bool subs_in(rubraview_pal_rect_t r, double x, double y) {
@@ -971,9 +1003,16 @@ static void subs_edit_end(app_state_t *app, bool keep) {
     app->subs_edit_composing_len = 0;
     if (app->subs_window && !app->subs_amount_focus) rubraview_pal_window_text_input(app->subs_window, false);
     app->subs_dirty = true;
-    if (!keep || subs_kind(app) != SUBS_TEXT || row >= app->subs_count) return;
+    bool fresh = app->subs_new_line;
+    app->subs_new_line = false;
+    if (subs_kind(app) != SUBS_TEXT || row >= app->subs_count) return;
     size_t cue = app->subs_rows[row];
     proven_u8str_view_t typed = rubraview_textedit_text(&app->subs_ec.te);
+    if (fresh && (!keep || proven_u8str_view_trim(typed).size == 0)) {   /* RV-406: a line just made and given up goes again */
+        if (rubraview_subtitle_cue_remove(&app->subtitle, cue)) subs_rows_again(app, -1);
+        return;
+    }
+    if (!keep) return;
     char back[sizeof app->subs_edit_buffer * 2];
     if (!times) {   /* RV-293: a break typed is the cue's `\N` again */
         size_t n = 0;
@@ -1019,7 +1058,7 @@ static void subs_edit_begin_as(app_state_t *app, size_t row, bool times) {
         int n = rubraview_fmt(clock, sizeof(clock), "{} --> {}", PROVEN_ARG(rubraview_bytes_view(ta.ptr, (int)ta.size)), PROVEN_ARG(rubraview_bytes_view(tb.ptr, (int)tb.size)));
         typed = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)clock, .size = n > 0 ? (size_t)n : 0 };
     }
-    if (typed.size == 0) {
+    if (typed.size == 0 && app->subtitle.format != RUBRAVIEW_SUBTITLE_LRC) {   /* an LRC's empty line takes words */
         osd_say(app, TU8("this subtitle's text has no place in a file to edit"));
         return;
     }
@@ -1068,6 +1107,20 @@ static void subs_time_now(app_state_t *app) {
     app->subs_dirty = true;
 }
 
+static void subs_type_new(app_state_t *app);
+static void subs_save(app_state_t *app);
+
+/* RV-406: the next line of a track being typed, after the one just kept. */
+static void subs_add_after(app_state_t *app) {
+    double at = app->subs_anchor < app->subs_count ? app->subtitle.cues[app->subs_rows[app->subs_anchor]].end_seconds : 0.0;
+    double now = app->media_position - app->subtitle.offset_seconds;
+    if (now > at) at = now;
+    int32_t cue = rubraview_subtitle_cue_add(subs_arena(app, subs_edit_room(app)), &app->subtitle, at, at + 2.0, PROVEN_LIT("..."));
+    if (cue < 0) return;
+    subs_rows_again(app, cue);
+    subs_type_new(app);
+}
+
 static void subs_add(app_state_t *app) {
     if (subs_kind(app) != SUBS_TEXT) { osd_say(app, TU8("only a text subtitle takes new lines")); return; }
     subs_edit_end(app, true);
@@ -1076,9 +1129,353 @@ static void subs_add(app_state_t *app) {
     int32_t cue = rubraview_subtitle_cue_add(subs_arena(app, subs_edit_room(app)), &app->subtitle, at, at + 2.0, PROVEN_LIT("..."));
     if (cue < 0) { osd_say(app, TU8("a new subtitle is written like one already in the file, and there is none")); return; }
     subs_rows_again(app, cue);
-    if (app->subs_anchor < app->subs_count) subs_edit_begin(app, app->subs_anchor);
+    subs_type_new(app);
     osd_say(app, TU8("a new subtitle here, two seconds long: type its words, Enter keeps them (Ctrl+T its times)"));
 }
+
+/* ---- RV-406 (R455): made from nothing, lines pasted, times tapped, another format written ---- */
+
+/* The row picked is a line just made: typed from nothing. */
+static void subs_type_new(app_state_t *app) {
+    if (app->subs_anchor >= app->subs_count) return;
+    subs_edit_begin(app, app->subs_anchor);
+    if (app->subs_edit_row < 0) return;
+    rubraview_editctl_set(&app->subs_ec, PROVEN_LIT(""));
+    app->subs_new_line = true;
+}
+
+/* The path of the film or song on screen, a file of the disk; empty for a page of an archive or a station. */
+static proven_u8str_view_t subs_media_path(const app_state_t *app) {
+    if (!app->media || app->media_info.live || app->media_page < 0 || (size_t)app->media_page >= page_count(app) || app->source.archive_path.size > 0)
+        return PROVEN_LIT("");
+    return app->source.pages[app->media_page].path;
+}
+
+/* What a text's lines take as cues, their text, and once written and read again. */
+static size_t subs_words_room(proven_u8str_view_t words) {
+    size_t lines = 1;
+    for (size_t i = 0; i < words.size; ++i) lines += words.ptr[i] == '\n';
+    return words.size * 32u + lines * (6u * sizeof(rubraview_subtitle_cue_t) + 512u);
+}
+
+/* A track of ours in place of the one shown, in the window; `path` is where Save writes it ("": it asks). `words` may be
+   anywhere but in the track that goes. */
+void subs_make(app_state_t *app, rubraview_subtitle_format_t format, proven_u8str_view_t words, proven_u8str_view_t path) {
+    if (!app->media || !subs_may_leave(app)) return;
+    app->subtitle_user_chose = true;
+    if (subtitle_wanted(app) >= 0) app->subtitle_last = subtitle_wanted(app);
+    subtitle_select(app, -1);
+    proven_arena_t *a = subs_arena(app, subs_words_room(words) + path.size + (1u << 20));
+    proven_u8str_view_t own[2] = { words, path };   /* the lines point into them */
+    for (size_t i = 0; i < 2; ++i) {
+        proven_result_mem_mut_t m = proven_arena_alloc(a, own[i].size + 1);
+        if (!proven_is_ok(m.err)) { osd_say(app, TU8("not saved: no memory")); return; }
+        if (own[i].size) proven_sys_mem_copy(m.value.ptr, own[i].ptr, own[i].size);
+        m.value.ptr[own[i].size] = 0;
+        own[i].ptr = m.value.ptr;
+    }
+    app->subtitle = rubraview_subtitle_make(a, format, own[0], app->media_info.duration_seconds);
+    app->subtitle.source_path = own[1];
+    if (format == RUBRAVIEW_SUBTITLE_LRC) {   /* its tag lines: the LRC writer puts the source's on top */
+        size_t cap = app->music_tags.artist.size + app->music_tags.title.size + 32;
+        proven_result_mem_mut_t m = proven_arena_alloc(a, cap);
+        const struct { const char *line; proven_u8str_view_t text; } TAGS[] = { { "[ar:{}]\r\n", app->music_tags.artist }, { "[ti:{}]\r\n", app->music_tags.title } };
+        int n = proven_is_ok(m.err) ? rubraview_fmt((char *)m.value.ptr, cap, "\xEF\xBB\xBF") : 0;
+        for (size_t i = 0; n > 0 && i < sizeof TAGS / sizeof *TAGS; ++i) {
+            int k = TAGS[i].text.size ? rubraview_fmt((char *)m.value.ptr + n, cap - (size_t)n, TAGS[i].line, PROVEN_ARG(TAGS[i].text)) : 0;
+            if (k > 0) n += k;
+        }
+        if (n > 0) app->subtitle.source = (proven_u8str_view_t){ .ptr = m.value.ptr, .size = (size_t)n };
+    }
+    app->subtitle_name = own[1].size ? rubraview_path_basename(own[1]) : TU8("new subtitle");
+    app->subs_for = NULL;
+    app->subs_dirty = true;
+    if (!app->subs_open) subs_show(app);
+    if (app->subs_open && app->subtitle.count > 0) {
+        subs_sync(app);
+        app->subs_anchor = app->subs_focus = 0;
+        osd_say(app, TU8("Time lines, then Enter as each line begins, gives them their times; Save writes the file"));
+    } else if (app->subs_open) osd_say(app, TU8("nothing here yet: Insert types a line, Paste lines takes them from the clipboard"));
+}
+
+/* The film's own name with .srt, or the song's with .lrc. */
+static void subs_make_here(app_state_t *app, proven_u8str_view_t words) {
+    bool film = app->media && app->media_info.has_video;
+    proven_u8str_view_t media = subs_media_path(app);
+    proven_u8str_view_t path = media.size ? rubraview_path_with_ext(app->arena, media, film ? ".srt" : ".lrc") : media;
+    if (path.size && rubraview_pal_fs_exists(path)) path = PROVEN_LIT("");   /* another's: Save asks for a name */
+    subs_make(app, film ? RUBRAVIEW_SUBTITLE_SRT : RUBRAVIEW_SUBTITLE_LRC, words, path);
+}
+
+static void subs_new(app_state_t *app) {
+    subs_make_here(app, PROVEN_LIT(""));
+    if (app->subs_open && app->subtitle.made && app->subtitle.count == 0) subs_add(app);
+}
+
+/* The clipboard's lines: a track of them when none is shown, else after the last line shown. */
+static void subs_paste(app_state_t *app) {
+    enum { PASTE_MAX = 512 * 1024 };
+    subs_edit_end(app, true);
+    char *text = (char *)rubraview_alloc(PASTE_MAX);
+    if (!text) return;
+    size_t n = rubraview_pal_clipboard_get_text(app->subs_window, text, PASTE_MAX);
+    proven_u8str_view_t words = { .ptr = (const proven_byte_t *)text, .size = n < PASTE_MAX ? n : PASTE_MAX - 1 };
+    if (proven_u8str_view_trim(words).size == 0) osd_say(app, TU8("the clipboard holds no text"));
+    else if (subs_kind(app) == SUBS_NONE) subs_make_here(app, words);
+    else if (app->subtitle.made && app->subs_count == 0) {
+        rubraview_subtitle_format_t format = app->subtitle.format;
+        proven_u8str_view_t path = app->subtitle.source_path.size ? app_keep(app, app->subtitle.source_path) : PROVEN_LIT("");
+        subs_make(app, format, words, path);
+    } else {
+        double from = app->subs_count ? app->subtitle.cues[app->subs_rows[app->subs_count - 1]].end_seconds : 0.0;
+        proven_arena_t *a = subs_arena(app, subs_words_room(words) + 2u * subs_edit_room(app));
+        size_t first = app->subs_count, got = rubraview_subtitle_cues_add(a, &app->subtitle, from, words);
+        subs_rows_again(app, -1);
+        if (got == 0) osd_say(app, TU8("a new subtitle is written like one already in the file, and there is none"));
+        else if (first < app->subs_count) {
+            app->subs_anchor = app->subs_focus = first;
+            rubraview_listwin_reveal(&app->subs_list, first, app->subs_count);
+        }
+    }
+    rubraview_free(text);
+    app->subs_dirty = true;
+}
+
+static void subs_timing_set(app_state_t *app, bool on) {
+    if (on && app->subs_count == 0) { osd_say(app, TU8("there is no line to time yet")); return; }
+    subs_edit_end(app, true);
+    app->subs_timing = on;
+    if (on && app->subs_anchor >= app->subs_count) app->subs_anchor = 0;
+    if (on) { app->subs_focus = app->subs_anchor; osd_say(app, TU8("Enter as each line begins; Shift+Enter where it ends, Backspace a line back, Esc when done")); }
+    app->subs_dirty = true;
+}
+
+/* The row with words before `row`, or SIZE_MAX. */
+static size_t subs_row_before(const app_state_t *app, size_t row) {
+    if (row > app->subs_count) row = app->subs_count;
+    while (row > 0) if (app->subtitle.cues[app->subs_rows[--row]].text.size > 0) return row;
+    return SIZE_MAX;
+}
+
+static void subs_timing_step(app_state_t *app, bool end) {
+    double at = app->media_position - app->subtitle.offset_seconds;
+    if (!(at >= 0.0)) at = 0.0;
+    size_t row = app->subs_anchor;
+    if (end) {
+        size_t last = subs_row_before(app, row);
+        bool done = last != SIZE_MAX && rubraview_subtitle_tap_end(subs_arena(app, subs_edit_room(app)), &app->subtitle, app->subs_rows[last], at);
+        if (!done) { osd_say(app, TU8("no line has begun to end here")); return; }
+        uint32_t next = 0;   /* the row picked keeps its line: an empty one may have come in before it */
+        bool more = row < app->subs_count;
+        app->subs_for = NULL;
+        subs_sync(app);
+        size_t r = last + 1;
+        while (r < app->subs_count && app->subtitle.cues[app->subs_rows[r]].text.size == 0) ++r;
+        if (more && r < app->subs_count) { next = app->subs_rows[r]; subs_rows_again(app, (int32_t)next); }
+        else app->subs_anchor = app->subs_count;
+        app->subs_dirty = true;
+        return;
+    }
+    if (row >= app->subs_count) return;
+    int32_t next = rubraview_subtitle_tap(&app->subtitle, app->subs_rows[row], at, app->media_info.duration_seconds);
+    subs_rows_again(app, next);
+    if (next < 0) {   /* the last: Shift+Enter may still end it */
+        app->subs_anchor = app->subs_count;
+        app->subs_focus = row < app->subs_count ? row : 0;
+        rubraview_listwin_reveal(&app->subs_list, app->subs_focus, app->subs_count);
+        osd_say(app, TU8("every line has its time: Shift+Enter ends the last, Esc is done, Save writes the file"));
+    }
+}
+
+static void subs_timing_back(app_state_t *app) {
+    size_t last = subs_row_before(app, app->subs_anchor);
+    if (last == SIZE_MAX) return;
+    app->subs_anchor = app->subs_focus = last;
+    rubraview_listwin_reveal(&app->subs_list, last, app->subs_count);
+    double to = app->subtitle.cues[app->subs_rows[last]].start_seconds + app->subtitle.offset_seconds - 3.0;
+    play_seek(app, to > 0.0 ? to : 0.0);
+    app->subs_dirty = true;
+}
+
+/* The list of the film's subtitle files made again, `path` shown (a file just written), or what was. */
+static void subs_files_again(app_state_t *app, proven_u8str_view_t path) {
+    proven_u8str_view_t media = subs_media_path(app);
+    if (media.size == 0) return;
+    path = app_keep(app, path);
+    tracks_prepare(app, media);
+    for (size_t i = 0; i < app->tracks.count; ++i) {
+        const rubraview_track_t *tr = &app->tracks.tracks[i];
+        if (tr->kind != RUBRAVIEW_TRACK_SUBTITLE || !tr->is_external || tr->stream_index < 0 || (size_t)tr->stream_index >= app->subtitle_count) continue;
+        if (!rubraview_path_same(app->subtitle_files[tr->stream_index].path, path)) continue;
+        app->subtitle_user_chose = true;
+        subtitle_select(app, (int32_t)i);
+        return;
+    }
+}
+
+static rubraview_subwrite_names_t subs_names(const app_state_t *app) {
+    rubraview_subwrite_names_t n = { .title = app->music_tags.title, .artist = app->music_tags.artist, .album = app->music_tags.album };
+    if (app->media_info.has_video) n = (rubraview_subwrite_names_t){ 0 };
+    if (n.title.size == 0) n.title = rubraview_path_stem(rubraview_path_basename(subs_media_path(app)));
+    return n;
+}
+
+/* `bytes` as the file `path`; one there is kept as name.oldN.ext. */
+static bool subs_put_file(app_state_t *app, proven_arena_t *a, proven_u8str_view_t path, proven_u8str_view_t bytes) {
+    proven_u8str_view_t kept = PROVEN_LIT("");
+    if (rubraview_pal_fs_exists(path)) {
+        for (unsigned number = 1; number < 10000 && kept.size == 0; ++number) {
+            proven_u8str_view_t name = rubraview_subtitle_backup_path(a, path, number);
+            if (name.size == 0) break;
+            if (!rubraview_pal_fs_exists(name)) kept = name;
+        }
+        if (kept.size == 0 || !rubraview_pal_fs_move(path, kept)) { osd_say(app, TU8("not saved: the file before could not be renamed")); return false; }
+    }
+    if (rubraview_pal_fs_write_file_atomic(path, bytes)) return true;
+    if (kept.size) (void)rubraview_pal_fs_move(kept, path);
+    osd_say(app, TU8("not saved: the new file could not be written"));
+    return false;
+}
+
+static void subs_said(app_state_t *app, const char *format, proven_u8str_view_t path) {
+    proven_u8str_view_t name = rubraview_path_basename(path);
+    if (name.size > 300) name.size = 300;
+    char line[640];
+    int n = rubraview_fmt(line, sizeof line, format, PROVEN_ARG(name));
+    if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
+}
+
+/* The lines shown written to `path` in `format`. A track made here becomes that file's; any other stays as it is. */
+static void subs_write_as(app_state_t *app, proven_u8str_view_t path, rubraview_subtitle_format_t format, bool sure) {
+    size_t room = app->subtitle.source.size * 8u + 2u * subs_edit_room(app);
+    for (size_t i = 0; i < app->subtitle.count; ++i) room += 512u + 16u * (app->subtitle.cues[i].written.size + app->subtitle.cues[i].text.size);
+    void *mem = rubraview_alloc(room);
+    if (!mem) { osd_say(app, TU8("not saved: no memory")); return; }
+    proven_arena_t a = proven_arena_create((proven_mem_mut_t){ .ptr = (proven_byte_t *)mem, .size = room });
+    rubraview_subwrite_names_t names = subs_names(app);
+    uint32_t losses = 0;
+    proven_u8str_view_t bytes = PROVEN_LIT("");
+    bool made = app->subtitle.made;
+    if (format == app->subtitle.format && (!made || format == RUBRAVIEW_SUBTITLE_LRC)) {   /* its own format: every byte of it kept but the changes */
+        rubraview_subtitle_track_t folded = rubraview_subtitle_offset_folded(&a, &app->subtitle);
+        proven_u8str_view_t whole = folded.count ? rubraview_subtitle_patched(&a, &folded, NULL) : bytes;
+        bool marked = whole.size >= 3 && proven_sys_mem_cmp(whole.ptr, "\xEF\xBB\xBF", 3) == 0;
+        proven_result_mem_mut_t m = proven_arena_alloc(&a, whole.size + 4);
+        if (whole.size && proven_is_ok(m.err)) {
+            proven_sys_mem_copy(m.value.ptr, "\xEF\xBB\xBF", 3);
+            proven_sys_mem_copy(m.value.ptr + (marked ? 0 : 3), whole.ptr, whole.size);
+            bytes = (proven_u8str_view_t){ .ptr = m.value.ptr, .size = whole.size + (marked ? 0 : 3) };
+        }
+    } else bytes = rubraview_subtitle_written_as(&a, &app->subtitle, format, &names, &losses);
+    if (bytes.size == 0) { osd_say(app, TU8("there is nothing to write yet")); rubraview_free(mem); return; }
+    if (losses && !sure) {   /* R455.2: said before it is written */
+        const struct { uint32_t bit; const char *what; } LOST[] = {
+            { RUBRAVIEW_SUBLOSS_STYLE, T("styles and places") }, { RUBRAVIEW_SUBLOSS_LOOK, T("bold, italic and colours") },
+            { RUBRAVIEW_SUBLOSS_ENDS, T("when a line goes away") }, { RUBRAVIEW_SUBLOSS_BREAKS, T("line breaks") },
+            { RUBRAVIEW_SUBLOSS_LANGUAGES, T("the other languages") }, { RUBRAVIEW_SUBLOSS_WORDS, T("the times of single words") } };
+        char what[400], line[640];
+        size_t n = 0;
+        for (size_t i = 0; i < sizeof LOST / sizeof *LOST; ++i) {
+            if (!(losses & LOST[i].bit)) continue;
+            int k = rubraview_fmt(what + n, sizeof what - n, "{}{}", PROVEN_ARG(n ? ", " : ""), PROVEN_ARG(LOST[i].what));
+            if (k > 0) n += (size_t)k;
+        }
+        int k = rubraview_fmt(line, sizeof line, T("{} cannot hold: {}. Press Sure? Write within 10 s to write it all the same"),
+                              PROVEN_ARG(rubraview_subtitle_format_ext(format)), PROVEN_ARG(rubraview_bytes_view(what, n)));
+        if (k > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)k });
+        app->notice_seconds = 10.0;
+        (void)rubraview_fmt(app->subs_as_said, sizeof app->subs_as_said, "{}", PROVEN_ARG(rubraview_bytes_view(line, k > 0 ? k : 0)));
+        app->subs_as_armed = rubraview_pal_time_now_seconds();
+        app->subs_dirty = true;
+        rubraview_free(mem);
+        return;
+    }
+    app->subs_as_armed = 0.0;
+    if (subs_put_file(app, &a, path, bytes)) {
+        bool song = app->media && !app->media_info.has_video;
+        proven_u8str_view_t media = subs_media_path(app);
+        proven_u8str_view_t lrc = song && media.size ? rubraview_path_with_ext(&a, media, ".lrc") : PROVEN_LIT("");
+        bool own_lrc = lrc.size && rubraview_path_same(lrc, path);
+        if (made) {
+            app->subtitle = (rubraview_subtitle_track_t){0};   /* in the file now: nothing is left unsaved */
+            app->subs_for = NULL;
+            if (own_lrc) {
+                music_lyrics_take(app, bytes);
+                app->music_lrc_beside = true;
+                (void)lyrics_track_load(app, path);
+            } else {
+                subs_files_again(app, path);
+                if (app->subtitle.count == 0 && lyrics_track_load(app, path)) app->subtitle_name = rubraview_path_basename(app->subtitle.source_path);   /* written elsewhere */
+            }
+            app->subtitle_offset_seconds = 0.0;
+        } else {
+            if (own_lrc) { rubraview_lyrics_t shown = app->music_lyrics; double shift = app->lyrics_shift;   /* it comes first from now on; the words shown stay */
+                           music_lyrics_take(app, bytes); app->music_lrc_beside = true; app->music_lyrics = shown; app->lyrics_shift = shift; }
+            else if (!rubraview_subtitle_changed(&app->subtitle) && app->subtitle.source_path.size && app->tracks.current_subtitle >= 0) {
+                double offset = app->subtitle.offset_seconds;
+                subs_files_again(app, app->subtitle.source_path);
+                app->subtitle.offset_seconds = offset;
+            }
+        }
+        subs_said(app, T("written: {}"), path);
+    }
+    rubraview_free(mem);
+    app->subs_dirty = true;
+}
+
+static const struct { rubraview_subtitle_format_t format; rubraview_file_filter_t filter; } SUBS_KINDS[] = {
+    { RUBRAVIEW_SUBTITLE_SRT, { "SubRip (*.srt)", "*.srt" } }, { RUBRAVIEW_SUBTITLE_LRC, { "Lyrics (*.lrc)", "*.lrc" } },
+    { RUBRAVIEW_SUBTITLE_SMI, { "SAMI (*.smi)", "*.smi" } }, { RUBRAVIEW_SUBTITLE_ASS, { "SubStation Alpha (*.ass)", "*.ass" } },
+    { RUBRAVIEW_SUBTITLE_VTT, { "WebVTT (*.vtt)", "*.vtt" } },
+};
+enum { SUBS_KIND_COUNT = sizeof SUBS_KINDS / sizeof *SUBS_KINDS };
+
+static void subs_as_go(app_state_t *app, bool sure) {
+    proven_u8str_view_t path = proven_u8str_view_from_cstr(app->subs_as_path), of = proven_u8str_view_from_cstr(app->subs_as_of);
+    if (subs_kind(app) != SUBS_TEXT || !proven_u8str_view_eq(of, subs_media_path(app))) {
+        osd_say(app, TU8("not saved: another film or song is on by now"));
+        app->subs_as_armed = 0.0;
+        return;
+    }
+    rubraview_subtitle_format_t format = rubraview_subtitle_format_for_name(path);
+    if (!rubraview_subtitle_format_ext(format)[0]) { osd_say(app, TU8("not saved: the name does not end in .srt, .smi, .ass, .vtt or .lrc")); return; }
+    if (!app->subtitle.made && format == app->subtitle.format && app->subtitle.source_path.size && rubraview_path_same(path, app->subtitle.source_path)) {
+        subs_save(app);   /* over itself: the usual save */
+        return;
+    }
+    subs_write_as(app, path, format, sure);
+}
+
+static void subs_as_chosen(app_state_t *app, void *ctx, bool accepted, const proven_u8str_view_t *paths, size_t count, uint32_t filter) {
+    (void)ctx; (void)filter;
+    if (!accepted || count == 0 || paths[0].size + 1 > sizeof app->subs_as_path) return;
+    proven_sys_mem_copy(app->subs_as_path, paths[0].ptr, paths[0].size);
+    app->subs_as_path[paths[0].size] = '\0';
+    subs_as_go(app, false);
+}
+
+static void subs_save_as(app_state_t *app) {
+    subs_edit_end(app, true);
+    if (subs_kind(app) != SUBS_TEXT) { osd_say(app, TU8("only text subtitles can be saved")); return; }
+    if (subs_as_armed(app)) { subs_as_go(app, true); return; }
+    if (app->subs_count == 0) { osd_say(app, TU8("there is nothing to write yet")); return; }
+    proven_u8str_view_t media = subs_media_path(app);
+    if (media.size + 1 > sizeof app->subs_as_of) return;
+    if (media.size) proven_sys_mem_copy(app->subs_as_of, media.ptr, media.size);
+    app->subs_as_of[media.size] = '\0';
+    rubraview_file_filter_t filters[SUBS_KIND_COUNT];
+    /* the kind offered: a new track its own; else the one it is most likely wanted in: the main ones (D-453) */
+    rubraview_subtitle_format_t want = app->media_info.has_video ? RUBRAVIEW_SUBTITLE_SRT : RUBRAVIEW_SUBTITLE_LRC;
+    uint32_t kind = 0;
+    for (uint32_t i = 0; i < SUBS_KIND_COUNT; ++i) { filters[i] = SUBS_KINDS[i].filter; if (SUBS_KINDS[i].format == want) kind = i; }
+    proven_u8str_view_t from = app->subtitle.source_path.size ? app->subtitle.source_path : media;
+    choose_opts_t o = { .mode = RUBRAVIEW_CHOOSE_SAVE, .title = T("Save the subtitle as"), .start_dir = from.size ? rubraview_path_dirname(from) : PROVEN_LIT(""),
+                        .name = from.size ? rubraview_path_stem(rubraview_path_basename(from)) : PROVEN_LIT("subtitle"),
+                        .filters = filters, .filter_count = SUBS_KIND_COUNT, .filter = kind,
+                        .over = rubraview_pal_window_native_handle(app->subs_window) };
+    (void)choose_ask(app, &o, subs_as_chosen, NULL);
+}
+
 
 /* RV-115: Delete — the ticked rows, or the one last clicked, out (in the file when saved). */
 static void subs_remove(app_state_t *app) {
@@ -1103,6 +1500,12 @@ static void subs_remove(app_state_t *app) {
 static void subs_save(app_state_t *app) {
     subs_edit_end(app, true);
     if (subs_kind(app) != SUBS_TEXT) { osd_say(app, TU8("only text subtitles can be saved")); return; }
+    if (app->subtitle.made) {   /* RV-406: its first save */
+        if (app->subs_count == 0) { osd_say(app, TU8("there is nothing to write yet")); return; }
+        if (app->subtitle.source_path.size == 0) { subs_save_as(app); return; }
+        subs_write_as(app, app_keep(app, app->subtitle.source_path), app->subtitle.format, true);
+        return;
+    }
     if (!rubraview_subtitle_changed(&app->subtitle) && app->subtitle.offset_seconds == 0.0) { osd_say(app, TU8("nothing was changed")); return; }
     if (app->subtitle.source_path.size == 0) {
         osd_say(app, TU8("this subtitle is inside the film: it cannot be saved yet"));
@@ -1208,6 +1611,7 @@ static void subs_save(app_state_t *app) {
     }
     app->subtitle_offset_seconds = 0.0;   /* written in: this film's remembered offset is spent */
     if (track->format == RUBRAVIEW_SUBTITLE_LRC && !app->media_info.has_video) music_lyrics_take(app, next);   /* RV-369: shown as saved */
+    else if (!app->media_info.has_video) music_words_from_track(app);   /* RV-406 */
     char line[400];
     proven_u8str_view_t kept_name = rubraview_path_basename(kept);
     int n = rubraview_fmt(line, sizeof(line), T("saved; the file before is {}"), PROVEN_ARG(rubraview_bytes_view(kept_name.ptr, (int)(kept_name.size < 300 ? kept_name.size : 300))));
@@ -1221,6 +1625,16 @@ static void subs_draw_box(rubraview_renderer_t *r, rubraview_pal_rect_t box, boo
     rubraview_pal_rect_t in = { box.x + inset, box.y + inset, box.width - 2.0 * inset, box.height - 2.0 * inset };
     if (on) rubraview_pal_render_fill_rect(r, in, COLOR_TILE_CURRENT, 1.0);
     else if (some) rubraview_pal_render_fill_rect(r, in, THEMED(TEXT, 0x90F0F0F0u), 1.0);
+}
+
+static void subs_draw_button(app_state_t *app, subs_part_t part, proven_u8str_view_t label, bool on, double font) {
+    rubraview_pal_rect_t b = subs_part_rect(app, part);
+    if (b.width <= 0.0) return;
+    char cut[160];
+    rubraview_renderer_t *r = app->subs_renderer;
+    rubraview_pal_render_fill_rect(r, b, on ? COLOR_TILE_CURRENT : COLOR_BOX_FILL, 3.0);
+    rubraview_pal_render_stroke_rect(r, b, COLOR_BOX_BORDER, 1.0, 3.0);
+    rubraview_pal_render_draw_text(r, fit_text_measured(r, cut, sizeof(cut), label, b.width - 4.0, font), b, font, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
 }
 
 void draw_subs_window(app_state_t *app) {
@@ -1251,10 +1665,14 @@ void draw_subs_window(app_state_t *app) {
 
     /* The header: the box for all, how many there are and how many are ticked, whose they are. */
     size_t picked = kind == SUBS_TEXT ? rubraview_subwin_chosen_count(app->subs_chosen, count) : 0;
-    char head[400], cut[640];
+    char head[640], cut[640];
     int hn;
-    if (kind == SUBS_NONE) {
-        hn = rubraview_fmt(head, sizeof(head), "{}", PROVEN_ARG(app->media ? T("no subtitle is on") : T("no film is open")));
+    if (kind == SUBS_TEXT && subs_as_armed(app)) {   /* over the notice, which this window may cover */
+        hn = rubraview_fmt(head, sizeof(head), "{}", PROVEN_ARG(proven_u8str_view_from_cstr(app->subs_as_said)));
+    } else if (app->subs_timing && kind == SUBS_TEXT) {
+        hn = rubraview_fmt(head, sizeof(head), "{}", PROVEN_ARG(T("Enter: begins now   Shift+Enter: ends   Backspace: back   Esc: done")));
+    } else if (kind == SUBS_NONE) {
+        hn = rubraview_fmt(head, sizeof(head), "{}", PROVEN_ARG(app->media ? (app->media_info.has_video ? T("no subtitle is on") : T("this song has no lyrics lines to edit yet")) : T("no film is open")));
     } else {
         proven_u8str_view_t name = app->subtitle_name;
         hn = rubraview_fmt(head, sizeof(head), T("{} subtitle{}   {} ticked   {}{}"), PROVEN_ARG((size_t)count), PROVEN_ARG(count == 1 ? "" : TC("plural", "s")), PROVEN_ARG((size_t)picked),
@@ -1321,7 +1739,14 @@ void draw_subs_window(app_state_t *app) {
             rubraview_pal_render_stroke_rect(r, save, COLOR_BOX_BORDER, 1.0, 3.0);
             rubraview_pal_render_draw_text(r, fit_text_measured(r, cut, sizeof(cut), TU8("Save"), save.width - 4.0 * dpi, font), save, font, changed ? COLOR_TEXT : THEMED(TEXT, 0x70F0F0F0u), RUBRAVIEW_TEXT_CENTER);
         }
-    } else if (kind != SUBS_NONE) {
+        subs_draw_button(app, SUBS_PART_TIME, TU8("Time lines"), app->subs_timing, font);
+        subs_draw_button(app, SUBS_PART_PASTE, TU8("Paste lines"), false, font);
+        subs_draw_button(app, SUBS_PART_SAVEAS, subs_as_armed(app) ? TU8("Sure? Write") : TU8("Save as..."), subs_as_armed(app), font);
+        if (app->subs_as_armed > 0.0) { if (!subs_as_armed(app)) app->subs_as_armed = 0.0; app->subs_dirty = true; }   /* the question goes away by itself */
+    } else if (kind == SUBS_NONE) {
+        subs_draw_button(app, SUBS_PART_NEW, subs_new_label(app), false, font);
+        subs_draw_button(app, SUBS_PART_PASTE, TU8("Paste lines"), false, font);
+    } else {
         double ny = (takeout_shown && takeout.y >= band) ? takeout.y + takeout.height + 4.0 * dpi : band;
         double nh = lw->title_height > ny ? lw->title_height - ny : band;
         rubraview_pal_rect_t note = { pad, ny, lw->width - 2.0 * pad, nh };
@@ -1344,6 +1769,7 @@ void draw_subs_window(app_state_t *app) {
         if ((int32_t)i == app->subs_now) rubraview_pal_render_fill_rect(r, row, (COLOR_TILE_CURRENT & 0x00FFFFFFu) | 0x90000000u, 2.0);
         else if ((int32_t)i == app->subs_hover) rubraview_pal_render_fill_rect(r, row, COLOR_TILE_FILL, 2.0);
         else if (kind == SUBS_TEXT && app->subs_chosen[i]) rubraview_pal_render_fill_rect(r, row, THEMED(SELECTION, 0x285B9BD5u), 2.0);
+        if (app->subs_timing && i == app->subs_anchor) rubraview_pal_render_fill_rect(r, row, (COLOR_TILE_CURRENT & 0x00FFFFFFu) | 0x50000000u, 2.0);   /* RV-406: the line Enter times */
         if (i == app->subs_focus) rubraview_pal_render_stroke_rect(r, row, COLOR_TEXT, 1.0, 2.0);
         double x = row.x + pad;
         if (kind == SUBS_TEXT) {
@@ -1392,7 +1818,7 @@ void draw_subs_window(app_state_t *app) {
     if (count == 0) {
         double body_h = lw->height > lw->title_height ? lw->height - lw->title_height : lw->row_height * 2.0;
         rubraview_pal_rect_t empty = { lw->x + 8.0, lw->y + lw->title_height, fmax(0.0, lw->width - 16.0), body_h };
-        proven_u8str_view_t msg = kind == SUBS_NONE ? (app->media ? TU8("no subtitle is on") : TU8("no film is open")) : TU8("The list is empty");
+        proven_u8str_view_t msg = kind == SUBS_NONE ? (app->media ? (app->media_info.has_video ? TU8("no subtitle is on") : TU8("this song has no lyrics lines to edit yet")) : TU8("no film is open")) : TU8("The list is empty");
         rubraview_pal_render_draw_text(r, msg, empty, font, THEMED(TEXT_DIM, 0xFF9AA2ACu), RUBRAVIEW_TEXT_CENTER);
     }
     draw_scrollbar(app, r, RVSB_SUBS, app->subs_px, app->subs_py);   /* where in a long list the rows are; RV-170: it moves them */
@@ -1423,6 +1849,10 @@ static void subs_press(app_state_t *app, double x, double y, uint32_t modifiers)
         app->subs_dirty = true;
         return;
     }
+    if (subs_in(subs_part_rect(app, SUBS_PART_NEW), x, y)) { subs_new(app); return; }   /* RV-406 */
+    if (subs_in(subs_part_rect(app, SUBS_PART_PASTE), x, y)) { subs_paste(app); return; }
+    if (subs_in(subs_part_rect(app, SUBS_PART_TIME), x, y)) { subs_timing_set(app, !app->subs_timing); return; }
+    if (subs_in(subs_part_rect(app, SUBS_PART_SAVEAS), x, y)) { subs_save_as(app); app->subs_dirty = true; return; }
     if (kind == SUBS_TEXT && y < app->subs_list.title_height) {
         rubraview_pal_rect_t all = subs_part_rect(app, SUBS_PART_ALL);
         /* the box for all, and a little around it: it is small */
@@ -1564,13 +1994,26 @@ size_t subs_pump(app_state_t *app) {
                     /* the text being typed has the keys */
                     bool shift = (combo.modifiers & RUBRAVIEW_MOD_SHIFT) != 0;
                     if (key_is(combo, "Enter") && shift && app->subs_ec.lines) editbox_text(&app->subs_ec, PROVEN_LIT("\n"), false);   /* RV-293: a break */
-                    else if (key_is(combo, "Enter")) subs_edit_end(app, true);
+                    else if (key_is(combo, "Enter")) {
+                        bool on = app->subs_new_line && app->subtitle.made && proven_u8str_view_trim(rubraview_textedit_text(&app->subs_ec.te)).size > 0;
+                        subs_edit_end(app, true);
+                        if (on) subs_add_after(app);   /* RV-406: line after line; Esc, or Enter on an empty one, stops */
+                    }
                     else if (key_is(combo, "Escape")) subs_edit_end(app, false);
                     else (void)editbox_key(app->subs_window, &app->subs_ec, combo, false);   /* RV-293: every editing key */
                     app->subs_dirty = true;
                     break;
                 }
+                if (app->subs_timing) {   /* RV-406 (R455.4) */
+                    bool shift = (combo.modifiers & RUBRAVIEW_MOD_SHIFT) != 0;
+                    if (key_is(combo, "Escape")) { subs_timing_set(app, false); break; }
+                    if (key_is(combo, "Enter")) { subs_timing_step(app, shift); break; }
+                    if (key_is(combo, "Backspace")) { subs_timing_back(app); break; }
+                    if (key_is(combo, "Space")) { dispatch_key(app, combo); app->subs_dirty = true; break; }   /* the film's pause, not the row's box */
+                }
                 if (key_is(combo, "Escape")) { subs_close(app); return handled; }
+                if ((combo.modifiers & RUBRAVIEW_MOD_CTRL) && (combo.modifiers & RUBRAVIEW_MOD_SHIFT) && key_is(combo, "S")) { subs_save_as(app); app->subs_dirty = true; break; }
+                if ((combo.modifiers & RUBRAVIEW_MOD_CTRL) && key_is(combo, "V")) { subs_paste(app); break; }
                 if ((combo.modifiers & RUBRAVIEW_MOD_CTRL) && key_is(combo, "S")) { subs_save(app); break; }
                 /* Enter: the text of the row last clicked (F2 too until RV-211). (Enter is not the viewer's
                    here: there it turns to the next file, and what was changed would be gone.) */

@@ -1262,7 +1262,7 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
             if (app->music_lyrics.count == 0) osd_say(app, TU8("this song has no lyrics"));
             else {
                 lyrics_sync(app, by, reset);
-                if (app->subtitle.format == RUBRAVIEW_SUBTITLE_LRC) { app->subtitle.offset_seconds = app->lyrics_shift; app->subs_dirty = true; }   /* the editor open on them */
+                if (app->subtitle.count > 0) { app->subtitle.offset_seconds = app->lyrics_shift; app->subs_dirty = true; }   /* the editor open on them */
             }
         } else if (app->subtitle.count == 0 && app->vobsub.count == 0 && app->pgs.count == 0) {
             osd_say(app, TU8("no subtitles are showing"));
