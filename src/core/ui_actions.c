@@ -216,7 +216,7 @@ uint32_t rubraview_action_icon(proven_u8str_view_t action, const rubraview_actio
         { "find_duplicates", 0xE8C8 },       /* Copy: the same files (RV-351) */
         { "pick_colour", 0xEF3C },           /* Eyedropper: the colour picker (RV-331) */
         { "select_area", 0xF407 },           /* RectangularClipping: an area of the picture (RV-334) */
-        { "area_copy", 0xE8C8 }, { "area_save", 0xE74E }, { "area_cut", 0xE7A8 }, { "area_search", 0xE721 },
+        { "area_copy", 0xE8C8 }, { "area_text", 0xE8D2 }, { "area_save", 0xE74E }, { "area_cut", 0xE7A8 }, { "area_search", 0xE721 },
         { "film_adjust", 0xE790 },           /* RV-270: a palette, Adjust film */
         { "text_edit_external", 0xE70F },    /* Edit: the text file in an editor (1.25.0) */
         { "text_reload", 0xE72C },           /* Refresh: the text file read again (1.25.0) */

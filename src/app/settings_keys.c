@@ -6,6 +6,7 @@
 #include "rubraview/keyboard.h"
 #include "settingslook.h"
 #include "settings_keys.h"
+#include "rubraview/keysuggest.h"
 #include "rubraview/keyview.h"
 #include "rubraview/utf8.h"
 
@@ -59,6 +60,154 @@ static rubraview_keytree_row_t g_kv_tree[512];
 typedef struct { bool head; size_t window; const char *text; size_t len; } kv_window_row_t;
 static kv_window_row_t g_kv_windows[96];
 
+/* ---- R461 (RFC-0013 §7): keys that suit an action, and the actions of the screen without one ---- */
+#define KEYS_SUGGEST_MAX 5
+#define KEYS_FILL_MAX 128
+static struct { proven_u8str_view_t context, action; } g_suggest_for;   /* the row the focus was last on */
+static rubraview_keysuggestion_t g_suggest[KEYS_SUGGEST_MAX];
+static rubraview_keyfill_row_t g_fill[KEYS_FILL_MAX];
+static bool g_fill_tick[KEYS_FILL_MAX];
+static size_t g_fill_count;
+static rubraview_keyscreen_t g_fill_screen;
+
+static size_t keys_fill_refresh(app_state_t *app) {
+    static rubraview_keyfill_row_t was[KEYS_FILL_MAX];
+    static bool ticked[KEYS_FILL_MAX];
+    size_t had = g_fill_screen == keys_screen(app) ? g_fill_count : 0;
+    proven_sys_mem_copy(was, g_fill, sizeof was);
+    proven_sys_mem_copy(ticked, g_fill_tick, sizeof ticked);
+    g_fill_screen = keys_screen(app);
+    rubraview_scratch_t sc;
+    proven_arena_t *sa = scratch_begin(app, &sc, 4u << 20);
+    g_fill_count = sa ? rubraview_keysuggest_fill(sa, &app->keymap, g_fill_screen, g_fill, KEYS_FILL_MAX) : 0;
+    scratch_end(app, &sc);
+    for (size_t i = 0; i < g_fill_count; ++i) {   /* a tick stays while its line offers the same key */
+        g_fill_tick[i] = false;
+        for (size_t k = 0; k < had && g_fill[i].found; ++k)
+            if (ticked[k] && proven_u8str_view_eq(was[k].action, g_fill[i].action) && rubraview_key_combo_equal(was[k].key.key, g_fill[i].key.key)) g_fill_tick[i] = true;
+    }
+    return g_fill_count;
+}
+
+/* Why a key suits: "the first letter of Rotate; as in VLC" */
+static void keys_why(const rubraview_keysuggestion_t *s, char *out, size_t cap) {
+    size_t n = 0;
+    out[0] = '\0';
+    for (uint32_t why = RUBRAVIEW_KEYWHY_CUSTOM; why <= RUBRAVIEW_KEYWHY_GROUP && n + 1 < cap; why <<= 1) {
+        if (!(s->why & why)) continue;
+        if (n > 0) n += (size_t)rubraview_fmt(out + n, cap - n, "; ");
+        if (n + 1 >= cap) break;
+        int m = why == RUBRAVIEW_KEYWHY_CUSTOM ? rubraview_fmt(out + n, cap - n, T("as in {}"), PROVEN_ARG(s->custom))
+              : why == RUBRAVIEW_KEYWHY_FIRST || why == RUBRAVIEW_KEYWHY_LETTER ? rubraview_fmt(out + n, cap - n, T("the first letter of {}"), PROVEN_ARG(s->word))
+              : why == RUBRAVIEW_KEYWHY_ELSEWHERE ? rubraview_fmt(out + n, cap - n, T("its key in: {}"), PROVEN_ARG(keys_context_words(s->elsewhere)))
+              : rubraview_fmt(out + n, cap - n, "{}", PROVEN_ARG(T("in the group of its kind")));
+        if (m > 0) n += (size_t)m;
+    }
+}
+
+static const char *keys_words(proven_u8str_view_t action, char *buffer, size_t cap) {
+    const char *words = rubraview_action_words(action);
+    if (words) return rubraview_tr(words);
+    rubraview_fmt(buffer, cap, "{}", PROVEN_ARG(action));
+    return buffer;
+}
+
+void keys_suggest_note(app_state_t *app) {
+    int32_t row = rubraview_settings_view_focused_table_row(&app->sw->view);
+    if (row < 1 || (size_t)row > g_key_row_count) return;
+    if (g_keys_more == KEYS_MORE_FILL) {
+        if (row < 2 || (size_t)row - 1 > g_fill_count) return;
+        g_suggest_for.context = g_fill[row - 2].context;
+        g_suggest_for.action = g_fill[row - 2].action;
+        return;
+    }
+    int32_t at = keymap_row_binding(row);
+    if (at < 0 || (size_t)at >= app->keymap.count) return;
+    g_suggest_for.context = app->keymap.bindings[at].context;
+    g_suggest_for.action = app->keymap.bindings[at].action;
+}
+
+static void keys_view_open(app_state_t *app, int view) {
+    g_keys_more = view;
+    g_keys_layout = g_keys_by_key = g_keys_by_row = false;
+    app->key_capture = 0;
+    keymap_table_refresh(app);
+}
+
+/* The focus on the table's row, the table's heading at the page's top */
+static void keys_table_top(app_state_t *app, int32_t row) {
+    rubraview_settings_view_t *v = &app->sw->view;
+    rubraview_settings_view_focus_table_row(v, PROVEN_LIT("keymap"), row);
+    if (rubraview_settings_view_focused_table_row(v) == row) (void)rubraview_settings_view_scroll(v, v->lines[v->focus_line].row - v->scroll);
+}
+
+/* An action's words at most `cells` wide, so what is said after them is seen */
+static const char *keys_words_short(const char *words, int32_t cells, char *out, size_t cap) {
+    proven_u8str_view_t all = proven_u8str_view_from_cstr(words);
+    if (rubraview_settings_text_cells(all) <= cells) return words;
+    size_t end = 0;
+    for (size_t at = 0; at < all.size;) {
+        size_t used = 0;
+        (void)rubraview_utf8_decode(rubraview_mem_view(all.ptr + at, all.size - at), &used);
+        if (used == 0 || at + used + 4 > cap || rubraview_settings_text_cells(rubraview_bytes_view((const char *)all.ptr, (int)(at + used))) > cells - 3) break;
+        at += used;
+        end = at;
+    }
+    rubraview_fmt(out, cap, "{}...", PROVEN_ARG(rubraview_bytes_view((const char *)all.ptr, (int)end)));
+    return out;
+}
+
+void keys_suggest_show(app_state_t *app, char *text, size_t cap) {
+    char words[160];
+    if (g_keys_more == KEYS_MORE_SUGGEST) {
+        keys_view_open(app, KEYS_MORE_NONE);
+        rubraview_fmt(text, cap, "{}", PROVEN_ARG(T("the keys by function, a context at a time")));
+        return;
+    }
+    if (g_suggest_for.action.size == 0) {
+        rubraview_fmt(text, cap, "{}", PROVEN_ARG(T("choose an action's row in the table first (by function, or among the actions without a key)")));
+        return;
+    }
+    keys_view_open(app, KEYS_MORE_SUGGEST);
+    keys_table_top(app, 1);
+    if (g_key_row_count > 0) rubraview_fmt(text, cap, T("free keys for: {}  (Enter puts one in)"), PROVEN_ARG(keys_words(g_suggest_for.action, words, sizeof words)));
+    else rubraview_fmt(text, cap, T("no free key suits: {}"), PROVEN_ARG(keys_words(g_suggest_for.action, words, sizeof words)));
+}
+
+static size_t keys_fill_ticks(void) {
+    size_t n = 0;
+    for (size_t i = 0; i < g_fill_count; ++i) if (g_fill_tick[i]) n++;
+    return n;
+}
+
+static size_t keys_fill_free(void) {
+    size_t n = 0;
+    for (size_t i = 0; i < g_fill_count; ++i) if (g_fill[i].found) n++;
+    return n;
+}
+
+void keys_fill_show(app_state_t *app, char *text, size_t cap) {
+    bool close = g_keys_more == KEYS_MORE_FILL;
+    if (!close) g_fill_count = 0;   /* no tick as it opens */
+    keys_view_open(app, close ? KEYS_MORE_NONE : KEYS_MORE_FILL);
+    if (close) { rubraview_fmt(text, cap, "{}", PROVEN_ARG(T("the keys by function, a context at a time"))); return; }
+    keys_table_top(app, g_fill_count > 0 ? 2 : 1);
+    rubraview_fmt(text, cap, T("{} actions without a key; a key suits {} of them. Enter ticks one"), PROVEN_ARG((int64_t)g_fill_count), PROVEN_ARG((int64_t)keys_fill_free()));
+}
+
+void keys_fill_take(app_state_t *app, char *text, size_t cap) {
+    size_t put = 0, ticks = 0;
+    if (g_keys_more == KEYS_MORE_FILL)
+        for (size_t i = 0; i < g_fill_count; ++i) {
+            if (!g_fill_tick[i] || !g_fill[i].found) continue;
+            ticks++;
+            if (rubraview_keysuggest_take(app->arena, &app->keymap, g_fill[i].context, g_fill[i].action, g_fill[i].key.key, NULL) == RUBRAVIEW_BIND_ADDED) put++;
+        }
+    if (ticks == 0) { rubraview_fmt(text, cap, "{}", PROVEN_ARG(T("nothing ticked: Show the actions without a key, then Enter on a line ticks it"))); return; }
+    keymap_table_refresh(app);
+    rubraview_fmt(text, cap, T("{} keys put in (Ctrl+Z takes them all back)"), PROVEN_ARG((int64_t)put));
+}
+
 static const char *action_words_of(const rubraview_key_binding_t *b, char *buffer, size_t cap) {
     const char *words = rubraview_action_words(b->action);
     if (words) return rubraview_tr(words);
@@ -96,6 +245,8 @@ static size_t keys_more_refresh(app_state_t *app) {
             }
             return n;
         }
+        case KEYS_MORE_SUGGEST: return rubraview_keysuggest(&app->keymap, g_suggest_for.context, g_suggest_for.action, g_suggest, KEYS_SUGGEST_MAX);
+        case KEYS_MORE_FILL: return keys_fill_refresh(app) + 1;   /* its first row puts the ticked in */
         default: return 0;
     }
 }
@@ -126,6 +277,14 @@ static size_t keys_more_row(app_state_t *app, size_t index, char *buffer, size_t
                                   PROVEN_ARG(keys_row_screen_words(app)));
                 break;
             case KEYS_MORE_WINDOWS: n = rubraview_fmt(buffer, capacity, "{}", PROVEN_ARG(T("the other windows' own keys: shown here, not changed"))); break;
+            case KEYS_MORE_SUGGEST:
+                n = rubraview_fmt(buffer, capacity, g_key_row_count > 0 ? T("free keys for: {}  (Enter puts one in)") : T("no free key suits: {}"),
+                                  PROVEN_ARG(keys_words(g_suggest_for.action, words, sizeof words)));
+                break;
+            case KEYS_MORE_FILL:
+                n = rubraview_fmt(buffer, capacity, T("on {}: the actions without a key, and one that suits  (Enter: tick, then Put in the ticked keys)"),
+                                  PROVEN_ARG(keys_row_screen_words(app)));
+                break;
             default: break;
         }
         return n > 0 ? (size_t)n < capacity ? (size_t)n : capacity - 1 : 0;
@@ -185,6 +344,28 @@ static size_t keys_more_row(app_state_t *app, size_t index, char *buffer, size_t
                         : rubraview_fmt(buffer, capacity, "  {}", PROVEN_ARG(rubraview_bytes_view(w->text, (int)w->len)));
             break;
         }
+        case KEYS_MORE_SUGGEST: case KEYS_MORE_FILL: {
+            char why[320], brief[256];
+            bool fill = g_keys_more == KEYS_MORE_FILL;
+            if (fill && index == 1) {
+                n = rubraview_fmt(buffer, capacity, "  >>  {} ({})", PROVEN_ARG(T("Put in the ticked keys")), PROVEN_ARG((int64_t)keys_fill_ticks()));
+                break;
+            }
+            size_t at = fill ? index - 2 : index - 1;
+            const rubraview_keysuggestion_t *s = fill ? &g_fill[at].key : &g_suggest[at];
+            const char *what = fill ? keys_words(g_fill[at].action, words, sizeof words) : NULL;
+            if (fill && !g_fill[at].found) {
+                n = rubraview_fmt(buffer, capacity, T("  --   no free key suits   {}"), PROVEN_ARG(what));
+                break;
+            }
+            keys_why(s, why, sizeof why);
+            proven_u8str_view_t named = rubraview_key_combo_format(one, sizeof(one), s->key);
+            proven_u8str_view_t pad = rubraview_spaces(named.size < 14 ? 14 - (int)named.size : 1);
+            n = fill ? rubraview_fmt(buffer, capacity, "  {}  {}{}{}  ({})", PROVEN_ARG(g_fill_tick[at] ? "[x]" : "[ ]"), PROVEN_ARG(named),
+                                     PROVEN_ARG(pad), PROVEN_ARG(keys_words_short(what, 60, brief, sizeof brief)), PROVEN_ARG(why))
+                     : rubraview_fmt(buffer, capacity, "  {}{}{}", PROVEN_ARG(named), PROVEN_ARG(pad), PROVEN_ARG(why));
+            break;
+        }
         default: break;
     }
     return n > 0 ? (size_t)n < capacity ? (size_t)n : capacity - 1 : 0;
@@ -203,6 +384,28 @@ void keys_more_edit(app_state_t *app, int32_t row, bool clear, char *text, size_
     char one[64];
     text[0] = '\0';
     if (row < 1 || (size_t)row > g_key_row_count) return;
+    if (g_keys_more == KEYS_MORE_FILL) {   /* R461.2 */
+        if (row == 1) { if (!clear) keys_fill_take(app, text, cap); return; }
+        const rubraview_keyfill_row_t *f = &g_fill[row - 2];
+        if (!f->found) {
+            rubraview_fmt(text, cap, "{}", PROVEN_ARG(T("no free key suits this one: Suggest keys looks at it alone; take a key off another action to free one")));
+            return;
+        }
+        g_fill_tick[row - 2] = !clear && !g_fill_tick[row - 2];
+        rubraview_fmt(text, cap, T("{} ticked: Put in the ticked keys gives them"), PROVEN_ARG((int64_t)keys_fill_ticks()));
+        return;
+    }
+    if (g_keys_more == KEYS_MORE_SUGGEST) {   /* R461.1 */
+        if (clear) return;
+        const rubraview_key_binding_t *holder = NULL;
+        rubraview_key_combo_t key = g_suggest[row - 1].key;
+        proven_u8str_view_t named = rubraview_key_combo_format(one, sizeof(one), key);
+        if (rubraview_keysuggest_take(app->arena, &app->keymap, g_suggest_for.context, g_suggest_for.action, key, &holder) == RUBRAVIEW_BIND_ADDED)
+            rubraview_fmt(text, cap, T("{} is {}'s key now (Ctrl+Z undoes this)"), PROVEN_ARG(named), PROVEN_ARG(g_suggest_for.action));
+        else rubraview_fmt(text, cap, T("not put in: {}"), PROVEN_ARG(named));
+        keymap_table_refresh(app);
+        return;
+    }
     if (g_keys_more == KEYS_MORE_EFFECTIVE) {
         const rubraview_keyview_entry_t *e = &g_kv_effective[row - 1];
         rubraview_key_combo_t key = app->keymap.bindings[e->binding].combos[e->combo];

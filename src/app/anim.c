@@ -81,7 +81,8 @@ size_t bytes_scaled(size_t n, size_t k, size_t extra) {
 void picture_copy(app_state_t *app) { (void)picture_copy_part(app, current_page_index(app), NULL); }
 
 /* RV-334: or the `part` of it marked. */
-bool picture_copy_part(app_state_t *app, int32_t page, const rubraview_crop_rect_t *part) {
+/* `read`: the part goes to the words' reading, not to the clipboard (R462) */
+static bool picture_part(app_state_t *app, int32_t page, const rubraview_crop_rect_t *part, bool read) {
     if (page < 0 || (size_t)page >= page_count(app) || !app->pages[page].loaded) {
         osd_say(app, TU8("there is no picture to copy"));
         return false;
@@ -115,13 +116,22 @@ bool picture_copy_part(app_state_t *app, int32_t page, const rubraview_crop_rect
     if (rubraview_pixbuf_is_valid(&bgra)) {
         rubraview_crop_rect_t r = part ? rubraview_areasel_scaled(*part, w, h, bgra.width, bgra.height)
                                        : (rubraview_crop_rect_t){ 0, 0, bgra.width, bgra.height };
-        copied = r.width > 0 && rubraview_pal_clipboard_set_image(app->window, bgra.pixels + (size_t)r.y * (size_t)bgra.stride + (size_t)r.x * 4u,
+        const uint8_t *at = bgra.pixels + (size_t)r.y * (size_t)bgra.stride + (size_t)r.x * 4u;
+        if (read && r.width > 0) {
+            area_text_begin(app, at, r.width, r.height, (size_t)bgra.stride);
+            rubraview_free(memory);
+            return true;
+        }
+        copied = r.width > 0 && rubraview_pal_clipboard_set_image(app->window, at,
                                                                   r.width, r.height, (size_t)bgra.stride);
     }
     rubraview_free(memory);
-    osd_say(app, !copied ? TU8("the picture could not be copied") : part ? TU8("the area is on the clipboard") : TU8("the picture is on the clipboard"));
+    osd_say(app, read ? TU8("the area could not be read") : !copied ? TU8("the picture could not be copied") : part ? TU8("the area is on the clipboard") : TU8("the picture is on the clipboard"));
     return copied;
 }
+
+bool picture_copy_part(app_state_t *app, int32_t page, const rubraview_crop_rect_t *part) { return picture_part(app, page, part, false); }
+bool picture_read_part(app_state_t *app, int32_t page, const rubraview_crop_rect_t *part) { return picture_part(app, page, part, true); }
 
 /* RV-332 (RFC-0011 A4, R381; owner 2026-11-28: "좋습니다. 이건 우클릭 메뉴에 들어가는게 좋다고 생각됩니다."): the picture
    on screen as the desktop's wallpaper, `position` 0..5 (fill, fit, stretch, centre, tile, span), on every monitor or
@@ -186,6 +196,7 @@ void frame_take(app_state_t *app, const uint8_t *bgra, int32_t width, int32_t he
         width = r.width;
         height = r.height;
     }
+    if (wanted == FRAME_TEXT) { area_text_begin(app, bgra, width, height, stride); return; }
     if (wanted == FRAME_COPY) {
         bool copied = rubraview_pal_clipboard_set_image(app->window, bgra, width, height, stride);
         if (copied && to_web) { area_web_open(app); return; }

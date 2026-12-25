@@ -21,6 +21,7 @@ static const struct { const char *action; const char *words; } WORDS[] = {
     { "area_cut", "Cut the JPEG to the area selected without writing its pixels again, as a new file" },
     { "area_save", "Save the area selected as a picture" },
     { "area_search", "Search the web for the area selected (asks first; copies it and opens the page)" },
+    { "area_text", "Copy the text in the area selected (read by Windows, on this computer)" },
     { "aspect_16_10", "Shape: 16:10" },
     { "aspect_16_9", "Shape: 16:9" },
     { "aspect_185", "Shape: 1.85:1 (cinema, flat)" },

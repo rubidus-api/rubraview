@@ -521,6 +521,19 @@ static void keys_step(app_state_t *app, bool forward) {
     settings_say(app, forward ? T("one change done again (Ctrl+Z undoes it)") : T("one change undone (Ctrl+Y does it again)"));
 }
 
+/* R461: the keys that suit the row chosen, the actions without a key, or (NONE) the ticked ones put in */
+static void keys_ask(app_state_t *app, int view) {
+    char text[320];
+    app->key_capture = 0;
+    g_swap.on = false;
+    if (app->keymap_off) { settings_say(app, T("keymap.ini is not used: turn Use keymap.ini on to change a key")); return; }
+    keys_suggest_note(app);
+    if (view == KEYS_MORE_SUGGEST) keys_suggest_show(app, text, sizeof text);
+    else if (view == KEYS_MORE_FILL) keys_fill_show(app, text, sizeof text);
+    else keys_fill_take(app, text, sizeof text);
+    settings_say(app, text);
+}
+
 /* R435.6: "A group's name": "W = Windows" names the group W (G C = ... a group of two strokes); taken, the box empties */
 static void ap_group_name(app_state_t *app, bool first) {
     if (first) return;
@@ -1542,6 +1555,7 @@ void settings_event(app_state_t *app, rubraview_settings_event_t event) {
         /* The setting the focus was last on: "this setting" is pressed with the focus on the button. */
         const rubraview_settings_node_t *node = rubraview_settings_view_focused_node(&app->sw->view);
         if (node && node->kind == RUBRAVIEW_NODE_SETTING) app->sw->last_setting = node->setting;
+        if (app->sw->keys) keys_suggest_note(app);   /* R461.1: the row Suggest keys is for */
     }
     switch (event) {
         case RUBRAVIEW_SEVENT_NONE:
@@ -1693,7 +1707,7 @@ void settings_event(app_state_t *app, rubraview_settings_event_t event) {
                 break;
             }
             g_swap.on = false;
-            if (g_keys_more == KEYS_MORE_EFFECTIVE || g_keys_more == KEYS_MORE_TREE) {   /* R435.3, R435.6 */
+            if (g_keys_more == KEYS_MORE_EFFECTIVE || g_keys_more == KEYS_MORE_TREE || g_keys_more == KEYS_MORE_SUGGEST || g_keys_more == KEYS_MORE_FILL) {   /* R435.3, R435.6, R461 */
                 char text[240];
                 keys_more_edit(app, row, event == RUBRAVIEW_SEVENT_TABLE_CLEAR, text, sizeof text);
                 if (text[0]) settings_say(app, text);
@@ -1843,6 +1857,10 @@ void settings_event(app_state_t *app, rubraview_settings_event_t event) {
                                 : g_keys_more == KEYS_MORE_TREE ? T("the groups as a tree, with their free letters")
                                 : g_keys_more == KEYS_MORE_WINDOWS ? T("the other windows' own keys, to read")
                                 : T("the keys by function, a context at a time"));
+            } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("keys.suggest")) || proven_u8str_view_eq(node->name, PROVEN_LIT("keys.fill")) ||
+                       proven_u8str_view_eq(node->name, PROVEN_LIT("keys.fill_take"))) {   /* R461 */
+                keys_ask(app, proven_u8str_view_eq(node->name, PROVEN_LIT("keys.suggest")) ? KEYS_MORE_SUGGEST
+                            : proven_u8str_view_eq(node->name, PROVEN_LIT("keys.fill")) ? KEYS_MORE_FILL : KEYS_MORE_NONE);
             } else if (proven_u8str_view_eq(node->name, PROVEN_LIT("app.open_folder"))) {   /* RV-185 */
                 settings_say(app, rubraview_pal_shell_open_folder(program_folder(app), false)
                                       ? T("Rubraview's folder is opening") : T("the folder could not be opened"));
@@ -2515,6 +2533,12 @@ static size_t sw_pump(app_state_t *app) {
                 if (app->sw->keys && (event.key.combo.modifiers & (RUBRAVIEW_MOD_CTRL | RUBRAVIEW_MOD_SHIFT | RUBRAVIEW_MOD_ALT)) == RUBRAVIEW_MOD_CTRL &&
                     (key_is(event.key.combo, "Z") || key_is(event.key.combo, "Y"))) {   /* R435.5 */
                     keys_step(app, key_is(event.key.combo, "Y"));
+                    app->sw->dirty = true;
+                    break;
+                }
+                if (app->sw->keys && (event.key.combo.modifiers & (RUBRAVIEW_MOD_CTRL | RUBRAVIEW_MOD_SHIFT | RUBRAVIEW_MOD_ALT)) == RUBRAVIEW_MOD_SHIFT &&
+                    key_is(event.key.combo, "Slash") && rubraview_settings_view_focused_table_row(&app->sw->view) >= 1) {   /* R461.1: ? on a row */
+                    keys_ask(app, KEYS_MORE_SUGGEST);
                     app->sw->dirty = true;
                     break;
                 }

@@ -229,6 +229,7 @@ static const char *const PARTS[] = {
 "  choice viewer.transition        \"Turning a page\"          cut | fade | slide | zoom | dissolve = fade wired\n"
 "  toggle viewer.wheel_strip       \"Thumbnails while the wheel turns pages\" = true wired\n"
 "  choice viewer.wheel_next        \"The next file or page by the wheel turned\" down | up = down wired\n"
+"  choice viewer.ocr_language      \"Copy an area's text, read as\" windows | ko | ja | en | zh-hans | zh-hant = windows wired\n"
 "  choice viewer.search_site       \"Search the web for an area with\" google | bing | tineye | yandex = google wired\n"
 "  choice viewer.wheel_zoom        \"Ctrl+wheel enlarges turned\" up | down = up wired\n"
 "  toggle viewer.navigator         \"Navigator in the middle of the window\" = true wired\n"
@@ -599,6 +600,9 @@ static const char *const PARTS[] = {
 "  action keys.compare             \"Compare the screens\"\n"            /* R434.2 */
 "  action keys.tree                \"Show the groups as a tree\"\n"      /* R434.3 */
 "  action keys.windows             \"Show the other windows' keys\"\n"   /* R434.4 */
+"  action keys.suggest             \"Suggest keys for the row chosen\"\n"       /* R461.1 */
+"  action keys.fill                \"Show the actions without a key\"\n"       /* R461.2 */
+"  action keys.fill_take           \"Put in the ticked keys\"\n"
 "  choice keys.key_order           \"By key, in the order of\" keyboard | abc = keyboard wired\n"
 "  choice keys.row_screen          \"The screen\" everywhere | picture | film | music | text | browser = picture wired\n"   /* R434: browser last, the stored values kept */
 "  choice keys.row_mods            \"Keyboard and rows, show\" all | alone | shift | ctrl | alt | combined = all wired\n"
@@ -615,6 +619,9 @@ static const char *const PARTS[] = {
 "  note   \"with what acts instead; Enter moves a key to everywhere or to this screen alone. Compare: a key a row, what\"\n"
 "  note   \"it does on each screen. The tree: each group, its keys and its free letters; Enter on a key keeps its group\"\n"
 "  note   \"open after it, on a group names it. A key whose first letter opens a group takes the group's next letter.\"\n"
+"  note   \"Suggest keys (? on a row): free keys that suit the action of the row last chosen, each with why; Enter puts one in.\"\n"
+"  note   \"The actions without a key: those of the screen, each with a key that suits it; Enter ticks, nothing changes\"\n"
+"  note   \"until Put in the ticked keys. No key offered hides another.\"\n"
 "  note   \"A key another action has: Enter again swaps the two. Ctrl+Z and Ctrl+Y undo and redo while this is open.\"\n"
 "  table  keymap\n",
 /* The owner (2026-10-17): a fuller explanation on each harder setting's name. */
@@ -635,6 +642,7 @@ static const char *const PARTS[] = {
 "help viewer.pixel_grid \"Zoomed past 400 %, a thin grid shows each pixel's edges: for pixel art and close checks.\"\n"
 "help viewer.whole_zoom \"On: a small drawing is enlarged only by whole steps (x2, x3...), so every pixel stays the same size and nothing is blurred.\"\n"
 "help viewer.wheel_strip \"On: turning pages with the wheel brings up a strip of thumbnails at the bottom for a moment. Off: the pages turn and nothing comes up (the filmstrip, Shift+F, is not changed).\"\n",
+"help viewer.ocr_language \"Select an area (Shift+S), then Copy its text: Windows reads the words in it on this computer and they go to the clipboard. windows: the languages Windows is set to. Another language must be among Windows' languages with its text recognition; Rubraview says so and opens Windows' settings when it is not.\"\n"
 "help viewer.search_site \"Select an area (Shift+S), then Search the web: Rubraview asks, puts the area on the clipboard and opens this site's page in your browser, where you paste it (Ctrl+V). It sends nothing itself.\"\n"
 "help viewer.wheel_next \"On a picture and in a book: down (towards you) shows the next file or page and up the one before, or the other way round. Films and music keep the wheel as the volume.\"\n"
 "help viewer.wheel_zoom \"Ctrl+wheel on a picture: up (away from you) enlarges and down shrinks, or the other way round.\"\n"

@@ -41,6 +41,7 @@
 #include "rubraview/basket.h"
 #include "rubraview/thumb.h"
 #include "rubraview/textedit.h"
+#include "rubraview/pal/pal_ocr.h"
 #include "rubraview/pal/pal_thumbs.h"
 #include "rubraview/pal/pal_tiles.h"
 #include "rubraview/pal/pal_gpu_resample.h"
@@ -1908,7 +1909,7 @@ typedef struct app_state {
 
 
 /* Moved from main.c's body and the media run: both files use them. */
-enum { FRAME_NOT = 0, FRAME_COPY, FRAME_SAVE, FRAME_EDIT };   /* FRAME_EDIT: saved beside the film, then edited (RV-137) */
+enum { FRAME_NOT = 0, FRAME_COPY, FRAME_SAVE, FRAME_EDIT, FRAME_TEXT };   /* FRAME_TEXT: the area's words read (R462) */   /* FRAME_EDIT: saved beside the film, then edited (RV-137) */
 /* RV-076: the head of a music file is where its tags and its cover live,
    so a 300 MB record is not read to find out who is singing. */
 #define MUSIC_MAX_HEAD_BYTES (4u * 1024u * 1024u)
@@ -2899,6 +2900,15 @@ void arc_keys_wipe(arc_keys_t *keys);
 rubraview_archive_result_t arclist_read(proven_u8str_view_t path, rubraview_codepage_t codepage, const arc_keys_t *keys,
                                         atomic_int *stop, atomic_int *found, rubraview_archive_index_t *ix, bool *broke);
 int arclist_main(const wchar_t *in_text, const wchar_t *out_text);
+/* This program again, `verb` and two pipes on its command line, ended with the viewer (arclist.c) */
+typedef struct app_child { HANDLE process, job, in, out; } app_child_t;   /* in: what it reads; out: what it says */
+bool app_child_start(app_child_t *c, const wchar_t *verb);
+void app_child_close(app_child_t *c);
+/* R462 (RV-335): the words in a picture (BGRA, rows of width * 4), read by Windows in a process of its own, on a
+   thread of the caller's; *text is the caller's to free (ocrchild.c) */
+rubraview_ocr_state_t ocr_read_apart(proven_mem_view_t bgra, int32_t width, int32_t height, const char *language, atomic_int *stop,
+                                     char **text, size_t *size, char used[32]);
+int ocr_main(const wchar_t *in_text, const wchar_t *out_text);
 /* R447 (RV-392 P4b): an archive read on a thread before it is written, for what goes on once it is known (arcfetch.c) */
 typedef struct arc_fetch {
     proven_u8str_view_t archive;
@@ -3297,6 +3307,7 @@ size_t picture_bytes(size_t w, size_t h, size_t per_pixel, size_t extra);
 void picture_copy(app_state_t *app);
 /* RV-334 (R459): the area marked on the picture (area.c), and what of the page's copying and saving it uses */
 bool picture_copy_part(app_state_t *app, int32_t page, const rubraview_crop_rect_t *part);
+bool picture_read_part(app_state_t *app, int32_t page, const rubraview_crop_rect_t *part);   /* R462 */
 void page_write_area(app_state_t *app, int32_t page, rubraview_crop_rect_t area);
 proven_u8str_view_t area_out_path(app_state_t *app, int32_t page, proven_u8str_view_t ext);
 void *page_read_whole(app_state_t *app, int32_t page, size_t *size);
@@ -3313,6 +3324,7 @@ bool area_marking(void);
 bool area_takes(app_state_t *app, double x, double y);
 bool area_frame_part(app_state_t *app, int32_t width, int32_t height, rubraview_crop_rect_t *out);
 void area_web_open(app_state_t *app);
+void area_text_begin(app_state_t *app, const uint8_t *bgra, int32_t width, int32_t height, size_t stride);   /* R462 */
 void area_poll(app_state_t *app, bool wait);
 void draw_area(app_state_t *app, double win_w, double win_h, double dpi);
 int place_font_begin(app_state_t *app, int which, double *size);

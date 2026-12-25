@@ -116,6 +116,9 @@ enum {
 };
 /** The category `action` is shown under. */
 int rubraview_menu_category(proven_u8str_view_t action);
+
+/** The same, -1 for an action the tables do not name (rubraview_menu_category puts it under Widgets and help). */
+int rubraview_menu_category_known(proven_u8str_view_t action);
 /** A category's heading, the reader's words (N_). */
 const char *rubraview_menu_category_heading(int category);
 

@@ -211,23 +211,35 @@ static const struct { const char *action; int category; } MENUCAT_OF[] = {
     { "open_batch", RUBRAVIEW_MENUCAT_EDIT }, { "print", RUBRAVIEW_MENUCAT_EDIT }, { "find_duplicates", RUBRAVIEW_MENUCAT_EDIT }, { "copy_frame", RUBRAVIEW_MENUCAT_EDIT },
     { "save_frame", RUBRAVIEW_MENUCAT_EDIT }, { "open_edit", RUBRAVIEW_MENUCAT_EDIT }, { "pick_colour", RUBRAVIEW_MENUCAT_EDIT }, { "select_area", RUBRAVIEW_MENUCAT_EDIT }, { "set_wallpaper", RUBRAVIEW_MENUCAT_EDIT }, { "quick_export", RUBRAVIEW_MENUCAT_EDIT },
     { "picker_look_inside", RUBRAVIEW_MENUCAT_ARCHIVES },
+    /* R461: on the Toolbar alone, so in no menu; the keys window asks what they are for */
+    { "open_keys", RUBRAVIEW_MENUCAT_WIDGETS }, { "save_as", RUBRAVIEW_MENUCAT_FILES }, { "purge_file", RUBRAVIEW_MENUCAT_FILES },
+    { "folder_card", RUBRAVIEW_MENUCAT_FILES }, { "up_to_folder", RUBRAVIEW_MENUCAT_OPEN }, { "skip_forward", RUBRAVIEW_MENUCAT_MOVE },
+    { "skip_backward", RUBRAVIEW_MENUCAT_MOVE }, { "page_over_next", RUBRAVIEW_MENUCAT_MOVE },
+    { "hide_boxes", RUBRAVIEW_MENUCAT_WIDGETS }, { "toggle_titlebar_pin", RUBRAVIEW_MENUCAT_WIDGETS },
+    { "send_file", RUBRAVIEW_MENUCAT_FILES }, { "center_picture", RUBRAVIEW_MENUCAT_VIEW }, { "toggle_spread_detect", RUBRAVIEW_MENUCAT_VIEW }, { "toggle_wheel_strip", RUBRAVIEW_MENUCAT_VIEW },
+    { "interval_cycle", RUBRAVIEW_MENUCAT_PLAY }, { "audio_device", RUBRAVIEW_MENUCAT_PLAY }, { "text_edit_external", RUBRAVIEW_MENUCAT_FILES },
     { "align_widget", RUBRAVIEW_MENUCAT_WIDGETS }, { "toggle_toolbox_bar", RUBRAVIEW_MENUCAT_WIDGETS }, { "open_settings", RUBRAVIEW_MENUCAT_WIDGETS }, { "open_log", RUBRAVIEW_MENUCAT_WIDGETS },
     { "toggle_help", RUBRAVIEW_MENUCAT_WIDGETS }, { "quit", RUBRAVIEW_MENUCAT_WIDGETS },
 };
 static const struct { const char *prefix; int category; } MENUCAT_PREFIX[] = {
     { "picker_extract", RUBRAVIEW_MENUCAT_ARCHIVES }, { "picker_compress", RUBRAVIEW_MENUCAT_ARCHIVES },
-    { "area_", RUBRAVIEW_MENUCAT_EDIT }, { "rate_", RUBRAVIEW_MENUCAT_FILES }, { "picker_", RUBRAVIEW_MENUCAT_FILES }, { "subtitle_", RUBRAVIEW_MENUCAT_SUBTITLES }, { "media_", RUBRAVIEW_MENUCAT_PLAY },
+    { "area_", RUBRAVIEW_MENUCAT_EDIT }, { "copy_to_", RUBRAVIEW_MENUCAT_FILES }, { "move_to_", RUBRAVIEW_MENUCAT_FILES }, { "rate_", RUBRAVIEW_MENUCAT_FILES }, { "picker_", RUBRAVIEW_MENUCAT_FILES }, { "subtitle_", RUBRAVIEW_MENUCAT_SUBTITLES }, { "media_", RUBRAVIEW_MENUCAT_PLAY },
     { "music_lyrics_", RUBRAVIEW_MENUCAT_PLAY },   /* RV-323: a song's words found, edited, uploaded */
     { "layout_", RUBRAVIEW_MENUCAT_VIEW }, { "text_", RUBRAVIEW_MENUCAT_VIEW }, { "zoom_", RUBRAVIEW_MENUCAT_VIEW }, { "fit_", RUBRAVIEW_MENUCAT_VIEW },
     { "rotate_", RUBRAVIEW_MENUCAT_VIEW }, { "flip_", RUBRAVIEW_MENUCAT_VIEW },
 };
 
-int rubraview_menu_category(proven_u8str_view_t action) {
+int rubraview_menu_category_known(proven_u8str_view_t action) {
     for (size_t i = 0; i < sizeof MENUCAT_OF / sizeof MENUCAT_OF[0]; ++i)
         if (proven_u8str_view_eq(action, proven_u8str_view_from_cstr(MENUCAT_OF[i].action))) return MENUCAT_OF[i].category;
     for (size_t i = 0; i < sizeof MENUCAT_PREFIX / sizeof MENUCAT_PREFIX[0]; ++i) {
         proven_u8str_view_t p = proven_u8str_view_from_cstr(MENUCAT_PREFIX[i].prefix);
         if (action.size >= p.size && proven_u8str_view_eq(proven_u8str_view_slice(action, 0, p.size), p)) return MENUCAT_PREFIX[i].category;
     }
-    return RUBRAVIEW_MENUCAT_WIDGETS;
+    return -1;
+}
+
+int rubraview_menu_category(proven_u8str_view_t action) {
+    int known = rubraview_menu_category_known(action);
+    return known < 0 ? RUBRAVIEW_MENUCAT_WIDGETS : known;
 }

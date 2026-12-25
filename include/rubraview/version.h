@@ -15,10 +15,10 @@
  * checks that the two agree.
  */
 
-#define RUBRAVIEW_VERSION_STRING "1.83.0"
+#define RUBRAVIEW_VERSION_STRING "1.84.0"
 
 #define RUBRAVIEW_VERSION_MAJOR 1
-#define RUBRAVIEW_VERSION_MINOR 83
+#define RUBRAVIEW_VERSION_MINOR 84
 #define RUBRAVIEW_VERSION_PATCH 0
 
 /* The day this version was released, for the help window (owner, 2026-10-18). */

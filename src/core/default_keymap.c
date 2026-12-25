@@ -115,6 +115,7 @@ static const char *const KEYMAP_PARTS[] = {
     /* RV-334 (R459): an area marked on the picture; Ctrl+C and Ctrl+Shift+S are its own while there is one */
     "select_area = \"Shift+S, F A A\"\n"
     "area_copy = \"F A C\"\n"
+    "area_text = \"F A T\"\n"   /* R462 */
     "area_save = \"F A S\"\n"
     "area_cut = \"F A X\"\n"
     "area_search = \"F A W\"\n"
@@ -261,7 +262,7 @@ static const char *const KEYMAP_PARTS[] = {
     "subpage_prev = \"Comma, G Shift+I\"\n"
     "\n"
 
-    /* Asked first while one runs; S starts one from anywhere (asked last otherwise; F5 too until RV-211). Ctrl+] is faster —
+    /* Asked first while one runs; U starts one from anywhere (asked last otherwise; F5 too until RV-211). Ctrl+] is faster —
        a shorter wait — as it is a film's speed and a text's scrolling (RV-184). */
     "[slideshow]\n"
     "toggle_slideshow = \"U\"\n"   /* RFC-0010: S is down */

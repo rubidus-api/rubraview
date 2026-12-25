@@ -46,9 +46,9 @@ static rubraview_archive_result_t list_here(const char *path, rubraview_codepage
 
 /* ---- the viewer's side ---- */
 
-typedef struct child { HANDLE process, job, in, out; } child_t;   /* in: what it reads; out: what it says */
+typedef app_child_t child_t;
 
-static void child_close(child_t *c) {
+void app_child_close(app_child_t *c) {
     if (c->in) CloseHandle(c->in);
     if (c->out) CloseHandle(c->out);
     if (c->process) CloseHandle(c->process);
@@ -56,7 +56,7 @@ static void child_close(child_t *c) {
     *c = (child_t){ 0 };
 }
 
-static bool child_start(child_t *c) {
+bool app_child_start(app_child_t *c, const wchar_t *verb) {
     *c = (child_t){ 0 };
     WCHAR exe[1024], line[1200];
     DWORD en = GetModuleFileNameW(NULL, exe, 1024);
@@ -65,7 +65,7 @@ static bool child_start(child_t *c) {
     bool ok = CreatePipe(&theirs[0], &c->in, NULL, ARC_PIPE_BYTES) && CreatePipe(&c->out, &theirs[1], NULL, ARC_PIPE_BYTES) &&
               SetHandleInformation(theirs[0], HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) &&
               SetHandleInformation(theirs[1], HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
-    ok = ok && rubraview_wfmt(line, 1200, "\"{}\" --arc-list {} {}", PROVEN_ARG(rubraview_wide_view(exe)),
+    ok = ok && rubraview_wfmt(line, 1200, "\"{}\" {} {} {}", PROVEN_ARG(rubraview_wide_view(exe)), PROVEN_ARG(rubraview_wide_view(verb)),
                               PROVEN_ARG((unsigned long long)(uintptr_t)theirs[0]), PROVEN_ARG((unsigned long long)(uintptr_t)theirs[1])) > 0;
     SIZE_T attr_size = 0;
     InitializeProcThreadAttributeList(NULL, 1, 0, &attr_size);
@@ -86,7 +86,7 @@ static bool child_start(child_t *c) {
     rubraview_free(attrs);
     if (theirs[0]) CloseHandle(theirs[0]);
     if (theirs[1]) CloseHandle(theirs[1]);
-    if (!ok) { child_close(c); return false; }
+    if (!ok) { app_child_close(c); return false; }
     c->process = pi.hProcess;
     if (c->job) AssignProcessToJobObject(c->job, pi.hProcess);
     ResumeThread(pi.hThread);
@@ -143,7 +143,7 @@ rubraview_archive_result_t arclist_read(proven_u8str_view_t path, rubraview_code
     size_t n = 0;
     for (; n < keys->n && n < RUBRAVIEW_JOBWIRE_LIST_KEYS; ++n) tries[n] = rubraview_bytes_view(keys->text[n], keys->len[n]);
     child_t c;
-    if (!child_start(&c)) {   /* no process to be had: read here, as it was before */
+    if (!app_child_start(&c, L"--arc-list")) {   /* no process to be had: read here, as it was before */
         char *z = rubraview_strndup_view(path);
         rubraview_archive_result_t r = z ? list_here(z, codepage, tries, n, ix) : RUBRAVIEW_ARCHIVE_CANNOT_READ;
         rubraview_free(z);
@@ -157,7 +157,7 @@ rubraview_archive_result_t arclist_read(proven_u8str_view_t path, rubraview_code
     rubraview_jobwire_out_free(&ask);
     rubraview_jobwire_listing_t l = { 0 };
     ok = ok && child_listen(&c, stop, found, &l);
-    child_close(&c);   /* it has nothing more to do; one still reading (a Cancel) ends here */
+    app_child_close(&c);   /* it has nothing more to do; one still reading (a Cancel) ends here */
     if (ok && l.result == RUBRAVIEW_ARCHIVE_DONE) { *ix = l.ix; return RUBRAVIEW_ARCHIVE_DONE; }
     rubraview_archive_index_free(&l.ix);
     if (ok) return l.result;

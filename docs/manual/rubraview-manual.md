@@ -7,9 +7,9 @@ A viewer for images, comic archives and (later) video, for Windows.
 A build puts everything under `dist/`:
 
 ```
-dist/rubraview-v1.83.0.exe              the viewer, as built
-dist/rubraview-v1.83.0.zip              the release bundle, zipped — the download
-dist/rubraview-v1.83.0.msi              the Windows installer
+dist/rubraview-v1.84.0.exe              the viewer, as built
+dist/rubraview-v1.84.0.zip              the release bundle, zipped — the download
+dist/rubraview-v1.84.0.msi              the Windows installer
 dist/rubraview.exe                      the viewer on its own — the other download
 ```
 
@@ -559,6 +559,12 @@ Turning the page lets it go too.
 
 - **Copy the area** (`Ctrl+C` while there is one) puts it on the clipboard, at
   the picture's own size.
+- **Copy its text** (`F A T`) puts the words in the area on the clipboard.
+  Windows reads them, on this computer; nothing is sent anywhere. Settings ›
+  Viewer › **Copy an area's text, read as** chooses the language. One that
+  Windows cannot read yet is added in Windows' own language settings, which
+  Rubraview offers to open. Korean and English lines and Japanese columns are
+  read well, Korean columns are not; mark the lines whole, with a little room.
 - **Save the area...** opens Export; its button writes the area as
   `name_area.ext` beside the picture, or beside the archive the page is in. A
   film's frame is saved as a PNG beside the film.
@@ -2186,6 +2192,12 @@ filename code page, the memory cap). Some worth knowing:
   own Revert and Defaults; Settings' leave the keys alone. **Use keymap.ini**
   off uses the built-in keys and keeps the file's own keys aside until it is
   turned on again; this choice is kept in `keymap.ini` (`[keymap] use`).
+  **Suggest keys for the row chosen**, or `?` on an action's row, lists free
+  keys that suit the action, each with why (the first letter of a word, the
+  same key as in another program, a group of its kind); `Enter` puts one in.
+  **Show the actions without a key** lists those of the screen chosen with a
+  key for each: `Enter` ticks a line, and the list's first row puts the
+  ticked ones in. `Ctrl+Z` takes them all back. No key offered hides another.
 
 **H** on the title bar puts the title bar and the Floating Icon Group away, so nothing
 comes up under the pointer. The next click anywhere in the window brings
@@ -2659,6 +2671,7 @@ listed under a later heading only means that while that is on screen.
 | `Shift+K` | Colour picker: the colour under the pointer in HEX, RGB, HSL, HSV and OKLCH, copied or dragged |
 | `Shift+S`, `F A A` | Select an area of the picture or the film's frame: copy it, save it, cut a JPEG to it or search the web for it |
 | `F A C` | Copy the area selected |
+| `F A T` | Copy the text in the area selected (read by Windows, on this computer) |
 | `F A S` | Save the area selected as a picture |
 | `F A X` | Cut the JPEG to the area selected without writing its pixels again, as a new file |
 | `F A W` | Search the web for the area selected (asks first; copies it and opens the page) |
@@ -2768,7 +2781,7 @@ listed under a later heading only means that while that is on screen.
 | `.`, `G I` | Next page of the file |
 | `,`, `G Shift+I` | Previous page of the file |
 
-**Slide show (while one runs; S starts one anywhere)**
+**Slide show (while one runs; U starts one anywhere)**
 
 | Keys | What it does |
 |---|---|

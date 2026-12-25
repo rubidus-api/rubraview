@@ -1,4 +1,4 @@
-**한국어** | [English](README.md) — **Rubraview v1.83.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.83.0/rubraview-v1.83.0.zip) · [설치 파일 MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.83.0/rubraview-v1.83.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.83.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE만](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
+**한국어** | [English](README.md) — **Rubraview v1.84.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.84.0/rubraview-v1.84.0.zip) · [설치 파일 MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.84.0/rubraview-v1.84.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.84.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE만](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
 
 # Rubraview
 
@@ -106,6 +106,7 @@
 | `Shift+K` | 색상 선택기: 포인터 아래 색을 HEX, RGB, HSL, HSV, OKLCH로 보여 주고 복사하거나 끌어 놓음 |
 | `Shift+S`, `F A A` | 사진이나 동영상 화면에서 영역 고르기: 복사, 저장, JPEG 무손실 자르기, 웹 검색 |
 | `F A C` | 고른 영역 복사 |
+| `F A T` | 고른 영역의 글자를 텍스트로 복사 (이 컴퓨터에서 Windows가 읽음) |
 | `F A S` | 고른 영역을 그림으로 저장 |
 | `F A X` | JPEG를 고른 영역으로 무손실 자르기 (화소를 다시 쓰지 않고 새 파일로) |
 | `F A W` | 고른 영역을 웹에서 검색 (먼저 묻고, 복사한 뒤 검색 페이지를 엶) |

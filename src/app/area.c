@@ -8,9 +8,10 @@
 #include "rubraview/areasel.h"
 #include "rubraview/jpegtran.h"
 #include "rubraview/exif.h"
+#include "rubraview/utf8.h"
 #include <math.h>
 
-enum { AREA_COPY = 0, AREA_SAVE, AREA_CUT, AREA_SEARCH, AREA_DROP, AREA_ROWS };
+enum { AREA_COPY = 0, AREA_TEXT, AREA_SAVE, AREA_CUT, AREA_SEARCH, AREA_DROP, AREA_ROWS };
 enum { CUT_NOT = 0, CUT_UNREAD, CUT_NOT_JPEG, CUT_REFUSED, CUT_UNWRITTEN, CUT_READY, CUT_WRITTEN };
 
 /* The cut made on a thread of its own: read and cut first, written when what it takes is known (and agreed to). */
@@ -29,6 +30,19 @@ typedef struct area_cut {
     int result;
 } area_cut_t;
 
+/* R462 (RV-335): the area's words being read, by Windows in a process of its own, waited for on a thread */
+typedef struct area_text {
+    uint8_t *bgra;
+    int32_t width, height;
+    char language[16], used[32];
+    char *text;
+    size_t size;
+    rubraview_ocr_state_t state;
+    rubraview_window_t *wake;
+    HANDLE thread;
+    atomic_int stop, done;
+} area_text_t;
+
 static struct {
     bool marking;                    /* a drag marks an area */
     bool has, box;                   /* there is one; its box of icons is shown */
@@ -41,9 +55,10 @@ static struct {
     int32_t x0, y0;                  /* where the drag began, in the picture's pixels */
     double down_x, down_y;
     bool exporting;                  /* Export was opened for the area */
-    int ask;                         /* 1: the web search asked about; 2: the cut's block edge */
+    int ask;                         /* 1: the web search asked about; 2: the cut's block edge; 3: a language Windows cannot read */
     rubraview_pal_rect_t rows[AREA_ROWS], frame, buttons[2];
     area_cut_t *cut;
+    area_text_t *text;
 } A;
 
 static double area_dpi(const app_state_t *app) { return rubraview_pal_window_dpi_scale(app->window); }
@@ -240,6 +255,87 @@ void area_web_open(app_state_t *app) {
     osd_say(app, TU8("the area is on the clipboard: paste it into the search page (Ctrl+V)"));
 }
 
+/* ---- the words in it (R462) ---- */
+
+static const struct { const char *tag, *name; } READ_AS[] = {   /* viewer.ocr_language; the names as each language writes its own */
+    { "", "" }, { "ko", "한국어" }, { "ja", "日本語" }, { "en", "English" }, { "zh-Hans", "简体中文" }, { "zh-Hant", "繁體中文" },
+};
+static size_t area_language(app_state_t *app) {
+    long k = lround(rubraview_settings_get(&app->settings, PROVEN_LIT("viewer"), PROVEN_LIT("ocr_language")));
+    return k >= 0 && (size_t)k < sizeof READ_AS / sizeof READ_AS[0] ? (size_t)k : 0;
+}
+
+static DWORD WINAPI area_text_run(LPVOID param) {
+    area_text_t *t = (area_text_t *)param;
+    t->state = ocr_read_apart(rubraview_mem_view(t->bgra, (size_t)t->width * 4u * (size_t)t->height), t->width, t->height, t->language, &t->stop,
+                              &t->text, &t->size, t->used);
+    atomic_store(&t->done, 1);
+    rubraview_pal_window_wake(t->wake);
+    return 0;
+}
+
+static void area_text_free(void) {
+    if (!A.text) return;
+    rubraview_free(A.text->bgra);
+    rubraview_free(A.text->text);
+    rubraview_free(A.text);
+    A.text = NULL;
+}
+
+void area_text_begin(app_state_t *app, const uint8_t *bgra, int32_t width, int32_t height, size_t stride) {
+    if (A.text) { osd_say(app, TU8("still reading the last area")); return; }
+    if (!bgra || width <= 0 || height <= 0) return;
+    if ((uint64_t)width * (uint64_t)height > (uint64_t)100000000u) { osd_say(app, TU8("this area is too large to read")); return; }
+    area_text_t *t = (area_text_t *)rubraview_alloc_zero(1, sizeof *t);
+    if (t) t->bgra = (uint8_t *)rubraview_malloc_product((size_t)width, 4u, (size_t)height);
+    if (!t || !t->bgra) { rubraview_free(t); osd_say(app, TU8("the area could not be read")); return; }
+    for (int32_t y = 0; y < height; ++y)
+        proven_sys_mem_copy(t->bgra + (size_t)y * (size_t)width * 4u, bgra + (size_t)y * stride, (size_t)width * 4u);
+    t->width = width;
+    t->height = height;
+    rubraview_fmt(t->language, sizeof t->language, "{}", PROVEN_ARG(READ_AS[area_language(app)].tag));
+    t->wake = app->window;
+    A.text = t;
+    t->thread = CreateThread(NULL, 0, area_text_run, t, 0, NULL);
+    if (!t->thread) { area_text_free(); osd_say(app, TU8("the area could not be read")); return; }
+    osd_say(app, TU8("reading the text..."));
+}
+
+static void area_read(app_state_t *app) {
+    if (A.text) { osd_say(app, TU8("still reading the last area")); return; }
+    if (area_of_frame(app)) area_frame(app, FRAME_TEXT);
+    else (void)picture_read_part(app, A.page, &A.rect);
+}
+
+static void area_text_poll(app_state_t *app, bool leaving) {
+    area_text_t *t = A.text;
+    if (!t || !t->thread || (!leaving && !atomic_load(&t->done))) return;
+    if (leaving) atomic_store(&t->stop, 1);
+    WaitForSingleObject(t->thread, INFINITE);
+    CloseHandle(t->thread);
+    t->thread = NULL;
+    if (leaving) { area_text_free(); return; }
+    if (t->state == RUBRAVIEW_OCR_OK && rubraview_pal_clipboard_set_text(app->window, rubraview_bytes_view(t->text, (int)t->size))) {
+        char start[128], line[256];   /* the words said on one line, as many as fit */
+        size_t n = rubraview_utf8_floor(rubraview_bytes_view(t->text, (int)t->size), sizeof start - 1);
+        for (size_t i = 0; i < n; ++i) start[i] = t->text[i] == '\n' ? ' ' : t->text[i];
+        rubraview_fmt(line, sizeof line, T("text copied ({}): {}{}"), PROVEN_ARG(t->used), PROVEN_ARG(rubraview_bytes_view(start, (int)n)),
+                      PROVEN_ARG(n < t->size ? "..." : ""));
+        osd_say(app, cstr(line));
+    } else if (t->state == RUBRAVIEW_OCR_OK) {
+        osd_say(app, TU8("the clipboard could not be written"));
+    } else if (t->state == RUBRAVIEW_OCR_NOTHING) {
+        char line[160];
+        rubraview_fmt(line, sizeof line, T("no text was found in the area (read as {}; Settings > Viewer chooses the language)"), PROVEN_ARG(t->used));
+        osd_say(app, cstr(line));
+    } else if (t->state == RUBRAVIEW_OCR_NO_LANGUAGE && !A.ask) {
+        A.ask = 3;
+    } else {
+        osd_say(app, TU8("the area could not be read"));
+    }
+    area_text_free();
+}
+
 /* ---- the lossless cut ---- */
 
 static DWORD WINAPI area_cut_run(LPVOID param) {
@@ -326,6 +422,7 @@ static void area_cut_begin(app_state_t *app) {
 /* Each pass; `wait`: the program is leaving, a file being written is finished. */
 void area_poll(app_state_t *app, bool wait) {
     area_follow(app);
+    area_text_poll(app, wait);
     area_cut_t *c = A.cut;
     if (!c || !c->thread || (!wait && !InterlockedCompareExchange(&c->done, 0, 0))) return;
     WaitForSingleObject(c->thread, INFINITE);
@@ -357,6 +454,10 @@ static void area_ask_answer(app_state_t *app, bool yes) {
     int asked = A.ask;
     A.ask = 0;
     if (asked == 1) { if (yes) area_search_go(app); return; }
+    if (asked == 3) {
+        if (yes && !rubraview_pal_shell_open_language_settings()) osd_say(app, TU8("the page could not be opened"));
+        return;
+    }
     if (asked != 2 || !A.cut) return;
     if (yes) (void)area_cut_start(app, true);
     else { if (A.has) A.rect = A.cut->want; area_cut_free(); }
@@ -377,6 +478,7 @@ bool area_action(app_state_t *app, proven_u8str_view_t action) {
     if (!area_have(app)) return true;
     if (copy) (void)area_copy(app);
     else if (save) area_save(app);
+    else if (proven_u8str_view_eq(action, PROVEN_LIT("area_text"))) area_read(app);
     else if (proven_u8str_view_eq(action, PROVEN_LIT("area_cut"))) area_cut_begin(app);
     else if (proven_u8str_view_eq(action, PROVEN_LIT("area_search"))) A.ask = 1;
     else return false;
@@ -384,7 +486,7 @@ bool area_action(app_state_t *app, proven_u8str_view_t action) {
 }
 
 static void area_row(app_state_t *app, int row) {
-    static const char *const ACTIONS[AREA_DROP] = { "area_copy", "area_save", "area_cut", "area_search" };
+    static const char *const ACTIONS[AREA_DROP] = { "area_copy", "area_text", "area_save", "area_cut", "area_search" };
     if (row == AREA_DROP) area_drop(app);
     else { A.box = false; (void)area_action(app, cstr(ACTIONS[row])); }
 }
@@ -542,6 +644,12 @@ static void area_draw_ask(app_state_t *app, double win_w, double win_h, double d
         rubraview_fmt(head, sizeof head, T("Search the web for this area with {}?"), PROVEN_ARG(site));
         rubraview_fmt(line, sizeof line, T("The area goes to the clipboard and {}'s page opens in your browser. What you paste there leaves this computer; Rubraview sends nothing itself."), PROVEN_ARG(site));
         words[0] = T("Copy and open the page  (Enter)");
+    } else if (A.ask == 3) {
+        size_t k = area_language(app);
+        if (k > 0) rubraview_fmt(head, sizeof head, T("Windows cannot read text in {} yet"), PROVEN_ARG(READ_AS[k].name));
+        else rubraview_fmt(head, sizeof head, "{}", PROVEN_ARG(T("Windows has no language it can read text in")));
+        rubraview_fmt(line, sizeof line, "{}", PROVEN_ARG(T("The text is read by Windows on this computer, in the languages it has the text recognition of. Add the language in Windows' settings with its optional features; it may ask for an administrator and take some minutes.")));
+        words[0] = T("Open Windows' language settings  (Enter)");
     } else {
         rubraview_fmt(head, sizeof head, T("The cut will be {} x {}"), PROVEN_ARG((int)A.cut->got.width), PROVEN_ARG((int)A.cut->got.height));
         rubraview_fmt(line, sizeof line, T("A JPEG is cut without loss only at the edges of its blocks, so it takes a little more than was marked ({} x {}). The original stays as it is."),
@@ -592,8 +700,8 @@ void draw_area(app_state_t *app, double win_w, double win_h, double d) {
             rubraview_pal_render_draw_text(r, cstr(size), label, 13.0 * d, THEMED(ON_PICTURE, 0xFFFFFFFFu), RUBRAVIEW_TEXT_CENTER);
         }
         if (A.has && A.box && !A.ask) {
-            static const uint32_t ICONS[AREA_ROWS] = { 0xE8C8, 0xE74E, 0xE7A8, 0xE721, 0xE711 };
-            const char *words[AREA_ROWS] = { T("Copy the area"), T("Save the area..."), T("Cut the JPEG without loss..."), T("Search the web..."), T("Let the area go") };
+            static const uint32_t ICONS[AREA_ROWS] = { 0xE8C8, 0xE8D2, 0xE74E, 0xE7A8, 0xE721, 0xE711 };
+            const char *words[AREA_ROWS] = { T("Copy the area"), T("Copy its text"), T("Save the area..."), T("Cut the JPEG without loss..."), T("Search the web..."), T("Let the area go") };
             double row = 34.0 * d, w = 0.0;
             for (int i = 0; i < AREA_ROWS; ++i) if (rubraview_pal_render_measure_text(r, cstr(words[i]), 14.0 * d, &tw) && tw > w) w = tw;
             w = fmin(w + 60.0 * d, win_w - 8.0 * d);

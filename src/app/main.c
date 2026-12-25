@@ -284,6 +284,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command_line, 
             LocalFree(wargv);
             return code;
         }
+        if (wargv && argc == 4 && rubraview_wcmp(wargv[1], L"--ocr") == 0) {   /* R462: a picture's words read by Windows, away from the viewer */
+            int code = ocr_main(wargv[2], wargv[3]);
+            LocalFree(wargv);
+            return code;
+        }
         if (wargv && argc == 3 && rubraview_wcmp(wargv[1], L"--ffmpeg-probe") == 0) {   /* RV-341: a fetched FFmpeg tried apart */
             int code = rubraview_pal_ffmpeg_probe_main(wargv[2]);
             LocalFree(wargv);

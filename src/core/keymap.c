@@ -453,7 +453,7 @@ static const rubraview_key_context_info_t CONTEXTS[] = {
     { "navigation", N_("Moving about"),              N_("always") },
     { "image",      N_("Pictures"),                  N_("a picture, a comic's page, an animation, a film") },
     { "multipage",  N_("Pages inside one file"),     N_("a TIFF or an ICO of several pages") },
-    { "slideshow",  N_("Slide show"),                N_("while a slide show runs; S starts one") },
+    { "slideshow",  N_("Slide show"),                N_("while a slide show runs; U starts one") },
     { "playback",   N_("Playing"),                   N_("a film, music, an animation") },
     { "video",      N_("Films"),                     N_("a film, and a song after its own") },
     { "audio",      N_("Music"),                     N_("music") },

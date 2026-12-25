@@ -4963,3 +4963,12 @@ Do not store credentials, private infrastructure details, personal data, private
 - Decision: (1) RV-334 and RV-410 merged and released as 1.83.0. (2) RV-335 begins with the selected area only: its text recognised by Windows and copied; no text layer over whole pages. (3) RFC-0013 phase 4 as its plan says; the built-in keys do not move.
 - Alternatives: a text layer over the whole page (much more work, its quality on scans unknown); OCR held.
 - Consequences: the area's text button can be judged on real comics before more is built. Phase 5 is still asked about with the whole list of changed keys.
+
+## D-457: 1.84.0; The Groups P, S And A; R And V No Longer Zoom
+
+- Date: 2026-12-25
+- Status: Accepted (owner, 2026-12-25: "1. 릴리즈 2. 가. R확대 v 축소도 해제해요 축소 해제는 다른 인접한 키를 찾아봅시다. []라거니 <>라거나 아님 어떤 키에 대해 대문자 소문자로 하거나요."); the zoom's new pair is open.
+- Context: RFC-0013's Q2 asked again with the keys that change: `P` (the playlist, to `P P`) and `V` (zoom out). The other old keys stay beside the groups' own.
+- Decision: (1) R461 and R462 merged and released as 1.84.0. (2) Phase 5 adds the groups `P`, and `S` and `A` for films and music; `V` is not made a group. (3) `R` and `V` stop zooming (they were D-367's); a pair of neighbouring keys, or one key with and without Shift, takes their place, chosen by the owner. `Plus` and `Minus` stay.
+- Alternatives: `V` a group too (the RFC's own); the keys left as they are.
+- Consequences: `V` was kept out of the groups for its zoom, so its reason is gone: asked again with the zoom's pair.
