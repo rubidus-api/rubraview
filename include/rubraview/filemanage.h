@@ -312,6 +312,18 @@ proven_u8str_view_t rubraview_shell_selection_parse(proven_arena_t *arena, prove
 /** Those of a `;`-separated list whose kind is in `kinds`. */
 proven_u8str_view_t rubraview_shell_selection_of_kinds(proven_arena_t *arena, proven_u8str_view_t selection, uint32_t kinds);
 
+/**
+ * RV-403: several files to be removed at once. Where there is no Recycle Bin (a share) Windows asks before it deletes
+ * for good; asked of each file by itself it asked as many times as there were files. This asks of all of those at once,
+ * when they are two or more, through `purge` (rubraview_pal_fs_purge_many_asking); `has_bin` says which they are.
+ * `how[i]`: RUBRAVIEW_REMOVE_RECYCLE, still to be recycled by the caller, one at a time; RUBRAVIEW_REMOVE_GONE, deleted
+ * for good; RUBRAVIEW_REMOVE_LEFT, a no, or it could not go: not to be asked about again. Returns how many are gone.
+ */
+enum { RUBRAVIEW_REMOVE_RECYCLE = 0, RUBRAVIEW_REMOVE_GONE, RUBRAVIEW_REMOVE_LEFT };
+size_t rubraview_remove_ask_once(const proven_u8str_view_t *paths, size_t n, uint8_t *how,
+                                 bool (*has_bin)(proven_u8str_view_t path),
+                                 size_t (*purge)(const proven_u8str_view_t *paths, size_t n, bool *done));
+
 #ifdef __cplusplus
 }
 #endif

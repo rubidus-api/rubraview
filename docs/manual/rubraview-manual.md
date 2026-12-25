@@ -7,9 +7,9 @@ A viewer for images, comic archives and (later) video, for Windows.
 A build puts everything under `dist/`:
 
 ```
-dist/rubraview-v1.79.1.exe              the viewer, as built
-dist/rubraview-v1.79.1.zip              the release bundle, zipped — the download
-dist/rubraview-v1.79.1.msi              the Windows installer
+dist/rubraview-v1.79.2.exe              the viewer, as built
+dist/rubraview-v1.79.2.zip              the release bundle, zipped — the download
+dist/rubraview-v1.79.2.msi              the Windows installer
 dist/rubraview.exe                      the viewer on its own — the other download
 ```
 
@@ -912,7 +912,7 @@ set to: `Ctrl+Shift+C` **copies** the file on screen to one folder and `Ctrl+Shi
 it to another (Settings › Files › The file on screen, to a folder; or
 `copy_dir` and `move_dir` under `[curation]`). They are in the Toolbar too
 (Copy to, Move to) and in the right click. A page inside an archive can be
-copied out with `Ctrl+Shift+C` — it is written as a file of its own — but not moved
+copied out with `Ctrl+Shift+C` — it is written as a file of its own — but not moved; in the file browser, inside an archive, the same key copies what is picked into a folder it asks for
 (to take it out of the archive as well, delete it there afterwards). Nothing in the folder is ever replaced: when
 the name is taken the file goes in as `name (2).jpg`, then `name (3).jpg`, and
 so on. `Ctrl+Z` takes a copy away again or brings a moved file back.
@@ -1230,9 +1230,15 @@ While it does:
   it as far as the list is long, and the next one goes forward along it
   again before picking anew. Opening another file from the list or the
   open-file screen starts a new way from there.
+- A song plays on under the pictures: start it, turn to a picture and press
+  `U`, and the slide show runs to the music. The songs of a folder come with its
+  pictures when Settings › Files › **A file opened brings its own kind** is off,
+  or when both are in the playlist. A slide that is a song shows its page for the
+  slide show's delay.
 - Subtitles come from a file beside the film (`.srt`, `.smi`, `.vtt`,
   `.ass`, a DVD's pictures as `.idx` with its `.sub`, and a Blu-ray's as
-  `.sup`) or from inside the film itself. In a SAMI file, `&nbsp;`,
+  `.sup`) or from inside the film itself (a long film's is read while the
+  film plays, and shows when it is all there). In a SAMI file, `&nbsp;`,
   `&amp;`, `&lt;`, `&#44032;` and the like show as the characters they
   stand for; the file itself is written back as it was.
 - The sound can be shaped (Settings › Audio › Sound, the Toolbar's **EQ**,
@@ -2367,7 +2373,8 @@ stays. **Remove**, pressed twice, compares each once more and moves it to the
 Recycle Bin. **Write a text list of what is removed** leaves
 `duplicates-<date>-<time>.txt` in the folder, with a line such as
 `bbb.txt (=aaa.txt)` for each. Links, hidden and online-only files are not
-looked at.
+looked at. A network folder has no Recycle Bin: there Windows asks once for all
+of them and deletes them for good.
 
 The path bar's colour says what the screen is showing, and the status line
 at the bottom starts with it in words: blue for a folder, amber inside an

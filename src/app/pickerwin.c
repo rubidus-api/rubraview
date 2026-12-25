@@ -1444,6 +1444,10 @@ void picker_button(app_state_t *app, picker_button_t button) {
                                          ? RUBRAVIEW_EXTRACT_SMART : RUBRAVIEW_EXTRACT_FOLDER, true);   /* RV-240: where, asked */
             return;
         }
+        if (button == PICKER_BTN_COPY) {   /* RV-381: a copy out of an archive is an extraction straight into the folder asked for */
+            archwork_extract_inside(app, RUBRAVIEW_EXTRACT_AS_IS, true);
+            return;
+        }
         if (button != PICKER_BTN_INDIVIDUAL && button != PICKER_BTN_RANGE && button != PICKER_BTN_SAME_TYPE && button != PICKER_BTN_MEDIA &&
             button != PICKER_BTN_CLEAR && button != PICKER_BTN_VIEW && button != PICKER_BTN_CANCEL) {
             osd_say(app, TU8("inside an archive: extract what you need first"));

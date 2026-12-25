@@ -1244,15 +1244,8 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
             osd_say(app, TU8("this video has no subtitles, in it or beside it"));
         } else if (subs_may_leave(app)) {
             app->subtitle_user_chose = true;
-            int32_t next = rubraview_tracks_next(&app->tracks, RUBRAVIEW_TRACK_SUBTITLE,
-                                                 app->tracks.current_subtitle);
-            subtitle_select(app, next);
-            char label[160];
-            proven_u8str_view_t text = rubraview_track_label(rubraview_mem_mut(label, sizeof(label)), &app->tracks,
-                                                 app->tracks.current_subtitle);
-            char line[192];
-            int n = rubraview_fmt(line, sizeof(line), T("subtitles {}"), PROVEN_ARG(rubraview_bytes_view(text.ptr, (int)text.size)));
-            if (n > 0) osd_say(app, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n });
+            subtitle_select(app, rubraview_tracks_next(&app->tracks, RUBRAVIEW_TRACK_SUBTITLE, subtitle_wanted(app)));
+            subtitle_say(app);
         }
     } else if (app->media && (proven_u8str_view_eq(action, PROVEN_LIT("subtitle_earlier")) || proven_u8str_view_eq(action, PROVEN_LIT("subtitle_later")) ||
                               proven_u8str_view_eq(action, PROVEN_LIT("subtitle_earlier_fine")) || proven_u8str_view_eq(action, PROVEN_LIT("subtitle_later_fine")) ||
@@ -1897,11 +1890,7 @@ void dispatch_key(app_state_t *app, rubraview_key_combo_t combo) {
         else if (key_is(combo, "Escape")) arcadd_format_answer(app, 2);
         return;
     }
-    if (app->list_del_ask) {   /* RV-256: Y recycles the file; Enter, N and Esc keep it */
-        if (key_is(combo, "Y")) list_delete_answer(app, true);
-        else if (key_is(combo, "Enter") || key_is(combo, "N") || key_is(combo, "Escape")) list_delete_answer(app, false);
-        return;
-    }
+    if (!app->list_del_in_files && list_del_key(app, combo)) return;   /* RV-256 */
     if (app->book_ask) {   /* RV-276: Enter reads the archive as a book, Esc skips it; 1 to 4 the buttons */
         if (key_is(combo, "Enter") || key_is(combo, "1")) book_ask_answer(app, 0);
         else if (key_is(combo, "Escape") || key_is(combo, "2")) book_ask_answer(app, 1);

@@ -75,6 +75,7 @@ typedef struct ff_slot {
 
 typedef struct ff_media {
     HANDLE thread, opened;
+    struct ff_subread *subread;   /* RV-404: a subtitle stream being read, or NULL */
     char path[MAX_PATH * 4];
 
     bool ok;
@@ -2460,9 +2461,12 @@ static DWORD WINAPI decode_thread(LPVOID arg) {
 
 /* ---- the caller's thread ---- */
 
+static void subread_drop(ff_media_t *m);
+
 static void ff_close(void *handle) {
     ff_media_t *m = (ff_media_t*)handle;
     if (!m) return;
+    subread_drop(m);
     atomic_store_explicit(&m->quit, true, memory_order_release);
     rubraview_pal_time_room_made(m->room);
     if (m->thread) {
@@ -2724,42 +2728,61 @@ static void ff_subtitle_payload(enum AVCodecID id, proven_mem_view_t data_view,
     }
 }
 
-static proven_u8str_view_t ff_read_subtitle_stream(void *handle, proven_arena_t *arena, int32_t stream_index) {
-    proven_u8str_view_t empty = PROVEN_LIT("");
-    ff_media_t *m = (ff_media_t*)handle;
-    if (!m || !arena || stream_index < 0 || !g_ff.ok || m->station) return empty;   /* RV-157: not a second connection */
+/* RV-404: one stream's text read by a thread of its own. Two hold it, the player and the thread; the last to let go
+   frees it, so a thread held up by a share that does not answer is not waited for. */
+typedef struct ff_subread {
+    atomic_int  refs;
+    atomic_bool stop, done;
+    int32_t stream;
+    char    path[MAX_PATH * 4];
+    char   *text;
+    size_t  len;
+} ff_subread_t;
 
-    AVFormatContext *format = NULL;
-    if (g_ff.avformat_open_input(&format, m->path, NULL, NULL) < 0 || !format) return empty;
-    if (g_ff.avformat_find_stream_info(format, NULL) < 0 ||
-        (unsigned)stream_index >= format->nb_streams) {
-        g_ff.avformat_close_input(&format);
-        return empty;
-    }
-    const AVStream *stream = format->streams[stream_index];
-    if (stream->codecpar->codec_type != AVMEDIA_TYPE_SUBTITLE ||
-        !ff_subtitle_is_text(stream->codecpar->codec_id)) {
-        g_ff.avformat_close_input(&format);
-        return empty;
-    }
+static void subread_release(ff_subread_t *r) {
+    if (!r || atomic_fetch_sub(&r->refs, 1) != 1) return;
+    rubraview_free(r->text);
+    rubraview_free(r);
+}
 
-    proven_result_mem_mut_t res = proven_arena_alloc(arena, SUBTITLE_BLOB_MAX);
-    if (!proven_is_ok(res.err)) {
-        g_ff.avformat_close_input(&format);
-        return empty;
+static int subread_interrupt(void *opaque) { return atomic_load_explicit(&((ff_subread_t *)opaque)->stop, memory_order_acquire) ? 1 : 0; }
+
+static void subread_walk(ff_subread_t *r) {
+    AVFormatContext *format = g_ff.avformat_alloc_context ? g_ff.avformat_alloc_context() : NULL;
+    if (format) {
+        format->interrupt_callback.callback = subread_interrupt;
+        format->interrupt_callback.opaque = r;
     }
-    char *blob = (char*)(void*)res.value.ptr;
+    if (g_ff.avformat_open_input(&format, r->path, NULL, NULL) < 0 || !format) return;
+    if (g_ff.avformat_find_stream_info(format, NULL) < 0 || (unsigned)r->stream >= format->nb_streams ||
+        format->streams[r->stream]->codecpar->codec_type != AVMEDIA_TYPE_SUBTITLE ||
+        !ff_subtitle_is_text(format->streams[r->stream]->codecpar->codec_id)) {
+        g_ff.avformat_close_input(&format);
+        return;
+    }
+    const AVStream *stream = format->streams[r->stream];
+    /* the others' data is not wanted: an MP4 passes over it without reading it */
+    for (unsigned i = 0; i < format->nb_streams; ++i) if ((int32_t)i != r->stream) format->streams[i]->discard = AVDISCARD_ALL;
+
+    char *blob = (char *)rubraview_alloc(SUBTITLE_BLOB_MAX);
+    if (!blob) { g_ff.avformat_close_input(&format); return; }
     size_t used = 0;
     int32_t number = 0;
 
     AVPacket *packet = g_ff.av_packet_alloc();
-    while (packet && g_ff.av_read_frame(format, packet) >= 0) {
-        if (packet->stream_index != stream_index || packet->size <= 0 ||
+    ULONGLONG since = GetTickCount64();
+    while (packet && !atomic_load_explicit(&r->stop, memory_order_acquire) && g_ff.av_read_frame(format, packet) >= 0) {
+        ULONGLONG took = GetTickCount64() - since;
+        if (took >= 50) {   /* half the time: what plays reads from the same disk or share */
+            Sleep(took > 500 ? 500 : (DWORD)took);
+            since = GetTickCount64();
+        }
+        if (packet->stream_index != r->stream || packet->size <= 0 ||
             packet->pts == AV_NOPTS_VALUE) {
             g_ff.av_packet_unref(packet);
             continue;
         }
-        double start = stream_time(format, stream_index, packet->pts);
+        double start = stream_time(format, r->stream, packet->pts);
         double length = packet->duration > 0
             ? (double)packet->duration * av_q2d(stream->time_base) : SUBTITLE_MAX_CUE_SECONDS;
         const uint8_t *text = NULL;
@@ -2788,10 +2811,53 @@ static proven_u8str_view_t ff_read_subtitle_stream(void *handle, proven_arena_t 
     }
     if (packet) g_ff.av_packet_free(&packet);
     g_ff.avformat_close_input(&format);
-
-    if (used == 0) return empty;
+    if (used == 0) { rubraview_free(blob); return; }
     blob[used] = '\0';   /* §7.2.3: allocated with room for it */
-    return (proven_u8str_view_t){ .ptr = (const proven_byte_t *)blob, .size = used };
+    r->text = blob;
+    r->len = used;
+}
+
+static DWORD WINAPI subread_main(LPVOID arg) {
+    ff_subread_t *r = (ff_subread_t *)arg;
+    subread_walk(r);
+    atomic_store_explicit(&r->done, true, memory_order_release);
+    subread_release(r);
+    return 0;
+}
+
+static void subread_drop(ff_media_t *m) {
+    ff_subread_t *r = m->subread;
+    m->subread = NULL;
+    if (!r) return;
+    atomic_store_explicit(&r->stop, true, memory_order_release);
+    subread_release(r);
+}
+
+static rubraview_subtitle_reading_t ff_subtitle_read(void *handle, int32_t stream_index, char **out_text, size_t *out_len) {
+    ff_media_t *m = (ff_media_t *)handle;
+    if (!m) return RUBRAVIEW_SUBTITLE_READ_NONE;
+    ff_subread_t *r = m->subread;
+    if (r && r->stream == stream_index) {
+        if (!atomic_load_explicit(&r->done, memory_order_acquire)) return RUBRAVIEW_SUBTITLE_READ_WAIT;
+        *out_text = r->text;
+        *out_len = r->len;
+        r->text = NULL;
+        subread_drop(m);
+        return *out_text ? RUBRAVIEW_SUBTITLE_READ_READY : RUBRAVIEW_SUBTITLE_READ_NONE;
+    }
+    subread_drop(m);
+    if (stream_index < 0 || !g_ff.ok || m->station) return RUBRAVIEW_SUBTITLE_READ_NONE;   /* RV-157: not a second connection */
+    r = (ff_subread_t *)rubraview_alloc_zero(1, sizeof *r);
+    if (!r) return RUBRAVIEW_SUBTITLE_READ_NONE;
+    atomic_init(&r->refs, 2);
+    r->stream = stream_index;
+    proven_sys_mem_copy(r->path, m->path, sizeof r->path);
+    /* no lower priority: under a film decoded on two cores it never had its turn (VM, 2026-12-25); it rests instead */
+    HANDLE thread = CreateThread(NULL, 0, subread_main, r, 0, NULL);
+    if (!thread) { rubraview_free(r); return RUBRAVIEW_SUBTITLE_READ_NONE; }
+    CloseHandle(thread);
+    m->subread = r;
+    return RUBRAVIEW_SUBTITLE_READ_WAIT;
 }
 
 static bool ff_select_audio_track(void *handle, int32_t stream_index) {
@@ -2950,7 +3016,7 @@ static const rubraview_media_backend_api_t FFMPEG_API = {
     .details = ff_details,
     .select_audio_track = ff_select_audio_track,
     .set_gain = ff_set_gain,
-    .read_subtitle_stream = ff_read_subtitle_stream,
+    .subtitle_read = ff_subtitle_read,
 };
 
 const rubraview_media_backend_api_t *rubraview_media_backend_ffmpeg(void) {

@@ -203,6 +203,11 @@ void draw_files_window(app_state_t *app) {
     }
     if (app->ctx_in_files) draw_ctxmenu_on(app, r, app->files_px, app->files_py);   /* RV-117: a file's own list */
     draw_chooser(app, r, CHOOSE_IN_FILES, app->files_px, app->files_py);           /* 1.25.0: .ext, the sort */
+    if (app->list_del_ask && app->list_del_in_files) {   /* RV-403 */
+        int32_t dw = 0, dh = 0;
+        rubraview_pal_window_get_size(app->files_window, &dw, &dh);
+        draw_list_del(app, r, (double)dw, (double)dh, rubraview_pal_window_dpi_scale(app->files_window), app->files_px, app->files_py);
+    }
     if (!rubraview_pal_render_end(r)) files_close(app);   /* its device went: the key opens it again */
 }
 
@@ -212,6 +217,15 @@ size_t files_pump(app_state_t *app) {
     while (app->files_open && rubraview_pal_window_poll_event(app->files_window, &event)) {
         handled++;
         size_t count = list_rows(app), index = 0;   /* 1.25.0: rows; a row's page by list_page */
+        if (app->list_del_ask && app->list_del_in_files) {   /* RV-403: the question first */
+            if (event.kind == RUBRAVIEW_WINDOW_EVENT_MOUSE_MOVE) { app->files_px = event.mouse.x; app->files_py = event.mouse.y; app->files_dirty = true; continue; }
+            if (event.kind == RUBRAVIEW_WINDOW_EVENT_KEY_DOWN) { (void)list_del_key(app, event.key.combo); continue; }
+            if (event.kind == RUBRAVIEW_WINDOW_EVENT_MOUSE_DOWN) {
+                if (event.mouse.button == RUBRAVIEW_MOUSE_LEFT) (void)list_del_press(app, event.mouse.x, event.mouse.y);
+                continue;
+            }
+            if (event.kind == RUBRAVIEW_WINDOW_EVENT_MOUSE_WHEEL || event.kind == RUBRAVIEW_WINDOW_EVENT_TEXT || event.kind == RUBRAVIEW_WINDOW_EVENT_DROP) continue;
+        }
         switch (event.kind) {
             case RUBRAVIEW_WINDOW_EVENT_CLOSE:
                 files_close(app);

@@ -2016,8 +2016,8 @@ static void draw_sub_list(app_state_t *app) {
     for (size_t r = 0; r < rows; ++r) {
         rubraview_pal_rect_t cell = { list.x + 4.0 * dpi, list.y + row_h * (double)(r + 1) + 2.0 * dpi,
                                       list.width - 8.0 * dpi, row_h - 4.0 * dpi };
-        bool current = r == 0 ? app->tracks.current_subtitle < 0
-                              : (r - 1 < n && tracks[r - 1] == app->tracks.current_subtitle);
+        bool current = r == 0 ? subtitle_wanted(app) < 0
+                              : (r - 1 < n && tracks[r - 1] == subtitle_wanted(app));
         if ((int32_t)r == hover) rubraview_pal_render_fill_rect(app->renderer, cell, THEMED(HOVER, 0x40FFFFFFu), 3.0 * dpi);
         if (current) rubraview_pal_render_stroke_rect(app->renderer, cell, COLOR_TILE_CURRENT, 2.0 * dpi, 3.0 * dpi);
         char label[160];

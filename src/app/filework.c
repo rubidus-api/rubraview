@@ -351,10 +351,8 @@ static void picker_path_commit(app_state_t *app) {
    folder typed in it, or the one set for F6 / F7, all selected. */
 void target_begin(app_state_t *app, bool moving, bool from_picker) {
     if (from_picker) {
-        size_t picked = 0;
-        uint64_t bytes = 0;
-        rubraview_picker_selection_metrics(&app->picker, &picked, &bytes);
-        if (picked == 0) { osd_say(app, TU8("pick some files first")); return; }
+        /* R364: the ticked, else the focus, as picker_curate_to takes them */
+        if (picker_operand_count(app) == 0) { osd_say(app, TU8("pick some files first")); return; }
     } else {
         if (current_page_index(app) < 0) return;
         if (moving && app->source.kind != RUBRAVIEW_PAGE_SOURCE_FOLDER) {

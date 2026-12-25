@@ -4908,3 +4908,21 @@ Do not store credentials, private infrastructure details, personal data, private
 - Decision: hold sound and clock until the first picture is shown and one more is decoded, 3 s at most; open ahead the page the film's end leads to.
 - Alternatives: moving the clock back to the picture (the sound heard would no longer match it); dropping pictures until caught up (what was seen before).
 - Consequences: a film starts its sound later by what its first picture takes, 10-60 ms when opened ahead. A file whose pictures begin more than about 2 s after its sound can stand still for 3 s with FFmpeg, whose sound buffer is then full.
+
+## D-451: The Duplicates Of A Share Are Compared First And Asked About Together
+
+- Date: 2026-12-25
+- Status: Accepted (owner, 2026-12-17: one question for several files, T681; 2026-12-25: the backlog); the details are the agent's choice.
+- Context: the duplicates window removes each file the moment it was compared with the one that stays, that one held open. Where there is no Recycle Bin Windows asked at each.
+- Decision: there, the files compared wait, at most 1000, each with the handle of the one that stays; those whose size or time changed since are left; then one question for all.
+- Alternatives: a question of our own and a silent delete (a delete for good never goes without Windows' question, RV-329); all of them in one lot (thousands of files open on a server).
+- Consequences: Stop before the question removes nothing. A file to go that is changed while the question is up is not noticed, as in Explorer.
+
+## D-452: Leaving A Film Does Not Wait For Its Copy To Reach The Disk
+
+- Date: 2026-12-25
+- Status: Accepted (owner, 2026-12-25: the backlog in the recommended order); the details are the agent's choice.
+- Context: closing a film on a share flushed its disk copy before the map was saved. On the VM that took over 3 s now and then; the viewer then ended the film's process, and the last part of the map was lost. The map saved every 16 MB while a film plays was never preceded by a flush.
+- Decision: no flush at the close; the map is saved at once and Windows writes the copy out in its own time.
+- Alternatives: the flush on a thread of its own (the copy stays held, so the same film opened again at once is read without it); a longer wait.
+- Consequences: a power cut within seconds of leaving a film can leave a copy whose map names blocks not written, as it could already while the film played. Clearing the cache mends it.

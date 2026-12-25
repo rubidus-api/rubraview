@@ -196,7 +196,7 @@ void hdr_screen_tick(app_state_t *app, double dt) {
 static void media_reopen(app_state_t *app) {
     double position = app->media_position;
     bool paused = app->media_paused;
-    int32_t subtitle = app->tracks.current_subtitle;
+    int32_t subtitle = subtitle_wanted(app);
     int32_t audio = app->tracks.current_audio;
     media_close(app);
     media_prepare(app);
@@ -206,7 +206,7 @@ static void media_reopen(app_state_t *app) {
         rubraview_pal_media_select_audio_track(app->media, app->tracks.tracks[audio].stream_index)) {
         app->tracks.current_audio = audio;
     }
-    if (subtitle != app->tracks.current_subtitle) subtitle_select(app, subtitle);
+    if (subtitle != subtitle_wanted(app)) subtitle_select(app, subtitle);
     media_seek_to(app, position);
     app->media_position = position;
     if (paused != app->media_paused) media_toggle_pause(app);

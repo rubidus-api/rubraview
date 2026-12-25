@@ -686,7 +686,7 @@ static const char *const PARTS[] = {
 "help keys.key_order \"The keys by key: as they lie on the keyboard (Esc, F1 to F12, the number row, Q W E R T Y ...) or A to Z, then 0 to 9 and F1 to F12. Each key's Shift, Ctrl and Alt follow it.\"\n"
 "help cache.keep_details \"Camera details, comments, XMP and IPTC, when Export, Edit or the batch writes a picture again: dropped; kept in the new file where its format has a place (JPEG, PNG, GIF, WebP, AVIF, JPEG XL; the rest in words in its comment); or that, and what the file cannot hold in a .txt of the same name beside it (photo.txt, then photo-1.txt). Never with the metadata stripped.\"\n"
 "help cache.privacy_clean \"On: every exported or batch-saved picture loses its metadata (camera, GPS place, dates) unless you choose otherwise there.\"\n"
-"help keys.use_keymap_file \"On: the keys come from keymap.ini, which the Keys page edits. Off: the built-in keys are used whatever the file says.\"\n",
+"help keys.use_keymap_file \"On: the keys come from keymap.ini, which the keys window edits. Off: the built-in keys are used whatever the file says.\"\n",
 "help text.headings \"In paragraphs: a short line with no sentence's end and a blank line before and after it (Chapter 2) stays a paragraph of its own instead of joining the text after it.\"\n"
 "help text.autoscroll_mode \"smooth: the text glides at the speed below. pages: it moves a screen at a time (one line kept), every so many seconds.\"\n",
 };

@@ -178,6 +178,7 @@ void frame_tick(app_state_t *app, frame_clock_t *fc, size_t handled) {
     folder_list_poll(app);
     if (!app->source_folder_pending) media_end_resume(app);   /* RV-402 */
     subtitle_job_poll(app);
+    subtitle_wait_poll(app);
     iogov_rt_follow(app);
     /* The summary of the scene names the spread's pages only: a page further down the strip is drawn because it came. */
     if (decodepool_take(app, 2)) app->media_new_picture = true;

@@ -731,7 +731,6 @@ static void draw_pack_ask(app_state_t *app, double win_w, double win_h, double d
 static void draw_basket_move_ask(app_state_t *app, double win_w, double win_h, double dpi);   /* RV-320, below */
 static void draw_extract_done(app_state_t *app, double win_w, double win_h, double dpi);   /* RV-240, below */
 static void draw_playlist_ask(app_state_t *app, double win_w, double win_h, double dpi);   /* RV-255, below */
-static void draw_list_del(app_state_t *app, double win_w, double win_h, double dpi);       /* RV-256, below */
 
 void draw_reading(app_state_t *app, double win_w, double win_h, double dpi) {
     size_t done = 0, count = 0;
@@ -768,7 +767,7 @@ void draw_notice(app_state_t *app, double win_w, double win_h, double chrome_dpi
     draw_extract_done(app, win_w, win_h, chrome_dpi);   /* RV-240 */
     draw_playlist_ask(app, win_w, win_h, chrome_dpi);   /* RV-255 */
     draw_book_ask(app, win_w, win_h, chrome_dpi);   /* RV-276 */
-    draw_list_del(app, win_w, win_h, chrome_dpi);       /* RV-256 */
+    if (!app->list_del_in_files) draw_list_del(app, app->renderer, win_w, win_h, chrome_dpi, app->pointer_x, app->pointer_y);   /* RV-256 */
     draw_arcadd_card(app, win_w, win_h, chrome_dpi);    /* RV-260 */
     draw_foldercard(app, win_w, win_h, chrome_dpi);     /* RV-296 */
     draw_sizecard(app, win_w, win_h, chrome_dpi);       /* RV-367 */
@@ -977,33 +976,41 @@ bool playlist_ask_press(app_state_t *app, double x, double y) {
 
 /* RV-256 (D-308): RV-117's question about a file of the list, on a card of the window's own (D-267's look); No is
    the default. */
-static void draw_list_del(app_state_t *app, double win_w, double win_h, double dpi) {
+void draw_list_del(app_state_t *app, rubraview_renderer_t *r, double win_w, double win_h, double dpi, double px, double py) {
     if (!app->list_del_ask) return;
     double box_w = fmin(640.0 * dpi, win_w - 16.0 * dpi), box_h = 196.0 * dpi;
     rubraview_pal_rect_t box = { (win_w - box_w) * 0.5, (win_h - box_h) * 0.5, box_w, box_h };
-    rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ 0.0, 0.0, win_w, win_h }, THEMED(SHADE, 0x90000000u), 0.0);
-    rubraview_pal_render_fill_rect(app->renderer, box, COLOR_BOX_FILL, 3.0);
-    rubraview_pal_render_stroke_rect(app->renderer, box, COLOR_CLOSE_HOVER, 2.0, 3.0);
-    rubraview_pal_render_draw_text(app->renderer, TU8("Move this file to the recycle bin?"),
+    rubraview_pal_render_fill_rect(r, (rubraview_pal_rect_t){ 0.0, 0.0, win_w, win_h }, THEMED(SHADE, 0x90000000u), 0.0);
+    rubraview_pal_render_fill_rect(r, box, COLOR_BOX_FILL, 3.0);
+    rubraview_pal_render_stroke_rect(r, box, COLOR_CLOSE_HOVER, 2.0, 3.0);
+    rubraview_pal_render_draw_text(r, TU8("Move this file to the recycle bin?"),
                                    (rubraview_pal_rect_t){ box.x + 12.0 * dpi, box.y + 12.0 * dpi, box.width - 24.0 * dpi, 28.0 * dpi },
                                    17.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
     char fit[1200];
     proven_u8str_view_t name = files_fit_text(fit, sizeof fit, rubraview_path_basename(cstr(app->list_del_path)), box.width - 24.0 * dpi, 14.0 * dpi);
-    rubraview_pal_render_draw_text(app->renderer, name, (rubraview_pal_rect_t){ box.x + 12.0 * dpi, box.y + 42.0 * dpi, box.width - 24.0 * dpi, 24.0 * dpi },
+    rubraview_pal_render_draw_text(r, name, (rubraview_pal_rect_t){ box.x + 12.0 * dpi, box.y + 42.0 * dpi, box.width - 24.0 * dpi, 24.0 * dpi },
                                    14.0 * dpi, THEMED(TEXT, 0xD0F0F0F0u), RUBRAVIEW_TEXT_CENTER);
     const char *words[2] = { T("Recycle it  (Y)"), T("Keep it  (Esc)") };
     double gap = 12.0 * dpi, bh = 48.0 * dpi, bw = (box.width - 3.0 * gap) / 2.0, by = box.y + 76.0 * dpi;
     for (int i = 0; i < 2; ++i) {
         rubraview_pal_rect_t b = { box.x + gap + (double)i * (bw + gap), by, bw, bh };
         app->list_del_btn[i] = b;
-        bool over = pal_rect_has(b, app->pointer_x, app->pointer_y);
-        rubraview_pal_render_fill_rect(app->renderer, b, i == 0 ? (over ? COLOR_CLOSE_HOVER : THEMED(DANGER, 0xC0802030u)) : over ? THEMED(HOVER, 0x50FFFFFFu) : COLOR_BOX_FILL, 3.0);
-        rubraview_pal_render_stroke_rect(app->renderer, b, COLOR_BOX_BORDER, 1.0, 3.0);
-        rubraview_pal_render_draw_text(app->renderer, cstr(words[i]), b, 15.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
+        bool over = pal_rect_has(b, px, py);
+        rubraview_pal_render_fill_rect(r, b, i == 0 ? (over ? COLOR_CLOSE_HOVER : THEMED(DANGER, 0xC0802030u)) : over ? THEMED(HOVER, 0x50FFFFFFu) : COLOR_BOX_FILL, 3.0);
+        rubraview_pal_render_stroke_rect(r, b, COLOR_BOX_BORDER, 1.0, 3.0);
+        rubraview_pal_render_draw_text(r, cstr(words[i]), b, 15.0 * dpi, COLOR_TEXT, RUBRAVIEW_TEXT_CENTER);
     }
-    rubraview_pal_render_draw_text(app->renderer, TU8("It leaves the list and its folder; the recycle bin can give it back."),
+    rubraview_pal_render_draw_text(r, TU8("It leaves the list and its folder; the recycle bin can give it back."),
                                    (rubraview_pal_rect_t){ box.x, by + bh + 12.0 * dpi, box.width, 26.0 * dpi },
                                    13.0 * dpi, THEMED(TEXT, 0xB0F0F0F0u), RUBRAVIEW_TEXT_CENTER);
+}
+
+/* Y recycles the file; Enter, N and Esc keep it; no other key does anything while it asks. */
+bool list_del_key(app_state_t *app, rubraview_key_combo_t combo) {
+    if (!app->list_del_ask) return false;
+    if (key_is(combo, "Y")) list_delete_answer(app, true);
+    else if (key_is(combo, "Enter") || key_is(combo, "N") || key_is(combo, "Escape")) list_delete_answer(app, false);
+    return true;
 }
 
 bool list_del_press(app_state_t *app, double x, double y) {

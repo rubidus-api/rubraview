@@ -398,7 +398,8 @@ static void stream_free(rubraview_filmcache_stream_t *s) {
     ReleaseSRWLockExclusive(&g_list_lock);
     rubraview_filmbuf_free(&s->ramw);
     if (s->copy) {
-        FlushFileBuffers(s->copy);   /* the bytes on the disk before the map that names them */
+        /* RV-405 (D-452): no FlushFileBuffers. It held the film's end for as long as the disk took over the copy (5 s and
+           the child ended, VM 2026-12-25), and the saves while it plays (SAVE_EVERY) never waited for the disk either. */
         AcquireSRWLockExclusive(&s->lock);
         save_map(s);
         ReleaseSRWLockExclusive(&s->lock);

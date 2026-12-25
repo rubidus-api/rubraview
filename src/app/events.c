@@ -352,7 +352,7 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
             if (extract_done_press(app, event->mouse.x, event->mouse.y)) break;   /* RV-240 */
             if (playlist_ask_press(app, event->mouse.x, event->mouse.y)) break;   /* RV-255 */
             if (book_ask_press(app, event->mouse.x, event->mouse.y)) break;   /* RV-276 */
-            if (list_del_press(app, event->mouse.x, event->mouse.y)) break;   /* RV-256 */
+            if (!app->list_del_in_files && list_del_press(app, event->mouse.x, event->mouse.y)) break;   /* RV-256 */
             if (arcadd_press(app, event->mouse.x, event->mouse.y)) break;     /* RV-260 */
             if (!(app->edit_window && edit_panel_open(app) && (app->rename_is_value || app->rename_is_apply || app->rename_is_mark)) &&
                 rename_box_press(app, CARD_HOST_MAIN, event->mouse.x, event->mouse.y)) break;   /* 1.24.0: the box's buttons; RV-265: the card */

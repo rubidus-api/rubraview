@@ -649,6 +649,7 @@ static bool folder_lists(const app_state_t *app, proven_u8str_view_t name, bool 
                                   TEXT_FILTER };   /* RV-253: a text opened brings the texts */
     name = rubraview_path_basename(name);
     if (!filtered) return rubraview_glob_match_list(name, cstr(KINDS[0]));
+    if (rubraview_path_is_mac_sidecar(name)) return false;   /* RV-403: no picture in it; one opened by itself is kept */
     int show = (int)rubraview_folder_show_for((int32_t)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("show"))),
                                               app->folder_opened_kind,
                                               rubraview_settings_get(&app->settings, PROVEN_LIT("files"), PROVEN_LIT("same_kind")) > 0.5);

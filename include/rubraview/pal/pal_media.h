@@ -350,17 +350,22 @@ const rubraview_details_t *rubraview_pal_media_details(rubraview_media_t *media)
 
 /**
  * §3.16.1 / D-12: a text subtitle stream carried inside the container,
- * handed over as SubRip text for the core parser. Empty when the
+ * handed over as SubRip text for the core parser. NONE when the
  * backend cannot read it — Media Foundation never can, and no backend
  * offers the picture-based subtitle formats, which is why those are not
  * listed as tracks at all.
  *
- * Reads the file a second time, on the calling thread, and returns when
- * it has the whole stream: the decode thread's own reading is not
- * disturbed. Long films take a moment.
+ * RV-404: the whole file is walked a second time, by a thread of its own
+ * (on a share at half its time, the film's own reading before it). The
+ * first call for a stream starts it; asked again now and then it says WAIT
+ * until the text is READY, given once: `*out_text`, `*out_len` bytes, the
+ * caller's to free (rubraview_free). Another stream stops the one being
+ * read, -1 stops it and starts none, and so does closing the film.
  */
-proven_u8str_view_t rubraview_pal_media_read_subtitle_stream(rubraview_media_t *media, proven_arena_t *arena,
-                                                 int32_t stream_index);
+typedef enum rubraview_subtitle_reading {
+    RUBRAVIEW_SUBTITLE_READ_NONE = -1, RUBRAVIEW_SUBTITLE_READ_WAIT = 0, RUBRAVIEW_SUBTITLE_READ_READY = 1
+} rubraview_subtitle_reading_t;
+rubraview_subtitle_reading_t rubraview_pal_media_subtitle_read(rubraview_media_t *media, int32_t stream_index, char **out_text, size_t *out_len);
 
 /*
  * RV-261 step 1: RUBRAVIEW_MEDIA_LOG names a file that every process (the viewer and its FFmpeg children)

@@ -46,6 +46,11 @@ typedef struct dup_job {
     HANDLE  held;                 /* the one that stays, open so that nobody changes it */
 } dup_job_t;
 
+/* RV-403: where there is no Recycle Bin, those compared wait here, and Windows is asked of them all at once. What stays
+   is held open until then, as for one alone; so many at a time, a server's open files being few. */
+enum { DW_LOT = 1000 };
+typedef struct dup_lot { size_t index, keeper; HANDLE held; } dup_lot_t;
+
 typedef struct dup_thumb { int state; rubraview_texture_t *texture; } dup_thumb_t;   /* 0 not asked, 1 asked, 2 made, 3 none */
 
 static struct {
@@ -64,6 +69,8 @@ static struct {
     size_t  n, shown, skipped;
     uint32_t groups;
     dup_job_t *job;
+    dup_lot_t *lot;
+    size_t  lot_n;
     double  confirm_until;
     size_t  next, went, left, to_go;
     uint64_t bytes;
@@ -345,7 +352,15 @@ static bool log_begin(void) {
     return false;
 }
 
+static void lot_drop(void) {
+    for (size_t i = 0; i < g.lot_n; ++i) if (g.lot[i].held) CloseHandle(g.lot[i].held);
+    rubraview_free(g.lot);
+    g.lot = NULL;
+    g.lot_n = 0;
+}
+
 static void remove_end(app_state_t *app) {
+    lot_drop();
     log_end();
     g.state = ST_READY;
     g.stopping = false;
@@ -365,9 +380,75 @@ static void remove_end(app_state_t *app) {
     if (g.went > 0 && app->picker_open) picker_refresh(app);
 }
 
+/* A file gone: counted, undone with the rest, written in the list. False when the list could not be written. */
+static bool gone(app_state_t *app, size_t index, size_t keeper, bool for_good) {
+    rubraview_dupe_file_t *f = &g.files[index];
+    bool written = true;
+    f->gone = true;
+    g.went++;
+    g.bytes += f->size;
+    app_undo_push(app, (rubraview_file_action_t){ .op = for_good ? RUBRAVIEW_FILE_OP_PURGE : RUBRAVIEW_FILE_OP_RECYCLE,
+                        .source_path = app_keep(app, cstr(f->path)), .target_path = app_keep(app, cstr(f->path)), .batch = g.batch });
+    sidecar_removed(app, cstr(f->path), false, g.batch);   /* RV-333 */
+    if (g.log) {
+        size_t cap = 2u * DW_PATH + 16u;
+        char *line = rubraview_alloc(cap);
+        size_t n = line ? rubraview_dupes_line(cstr(g.root), cstr(f->path), cstr(g.files[keeper].path), line, cap) : 0;
+        DWORD put = 0;
+        if (n == 0 || !WriteFile(g.log, line, (DWORD)n, &put, NULL) || put != n) {
+            rubraview_fmt(g.said, sizeof g.said, T("stopped: the list could not be written (the last one removed: {})"), PROVEN_ARG(f->path));
+            written = false;
+        }
+        rubraview_free(line);
+    }
+    return written;
+}
+
+/* As it was when it was compared: its size and time. */
+static bool unchanged(const rubraview_dupe_file_t *f) {
+    WCHAR w[DW_PATH];
+    WIN32_FILE_ATTRIBUTE_DATA a;
+    if (!wide(f->path, w) || !GetFileAttributesExW(w, GetFileExInfoStandard, &a)) return false;
+    ULARGE_INTEGER t = { .LowPart = a.ftLastWriteTime.dwLowDateTime, .HighPart = a.ftLastWriteTime.dwHighDateTime };
+    return (((uint64_t)a.nFileSizeHigh << 32) | a.nFileSizeLow) == f->size && (int64_t)(t.QuadPart / 10000000ull) - 11644473600ll == f->mtime;
+}
+
+/* RV-403: those that wait, asked of at once. False when it ends here: a no, or the list could not be written. */
+static bool lot_remove(app_state_t *app) {
+    size_t n = 0, went = 0;
+    for (size_t i = 0; i < g.lot_n; ++i) {
+        if (unchanged(&g.files[g.lot[i].index])) { g.lot[n++] = g.lot[i]; continue; }
+        CloseHandle(g.lot[i].held);
+        g.left++;
+    }
+    g.lot_n = n;
+    if (n == 0) { lot_drop(); return true; }
+    proven_u8str_view_t *paths = rubraview_alloc_zero(n, sizeof *paths);
+    uint8_t *how = rubraview_alloc_zero(n, 1);
+    bool on = paths && how;
+    if (!on) g.left += n;
+    if (on) {
+        for (size_t i = 0; i < n; ++i) paths[i] = cstr(g.files[g.lot[i].index].path);
+        rubraview_pal_fs_set_owner(rubraview_pal_window_native_handle(g.window));
+        (void)rubraview_remove_ask_once(paths, n, how, rubraview_pal_fs_has_bin, rubraview_pal_fs_purge_many_asking);
+        for (size_t i = 0; i < n; ++i) {
+            bool purged = how[i] == RUBRAVIEW_REMOVE_GONE, out = purged || (how[i] == RUBRAVIEW_REMOVE_RECYCLE && rubraview_pal_fs_recycle(paths[i]));
+            if (!out) { g.left++; continue; }
+            went++;
+            if (!gone(app, g.lot[i].index, g.lot[i].keeper, purged || rubraview_pal_fs_recycle_was_delete())) on = false;
+        }
+        rubraview_pal_fs_set_owner(rubraview_pal_window_native_handle(app->window));
+    }
+    rubraview_free(paths);
+    rubraview_free(how);
+    lot_drop();
+    return on && went > 0;
+}
+
 /* The next file that goes is compared again; none left: done. */
 static void remove_next(app_state_t *app) {
     while (g.next < g.shown && (!g.files[g.next].group || g.files[g.next].keep || g.files[g.next].gone)) g.next++;
+    if (!g.stopping && g.lot_n > 0 && (g.next >= g.shown || g.lot_n == DW_LOT) && !lot_remove(app)) { remove_end(app); return; }
     if (g.next >= g.shown || g.stopping) { remove_end(app); return; }
     dup_job_t *j = rubraview_alloc_zero(1, sizeof *j);
     if (j) {
@@ -398,38 +479,21 @@ static void remove_begin(app_state_t *app) {
     remove_next(app);
 }
 
-/* A file compared: in the Recycle Bin while the one that stays is held open. */
+/* A file compared: in the Recycle Bin while the one that stays is held open; where there is none, with the others. */
 static void verified(app_state_t *app, dup_job_t *j) {
-    rubraview_dupe_file_t *f = &g.files[j->index];
     bool halt = false;
     if (!j->ok) { if (!atomic_load(&j->watch.stop)) g.left++; }
-    else if (!g.stopping) {
+    else if (!g.stopping && g.no_bin) {
+        if (!g.lot) g.lot = rubraview_alloc_zero(DW_LOT, sizeof *g.lot);
+        if (g.lot) { g.lot[g.lot_n++] = (dup_lot_t){ .index = j->index, .keeper = j->keeper, .held = j->held }; j->held = NULL; }
+        else g.left++;
+    } else if (!g.stopping) {
         rubraview_pal_fs_set_owner(rubraview_pal_window_native_handle(g.window));
-        bool went = rubraview_pal_fs_recycle(cstr(f->path));
+        bool went = rubraview_pal_fs_recycle(cstr(g.files[j->index].path));
         bool for_good = went && rubraview_pal_fs_recycle_was_delete();
         rubraview_pal_fs_set_owner(rubraview_pal_window_native_handle(app->window));
-        if (went) {
-            f->gone = true;
-            g.went++;
-            g.bytes += f->size;
-            app_undo_push(app, (rubraview_file_action_t){ .op = for_good ? RUBRAVIEW_FILE_OP_PURGE : RUBRAVIEW_FILE_OP_RECYCLE,
-                                .source_path = app_keep(app, cstr(f->path)), .target_path = app_keep(app, cstr(f->path)), .batch = g.batch });
-            sidecar_removed(app, cstr(f->path), false, g.batch);   /* RV-333 */
-            if (g.log) {
-                size_t cap = 2u * DW_PATH + 16u;
-                char *line = rubraview_alloc(cap);
-                size_t n = line ? rubraview_dupes_line(cstr(g.root), cstr(f->path), cstr(g.files[j->keeper].path), line, cap) : 0;
-                DWORD put = 0;
-                if (n == 0 || !WriteFile(g.log, line, (DWORD)n, &put, NULL) || put != n) {
-                    rubraview_fmt(g.said, sizeof g.said, T("stopped: the list could not be written (the last one removed: {})"), PROVEN_ARG(f->path));
-                    halt = true;
-                }
-                rubraview_free(line);
-            }
-        } else {
-            g.left++;
-            halt = g.no_bin;   /* Windows' question answered no: not asked again for every file */
-        }
+        if (went) halt = !gone(app, j->index, j->keeper, for_good);
+        else g.left++;
     }
     g.next = j->index + 1;
     job_free(j);
@@ -564,7 +628,7 @@ void draw_dupwin(app_state_t *app) {
         else if (total) rubraview_fmt(line, sizeof line, T("Comparing: {} of {} files of one size with another"), PROVEN_ARG(done), PROVEN_ARG(total));
         else rubraview_fmt(line, sizeof line, T("Looking for files: {} so far"), PROVEN_ARG(g.job ? atomic_load(&g.job->listed) : (uint64_t)0));
     } else if (g.state == ST_REMOVING)
-        rubraview_fmt(line, sizeof line, T("Removing: {} of {}"), PROVEN_ARG(g.went + g.left), PROVEN_ARG(g.to_go));
+        rubraview_fmt(line, sizeof line, T("Removing: {} of {}"), PROVEN_ARG(g.went + g.left + g.lot_n), PROVEN_ARG(g.to_go));
     else rubraview_fmt(line, sizeof line, T("{} sets of the same files  ·  {} files to remove ({})  ·  ticked: stays"), PROVEN_ARG((size_t)g.groups), PROVEN_ARG(go), PROVEN_ARG(size));
     text(line, pad, 34.0 * dpi, w - 2 * pad, 22.0 * dpi, 13.0 * dpi, DW_DIM, RUBRAVIEW_TEXT_LEFT);
 
@@ -604,7 +668,7 @@ void draw_dupwin(app_state_t *app) {
     double note_y = foot - 48.0 * dpi;
     text(g.said, pad, note_y, w - 2 * pad, 20.0 * dpi, 13.0 * dpi, DW_TEXT, RUBRAVIEW_TEXT_LEFT);
     line[0] = 0;
-    if (g.no_bin) rubraview_fmt(line, sizeof line, "{}", PROVEN_ARG(T("There is no Recycle Bin here: what is removed is gone for good, and Windows asks about each file")));
+    if (g.no_bin) rubraview_fmt(line, sizeof line, "{}", PROVEN_ARG(T("There is no Recycle Bin here: what is removed is gone for good, and Windows asks once for all of them")));
     else if (g.state == ST_READY && g.skipped) rubraview_fmt(line, sizeof line, T("{} not looked at: links, hidden, only online or not readable"), PROVEN_ARG(g.skipped));
     text(line, pad, note_y + 22.0 * dpi, w - 2 * pad, 20.0 * dpi, 12.0 * dpi, g.no_bin ? THEMED(WARNING, 0xFFE0A050u) : DW_DIM, RUBRAVIEW_TEXT_LEFT);
 

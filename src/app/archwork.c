@@ -525,7 +525,11 @@ void archwork_pack_ask_answer(app_state_t *app, bool yes) {
     if (!yes) { osd_say(app, TU8("not compressed")); work_free(w); return; }
     char parts[64][RUBRAVIEW_PACK_PART_PATH];
     size_t n = rubraview_pack_set_parts(w->pk.format, w->pk.set_name, parts, 64), gone = 0;
-    for (size_t i = 0; i < n; ++i) gone += rubraview_pal_fs_recycle(proven_u8str_view_from_cstr(parts[i])) ? 1u : 0u;
+    proven_u8str_view_t paths[64];
+    uint8_t how[64];
+    for (size_t i = 0; i < n; ++i) paths[i] = proven_u8str_view_from_cstr(parts[i]);
+    gone = rubraview_remove_ask_once(paths, n, how, rubraview_pal_fs_has_bin, rubraview_pal_fs_purge_many_asking);   /* RV-403 */
+    for (size_t i = 0; i < n; ++i) gone += how[i] == RUBRAVIEW_REMOVE_RECYCLE && rubraview_pal_fs_recycle(paths[i]) ? 1u : 0u;
     if (gone < n) { osd_say(app, TU8("the older parts could not all be moved to the Recycle Bin")); work_free(w); return; }
     w->pk.result = RUBRAVIEW_ARCHIVE_DONE;
     w->pk.why[0] = w->pk.written[0] = '\0';

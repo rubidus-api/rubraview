@@ -809,7 +809,14 @@ static void archive_add(void) {
         int w = k ? rubraview_fmt(want, sizeof want, "{}/{}", PROVEN_ARG(rubraview_path_dirname(archive)), PROVEN_ARG(rubraview_bytes_view(name, (int)k))) : -1;
         ok = w > 0 && rubraview_archive_free_name(cstr(want), rubraview_pal_fs_exists, A.made, sizeof A.made) &&
              rubraview_pal_fs_move(cstr(A.output), cstr(A.made));
-        if (ok) for (size_t v = 0; v < A.aj.volume_count; ++v) (void)rubraview_pal_fs_recycle(cstr(A.aj.volumes[v]));
+        size_t vn = ok ? A.aj.volume_count : 0;
+        proven_u8str_view_t *vpaths = (proven_u8str_view_t *)rubraview_alloc_zero(vn ? vn : 1, sizeof *vpaths);
+        uint8_t *how = (uint8_t *)rubraview_alloc_zero(vn ? vn : 1, 1);
+        for (size_t v = 0; vpaths && v < vn; ++v) vpaths[v] = cstr(A.aj.volumes[v]);
+        if (vpaths && how) (void)rubraview_remove_ask_once(vpaths, vn, how, rubraview_pal_fs_has_bin, rubraview_pal_fs_purge_many_asking);   /* RV-403 */
+        for (size_t v = 0; v < vn; ++v) if (!how || how[v] == RUBRAVIEW_REMOVE_RECYCLE) (void)rubraview_pal_fs_recycle(cstr(A.aj.volumes[v]));
+        rubraview_free(vpaths);
+        rubraview_free(how);
         if (!ok) { (void)rubraview_pal_fs_delete(cstr(A.output)); A.add_result = RUBRAVIEW_ARCEDIT_UNWRITABLE; }
     } else {
         /* RV-SAVE-02: unique `.rvold.<n>` backup; never delete A.output or backup on replace failure. */
@@ -1652,7 +1659,7 @@ int jobproc_main(const wchar_t *pipe_name) {
                                         PROVEN_ARG(rubraview_path_basename(cstr(A.pk.set_name))), PROVEN_ARG(np));
                     pw.yes = T("Recycle them and compress");
                     pw.dirty = true;
-                } else if (A.kind == RUBRAVIEW_JOBWIRE_EXTRACT && A.pn > 0 && !A.quiet && !A.step && A.stop == 0 &&   /* RV-380: the viewer gone too */
+                } else if (A.kind == RUBRAVIEW_JOBWIRE_EXTRACT && A.pn > 0 && !A.step && A.stop == 0 &&   /* RV-380: the viewer gone too; RV-381: Explorer's Extract as well */
                            A.ex.result != RUBRAVIEW_ARCHIVE_CANCELLED && (A.pans = (int8_t *)rubraview_alloc(A.pn)) != NULL) {
                     /* RV-380 (R414.1): the names taken, asked here in place of the progress window, then written here */
                     for (size_t k = 0; k < A.pn; ++k) A.pans[k] = -1;
@@ -1762,10 +1769,14 @@ int jobproc_main(const wchar_t *pipe_name) {
             if (ended && pw.yes && !pw.asking_pw && pw.yes_pressed) {
                 char parts[64][RUBRAVIEW_PACK_PART_PATH];
                 size_t np = rubraview_pack_set_parts(A.pk.format, A.pk.set_name, parts, 64), gone = 0;
+                proven_u8str_view_t paths[64];
+                uint8_t how[64];
+                for (size_t i = 0; i < np; ++i) paths[i] = cstr(parts[i]);
+                (void)rubraview_remove_ask_once(paths, np, how, rubraview_pal_fs_has_bin, rubraview_pal_fs_purge_many_asking);   /* RV-403 */
                 for (size_t i = 0; i < np; ++i) {
-                    bool went = rubraview_pal_fs_recycle(cstr(parts[i]));
+                    bool purged = how[i] == RUBRAVIEW_REMOVE_GONE, went = purged || (how[i] == RUBRAVIEW_REMOVE_RECYCLE && rubraview_pal_fs_recycle(paths[i]));
                     gone += went ? 1u : 0u;
-                    if (went) row_keep(rubraview_pal_fs_recycle_was_delete() ? RUBRAVIEW_EXTRACT_ROW_WRITTEN_OVER : RUBRAVIEW_EXTRACT_ROW_RECYCLED, parts[i], true);   /* RV-378 */
+                    if (went) row_keep(purged || rubraview_pal_fs_recycle_was_delete() ? RUBRAVIEW_EXTRACT_ROW_WRITTEN_OVER : RUBRAVIEW_EXTRACT_ROW_RECYCLED, parts[i], true);   /* RV-378 */
                 }
                 pw.yes = NULL;
                 pw.yes_pressed = false;
@@ -1797,7 +1808,7 @@ int jobproc_main(const wchar_t *pipe_name) {
                 pw_close(&pw);
             }
             pw_draw(&pw, &shown, ended, A.stop != 0, t);
-            if (ended && !pw.open) break;
+            if (ended && !pw.open && !A.asking_names) break;   /* RV-381: Explorer's Extract has no window here while its names are asked */
             (void)MsgWaitForMultipleObjects(0, NULL, FALSE, 40, QS_ALLINPUT);
             continue;
         }

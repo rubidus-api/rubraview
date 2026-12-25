@@ -855,26 +855,29 @@ static void remote_set_gain(void *handle, double gain) {
     remote_wake(p);
 }
 
-static proven_u8str_view_t remote_read_subtitle_stream(void *handle, proven_arena_t *arena, int32_t stream_index) {
+/* RV-404: each asking is answered at once (it waited for the whole film to be read, half a minute at most, and then took
+   the film's process for hung and ended it: a long film on a share stopped when its subtitles were chosen). */
+static rubraview_subtitle_reading_t remote_subtitle_read(void *handle, int32_t stream_index, char **out_text, size_t *out_len) {
     mh_play_t *p = (mh_play_t *)handle;
-    proven_u8str_view_t empty = { 0 };
-    if (!p || !arena || stream_index < 0 || !play_alive(p)) return empty;
+    if (!p || !play_alive(p)) return RUBRAVIEW_SUBTITLE_READ_NONE;
     p->child.block->request_args[0] = stream_index;
-    if (child_call(&p->child, RUBRAVIEW_MHOST_REQ_SUBTITLE, SMALL_WAIT_MS * 3) != RUBRAVIEW_MHOST_OK) {
+    if (child_call(&p->child, RUBRAVIEW_MHOST_REQ_SUBTITLE, SMALL_WAIT_MS) != RUBRAVIEW_MHOST_OK) {
         if (p->child.dead) p->stopped = true;
-        return empty;
+        return RUBRAVIEW_SUBTITLE_READ_NONE;
     }
+    int64_t state = p->child.block->reply_args[0];
+    if (state == RUBRAVIEW_SUBTITLE_READ_WAIT) return RUBRAVIEW_SUBTITLE_READ_WAIT;
     mh_map_t m;
-    if (!reply_map(&p->child, RUBRAVIEW_MHOST_SUBTITLE_MAX, &m)) return empty;
-    proven_result_mem_mut_t res = proven_arena_alloc(arena, (size_t)m.bytes + 1);
-    proven_u8str_view_t text = empty;
-    if (proven_is_ok(res.err)) {
-        proven_sys_mem_copy(res.value.ptr, m.view, (size_t)m.bytes);
-        res.value.ptr[m.bytes] = 0;
-        text = (proven_u8str_view_t){ .ptr = res.value.ptr, .size = (size_t)m.bytes };
+    if (state != RUBRAVIEW_SUBTITLE_READ_READY || !reply_map(&p->child, RUBRAVIEW_MHOST_SUBTITLE_MAX, &m)) return RUBRAVIEW_SUBTITLE_READ_NONE;
+    char *text = (char *)rubraview_alloc((size_t)m.bytes + 1);
+    if (text) {
+        proven_sys_mem_copy(text, m.view, (size_t)m.bytes);
+        text[m.bytes] = '\0';
+        *out_text = text;
+        *out_len = (size_t)m.bytes;
     }
     map_close(&m);
-    return text;
+    return text ? RUBRAVIEW_SUBTITLE_READ_READY : RUBRAVIEW_SUBTITLE_READ_NONE;
 }
 
 static bool remote_stopped(void *handle) {
@@ -902,7 +905,7 @@ static const rubraview_media_backend_api_t REMOTE_API = {
     .details = remote_details,
     .select_audio_track = remote_select_audio_track,
     .set_gain = remote_set_gain,
-    .read_subtitle_stream = remote_read_subtitle_stream,
+    .subtitle_read = remote_subtitle_read,
     .stopped = remote_stopped,
 };
 
@@ -1373,18 +1376,17 @@ static int32_t child_open(child_play_t *cp) {
 
 static int32_t child_subtitle(child_play_t *cp) {
     if (!cp->media) return RUBRAVIEW_MHOST_FAILED;
-    size_t cap = RUBRAVIEW_MHOST_SUBTITLE_MAX + (1u << 20);
-    void *mem = rubraview_alloc(cap);
-    if (!mem) return RUBRAVIEW_MHOST_FAILED;
-    proven_arena_t arena = proven_arena_create((proven_mem_mut_t){ .ptr = (proven_byte_t *)mem, .size = cap });
-    proven_u8str_view_t text = rubraview_media_backend_ffmpeg()->read_subtitle_stream(cp->media, &arena, (int32_t)g_child_block->request_args[0]);
-    int32_t status = RUBRAVIEW_MHOST_FAILED;
-    if (text.size > 0 && text.size <= RUBRAVIEW_MHOST_SUBTITLE_MAX) {
-        uint8_t *dst = child_reply_room(text.size);
-        if (dst) { proven_sys_mem_copy(dst, text.ptr, text.size); status = RUBRAVIEW_MHOST_OK; }
+    char *text = NULL;
+    size_t len = 0;
+    rubraview_subtitle_reading_t state = rubraview_media_backend_ffmpeg()->subtitle_read(cp->media, (int32_t)g_child_block->request_args[0], &text, &len);
+    if (state == RUBRAVIEW_SUBTITLE_READ_READY) {
+        uint8_t *dst = len > 0 && len <= RUBRAVIEW_MHOST_SUBTITLE_MAX ? child_reply_room(len) : NULL;
+        if (dst) proven_sys_mem_copy(dst, text, len);
+        else state = RUBRAVIEW_SUBTITLE_READ_NONE;
+        rubraview_free(text);
     }
-    rubraview_free(mem);
-    return status;
+    g_child_block->reply_args[0] = state;
+    return RUBRAVIEW_MHOST_OK;
 }
 
 /* The request's payload, opened by the name the viewer gave. */

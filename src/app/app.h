@@ -600,6 +600,8 @@ typedef struct app_state {
     char                    recent_pending_path[2048]; /* RV-393: deferred recent.ini write */
     size_t                  recent_pending_len;
     double                  recent_pending_at;
+    int32_t                 subtitle_wait;         /* RV-404: the track inside the film being read, counted from 1; 0 none */
+    double                  subtitle_wait_next;    /* when it is asked about again */
     void                   *subtitle_job;          /* RV-393: async remote subtitle discovery */
     rubraview_history_t     history;
     proven_u8str_view_t                 history_path;
@@ -1800,6 +1802,7 @@ typedef struct app_state {
     rubraview_pal_rect_t   log_btn[3];
     rubraview_grid_selection_t log_sel;             /* RV-264: what is marked, as in the information window */
     bool                   log_selecting;
+    bool                   list_del_in_files;       /* RV-403: asked from the files window, on a card there */
     bool                   list_del_ask;            /* RV-256: a file of the list to the Recycle Bin? asked on a card */
     size_t                 list_del_row;
     char                   list_del_path[1024];
@@ -2790,6 +2793,8 @@ bool edge_press_motion(app_state_t *app, double x, double y);
 bool edge_press_release(app_state_t *app, double x, double y);
 void draw_navbox(app_state_t *app);
 bool list_del_press(app_state_t *app, double x, double y);
+bool list_del_key(app_state_t *app, rubraview_key_combo_t combo);
+void draw_list_del(app_state_t *app, rubraview_renderer_t *r, double win_w, double win_h, double dpi, double px, double py);
 bool list_editable(const app_state_t *app);
 bool list_showing_outer(const app_state_t *app);
 bool list_has_book_switch(const app_state_t *app);
@@ -3805,6 +3810,8 @@ void folder_list_drop(app_state_t *app);
 bool folder_list_retry(app_state_t *app);
 void recent_flush(app_state_t *app, bool force);
 void subtitle_job_poll(app_state_t *app);
+void subtitle_wait_poll(app_state_t *app);
+int32_t subtitle_wanted(const app_state_t *app);   /* the track shown, or being read; -1 none */
 void subtitle_job_drop(app_state_t *app);
 void subtitle_job_remap_page(app_state_t *app, int32_t old_page, int32_t new_page);
 void shuffle_reset_after_splice(app_state_t *app);

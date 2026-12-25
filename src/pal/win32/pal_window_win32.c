@@ -1444,6 +1444,13 @@ bool rubraview_pal_window_get_frame(const rubraview_window_t *window,
                                     int32_t *out_x, int32_t *out_y, int32_t *out_width, int32_t *out_height) {
     RECT r;
     if (!window || !window->hwnd || !GetWindowRect(window->hwnd, &r)) return false;
+    if (IsIconic(window->hwnd)) {   /* RV-403: its place when restored; the minimised one (a title bar off the screen) kept was the next window's */
+        WINDOWPLACEMENT wp = { .length = sizeof wp };
+        if (!GetWindowPlacement(window->hwnd, &wp)) return false;
+        r = wp.rcNormalPosition;   /* counted from the work area's corner */
+        MONITORINFO mi = { .cbSize = sizeof mi };
+        if (GetMonitorInfoW(MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST), &mi)) OffsetRect(&r, mi.rcWork.left - mi.rcMonitor.left, mi.rcWork.top - mi.rcMonitor.top);
+    }
     if (out_x) *out_x = r.left;
     if (out_y) *out_y = r.top;
     if (out_width) *out_width = r.right - r.left;

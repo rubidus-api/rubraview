@@ -96,7 +96,7 @@ static bool first_page(fulta_arc_t *arc, size_t *out) {
         const fulta_arc_entry_t *e = fulta_arc_entry(arc, i);
         if (!e || (e->flags & (FULTA_ARC_ENTRY_DIR | FULTA_ARC_ENTRY_UNSUPPORTED))) continue;
         proven_u8str_view_t name = proven_u8str_view_from_cstr(e->name), base = rubraview_path_basename(name);
-        if (base.size >= 2 && base.ptr[0] == '.' && base.ptr[1] == '_') continue;
+        if (rubraview_path_is_mac_sidecar(base)) continue;
         if (!rubraview_glob_match_list(base, PROVEN_LIT(RUBRAVIEW_XTHUMB_PAGES))) continue;
         /* rubraview_sort_items' order (PATH_NATURAL), ties and all */
         int cmp = best == SIZE_MAX ? -1 : rubraview_path_natcmp(name, best_name);

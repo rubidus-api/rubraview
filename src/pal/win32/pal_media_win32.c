@@ -174,11 +174,11 @@ bool rubraview_pal_media_select_audio_track(rubraview_media_t *media, int32_t st
     return media->api->select_audio_track(media->impl, stream_index);
 }
 
-proven_u8str_view_t rubraview_pal_media_read_subtitle_stream(rubraview_media_t *media, proven_arena_t *arena,
-                                                 int32_t stream_index) {
-    proven_u8str_view_t empty = PROVEN_LIT("");
-    if (!media || !arena || !media->api->read_subtitle_stream) return empty;
-    return media->api->read_subtitle_stream(media->impl, arena, stream_index);
+rubraview_subtitle_reading_t rubraview_pal_media_subtitle_read(rubraview_media_t *media, int32_t stream_index, char **out_text, size_t *out_len) {
+    if (!media || !out_text || !out_len || !media->api->subtitle_read) return RUBRAVIEW_SUBTITLE_READ_NONE;
+    *out_text = NULL;
+    *out_len = 0;
+    return media->api->subtitle_read(media->impl, stream_index, out_text, out_len);
 }
 
 const rubraview_details_t *rubraview_pal_media_details(rubraview_media_t *media) {

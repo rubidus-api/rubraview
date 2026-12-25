@@ -418,6 +418,16 @@ void arc_reopen_at(app_state_t *app, proven_u8str_view_t path, size_t page) { ar
 /* The new archive is written and checked: it takes the old one's place.
    The viewer lets go of the old file first — Windows replaces nothing
    that is mapped — and opens the book again afterwards. */
+/* RV-403: one of the old archive's volumes, as rubraview_remove_ask_once left it: gone or to the bin now, and in the
+   undo as what it was (one deleted for good was written down as recycled). */
+static bool old_volume_gone(app_state_t *app, proven_u8str_view_t path, uint8_t how, uint32_t batch) {
+    bool purged = how == RUBRAVIEW_REMOVE_GONE;
+    if (how == RUBRAVIEW_REMOVE_LEFT || (!purged && !rubraview_pal_fs_recycle(path))) return false;
+    if (!purged) purged = rubraview_pal_fs_recycle_was_delete();
+    app_undo_push(app, (rubraview_file_action_t){ .op = purged ? RUBRAVIEW_FILE_OP_PURGE : RUBRAVIEW_FILE_OP_RECYCLE, .source_path = path, .batch = batch });
+    return true;
+}
+
 static void arc_job_finish(app_state_t *app, arc_job_t *job) {
     proven_u8str_view_t out = cstr(job->out), first = cstr(job->archive);
     proven_u8str_view_t opened = app_keep(app, cstr(job->opened));
@@ -470,6 +480,10 @@ static void arc_job_finish(app_state_t *app, arc_job_t *job) {
         proven_u8str_view_t wanted = n > 0 ? rubraview_path_join(app->arena, rubraview_path_dirname(first), (proven_u8str_view_t){ .ptr = (const proven_byte_t *)name, .size = n })
                                : PROVEN_LIT("");
         bool takes_old_name = false;
+        size_t vn = job->job.volume_count;
+        proven_u8str_view_t *vpaths = (proven_u8str_view_t *)rubraview_alloc_zero(vn ? vn : 1, sizeof *vpaths);
+        uint8_t *how = (uint8_t *)rubraview_alloc_zero(vn ? vn : 1, 1);   /* RV-403: a set's volumes asked of once where there is no bin */
+        for (size_t i = 0; vpaths && i < vn; ++i) vpaths[i] = cstr(job->job.volumes[i]);
         for (size_t i = 0; i < job->job.volume_count; ++i) {
             if (wanted.size > 0 && rubraview_path_same(wanted, cstr(job->job.volumes[i]))) takes_old_name = true;
         }
@@ -478,12 +492,10 @@ static void arc_job_finish(app_state_t *app, arc_job_t *job) {
         } else if (takes_old_name) {
             /* A solid 7z becoming a 7z: the old one leaves for the bin, then the new one has its name. */
             bool binned = true, any_binned = false;
-            for (size_t i = 0; i < job->job.volume_count; ++i) {
-                if (!rubraview_pal_fs_recycle(cstr(job->job.volumes[i]))) binned = false;
-                else {
-                    any_binned = true;
-                    app_undo_push(app, (rubraview_file_action_t){ .op = RUBRAVIEW_FILE_OP_RECYCLE, .source_path = cstr(job->job.volumes[i]), .batch = batch });
-                }
+            if (vpaths && how) (void)rubraview_remove_ask_once(vpaths, vn, how, rubraview_pal_fs_has_bin, rubraview_pal_fs_purge_many_asking);
+            for (size_t i = 0; i < vn; ++i) {
+                if (old_volume_gone(app, cstr(job->job.volumes[i]), how ? how[i] : RUBRAVIEW_REMOVE_RECYCLE, batch)) any_binned = true;
+                else binned = false;
             }
             if (binned && rubraview_pal_fs_replace(out, wanted)) { done = true; final = wanted; }
             else {
@@ -504,14 +516,16 @@ static void arc_job_finish(app_state_t *app, arc_job_t *job) {
             if (target.size > 0 && rubraview_pal_fs_move(out, target)) {
                 done = true;
                 final = target;
-                for (size_t i = 0; i < job->job.volume_count; ++i) {
-                    if (!rubraview_pal_fs_recycle(cstr(job->job.volumes[i]))) said = T("written; the old archive could not be put in the Recycle Bin");
-                    else app_undo_push(app, (rubraview_file_action_t){ .op = RUBRAVIEW_FILE_OP_RECYCLE, .source_path = cstr(job->job.volumes[i]), .batch = batch });
-                }
+                if (vpaths && how) (void)rubraview_remove_ask_once(vpaths, vn, how, rubraview_pal_fs_has_bin, rubraview_pal_fs_purge_many_asking);
+                for (size_t i = 0; i < vn; ++i)
+                    if (!old_volume_gone(app, cstr(job->job.volumes[i]), how ? how[i] : RUBRAVIEW_REMOVE_RECYCLE, batch))
+                        said = T("written; the old archive could not be put in the Recycle Bin");
             } else {
                 said = T("not changed: the new archive could not be given its name");
             }
         }
+        rubraview_free(vpaths);
+        rubraview_free(how);
     }
     if (!done && !keep_out) (void)rubraview_pal_fs_delete(out);
     final = app_keep(app, final);

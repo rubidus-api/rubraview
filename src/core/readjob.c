@@ -104,6 +104,7 @@ static void walk_folder(rubraview_walk_t *w, proven_u8str_view_t dir, int32_t le
     for (size_t i = 0; i < listing.count && !walk_stopped(w) && !w->capped; ++i) {
         const rubraview_fs_entry_t *e = &listing.entries[i];
         if (e->is_directory) { if (level < w->depth) walk_folder(w, e->path, level + 1); continue; }
+        if (rubraview_path_is_mac_sidecar(e->path)) continue;   /* RV-403 */
         (void)walk_push(w, e);
     }
 }

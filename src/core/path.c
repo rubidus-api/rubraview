@@ -42,6 +42,11 @@ proven_u8str_view_t rubraview_path_basename(proven_u8str_view_t path) {
     return path;
 }
 
+bool rubraview_path_is_mac_sidecar(proven_u8str_view_t path) {
+    proven_u8str_view_t base = rubraview_path_basename(path);
+    return base.size > 2 && base.ptr[0] == '.' && base.ptr[1] == '_';
+}
+
 proven_u8str_view_t rubraview_path_ext(proven_u8str_view_t path) {
     proven_u8str_view_t base = rubraview_path_basename(path);
     if (base.size == 0) return PROVEN_LIT("");

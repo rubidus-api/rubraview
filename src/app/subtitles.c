@@ -8,6 +8,7 @@
 
 /* The OSD line for the subtitles now in use. */
 void subtitle_say(app_state_t *app) {
+    if (app->subtitle_wait) { osd_say(app, TU8("reading the subtitles out of the file")); return; }   /* RV-404 */
     char label[160];
     proven_u8str_view_t text = app->tracks.current_subtitle >= 0
                        ? rubraview_track_label(rubraview_mem_mut(label, sizeof(label)), &app->tracks, app->tracks.current_subtitle)
@@ -35,8 +36,8 @@ void subtitles_toggle(app_state_t *app) {
     }
     if (!subs_may_leave(app)) return;
     app->subtitle_user_chose = true;
-    if (app->tracks.current_subtitle >= 0) {
-        app->subtitle_last = app->tracks.current_subtitle;
+    if (subtitle_wanted(app) >= 0) {
+        app->subtitle_last = subtitle_wanted(app);
         subtitle_select(app, -1);
         app->subbox.selected = false;
     } else {
@@ -82,7 +83,7 @@ void sub_list_choose(app_state_t *app, int32_t row) {
     if (!subs_may_leave(app)) return;
     app->subtitle_user_chose = true;
     if (row == 0) {
-        if (app->tracks.current_subtitle >= 0) app->subtitle_last = app->tracks.current_subtitle;
+        if (subtitle_wanted(app) >= 0) app->subtitle_last = subtitle_wanted(app);
         subtitle_select(app, -1);
         app->subbox.selected = false;
     } else if (row > 0 && (size_t)(row - 1) < n) {

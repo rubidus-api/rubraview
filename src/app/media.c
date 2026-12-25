@@ -762,9 +762,51 @@ static void subtitle_restore_offset(app_state_t *app) {
     }
 }
 
+static void subtitle_shown(app_state_t *app, int32_t index);
+
+/* RV-404: a track inside the film no longer wanted. */
+static void subtitle_wait_drop(app_state_t *app) {
+    if (!app->subtitle_wait) return;
+    app->subtitle_wait = 0;
+    char *text = NULL;
+    size_t len = 0;
+    (void)rubraview_pal_media_subtitle_read(app->media, -1, &text, &len);
+    rubraview_free(text);
+}
+
+int32_t subtitle_wanted(const app_state_t *app) { return app->subtitle_wait ? app->subtitle_wait - 1 : app->tracks.current_subtitle; }
+
+/* RV-404: a track inside the film, asked for by subtitle_select, shown once the player's thread has read it. */
+void subtitle_wait_poll(app_state_t *app) {
+    if (!app->subtitle_wait) return;
+    int32_t index = app->subtitle_wait - 1;
+    double now = rubraview_pal_time_now_seconds();
+    if (!app->media || (size_t)index >= app->tracks.count) { app->subtitle_wait = 0; return; }
+    if (now < app->subtitle_wait_next) return;
+    app->subtitle_wait_next = now + 0.2;
+    char *text = NULL;
+    size_t len = 0;
+    rubraview_subtitle_reading_t state = rubraview_pal_media_subtitle_read(app->media, app->tracks.tracks[index].stream_index, &text, &len);
+    if (state == RUBRAVIEW_SUBTITLE_READ_WAIT) return;
+    app->subtitle_wait = 0;
+    if (state == RUBRAVIEW_SUBTITLE_READ_READY) {
+        proven_arena_t *sa = subs_arena(app, SUBTITLE_PARSE_BYTES + len + 1);
+        proven_result_mem_mut_t kept = proven_arena_alloc(sa, len + 1);   /* the cues point into it */
+        if (proven_is_ok(kept.err)) {
+            proven_sys_mem_copy(kept.value.ptr, text, len + 1);
+            app->subtitle = rubraview_subtitle_parse(sa, (proven_u8str_view_t){ .ptr = kept.value.ptr, .size = len }, RUBRAVIEW_SUBTITLE_SRT);
+            subtitle_shown(app, index);
+        }
+    }
+    rubraview_free(text);
+    if (app->tracks.current_subtitle == index) subtitle_say(app);
+    else osd_say(app, TU8("this backend cannot read that subtitle stream"));
+}
+
 void subtitle_select(app_state_t *app, int32_t index) {
     /* RV-115: moved or edited and not saved — said, since it cannot be asked here. */
     if (rubraview_subtitle_changed(&app->subtitle)) osd_say(app, TU8("the subtitle's changes were not saved"));
+    subtitle_wait_drop(app);
     vobsub_clear(app);
     pgs_clear(app);
     app->subtitle = (rubraview_subtitle_track_t){0};
@@ -806,16 +848,26 @@ void subtitle_select(app_state_t *app, int32_t index) {
         if (n > 1 && which < n) app->subtitle.shown_language = tags[which];
     } else {
         /* §3.16.1 / D-12: a stream inside the file. Reading it walks the
-           whole container once, so say what is happening first. */
-        osd_say(app, TU8("reading the subtitles out of the file"));
-        proven_arena_t *sa = subs_arena(app, 2u * SUBTITLE_PARSE_BYTES);
-        proven_u8str_view_t text = rubraview_pal_media_read_subtitle_stream(app->media, sa, track->stream_index);
-        if (text.size == 0) {
+           whole container once: RV-404, a thread of the player's does, and
+           subtitle_wait_poll shows it when it is read. */
+        char *text = NULL;
+        size_t len = 0;
+        if (rubraview_pal_media_subtitle_read(app->media, track->stream_index, &text, &len) != RUBRAVIEW_SUBTITLE_READ_WAIT) {
+            rubraview_free(text);
             osd_say(app, TU8("this backend cannot read that subtitle stream"));
             return;
         }
-        app->subtitle = rubraview_subtitle_parse(sa, text, RUBRAVIEW_SUBTITLE_SRT);
+        app->subtitle_wait = index + 1;
+        app->subtitle_wait_next = 0.0;
+        osd_say(app, TU8("reading the subtitles out of the file"));
+        return;
     }
+    subtitle_shown(app, index);
+}
+
+/* The track read is the one on: its name, and the sync set for the film. */
+static void subtitle_shown(app_state_t *app, int32_t index) {
+    const rubraview_track_t *track = &app->tracks.tracks[index];
     if (app->subtitle.count == 0) return;
     /* A stream inside a file often has no name of its own, so the OSD
        uses the same label the track menu shows. */
@@ -870,6 +922,7 @@ static DWORD WINAPI sub_job_run(LPVOID arg) {
 }
 
 void subtitle_job_drop(app_state_t *app) {
+    subtitle_wait_drop(app);
     sub_job_t *j = (sub_job_t*)app->subtitle_job;
     if (!j) return;
     app->subtitle_job = NULL;
@@ -894,7 +947,7 @@ void subtitle_job_poll(app_state_t *app) {
     if (j->serial == app->source_serial && same_page) {
         subtitle_entries_add(app, j->entries, j->entry_count);
         /* Never override a manual subtitle pick or explicit off state with late discovery. */
-        if (!app->subtitle_user_chose && app->tracks.current_subtitle < 0) {
+        if (!app->subtitle_user_chose && subtitle_wanted(app) < 0) {
             int32_t want = rubraview_tracks_choose(&app->tracks, RUBRAVIEW_TRACK_SUBTITLE,
                                                    rubraview_settings_get_text(&app->settings, PROVEN_LIT("video"), PROVEN_LIT("subtitle_language")));
             /* One inside the film is read by walking the whole file: over a share that is minutes with the film

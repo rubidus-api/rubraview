@@ -611,7 +611,6 @@ static void list_add_picked(app_state_t *app, rubraview_window_t *owner) {
    main window's own, not in a question of Windows' that stopped the program until it was answered; No is still the
    default (Enter, Esc, N), Y or its button recycles it. */
 void list_delete_row(app_state_t *app, size_t row, rubraview_window_t *owner) {
-    (void)owner;
     size_t count = list_item_count(app);
     if (row >= count || !list_editable(app)) return;
     proven_u8str_view_t from = list_item_path(app, row);
@@ -620,13 +619,16 @@ void list_delete_row(app_state_t *app, size_t row, rubraview_window_t *owner) {
     app->list_del_path[from.size] = '\0';
     app->list_del_row = row;
     app->list_del_ask = true;
-    HWND main = (HWND)rubraview_pal_window_native_handle(app->window);   /* asked from the files window: the card is here */
+    app->list_del_in_files = app->files_open && owner && owner == app->files_window;   /* RV-403: the card where it was asked (it came up under the files window) */
+    if (app->list_del_in_files) { app->files_dirty = true; return; }
+    HWND main = (HWND)rubraview_pal_window_native_handle(app->window);
     if (main) { if (IsIconic(main)) ShowWindow(main, SW_RESTORE); SetForegroundWindow(main); }
 }
 
 void list_delete_answer(app_state_t *app, bool yes) {
     if (!app->list_del_ask) return;
     app->list_del_ask = false;
+    app->files_dirty = true;
     if (!yes) { osd_say(app, TU8("not deleted")); return; }
     size_t row = app->list_del_row;
     char path[1024];
@@ -1908,6 +1910,7 @@ void files_preview_drop(app_state_t *app) {
 void files_close(app_state_t *app) {
     if (!app->files_open) return;
     app->list_filter_in_files = false;   /* 1.25.0 */
+    if (app->list_del_ask && app->list_del_in_files) app->list_del_ask = false;   /* RV-403: its question with it, the file kept */
     if (app->chooser.open && app->chooser.where == CHOOSE_IN_FILES) app->chooser.open = false;
     rubraview_pal_window_get_frame(app->files_window, &app->files_frame[0], &app->files_frame[1],
                                    &app->files_frame[2], &app->files_frame[3]);

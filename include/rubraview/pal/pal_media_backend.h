@@ -56,8 +56,8 @@ typedef struct rubraview_media_backend_api {
        a backend without one simply plays at full. */
     void  (*set_gain)(void *impl, double gain);
 
-    /** A subtitle stream inside the file, as SubRip text (D-12). */
-    proven_u8str_view_t (*read_subtitle_stream)(void *impl, proven_arena_t *arena, int32_t stream_index);
+    /** A subtitle stream inside the file, as SubRip text (D-12): rubraview_pal_media_subtitle_read. */
+    rubraview_subtitle_reading_t (*subtitle_read)(void *impl, int32_t stream_index, char **out_text, size_t *out_len);
     /** RV-176: the process that decodes it ended or stopped answering. May be NULL (never). */
     bool  (*stopped)(void *impl);
 } rubraview_media_backend_api_t;

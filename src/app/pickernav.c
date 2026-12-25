@@ -1345,31 +1345,17 @@ void picker_recycle(app_state_t *app) {
     size_t done = 0, for_good = 0;
     uint32_t batch = ++app->undo_batch;
     /* Where there is no Recycle Bin (a share), Windows asks before it deletes for good: of the lot at once, not of
-       each file (owner, 2026-12-17). `purged[i]`: 1 gone that way, 2 left (a no, or it could not go). */
-    size_t unbinned = 0;
-    for (size_t i = 0; i < n; ++i) unbinned += rubraview_pal_fs_has_bin(entries[i].path) ? 0u : 1u;
-    uint8_t *purged = NULL;
-    if (unbinned > 1) {
-        proven_u8str_view_t *paths = (proven_u8str_view_t *)rubraview_alloc(unbinned * sizeof(*paths));
-        bool *went = (bool *)rubraview_alloc(unbinned * sizeof(bool));
-        purged = (uint8_t *)rubraview_alloc(n);
-        if (paths && went && purged) {
-            size_t k = 0;
-            for (size_t i = 0; i < n; ++i) { purged[i] = 0; if (!rubraview_pal_fs_has_bin(entries[i].path)) paths[k++] = entries[i].path; }
-            (void)rubraview_pal_fs_purge_many_asking(paths, k, went);
-            k = 0;
-            for (size_t i = 0; i < n; ++i) if (!rubraview_pal_fs_has_bin(entries[i].path)) purged[i] = went[k++] ? 1u : 2u;
-        } else {
-            rubraview_free(purged);
-            purged = NULL;
-        }
-        rubraview_free(paths);
-        rubraview_free(went);
-    }
+       each file (owner, 2026-12-17). */
+    proven_u8str_view_t *paths = (proven_u8str_view_t *)rubraview_alloc(n * sizeof(*paths));
+    uint8_t *how = (uint8_t *)rubraview_alloc_zero(n, 1);
+    for (size_t i = 0; paths && i < n; ++i) paths[i] = entries[i].path;
+    if (paths && how) (void)rubraview_remove_ask_once(paths, n, how, rubraview_pal_fs_has_bin, rubraview_pal_fs_purge_many_asking);
+    rubraview_free(paths);
     for (size_t i = 0; i < n; ++i) {
-        if (purged && purged[i] == 2) continue;
-        if (!(purged && purged[i] == 1) && !rubraview_pal_fs_recycle(entries[i].path)) continue;
-        bool gone = (purged && purged[i] == 1) || rubraview_pal_fs_recycle_was_delete();   /* RV-329: no bin there; Windows asked */
+        if (how && how[i] == RUBRAVIEW_REMOVE_LEFT) continue;
+        bool purged = how && how[i] == RUBRAVIEW_REMOVE_GONE;
+        if (!purged && !rubraview_pal_fs_recycle(entries[i].path)) continue;
+        bool gone = purged || rubraview_pal_fs_recycle_was_delete();   /* RV-329: no bin there; Windows asked */
         for_good += gone ? 1u : 0u;
         app_undo_push(app, (rubraview_file_action_t){
             .op = gone ? RUBRAVIEW_FILE_OP_PURGE : RUBRAVIEW_FILE_OP_RECYCLE,
@@ -1380,7 +1366,7 @@ void picker_recycle(app_state_t *app) {
         sidecar_removed(app, entries[i].path, false, batch);   /* RV-333 */
         done++;
     }
-    rubraview_free(purged);
+    rubraview_free(how);
     char line[96];
     int written = done == 0 ? rubraview_fmt(line, sizeof(line), "{}", PROVEN_ARG(T("nothing was deleted")))   /* a no to Windows' question */
                 : for_good ? rubraview_fmt(line, sizeof(line), T("{} file(s) deleted for good: there is no Recycle Bin there"), PROVEN_ARG(for_good))

@@ -573,3 +573,31 @@ size_t rubraview_paste_entry_name(proven_u8str_view_t inner, proven_u8str_view_t
     out[at] = '\0';
     return at;
 }
+
+/* ---- RV-403: several files removed, one question ---- */
+
+size_t rubraview_remove_ask_once(const proven_u8str_view_t *paths, size_t n, uint8_t *how,
+                                 bool (*has_bin)(proven_u8str_view_t path),
+                                 size_t (*purge)(const proven_u8str_view_t *paths, size_t n, bool *done)) {
+    if (!paths || !how || !has_bin || !purge) return 0;
+    size_t without = 0, gone = 0;
+    for (size_t i = 0; i < n; ++i) {
+        how[i] = has_bin(paths[i]) ? RUBRAVIEW_REMOVE_RECYCLE : RUBRAVIEW_REMOVE_LEFT;
+        without += how[i] == RUBRAVIEW_REMOVE_LEFT ? 1u : 0u;
+    }
+    proven_u8str_view_t *ask = without > 1 ? (proven_u8str_view_t *)rubraview_alloc_zero(without, sizeof *ask) : NULL;
+    bool *done = ask ? (bool *)rubraview_alloc_zero(without, sizeof *done) : NULL;
+    if (!done) {   /* one alone (or no room): Windows asks of it as it is recycled */
+        rubraview_free(ask);
+        for (size_t i = 0; i < n; ++i) how[i] = RUBRAVIEW_REMOVE_RECYCLE;
+        return 0;
+    }
+    size_t k = 0;
+    for (size_t i = 0; i < n; ++i) if (how[i] == RUBRAVIEW_REMOVE_LEFT) ask[k++] = paths[i];
+    (void)purge(ask, without, done);
+    k = 0;
+    for (size_t i = 0; i < n; ++i) if (how[i] == RUBRAVIEW_REMOVE_LEFT && done[k++]) { how[i] = RUBRAVIEW_REMOVE_GONE; gone++; }
+    rubraview_free(done);
+    rubraview_free(ask);
+    return gone;
+}

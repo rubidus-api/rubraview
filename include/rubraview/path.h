@@ -68,6 +68,10 @@ proven_u8str_view_t rubraview_path_net_root(proven_u8str_view_t path);
  */
 proven_u8str_view_t rubraview_path_basename(proven_u8str_view_t path);
 
+/** RV-403: whether the name is one a Mac leaves beside a file on another system's disk or in an archive ("._x.jpg"
+    beside "x.jpg", all of __MACOSX): it has the picture's extension and holds no picture. */
+bool rubraview_path_is_mac_sidecar(proven_u8str_view_t path);
+
 /**
  * Extract file extension including leading dot in lowercase comparison (Zero-copy slice).
  * E.g. "D:/Photos/vacation/img.jpg" -> ".jpg"

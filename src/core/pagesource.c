@@ -519,6 +519,7 @@ rubraview_page_source_t rubraview_page_source_from_archive_password(proven_arena
         proven_u8str_view_t name = ps_display_name(arena, en, format, override_choice);
         if (name_is_comicinfo(name)) { comicinfo = i; continue; }
         if (!rubraview_glob_match_list(rubraview_path_basename(name), extension_filter)) continue;
+        if (rubraview_path_is_mac_sidecar(name)) continue;   /* RV-403 */
         if ((en->flags & FULTA_ARC_ENTRY_ENCRYPTED) && locked == SIZE_MAX) locked = i;
         items[kept++] = (rubraview_sort_item_t){
             .name = name,
