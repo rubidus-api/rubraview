@@ -56,7 +56,7 @@ void load_keymap(app_state_t *app) {
         rubraview_keymap_place_by_action(&file, &defaults);
         /* RV-211: the function keys given up, where the file still has them as they came */
         rubraview_keymap_t retired = rubraview_keymap_parse(app->arena, cstr(rubraview_default_keymap_retired()));
-        rubraview_keymap_retire(&file, &retired, &defaults);
+        rubraview_keymap_retire(app->arena, &file, &retired, &defaults);
         rubraview_keymap_add_missing(app->arena, &file, &defaults);   /* RV-196: actions made after the file was saved */
     }
     keys_take_file(app, &file);

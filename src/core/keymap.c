@@ -561,26 +561,6 @@ static bool same_keys(const rubraview_key_binding_t *a, const rubraview_key_bind
     return true;
 }
 
-size_t rubraview_keymap_retire(rubraview_keymap_t *keymap, const rubraview_keymap_t *retired, const rubraview_keymap_t *defaults) {
-    if (!keymap || !retired || !defaults) return 0;
-    size_t changed = 0;
-    for (size_t i = 0; i < keymap->count; ++i) {
-        rubraview_key_binding_t *b = &keymap->bindings[i];
-        for (size_t r = 0; r < retired->count; ++r) {
-            if (!proven_u8str_view_eq(b->action, retired->bindings[r].action) || !same_keys(b, &retired->bindings[r])) continue;
-            for (size_t d = 0; d < defaults->count; ++d) {
-                if (!proven_u8str_view_eq(b->action, defaults->bindings[d].action)) continue;
-                b->combos = defaults->bindings[d].combos;
-                b->combo_count = defaults->bindings[d].combo_count;
-                changed++;
-                break;
-            }
-            break;
-        }
-    }
-    return changed;
-}
-
 /* The layer under the kinds of file (D-219): common, file and navigation, asked in every mode, and image, asked
    with them wherever a picture is shown. A key in two of these reaches only one of them; the slide show's,
    a multi-page file's, playing's, a film's, music's and a text's own keys are asked first on purpose. */
@@ -631,6 +611,66 @@ static bool own_key(proven_arena_t *arena, rubraview_key_combo_t *key) {
     return true;
 }
 
+/* R463.4: whether some screen asks both contexts. */
+static bool share_screen(proven_u8str_view_t a, proven_u8str_view_t b) {
+    for (int m = 0; m < RUBRAVIEW_KEY_MODE_COUNT; ++m) {
+        proven_u8str_view_t chain[8];
+        size_t n = rubraview_keymap_mode_chain((rubraview_key_mode_t)m, false, chain, 8);
+        bool has_a = false, has_b = false;
+        for (size_t i = 0; i < n; ++i) {
+            has_a = has_a || proven_u8str_view_eq(chain[i], a);
+            has_b = has_b || proven_u8str_view_eq(chain[i], b);
+        }
+        if (has_a && has_b) return true;
+    }
+    return false;
+}
+
+/* R463.4: whether a built-in key `key`, about to be given to a row in `context`, would clash with `held`; unlike a
+   key typed by hand, also when its group would close over a held key on one screen only (S for a film's subtitles
+   over a reader's own S). */
+static bool gift_clashes(const rubraview_key_binding_t *held, proven_u8str_view_t context, rubraview_key_combo_t key) {
+    for (size_t h = 0; h < held->combo_count; ++h) {
+        rubraview_key_combo_t k = held->combos[h];
+        if (keys_clash(held->context, k, context, key) != RUBRAVIEW_BIND_ADDED) return true;
+        if (!combo_matches(k, key) && (rubraview_key_combo_starts(k, key) || rubraview_key_combo_starts(key, k)) && share_screen(held->context, context)) return true;
+    }
+    return false;
+}
+
+size_t rubraview_keymap_retire(proven_arena_t *arena, rubraview_keymap_t *keymap, const rubraview_keymap_t *retired, const rubraview_keymap_t *defaults) {
+    if (!arena || !keymap || !retired || !defaults || keymap->count == 0) return 0;
+    proven_result_mem_mut_t res = rubraview_arena_alloc_array(arena, keymap->count, sizeof(const rubraview_key_binding_t *));
+    if (!proven_is_ok(res.err)) return 0;
+    const rubraview_key_binding_t **give = (const rubraview_key_binding_t **)(void *)res.value.ptr;   /* a row's new keys; NULL: the reader's */
+    for (size_t i = 0; i < keymap->count; ++i) {
+        const rubraview_key_binding_t *b = &keymap->bindings[i];
+        give[i] = NULL;
+        bool old = false;
+        for (size_t r = 0; r < retired->count && !old; ++r) old = proven_u8str_view_eq(b->action, retired->bindings[r].action) && same_keys(b, &retired->bindings[r]);
+        for (size_t d = 0; old && d < defaults->count && !give[i]; ++d)
+            if (proven_u8str_view_eq(b->action, defaults->bindings[d].action)) give[i] = &defaults->bindings[d];
+    }
+    size_t changed = 0;
+    for (size_t i = 0; i < keymap->count; ++i) {
+        if (!give[i]) continue;
+        rubraview_key_binding_t *b = &keymap->bindings[i];
+        changed++;
+        proven_result_mem_mut_t c = rubraview_arena_alloc_array(arena, give[i]->combo_count + 1, sizeof(rubraview_key_combo_t));
+        if (!proven_is_ok(c.err)) { b->combos = give[i]->combos; b->combo_count = give[i]->combo_count; continue; }
+        rubraview_key_combo_t *keys = (rubraview_key_combo_t *)(void *)c.value.ptr;
+        size_t n = 0;
+        for (size_t k = 0; k < give[i]->combo_count; ++k) {
+            bool taken = false;   /* by a row that stays the reader's */
+            for (size_t j = 0; j < keymap->count && !taken; ++j) taken = !give[j] && gift_clashes(&keymap->bindings[j], b->context, give[i]->combos[k]);
+            if (!taken) keys[n++] = give[i]->combos[k];
+        }
+        b->combos = keys;
+        b->combo_count = n;
+    }
+    return changed;
+}
+
 size_t rubraview_keymap_add_missing(proven_arena_t *arena, rubraview_keymap_t *keymap, const rubraview_keymap_t *defaults) {
     if (!arena || !keymap || !defaults || defaults->count == 0) return 0;
     /* R431.1: a line whose every key was refused at read is the reader's no longer: its default keys, where free */
@@ -650,8 +690,7 @@ size_t rubraview_keymap_add_missing(proven_arena_t *arena, rubraview_keymap_t *k
                 bool taken = false;
                 for (size_t j = 0; j < keymap->count && !taken; ++j) {
                     if (j == i) continue;
-                    for (size_t h = 0; h < keymap->bindings[j].combo_count && !taken; ++h)
-                        taken = keys_clash(keymap->bindings[j].context, keymap->bindings[j].combos[h], b->context, want->combos[k]) != RUBRAVIEW_BIND_ADDED;
+                    taken = gift_clashes(&keymap->bindings[j], b->context, want->combos[k]);
                 }
                 if (!taken) keys[n++] = want->combos[k];
             }
@@ -696,10 +735,7 @@ size_t rubraview_keymap_add_missing(proven_arena_t *arena, rubraview_keymap_t *k
             b.combos = (rubraview_key_combo_t*)(void*)c.value.ptr;
             for (size_t k = 0; k < want->combo_count; ++k) {
                 bool taken = false;   /* the user's own key stays theirs */
-                for (size_t i = 0; i < count && !taken; ++i) {
-                    for (size_t j = 0; j < all[i].combo_count && !taken; ++j)
-                        taken = keys_clash(all[i].context, all[i].combos[j], want->context, want->combos[k]) != RUBRAVIEW_BIND_ADDED;
-                }
+                for (size_t i = 0; i < count && !taken; ++i) taken = gift_clashes(&all[i], want->context, want->combos[k]);
                 if (!taken) b.combos[b.combo_count++] = want->combos[k];
             }
         }

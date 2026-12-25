@@ -49,28 +49,16 @@ static const rubraview_keyless_t KEYLESS[] = {
     { "file", "toggle_favorite" },
     { "navigation", "sort_pages" },
     { "navigation", "toggle_wheel_strip" },
-    { "image", "center_picture" },
-    { "image", "fit_cycle" },
-    { "image", "zoom_cycle" },
     { "image", "layout_single" },
     { "image", "layout_dual" },
     { "image", "layout_webtoon" },
     { "slideshow", "interval_cycle" },
-    { "playback", "media_stop" },
     { "playback", "media_volume" },
-    { "playback", "audio_device" },
     { "playback", "media_speed_cycle" },
     { "playback", "media_ab_cycle" },
-    { "playback", "media_eq_cycle" },
-    { "playback", "media_eq_window" },
-    { "playback", "media_night_toggle" },
-    { "audio", "media_visualizer_cycle" },
     { "audio", "music_lyrics_find" },
     { "audio", "music_lyrics_edit" },
-    { "video", "toggle_subtitles" },
-    { "video", "choose_subtitle_track" },
     { "video", "new_subtitle_file" },
-    { "video", "extract_subtitles" },
     { "text", "text_edit_external" },
 };
 
@@ -198,6 +186,25 @@ static int group_category(const rubraview_keymap_t *keymap, rubraview_key_combo_
     return best >= 0 && count[best] * 2 >= all ? best : -1;
 }
 
+/* R463.3: whether the group `path` is there already on every screen that asks `context`: Sound, a film's and a song's,
+   is no place for a key that would open it over a picture */
+static bool group_there(const rubraview_keymap_t *keymap, rubraview_key_combo_t path, proven_u8str_view_t context) {
+    for (int mode = 0; mode <= RUBRAVIEW_KEY_MODE_COUNT; ++mode) {   /* the last: the open-file screen */
+        proven_u8str_view_t chain[16];
+        ctx_set_t screen = {0};
+        size_t links = mode < RUBRAVIEW_KEY_MODE_COUNT ? rubraview_keymap_mode_chain((rubraview_key_mode_t)mode, false, chain, 16)
+                                                       : rubraview_keymap_picker_chain(chain, 16);
+        ctx_add_chain(&screen, context, chain, links);
+        if (screen.n == 0) continue;   /* this screen never asks it */
+        bool there = false;
+        for (size_t i = 0; i < keymap->count && !there; ++i)
+            for (size_t c = 0; c < keymap->bindings[i].combo_count && !there; ++c)
+                there = rubraview_key_combo_starts(keymap->bindings[i].combos[c], path) && ctx_in(&screen, keymap->bindings[i].context);
+        if (!there) return false;
+    }
+    return true;
+}
+
 static bool better(const rubraview_keysuggestion_t *a, const rubraview_keysuggestion_t *b) {
     if (a->score != b->score) return a->score > b->score;
     size_t sa = rubraview_key_combo_strokes(a->key), sb = rubraview_key_combo_strokes(b->key);
@@ -286,7 +293,8 @@ size_t rubraview_keysuggest(const rubraview_keymap_t *keymap, proven_u8str_view_
     offer_letters(&o, (rubraview_key_combo_t){0}, false);
     int kind = rubraview_menu_category_known(action);
     for (size_t g = 0; kind >= 0 && g < keymap->group_count; ++g)
-        if (rubraview_key_combo_strokes(keymap->groups[g].path) < RUBRAVIEW_KEY_STROKES_MAX && group_category(keymap, keymap->groups[g].path) == kind)
+        if (rubraview_key_combo_strokes(keymap->groups[g].path) < RUBRAVIEW_KEY_STROKES_MAX && group_category(keymap, keymap->groups[g].path) == kind &&
+            group_there(keymap, keymap->groups[g].path, context))
             offer_letters(&o, keymap->groups[g].path, true);
     return o.n;
 }

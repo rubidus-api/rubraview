@@ -4972,3 +4972,12 @@ Do not store credentials, private infrastructure details, personal data, private
 - Decision: (1) R461 and R462 merged and released as 1.84.0. (2) Phase 5 adds the groups `P`, and `S` and `A` for films and music; `V` is not made a group. (3) `R` and `V` stop zooming (they were D-367's); a pair of neighbouring keys, or one key with and without Shift, takes their place, chosen by the owner. `Plus` and `Minus` stay.
 - Alternatives: `V` a group too (the RFC's own); the keys left as they are.
 - Consequences: `V` was kept out of the groups for its zoom, so its reason is gone: asked again with the zoom's pair.
+
+## D-458: The Zoom On > And <; V The View Group
+
+- Date: 2026-12-25
+- Status: Accepted (owner, 2026-12-25: "1. 가 2. 가").
+- Context: D-457 left two things open: the zoom's new pair of keys, and whether `V`, free once it stopped zooming, opens a group after all.
+- Decision: (1) `>` zooms in and `<` out (`Shift+Period`, `Shift+Comma`), a text's letters too; `Plus` and `Minus` stay. (2) `V` is the View group, as RFC-0013 §5 has it. A film's `R` stays the next sound track, `A A` beside it. A text's `N` stays its encoding; RFC-0013 §5.3's `N` for the next find, and `Shift+Z` for redo, are not put in.
+- Alternatives: `D` / `Shift+D` (free, one hand, no meaning); `]` / `[` (the folder's keys moved to two strokes); `V` left empty.
+- Consequences: three keys stop doing what they did: `P` alone, `R` and `V`.

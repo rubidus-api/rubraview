@@ -7,9 +7,9 @@ A viewer for images, comic archives and (later) video, for Windows.
 A build puts everything under `dist/`:
 
 ```
-dist/rubraview-v1.84.0.exe              the viewer, as built
-dist/rubraview-v1.84.0.zip              the release bundle, zipped — the download
-dist/rubraview-v1.84.0.msi              the Windows installer
+dist/rubraview-v1.85.0.exe              the viewer, as built
+dist/rubraview-v1.85.0.zip              the release bundle, zipped — the download
+dist/rubraview-v1.85.0.msi              the Windows installer
 dist/rubraview.exe                      the viewer on its own — the other download
 ```
 
@@ -92,7 +92,7 @@ goes in the same way at the row it is let go on.
 
 **Internet radio.** A playlist can also name radio stations by their
 address, each with its own title, and then it is a list of stations to
-choose from (`P` shows it). Write it as an Extended M3U, the format most
+choose from (`P` `P` shows it). Write it as an Extended M3U, the format most
 players read:
 
     #EXTM3U
@@ -141,7 +141,7 @@ the keys window closes.
 
 **Recent files...** (`Ctrl+Shift+R`, or the right click) opens the files, books,
 folders and playlists you opened lately, in any window, newest first, in a
-floating list like the playlist (`P`): each with when it was opened, its
+floating list like the playlist (`P` `P`): each with when it was opened, its
 size and its folder. A click opens one; its box and **Remove**, or its
 `x`, take files off the list (not off the disk); **Clear all** empties it.
 
@@ -1073,7 +1073,7 @@ The file's modified time stays as it was.
 
 ### The folders card
 
-`G` on any file — a picture, a film, a song or a text — opens a card listing the **default folder** (Settings ›
+`G` `D` on any file — a picture, a film, a song or a text — opens a card listing the **default folder** (Settings ›
 Files › Copy to) and **folders 1 to 9**. Click a path, or light its row
 with the arrows and press `Enter`, to type it in place (`Enter` keeps it,
 `Esc` leaves it); **Browse...** picks it with Windows' dialog. Then:
@@ -1084,7 +1084,7 @@ with the arrows and press `Enter`, to type it in place (`Enter` keeps it,
 
 A move takes the file out of the list and shows the next one; when it
 was the last, the list is empty. A name already there is asked about, as
-a paste's is. The pixel grid, `G` before, is `J`.
+a paste's is.
 
 Without the card: `C` copies the file on screen to the default folder and
 `X` moves it there at once, as `G` `C` `C` and `G` `M` `M` do (the
@@ -1214,7 +1214,7 @@ started with.
 A video or a music file in the folder plays when it is the page on screen.
 While it does:
 
-- `Space` plays and pauses, `←` / `→` (or `A` / `D`) jump 5 seconds, `↑` / `↓` (or `W` / `S`) change the
+- `Space` plays and pauses, `←` / `→` jump 5 seconds, `↑` / `↓` change the
   volume, `M` mutes.
 - `Shift+[` marks where a repeat starts and `Shift+]` where it ends; `\` turns it off.
   The point you just set wins: an A at or after B moves B to the end of
@@ -1309,7 +1309,8 @@ While it does:
   sound is playing.
 - `B` and `R` switch subtitles and sound tracks; `U` / `Shift+U` move the subtitles
   half a second earlier or later, `Ctrl+U` / `Ctrl+Shift+U` a tenth of a second,
-  and `Alt+U` puts them back to the file's own times. The move is for this film only and leaves the file alone;
+  and `Alt+U` puts them back to the file's own times. `S` opens a card of every
+  subtitle key, `A` one of the sound's. The move is for this film only and leaves the file alone;
   while it is not nought the line under the Toolbar's bar says so
   (`sub -0.3 s`).
 - Text subtitles sit in a shaded box, and the box always holds the whole
@@ -1719,7 +1720,7 @@ folder, the folder before or after — as `[` / `]` do, and the
 Toolbar's |◁ ▷|, which stand beside its page buttons (◁◁ ▷▷) for every
 kind of file.
 
-`P` or the playlist button shows what is open as a list
+`P` `P` or the playlist button shows what is open as a list
 floating over the picture: the playlist, or the folder's or the archive's
 files when there is none. The file on screen is marked and kept in view; a
 click goes to a file, the wheel scrolls, the title drags it, `X` or `Esc`
@@ -2574,18 +2575,34 @@ its words shows all it does there, on a dot only that kind; a click puts it
 under the page. In a narrow window each row is drawn in two halves, so the
 words have room. The help (`?` or `H`) ends with a list by key too.
 
-**The left hand's keys (RFC-0010).** `W` `A` `S` `D` do what the arrows do
-where the arrows mean the same: `A` / `D` the page before and after on a
-picture or a book, 5 seconds back and on in a film or a song; `W` / `S`
-the volume, a text's lines. `Q` closes the card, menu or panel on top, as
+**Keys in groups.** Some letters open a group: a card at the bottom of the
+window lists what can be pressed next, and stays until a key runs, or `Esc`,
+`Q` or a click outside closes it (`Backspace` goes up a level). You need not
+wait for the card.
+
+| Key | Group | For example |
+|---|---|---|
+| `G` | Go and folders | `G` `G` the first page, `G` `C` `C` copy to the default folder |
+| `F` | File | `F` `F` full screen, `F` `N` rename |
+| `P` | Play and lists | `P` `P` the playlist, `P` `U` / `P` `Shift+U` faster and slower |
+| `V` | View | `V` `H` mirror, `V` `F` the next way to fit; a text's wrapping and spacing |
+| `W` | Window | `W` `S` Settings, `W` `N` a new window, `W` `K` the keys window |
+| `S` | Subtitles (a film, a song) | `S` `S` the next ones, `S` `E` / `S` `L` earlier and later |
+| `A` | Sound (a film, a song) | `A` `A` the next sound track, `A` `E` the equaliser |
+
+The other keys for the same things (`Ctrl+,`, `B`, `Shift+B` ...) work as
+before. `>` and `<` (`Shift+.` and `Shift+,`) zoom in and out, or make a text's
+letters larger and smaller, as `+` and `-` do.
+
+**Single letters.** `Q` closes the card, menu or panel on top, as
 `Esc` does, and with nothing open does nothing — it never ends the
-program (`Esc` and `Ctrl+Q` do). `E` stays Edit. `R` / `V` zoom a picture
-in and out (the text's letters bigger and smaller), `Y` turns, `B`
+program (`Esc` and `Ctrl+Q` do). `E` is Edit, `Y` turns, `B`
 mirrors, `N` changes the layout, `U` starts the slide show, `L` opens the
 file list, `M` mutes. In a film `R` is the next sound track, `B` the next
-subtitle, `U` / `Shift+U` move the subtitles. A `keymap.ini` from 1.48 or
-before keeps every key its owner changed; a key still as it came moves to
-its new place.
+subtitle, `U` / `Shift+U` move the subtitles. A `keymap.ini` from an earlier
+version keeps every key you changed; a key still as it came takes its new
+place (since 1.85 the playlist is `P` `P`, and `R` / `V` no longer zoom), and
+a new key that one of yours would hide is left out.
 
 One key does one thing,
 or a like one, wherever it is pressed: `]` / `[` the folder or archive,
@@ -2628,27 +2645,27 @@ listed under a later heading only means that while that is on screen.
 
 | Keys | What it does |
 |---|---|
-| `Enter`, `F F` | Full screen |
+| `Enter`, `F F`, `W F` | Full screen |
 | `Alt+Enter`, `F I` | Rubraview's own properties window of the file (General, Digital Signatures, Security, Details, Previous Versions; Windows' own a button away) |
 | `T` | Open or close the Toolbar |
-| `Shift+T` | Pin the Toolbar open |
-| `Ctrl+T` | Give the Toolbar a window of its own, or dock it |
-| `Ctrl+Shift+T` | Always on top of other windows |
-| `Shift+Enter` | Maximise the window, or back to a window |
-| `Ctrl+Shift+Enter` | Window size presets: size and place, size only or place only |
-| `Shift+I` | Information bar |
-| `Ctrl+N` | A new window: the viewer once more, nothing open |
-| `Ctrl+,` | Settings |
+| `Shift+T`, `W P` | Pin the Toolbar open |
+| `Ctrl+T`, `W D` | Give the Toolbar a window of its own, or dock it |
+| `Ctrl+Shift+T`, `W T` | Always on top of other windows |
+| `Shift+Enter`, `W W` | Maximise the window, or back to a window |
+| `Ctrl+Shift+Enter`, `W Z` | Window size presets: size and place, size only or place only |
+| `Shift+I`, `W O` | Information bar |
+| `Ctrl+N`, `W N` | A new window: the viewer once more, nothing open |
+| `Ctrl+,`, `W S` | Settings |
 | `W K` | The keys window: every key, changed and kept in keymap.ini |
-| `H`, `Shift+/`, `F1` | This help, in a window of its own |
+| `H`, `Shift+/`, `F1`, `W H` | This help, in a window of its own |
 | `I`, `Ctrl+I` | The file's information (size, pixels, codec, EXIF), text you can mark and copy |
-| `Ctrl+Shift+L` | This window's log: what it did, kept in memory; save it as text from its window |
-| `Ctrl+Shift+K` | The names already there that a copy or a move waits on: tick which to keep, or answer all at once |
-| `Shift+P` | Mini player |
-| `Ctrl+Q` | Quit |
+| `Ctrl+Shift+L`, `W L` | This window's log: what it did, kept in memory; save it as text from its window |
+| `Ctrl+Shift+K`, `W C` | The names already there that a copy or a move waits on: tick which to keep, or answer all at once |
+| `Shift+P`, `P M` | Mini player |
+| `Ctrl+Q`, `W X` | Quit |
 | `Esc` | Esc: closes what is open; with nothing open, ends the program |
 | `Q` | Close the card, menu or panel on top, as Esc does; with none open, nothing (never the program) |
-| `` ` `` | The sound off and the window down at once |
+| `` ` ``, `W M` | The sound off and the window down at once |
 | `Ctrl+Left` | Window narrower |
 | `Ctrl+Right` | Window wider |
 | `Ctrl+Up` | Window shorter |
@@ -2659,6 +2676,34 @@ listed under a later heading only means that while that is on screen.
 | `Alt+Down` | Move the window down |
 | `Up` | Volume up 5% |
 | `Down` | Volume down 5% |
+| `Esc` | Quit |
+| `Esc` | The sound off and the window down at once |
+| `F`, `F11`, `Alt+Enter` | Full screen |
+| `F`, `Alt+Enter` | Full screen |
+| `F10`, `Ctrl+,` | Settings |
+| `F1` | This help, in a window of its own |
+| `Shift+/`, `F1` | This help, in a window of its own |
+| `Up` | Volume up 5% |
+| `Down` | Volume down 5% |
+| `F`, `Enter` | Full screen |
+| `Alt+Enter` | Rubraview's own properties window of the file (General, Digital Signatures, Security, Details, Previous Versions; Windows' own a button away) |
+| `W`, `Up` | Volume up 5% |
+| `S`, `Down` | Volume down 5% |
+| `Enter`, `F F` | Full screen |
+| `Shift+T` | Pin the Toolbar open |
+| `Ctrl+T` | Give the Toolbar a window of its own, or dock it |
+| `Ctrl+Shift+T` | Always on top of other windows |
+| `Shift+Enter` | Maximise the window, or back to a window |
+| `Ctrl+Shift+Enter` | Window size presets: size and place, size only or place only |
+| `Shift+I` | Information bar |
+| `Ctrl+N` | A new window: the viewer once more, nothing open |
+| `Ctrl+,` | Settings |
+| `H`, `Shift+/`, `F1` | This help, in a window of its own |
+| `Ctrl+Shift+L` | This window's log: what it did, kept in memory; save it as text from its window |
+| `Ctrl+Shift+K` | The names already there that a copy or a move waits on: tick which to keep, or answer all at once |
+| `Shift+P` | Mini player |
+| `Ctrl+Q` | Quit |
+| `` ` `` | The sound off and the window down at once |
 
 **Files (always)**
 
@@ -2716,6 +2761,32 @@ listed under a later heading only means that while that is on screen.
 | `G M 9` | Move the file on screen to the folders card's folder 9 (G M 9); the next one is shown |
 | `Ctrl+C` | Copy the frame on screen (a film, an animation), or the picture itself |
 | `Ctrl+Shift+E`, `F Shift+E` | Save the frame on screen as a PNG beside the file |
+| `F2` | Rename, keeping the extension; a page inside an archive too |
+| `F6` | Copy the file on screen to the folder set for it (a page inside an archive too) |
+| `F7` | Move the file on screen to the folder set for it |
+| `Shift+F6` | Copy the file on screen to a folder typed or browsed; one not there yet is made |
+| `Shift+F7` | Move the file on screen to a folder typed or browsed; one not there yet is made |
+| `Ctrl+Z` | Undo the last file operation (a delete, move, copy, rename, archive change); one that cannot be is said and passed |
+| `O`, `Ctrl+O` | Open a file |
+| `Ctrl+Shift+O` | Open a folder |
+| `Ctrl+Shift+R` | The recent files in a list widget: when each was opened, its size and folder; take files off the list |
+| `Ctrl+E` | Export |
+| `Ctrl+Shift+S` | Save a copy as |
+| `Ctrl+B` | Convert many files |
+| `Delete` | To the recycle bin; inside an archive it asks: this page, or the whole archive |
+| `Shift+Delete` | Delete for good (asks first) |
+| `Ctrl+H` | The undo history: every file operation, a click goes back or forward to it |
+| `Ctrl+M`, `F2` | Rename, keeping the extension; a page inside an archive too |
+| `Ctrl+Enter` | An Explorer window with this file picked out (the archive, for a page inside one) |
+| `Ctrl+P` | Print the picture on screen: a panel for the turn, size, scale, place, margin and pictures a sheet, then the system's dialog |
+| `Ctrl+Shift+C` | Copy the file on screen to the folder set for it (a page inside an archive too) |
+| `Ctrl+Shift+M` | Move the file on screen to the folder set for it |
+| `Alt+C` | Copy the file on screen to a folder typed or browsed; one not there yet is made |
+| `Alt+M` | Move the file on screen to a folder typed or browsed; one not there yet is made |
+| `G` | Folders card (G D): the default folder and folders 1 to 9, their paths edited or browsed; G C / G M then C / M or a digit copy / move the file there |
+| `C` | Copy the file on screen to the folders card's default folder at once (G C C) |
+| `X` | Move the file on screen to the folders card's default folder at once (G M M); the next one is shown |
+| `Ctrl+Shift+E` | Save the frame on screen as a PNG beside the file |
 
 **Moving about (always)**
 
@@ -2734,8 +2805,33 @@ listed under a later heading only means that while that is on screen.
 | `[`, `G P` | Previous folder or archive |
 | `L`, `Ctrl+L` | The files in the archive (or the folder) in a window of their own, with a preview; a click or Enter goes to one |
 | `Shift+F` | Filmstrip |
-| `P` | The playlist, or this folder's files, floating over the picture |
+| `P P` | The playlist, or this folder's files, floating over the picture |
 | `Ctrl+V` | Files and folders copied in Explorer join the list (what is under a folder, its subfolders too) |
+| `Alt+N`, `V E` | Read the open archive's file names in the next code page (Shift-JIS, GBK, Big5, ...), for that archive only |
+| `F3` | The files in the archive (or the folder) in a window of their own, with a preview; a click or Enter goes to one |
+| `F4` | Filmstrip |
+| `Shift+/` | This help, in a window of its own |
+| `PageDown`, `Space`, `Enter`, `.` | A page turn on: the next page, or the next two in two pages (over a film or music: the next file) |
+| `PageDown`, `Space`, `Enter`, `.`, `Right` | A page turn on: the next page, or the next two in two pages (over a film or music: the next file) |
+| `PageUp`, `Backspace`, `Shift+Space`, `,` | A page turn back: the page before, or the two before in two pages (over a film or music: the file before) |
+| `Shift+Right`, `Ctrl+PageDown` | Ten pages on |
+| `Shift+Left`, `Ctrl+PageUp` | Ten pages back |
+| `PageDown`, `Space`, `.`, `Right` | A page turn on: the next page, or the next two in two pages (over a film or music: the next file) |
+| `PageUp`, `Backspace`, `Shift+Space`, `,`, `Left` | A page turn back: the page before, or the two before in two pages (over a film or music: the file before) |
+| `Ctrl+L` | The files in the archive (or the folder) in a window of their own, with a preview; a click or Enter goes to one |
+| `Shift+N` | Read the open archive's file names in the next code page (Shift-JIS, GBK, Big5, ...), for that archive only |
+| `D`, `PageDown`, `Space`, `.`, `Right` | A page turn on: the next page, or the next two in two pages (over a film or music: the next file) |
+| `A`, `PageUp`, `Backspace`, `Shift+Space`, `,`, `Left` | A page turn back: the page before, or the two before in two pages (over a film or music: the file before) |
+| `Home`, `Ctrl+Home` | First page |
+| `End`, `Ctrl+End` | Last page |
+| `Ctrl+PageDown` | Ten pages on |
+| `Shift+PageDown` | A file turn: exactly one file on, in any layout (in two pages the pairs move by one page, so the facing pages come right) |
+| `Shift+PageUp` | A file turn: exactly one file back, in any layout (in two pages the pairs move by one page) |
+| `Ctrl+PageUp` | Ten pages back |
+| `Ctrl+Backspace` | Up to the folder |
+| `]` | Next folder or archive |
+| `[` | Previous folder or archive |
+| `P` | The playlist, or this folder's files, floating over the picture |
 | `Alt+N` | Read the open archive's file names in the next code page (Shift-JIS, GBK, Big5, ...), for that archive only |
 
 **Pictures (a picture, a comic's page, an animation, a film)**
@@ -2756,23 +2852,60 @@ listed under a later heading only means that while that is on screen.
 | `0` | Zoom back to 100%: the size the fit option gives, centred |
 | `5` | Smart fit (shrink only) |
 | `6` | Stretch to fill |
-| `Ctrl+Shift+A` | Shape shown in: the file's own, 4:3, 16:9, cinema, paper ... (round) |
-| `Shift+L` | Keep the fit for the next files |
-| `R`, `+` | Zoom in |
-| `V`, `-` | Zoom out |
+| `Ctrl+Shift+A`, `V A` | Shape shown in: the file's own, 4:3, 16:9, cinema, paper ... (round) |
+| `Shift+L`, `V L` | Keep the fit for the next files |
+| `+`, `Shift+.` | Zoom in |
+| `-`, `Shift+,` | Zoom out |
 | `Shift+Left` | A zoomed picture: see further left |
 | `Shift+Right` | A zoomed picture: see further right |
 | `Shift+Up` | A zoomed picture: see further up (the webtoon strip scrolls) |
 | `Shift+Down` | A zoomed picture: see further down (the webtoon strip scrolls) |
 | `Y` | Rotate clockwise |
 | `Shift+Y` | Rotate anticlockwise |
+| `B`, `V H` | Flip left-right |
+| `Shift+B`, `V V` | Flip upside down |
+| `Shift+J`, `V N` | Crisp scaling for pixel art |
+| `J`, `V J` | Pixel grid past 400% |
+| `N` | Layout: one page, two pages, webtoon (one long strip), comic (wide scans in halves) — the next of them; two pages and comic are each followed by the same read right to left; a tap on its button lists them to choose from |
+| `Ctrl+R`, `P H` | Shuffle on or off: Next picks at random among pictures, films and songs, Previous goes back the way it came |
+| `Shift+N`, `V B` | First page alone: in the two-page view, as a book's cover |
+| `V C` | The picture's middle on the window's, its size as it is (a double click does it too) |
+| `V Z` | Zoom round: real size (0%), 20%, 40% ... 200%, real size again; a tap on its button lists them to choose from |
+| `V F` | Fit round: window, width, height, smart, stretch, window again; a tap on its button lists them to choose from |
+| `G` | Pixel grid past 400% |
+| `Shift+G` | Pixel grid past 400% |
+| `Left` | A zoomed picture: see further left |
+| `Right` | A zoomed picture: see further right |
+| `Up` | A zoomed picture: see further up (the webtoon strip scrolls) |
+| `Down` | A zoomed picture: see further down (the webtoon strip scrolls) |
+| `Shift+A` | Shape shown in: the file's own, 4:3, 16:9, cinema, paper ... (round) |
+| `L` | Keep the fit for the next files |
+| `+` | Zoom in |
+| `-` | Zoom out |
+| `R` | Rotate clockwise |
+| `Shift+R` | Rotate anticlockwise |
+| `H` | Flip left-right |
+| `V` | Flip upside down |
+| `N` | Crisp scaling for pixel art |
+| `B` | Layout: one page, two pages, webtoon (one long strip), comic (wide scans in halves) — the next of them; two pages and comic are each followed by the same read right to left; a tap on its button lists them to choose from |
+| `Shift+B` | Detect two-page spreads |
+| `Alt+0` | Rating: none |
+| `Alt+1` | Rating: 1 star, kept in a .xmp file beside the picture |
+| `Alt+2` | Rating: 2 stars, kept in a .xmp file beside the picture |
+| `Alt+3` | Rating: 3 stars, kept in a .xmp file beside the picture |
+| `Alt+4` | Rating: 4 stars, kept in a .xmp file beside the picture |
+| `Alt+5` | Rating: 5 stars, kept in a .xmp file beside the picture |
+| `Alt+-` | Rating: rejected |
+| `Ctrl+Shift+A` | Shape shown in: the file's own, 4:3, 16:9, cinema, paper ... (round) |
+| `Shift+L` | Keep the fit for the next files |
+| `R`, `+` | Zoom in |
+| `V`, `-` | Zoom out |
 | `B` | Flip left-right |
 | `Shift+B` | Flip upside down |
 | `Shift+J` | Crisp scaling for pixel art |
 | `J` | Pixel grid past 400% |
-| `N` | Layout: one page, two pages, webtoon (one long strip), comic (wide scans in halves) — the next of them; two pages and comic are each followed by the same read right to left; a tap on its button lists them to choose from |
 | `Ctrl+R` | Shuffle on or off: Next picks at random among pictures, films and songs, Previous goes back the way it came |
-| `Shift+N` | Two pages: the first page alone, as a book's cover |
+| `Shift+N` | First page alone: in the two-page view, as a book's cover |
 
 **Pages inside one file (a TIFF or an ICO of several pages)**
 
@@ -2780,11 +2913,20 @@ listed under a later heading only means that while that is on screen.
 |---|---|
 | `.`, `G I` | Next page of the file |
 | `,`, `G Shift+I` | Previous page of the file |
+| `.` | Next page of the file |
+| `,` | Previous page of the file |
 
 **Slide show (while one runs; U starts one anywhere)**
 
 | Keys | What it does |
 |---|---|
+| `U`, `P S` | Start or stop the slide show |
+| `Ctrl+]`, `P U` | Faster slides (0.5 s) |
+| `Ctrl+[`, `P Shift+U` | Slower slides (0.5 s) |
+| `Ctrl+Shift+]`, `P F U` | Faster slides (0.1 s) |
+| `Ctrl+Shift+[`, `P F Shift+U` | Slower slides (0.1 s) |
+| `S`, `F5` | Start or stop the slide show |
+| `S` | Start or stop the slide show |
 | `U` | Start or stop the slide show |
 | `Ctrl+]` | Faster slides (0.5 s) |
 | `Ctrl+[` | Slower slides (0.5 s) |
@@ -2796,18 +2938,40 @@ listed under a later heading only means that while that is on screen.
 | Keys | What it does |
 |---|---|
 | `Space` | Play / pause |
+| `.`, `P F F` | One frame forward |
+| `,`, `P F Shift+F` | One frame back |
+| `Ctrl+]`, `P U` | Faster (0.25x a step) |
+| `Ctrl+[`, `P Shift+U` | Slower (0.25x a step) |
+| `Ctrl+\`, `P N` | Normal speed |
+| `Right` | 5 seconds on; its Toolbar button, held, offers 5 s, 10 s, 30 s, 1 min and 5 min to drag onto |
+| `Left` | 5 seconds back; its Toolbar button, held, offers 5 s to 5 min the same way |
+| `Shift+PageDown` | 30 seconds on |
+| `Ctrl+Shift+Right`, `P F L` | 1 second on |
+| `Ctrl+Shift+Left`, `P F E` | 1 second back |
+| `Shift+PageUp` | 30 seconds back |
+| `M` | Mute / sound |
+| `Shift+[`, `P A` | Repeat from here (A) |
+| `Shift+]`, `P B` | Repeat to here (B) |
+| `\`, `P C` | Repeat off |
+| `Shift+\`, `P E` | Repeat by number: the A-B box (Toolbar `Set A-B`), A = now and B = now take the moment playing |
+| `Ctrl+R`, `P R` | At the end of a film or a song: stop, the next file, this one again, all round, shuffle; a tap on its button lists them to choose from |
+| `P X` | Stop, and back to the beginning |
+| `Shift+Right` | 30 seconds on |
+| `Shift+Left` | 30 seconds back |
+| `Up` | Volume up 5% |
+| `Down` | Volume down 5% |
+| `Right` | 5 seconds on; its Toolbar button, held, offers 5 s, 10 s, 30 s, 1 min and 5 min to drag onto |
+| `Left` | 5 seconds back; its Toolbar button, held, offers 5 s to 5 min the same way |
+| `Shift+M` | Mute / sound |
+| `D`, `Right` | 5 seconds on; its Toolbar button, held, offers 5 s, 10 s, 30 s, 1 min and 5 min to drag onto |
+| `A`, `Left` | 5 seconds back; its Toolbar button, held, offers 5 s to 5 min the same way |
 | `.` | One frame forward |
 | `,` | One frame back |
 | `Ctrl+]` | Faster (0.25x a step) |
 | `Ctrl+[` | Slower (0.25x a step) |
 | `Ctrl+\` | Normal speed |
-| `Right` | 5 seconds on; its Toolbar button, held, offers 5 s, 10 s, 30 s, 1 min and 5 min to drag onto |
-| `Left` | 5 seconds back; its Toolbar button, held, offers 5 s to 5 min the same way |
-| `Shift+PageDown` | 30 seconds on |
 | `Ctrl+Shift+Right` | 1 second on |
 | `Ctrl+Shift+Left` | 1 second back |
-| `Shift+PageUp` | 30 seconds back |
-| `M` | Mute / sound |
 | `Shift+[` | Repeat from here (A) |
 | `Shift+]` | Repeat to here (B) |
 | `\` | Repeat off |
@@ -2823,12 +2987,41 @@ listed under a later heading only means that while that is on screen.
 
 | Keys | What it does |
 |---|---|
-| `R` | Next sound track; a tap on its button lists them to choose from |
-| `B` | Next subtitles |
-| `Shift+B` | The film's subtitles as a list in a window of their own: a click goes to one, the boxes choose, Earlier and Later move the chosen |
+| `U`, `S E` | Subtitles half a second earlier |
+| `Shift+U`, `S L` | Subtitles half a second later |
+| `Ctrl+U`, `S F E` | Subtitles a tenth of a second earlier |
+| `Ctrl+Shift+U`, `S F L` | Subtitles a tenth of a second later |
+| `Alt+U`, `S R` | Subtitles back to the file's own times |
+| `R`, `A A` | Next sound track; a tap on its button lists them to choose from |
+| `B`, `S S` | Next subtitles |
+| `Shift+B`, `S W` | The film's subtitles as a list in a window of their own: a click goes to one, the boxes choose, Earlier and Later move the chosen |
 | `Insert` | A subtitle of the word empty where the film is, two seconds long, to be written later; with no subtitle file, the film's own is made (`film.srt`, a song's `song.lrc`) |
 | `Shift+Insert` | The subtitle on, or the last one, goes away where the film is |
 | `Shift+E` | Adjust the film: light, colour, a brightness curve, blur, sharpening and the upscaler, as it plays (Shift+E) |
+| `S O` | Subtitles on or off |
+| `S C` | Choose the subtitles from a list |
+| `S X` | Save the film's subtitles: the text ones inside a Matroska film as files beside it (`film.kor.srt`, `film.eng.ass`); the film is not changed |
+| `A O` | Sound output: Windows' default for every app, or this app's sound alone to another device |
+| `A E` | The equaliser's next preset; a tap on its button lists them to choose from |
+| `A B` | The equaliser's ten bands, in a widget over the picture |
+| `A N` | Night mode: loud passages brought down |
+| `Z` | Subtitles half a second earlier |
+| `X` | Subtitles half a second later |
+| `Shift+Z` | Subtitles a tenth of a second earlier |
+| `Shift+X` | Subtitles a tenth of a second later |
+| `Alt+Z` | Subtitles back to the file's own times |
+| `A` | Next sound track; a tap on its button lists them to choose from |
+| `C` | Next subtitles |
+| `Shift+C` | The film's subtitles as a list in a window of their own: a click goes to one, the boxes choose, Earlier and Later move the chosen |
+| `R` | Next sound track; a tap on its button lists them to choose from |
+| `B` | Next subtitles |
+| `Shift+B` | The film's subtitles as a list in a window of their own: a click goes to one, the boxes choose, Earlier and Later move the chosen |
+
+**Music**
+
+| Keys | What it does |
+|---|---|
+| `A V` | The analyser: bars, the wave, or none; a tap on its button lists them to choose from |
 
 **Text (a text page)**
 
@@ -2838,14 +3031,44 @@ listed under a later heading only means that while that is on screen.
 | `Shift+Y` | Turn a text page a quarter anticlockwise |
 | `Space` | Auto-scroll a text file: start or stop |
 | `Ctrl+R` | Text: read the file again, at the same place |
-| `Ctrl+]`, `Shift+Up` | Auto-scroll faster |
-| `Ctrl+[`, `Shift+Down` | Auto-scroll slower |
+| `Ctrl+]`, `Shift+Up`, `P U` | Auto-scroll faster |
+| `Ctrl+[`, `Shift+Down`, `P Shift+U` | Auto-scroll slower |
 | `Down` | Text: a line down (while auto-scrolling, faster) |
 | `Up` | Text: a line up (while auto-scrolling, slower) |
 | `PageDown` | Text: a screen down; at the end, the next file |
 | `PageUp`, `Shift+Space` | Text: a screen up; at the start, the file before |
 | `Home`, `G G` | Text: to its start |
 | `End`, `G E` | Text: to its end |
+| `+`, `Shift+.`, `Ctrl++` | Text: larger letters |
+| `-`, `Shift+,`, `Ctrl+-` | Text: smaller letters |
+| `Alt++`, `V S` | Text: more space between lines |
+| `Alt+-`, `V Shift+S` | Text: less space between lines |
+| `B`, `V P` | Text: line breaks as they are, all in one run, blank lines dropped, or paragraphs, round; a tap on its button lists them to choose from |
+| `Shift+B`, `V I` | Text: remove or keep the indents |
+| `U`, `V W` | Text: wrap lines to the window, or not |
+| `Ctrl+F` | Text: find |
+| `Ctrl+G` | Text: find the next |
+| `Ctrl+Shift+G` | Text: find the one before |
+| `N`, `V E` | Text: read the file in the next encoding; a tap on its button lists them to choose from |
+| `Ctrl+C` | Text: copy what is selected |
+| `Ctrl+A` | Text: select all |
+| `S`, `Space` | Auto-scroll a text file: start or stop |
+| `Down` | Text: a line down (while auto-scrolling, faster) |
+| `Up` | Text: a line up (while auto-scrolling, slower) |
+| `PageDown` | Text: a screen down; at the end, the next file |
+| `PageUp`, `Shift+Space` | Text: a screen up; at the start, the file before |
+| `+`, `Ctrl++` | Text: larger letters |
+| `-`, `Ctrl+-` | Text: smaller letters |
+| `W` | Text: wrap lines to the window, or not |
+| `Shift+N` | Text: read the file in the next encoding; a tap on its button lists them to choose from |
+| `S`, `Down` | Text: a line down (while auto-scrolling, faster) |
+| `W`, `Up` | Text: a line up (while auto-scrolling, slower) |
+| `D`, `PageDown` | Text: a screen down; at the end, the next file |
+| `A`, `PageUp`, `Shift+Space` | Text: a screen up; at the start, the file before |
+| `Home` | Text: to its start |
+| `End` | Text: to its end |
+| `Ctrl+]`, `Shift+Up` | Auto-scroll faster |
+| `Ctrl+[`, `Shift+Down` | Auto-scroll slower |
 | `R`, `+`, `Ctrl++` | Text: larger letters |
 | `V`, `-`, `Ctrl+-` | Text: smaller letters |
 | `Alt++` | Text: more space between lines |
@@ -2853,12 +3076,7 @@ listed under a later heading only means that while that is on screen.
 | `B` | Text: line breaks as they are, all in one run, blank lines dropped, or paragraphs, round; a tap on its button lists them to choose from |
 | `Shift+B` | Text: remove or keep the indents |
 | `U` | Text: wrap lines to the window, or not |
-| `Ctrl+F` | Text: find |
-| `Ctrl+G` | Text: find the next |
-| `Ctrl+Shift+G` | Text: find the one before |
 | `N` | Text: read the file in the next encoding; a tap on its button lists them to choose from |
-| `Ctrl+C` | Text: copy what is selected |
-| `Ctrl+A` | Text: select all |
 
 **The open-file screen (before the keys of everywhere)**
 
@@ -2884,23 +3102,13 @@ listed under a later heading only means that while that is on screen.
 
 | Where | What it does |
 |---|---|
-| Toolbar `Stop`, Right click `Stop` | Stop, and back to the beginning |
 | Toolbar `Volume` | Volume: a bar by the button to set it, its percent pressed to type it in a card; the wheel over the button sets it at once |
-| Toolbar `Output` | Sound output: Windows' default for every app, or this app's sound alone to another device |
 | Toolbar `1x` | The next playback speed; dragged up or down, or with the wheel over it, 0.1x at a time; a tap on its button lists them to choose from |
 | Toolbar `A-B` | A-B repeat: from here, to here, off |
-| Toolbar `EQ` | The equaliser's next preset; a tap on its button lists them to choose from |
-| Toolbar `EQ bands`, Right click `Equaliser window` | The equaliser's ten bands, in a widget over the picture |
-| Toolbar `Night` | Night mode: loud passages brought down |
-| Toolbar `Sub`, Right click `Subtitles on / off` | Subtitles on or off |
-| Toolbar `Centre` | The picture's middle on the window's, its size as it is (a double click does it too) |
-| Toolbar `100%` | Zoom round: real size (0%), 20%, 40% ... 200%, real size again; a tap on its button lists them to choose from |
-| Toolbar `Fit` | Fit round: window, width, height, smart, stretch, window again; a tap on its button lists them to choose from |
 | Toolbar `Send` | Send: where the file on screen goes, in a list (copy or move to the folder set or another, or Classify) |
 | Toolbar `Notices` | Notices: this run's messages with when they were said |
 | Toolbar `Bar` | The Toolbar as a bar along the bottom, or as the floating box |
 | Toolbar `Hide` | Hide the title bar and the Floating Icon Group until the picture is clicked |
-| Toolbar `Viz` | The analyser: bars, the wave, or none; a tap on its button lists them to choose from |
 | Toolbar `Sort` | Sort: the order the pictures or pages are turned in, in a folder or an archive (name, size, date ...), rising or falling |
 | Toolbar `Wheel strip` | Thumbnails while the wheel turns pages |
 | Toolbar `Edit` | Text: open the file in the editor Settings > Text names (Notepad without one) |
@@ -2946,9 +3154,7 @@ listed under a later heading only means that while that is on screen.
 | Right click `One page` | Layout: one page at a time |
 | Right click `Two pages` | Layout: two pages side by side |
 | Right click `Webtoon` | Layout: every page one under the other, one long strip |
-| Right click `Choose subtitles` | Choose the subtitles from a list |
 | Right click `New subtitle file` | Make the film's own subtitle file, or a song's lyrics file, with nothing in it yet |
-| Right click `Extract subtitles` | Write the text subtitles held inside a Matroska film as files beside it (`film.kor.srt`, `film.eng.ass`); the film is not changed |
 | Right click `Find lyrics online...` | Look the song's lyrics up at LRCLIB and pick one to keep beside it |
 | Right click `Edit lyrics` | The song's .lrc in Notepad; what is saved shows at once |
 | Right click `Upload lyrics to LRCLIB...` | Send the song's .lrc to LRCLIB, for everyone (no account) |
