@@ -598,7 +598,7 @@ bool arc_temp_path(char *dst, size_t cap, const char *tag, proven_u8str_view_t l
    its own memory, its own WIC factory. `result` indexes save_job_poll's lines. */
 enum { SAVE_OK = 0, SAVE_UNREADABLE, SAVE_EDIT_FAILED, SAVE_UNWRITABLE, SAVE_NO_MEMORY };
 
-static proven_u8str_view_t save_read_whole(proven_u8str_view_t path, void **out_mem) {
+proven_u8str_view_t save_read_whole(proven_u8str_view_t path, void **out_mem) {
     *out_mem = NULL;
     rubraview_fs_entry_t entry;
     uint8_t probe_mem[4096];
@@ -973,6 +973,83 @@ void panel_write_current(app_state_t *app, bool apply_edit) {
     }
 }
 
+/* ---- RV-334 (R459): an area of the page, saved ---- */
+
+/* An archive page's bytes, read whole into memory the caller frees; NULL when it cannot be read. */
+void *page_read_whole(app_state_t *app, int32_t page, size_t *size) {
+    *size = 0;
+    page_job_stop(app);
+    size_t budget = rubraview_page_source_read_budget(&app->source, (size_t)page);
+    void *mem = budget > 0 ? rubraview_alloc(budget) : NULL;
+    if (!mem) return NULL;
+    proven_arena_t arena = proven_arena_create((proven_mem_mut_t){ .ptr = (proven_byte_t*)mem, .size = budget });
+    AcquireSRWLockExclusive(&app->source_lock);   /* RV-398: the decode pool reads it too */
+    rubraview_page_bytes_t bytes = rubraview_page_source_read(&arena, &app->source, (size_t)page, MAX_PAGE_BYTES);
+    ReleaseSRWLockExclusive(&app->source_lock);
+    if (!bytes.ok || bytes.data.size == 0) { rubraview_free(mem); return NULL; }
+    if (bytes.data.ptr != (const proven_byte_t *)mem) proven_sys_mem_move(mem, bytes.data.ptr, bytes.data.size);
+    *size = bytes.data.size;
+    return mem;
+}
+
+/* `name`_area.`ext` beside the picture, or beside the archive it is in, which is left as it is; the first name free. */
+proven_u8str_view_t area_out_path(app_state_t *app, int32_t page, proven_u8str_view_t ext) {
+    proven_u8str_view_t beside = app->source.pages[page].path.size > 0 ? app->source.pages[page].path : app->source.archive_path;
+    if (beside.size == 0) return PROVEN_LIT("");
+    proven_u8str_view_t stem = rubraview_path_stem(rubraview_path_basename(page_display_name(app, (size_t)page)));
+    proven_u8str_view_t name = rubraview_batch_format_name(app->arena, PROVEN_LIT("{name}_area.{ext}"), stem, ext, 0, 0, PROVEN_LIT(""));
+    return rubraview_filing_target_underscore(app->arena, rubraview_path_dirname(beside), name, filing_exists, NULL);
+}
+
+/* The area written with Export's own choices: the format, the quality, the details kept. */
+void page_write_area(app_state_t *app, int32_t page, rubraview_crop_rect_t area) {
+    if (page < 0 || (size_t)page >= page_count(app)) return;
+    if (app->save_job) { osd_say(app, TU8("still saving the last copy")); return; }
+    int32_t w = real_w(&app->pages[page]), h = real_h(&app->pages[page]);
+    if (w <= 0 || h <= 0) { osd_say(app, TU8("not saved: the page is not read yet")); return; }
+    proven_u8str_view_t source = app->source.pages[page].path;
+    proven_u8str_view_t shown = rubraview_path_basename(page_display_name(app, (size_t)page));
+    rubraview_export_format_t source_format = rubraview_export_format_for_name(shown);
+    rubraview_export_format_t target = app->export_options.format == RUBRAVIEW_EXPORT_SAME_AS_SOURCE ? source_format : app->export_options.format;
+    proven_u8str_view_t out = area_out_path(app, page, rubraview_export_extension(target));
+    if (out.size == 0) { osd_say(app, TU8("not saved: no free name for the copy")); return; }
+    save_job_t *job = (save_job_t*)rubraview_alloc_zero(1, sizeof(*job));
+    if (!job) { osd_say(app, TU8("not saved: not enough memory")); return; }
+    if (source.size >= sizeof(job->source) || out.size >= sizeof(job->out)) { rubraview_free(job); osd_say(app, TU8("not saved: no free name for the copy")); return; }
+    proven_sys_mem_copy(job->out, out.ptr, out.size);
+    if (source.size > 0) {
+        proven_sys_mem_copy(job->source, source.ptr, source.size);
+    } else {
+        proven_u8str_view_t stem = rubraview_path_stem(shown);
+        size_t size = 0;
+        void *mem = page_read_whole(app, page, &size);
+        job->source_temp = mem && arc_temp_path(job->source, sizeof(job->source), "area", rubraview_bytes_view(shown.ptr + stem.size, shown.size - stem.size)) &&
+                           rubraview_pal_fs_write_file(cstr(job->source), rubraview_bytes_view(mem, size));
+        rubraview_free(mem);
+        if (!job->source_temp) { rubraview_free(job); osd_say(app, TU8("not saved: the page could not be read")); return; }
+    }
+    job->edit = rubraview_edit_begin(w, h);
+    rubraview_edit_steps_begin(&job->steps, w, h);
+    rubraview_edit_step_t cut = { .kind = RUBRAVIEW_STEP_CROP, .area = { .shape = RUBRAVIEW_AREA_RECT, .rect = area }, .values = rubraview_edit_begin(w, h) };
+    (void)rubraview_edit_steps_push(&job->steps, &cut);   /* the whole picture marked: nothing to cut */
+    job->apply_edit = true;
+    job->options = app->export_options;
+    job->source_format = source_format;
+    job->route = rubraview_export_plan(&job->options, source_format, true);
+    job->width = w;
+    job->height = h;
+    job->wake = app->window;
+    job->thread = CreateThread(NULL, 0, save_job_run, job, 0, NULL);
+    if (!job->thread) {
+        if (job->source_temp) (void)rubraview_pal_fs_delete(cstr(job->source));
+        rubraview_free(job);
+        osd_say(app, TU8("not saved: could not start"));
+        return;
+    }
+    app->save_job = job;
+    osd_say(app, TU8("saving the area..."));
+}
+
 /* Each pass: a finished copy says how it went and lets go of its thread. */
 void save_job_poll(app_state_t *app, bool wait) {
     save_job_t *job = app->save_job;
@@ -980,6 +1057,7 @@ void save_job_poll(app_state_t *app, bool wait) {
     if (!wait && !InterlockedCompareExchange(&job->done, 0, 0)) return;
     WaitForSingleObject(job->thread, INFINITE);   /* a quit waits: a copy is never left half written */
     CloseHandle(job->thread);
+    if (job->source_temp) (void)rubraview_pal_fs_delete(cstr(job->source));
     const char *const SAID[] = {
         T("saved a copy beside the page"), T("not saved: the picture could not be read"),
         T("not saved: the edit could not be applied"), T("not saved: the file could not be written"),

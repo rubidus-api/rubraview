@@ -17,6 +17,7 @@ static bool titlebar_passing(app_state_t *app) {
 
 /* `pressing`: a press is being decided (the click that opens it): the button held is not in the way then. */
 static bool navbox_allowed(app_state_t *app, bool pressing) {
+    if (area_marking()) return false;   /* RV-334: the drag's own */
     if (rubraview_settings_get(&app->settings, PROVEN_LIT("viewer"), PROVEN_LIT("navigator")) < 0.5) return false;
     if (app->navbox_shown && app->pagebar_dragging && !app->pagebar_detached) return true;   /* its bar being dragged */
     return app->pointer_inside && !app->cursor.hidden && page_count(app) > 0 && !app->picker_open &&

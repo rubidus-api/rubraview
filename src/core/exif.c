@@ -213,6 +213,130 @@ rubraview_jpeg_strip_result_t rubraview_jpeg_privacy_strip(proven_arena_t *arena
     return result;
 }
 
+/* ---- RV-334: what still shows the whole picture after a cut ---- */
+
+static uint32_t tiff_get(const uint8_t *p, int bytes, bool little) {
+    uint32_t v = 0;
+    for (int i = 0; i < bytes; ++i) v |= (uint32_t)p[little ? i : bytes - 1 - i] << (8 * i);
+    return v;
+}
+
+/* The EXIF block's preview: IFD0's link to IFD1 cut, IFD1's entries and the preview's bytes cleared. */
+void rubraview_exif_forget_preview(proven_mem_mut_t tiff) {
+    uint8_t *t = (uint8_t *)tiff.ptr;
+    size_t size = tiff.size;
+    if (!t || size < 8) return;
+    bool little = t[0] == 'I' && t[1] == 'I';
+    if (!little && !(t[0] == 'M' && t[1] == 'M')) return;
+    size_t ifd0 = tiff_get(t + 4, 4, little);
+    if (ifd0 > size - 2) return;
+    size_t link = ifd0 + 2 + (size_t)tiff_get(t + ifd0, 2, little) * 12;
+    if (link > size - 4) return;
+    size_t ifd1 = tiff_get(t + link, 4, little);
+    proven_sys_mem_set(t + link, 0, 4);
+    if (ifd1 < 8 || ifd1 > size - 2) return;
+    size_t n = tiff_get(t + ifd1, 2, little);
+    if (n > (size - ifd1 - 2) / 12) n = (size - ifd1 - 2) / 12;
+    size_t at = 0, length = 0;
+    for (size_t i = 0; i < n; ++i) {
+        const uint8_t *e = t + ifd1 + 2 + i * 12;
+        uint32_t tag = tiff_get(e, 2, little), kind = tiff_get(e + 2, 2, little);
+        uint32_t v = tiff_get(e + 8, kind == 3 ? 2 : 4, little);
+        if (tag == 0x0201 || tag == 0x0111) at = v;             /* a JPEG preview, or rows of plain pixels */
+        if (tag == 0x0202 || tag == 0x0117) length = v;
+    }
+    /* never over the header or IFD0's own directory, whatever the file says */
+    if (at >= link + 4 && at < size) proven_sys_mem_set(t + at, 0, length < size - at ? length : size - at);
+}
+
+/* xmpGImg:image's base64, as an element or an attribute, written over with spaces. */
+void rubraview_xmp_forget_preview(proven_mem_mut_t xmp) {
+    static const char NAME[] = "xmpGImg:image";
+    const size_t len = sizeof NAME - 1;
+    uint8_t *p = (uint8_t *)xmp.ptr;
+    size_t n = p ? xmp.size : 0;
+    for (size_t i = 0; len < n && i < n - len; ++i) {
+        if (p[i] != 'x' || proven_sys_mem_cmp(p + i, NAME, len) != 0) continue;
+        size_t at = i + len;
+        while (at < n && (p[at] == ' ' || p[at] == '=')) at++;
+        if (at >= n) return;
+        uint8_t end = p[at] == '>' ? '<' : p[at];
+        if (p[at] != '>' && p[at] != '"' && p[at] != '\'') continue;
+        for (at++; at < n && p[at] != end; ++at) p[at] = ' ';
+        i = at - 1;
+    }
+}
+
+/* Photoshop's resources: "8BIM", a number, a name padded to even, a size, the bytes padded to even; 1033 and 1036 are previews. */
+void rubraview_app13_forget_preview(proven_mem_mut_t app13) {
+    uint8_t *p = (uint8_t *)app13.ptr;
+    size_t n = p ? app13.size : 0, at = 14;
+    if (n < 14 || proven_sys_mem_cmp(p, "Photoshop 3.0\0", 14) != 0) return;
+    while (n - at >= 12 && proven_sys_mem_cmp(p + at, "8BIM", 4) == 0) {
+        uint32_t id = tiff_get(p + at + 4, 2, false);
+        size_t name = ((size_t)p[at + 6] + 2) & ~(size_t)1;
+        if (name + 4 > n - at - 6) return;
+        size_t body = at + 6 + name + 4, size = tiff_get(p + body - 4, 4, false);
+        if (size > n - body) size = n - body;
+        if (id == 1033 || id == 1036) proven_sys_mem_set(p + body, 0, size);
+        at = body + size + (size & 1);
+        if (at > n) return;
+    }
+}
+
+static bool bytes_hold(const uint8_t *p, size_t n, const char *word, size_t len) {
+    for (size_t i = 0; len <= n && i <= n - len; ++i) if (proven_sys_mem_cmp(p + i, word, len) == 0) return true;
+    return false;
+}
+
+size_t rubraview_jpeg_forget_previews(proven_mem_mut_t jpeg) {
+    uint8_t *b = (uint8_t *)jpeg.ptr;
+    size_t size = jpeg.size;
+    if (!b || size < 4 || b[0] != 0xFF || b[1] != JPEG_MARKER_SOI) return 0;
+    /* first only looked at: a file it cannot walk to its picture is left as it is */
+    jpeg_marker_iter_t it = { .data = b, .size = size, .pos = 2 };
+    bool scan = false;
+    while (!scan) {
+        jpeg_marker_t m = jpeg_next_marker(&it);
+        if (!m.ok || m.code == JPEG_MARKER_EOI) return 0;
+        scan = m.code == JPEG_MARKER_SOS;
+    }
+    size_t out = 2;
+    it = (jpeg_marker_iter_t){ .data = b, .size = size, .pos = 2 };
+    for (;;) {
+        jpeg_marker_t m = jpeg_next_marker(&it);
+        if (!m.ok) break;   /* not reached: walked above */
+        uint8_t *p = b + m.payload_start;
+        size_t n = m.has_length ? m.payload_len : 0;
+        bool drop = false;
+        #define STARTS(text) (n >= sizeof(text) - 1 && proven_sys_mem_cmp(p, text, sizeof(text) - 1) == 0)
+        #define HOLDS(text) bytes_hold(p, n, text, sizeof(text) - 1)
+        if (m.code == JPEG_MARKER_APP1) {
+            if (STARTS("Exif\0\0")) rubraview_exif_forget_preview(rubraview_mem_mut(p + 6, n - 6));
+            else if (STARTS("http://ns.adobe.com/xmp/extension/")) drop = true;
+            else if (STARTS("http://ns.adobe.com/xap/1.0/")) {
+                drop = HOLDS("hdr-gain-map") || HOLDS("photos/1.0/container");
+                if (!drop) rubraview_xmp_forget_preview(rubraview_mem_mut(p, n));
+            }
+        } else if (m.code == 0xE2) {
+            drop = STARTS("MPF\0");
+        } else if (m.code == JPEG_MARKER_APP13) {
+            rubraview_app13_forget_preview(rubraview_mem_mut(p, n));
+        }
+        #undef STARTS
+        #undef HOLDS
+        if (!drop) {
+            size_t len = m.segment_end - m.segment_start;
+            if (out != m.segment_start) proven_sys_mem_move(b + out, b + m.segment_start, len);
+            out += len;
+        }
+        if (m.code == JPEG_MARKER_SOS) break;
+    }
+    size_t rest = size - it.pos;
+    if (out != it.pos) proven_sys_mem_move(b + out, b + it.pos, rest);
+    return out + rest;
+}
+
 /* ---- the whole EXIF block (owner, 2026-09-29: the information window) ---- */
 
 typedef struct tiff_ctx {

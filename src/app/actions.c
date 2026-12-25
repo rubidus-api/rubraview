@@ -528,6 +528,7 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
     /* D-89: with the question of what the archive becomes open, doing something else is "no". */
     if (app->arc_ask == ARC_ASK_FORMAT && !proven_u8str_view_eq(action, PROVEN_LIT("quit")) &&
         !proven_u8str_view_eq(action, PROVEN_LIT("close_or_quit"))) panel_close(app);   /* Esc's own chain closes it */
+    if (area_action(app, action)) return;   /* RV-334: the area's own, and copy and save while one is marked */
 
     if (proven_u8str_view_eq(action, PROVEN_LIT("quit"))) {
         /* RV-245: Ctrl+Q ends the program; a subtitle not saved is still asked about */
@@ -955,6 +956,7 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
             /* The owner (2026-10-18): a paused film's frame, and only it — saved beside the film as a
                picture, which Edit opens; turning on, Edit passes the film by. */
             app->frame_wanted = FRAME_EDIT;
+            app->frame_area = app->area_to_web = false;
             media_seek_to(app, app->media_position);
         } else panel_open_edit(app);
     } else if (proven_u8str_view_eq(action, PROVEN_LIT("copy_frame")) || proven_u8str_view_eq(action, PROVEN_LIT("save_frame"))) {
@@ -966,6 +968,7 @@ void handle_action(app_state_t *app, proven_u8str_view_t action) {
             osd_say(app, TU8("that is for a film or an animation: Ctrl+E exports a picture"));
         } else {
             app->frame_wanted = proven_u8str_view_eq(action, PROVEN_LIT("copy_frame")) ? FRAME_COPY : FRAME_SAVE;
+            app->frame_area = app->area_to_web = false;
             /* Playing, the next frame is taken; standing still, the frame is asked for again. */
             if (film && app->media_paused) media_seek_to(app, app->media_position);
             else if (!film) show_frame(app, app->animation.current);

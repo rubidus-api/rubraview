@@ -3,6 +3,7 @@
  * steps them, and seeking (§3.20; RV-163, D-197: moved from main.c as it was).
  */
 #include "app.h"
+#include "rubraview/areasel.h"
 
 /* ---- animated images and sub-pages (§3.20) ---- */
 
@@ -77,20 +78,22 @@ size_t bytes_scaled(size_t n, size_t k, size_t extra) {
 /* RV-116 (owner, 2026-10-14): Ctrl+C, or Copy picture, on a still picture — the
    picture as its file holds it, at its own size (not turned or adjusted as it is
    shown), read again into memory of its own that is given back at once. */
-void picture_copy(app_state_t *app) {
-    int32_t page = current_page_index(app);
+void picture_copy(app_state_t *app) { (void)picture_copy_part(app, current_page_index(app), NULL); }
+
+/* RV-334: or the `part` of it marked. */
+bool picture_copy_part(app_state_t *app, int32_t page, const rubraview_crop_rect_t *part) {
     if (page < 0 || (size_t)page >= page_count(app) || !app->pages[page].loaded) {
         osd_say(app, TU8("there is no picture to copy"));
-        return;
+        return false;
     }
     int32_t w = real_w(&app->pages[page]), h = real_h(&app->pages[page]);
     if (w <= 0 || h <= 0 || (uint64_t)w * (uint64_t)h > (uint64_t)200000000u) {
         osd_say(app, TU8("this picture is too large to copy"));
-        return;
+        return false;
     }
     size_t big = picture_bytes((size_t)w, (size_t)h, 4u * 3u, 16u << 20);
     void *memory = rubraview_alloc(big);
-    if (!memory) { osd_say(app, TU8("there is not memory enough to copy this picture")); return; }
+    if (!memory) { osd_say(app, TU8("there is not memory enough to copy this picture")); return false; }
     proven_arena_t scratch = proven_arena_create((proven_mem_mut_t){ .ptr = (proven_byte_t*)memory, .size = big });
     rubraview_pixbuf_t full = {0};
     proven_u8str_view_t path = app->source.pages[page].path;
@@ -108,10 +111,16 @@ void picture_copy(app_state_t *app) {
     }
     rubraview_pixbuf_t bgra = !rubraview_pixbuf_is_valid(&full) || full.format == RUBRAVIEW_PIXFMT_BGRA8
         ? full : rubraview_pixbuf_convert(&scratch, &full, RUBRAVIEW_PIXFMT_BGRA8);
-    bool copied = rubraview_pixbuf_is_valid(&bgra) &&
-                  rubraview_pal_clipboard_set_image(app->window, bgra.pixels, bgra.width, bgra.height, (size_t)bgra.stride);
+    bool copied = false;
+    if (rubraview_pixbuf_is_valid(&bgra)) {
+        rubraview_crop_rect_t r = part ? rubraview_areasel_scaled(*part, w, h, bgra.width, bgra.height)
+                                       : (rubraview_crop_rect_t){ 0, 0, bgra.width, bgra.height };
+        copied = r.width > 0 && rubraview_pal_clipboard_set_image(app->window, bgra.pixels + (size_t)r.y * (size_t)bgra.stride + (size_t)r.x * 4u,
+                                                                  r.width, r.height, (size_t)bgra.stride);
+    }
     rubraview_free(memory);
-    osd_say(app, copied ? TU8("the picture is on the clipboard") : TU8("the picture could not be copied"));
+    osd_say(app, !copied ? TU8("the picture could not be copied") : part ? TU8("the area is on the clipboard") : TU8("the picture is on the clipboard"));
+    return copied;
 }
 
 /* RV-332 (RFC-0011 A4, R381; owner 2026-11-28: "좋습니다. 이건 우클릭 메뉴에 들어가는게 좋다고 생각됩니다."): the picture
@@ -166,11 +175,21 @@ void wallpaper_set(app_state_t *app, int32_t position, bool this_monitor) {
 
 void frame_take(app_state_t *app, const uint8_t *bgra, int32_t width, int32_t height, size_t stride) {
     int wanted = app->frame_wanted;
+    bool of_area = app->frame_area, to_web = app->area_to_web;   /* RV-334 */
     app->frame_wanted = FRAME_NOT;
+    app->frame_area = app->area_to_web = false;
     if (wanted == FRAME_NOT || !bgra || width <= 0 || height <= 0) return;
+    if (of_area) {
+        rubraview_crop_rect_t r;
+        if (!area_frame_part(app, width, height, &r)) return;   /* let go of since */
+        bgra += (size_t)r.y * stride + (size_t)r.x * 4u;
+        width = r.width;
+        height = r.height;
+    }
     if (wanted == FRAME_COPY) {
-        osd_say(app, rubraview_pal_clipboard_set_image(app->window, bgra, width, height, stride)
-                         ? TU8("the frame is on the clipboard") : TU8("the frame could not be copied"));
+        bool copied = rubraview_pal_clipboard_set_image(app->window, bgra, width, height, stride);
+        if (copied && to_web) { area_web_open(app); return; }
+        osd_say(app, !copied ? TU8("the frame could not be copied") : of_area ? TU8("the area is on the clipboard") : TU8("the frame is on the clipboard"));
         return;
     }
     int32_t page = app->media ? app->media_page : app->anim_page;
@@ -184,8 +203,8 @@ void frame_take(app_state_t *app, const uint8_t *bgra, int32_t width, int32_t he
     for (size_t i = name.size; i > 0; --i) if (name.ptr[i - 1] == '.') { stem = i - 1; break; }
     double at = app->media ? app->media_position : play_position(app);
     char file[512];
-    int n = rubraview_fmt(file, sizeof(file), "{}_{:02}-{:02}-{:03}.png", PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)(stem < 400 ? stem : 400))),
-                     PROVEN_ARG((int)(at / 60.0)), PROVEN_ARG((int)fmod(at, 60.0)), PROVEN_ARG((int)(fmod(at, 1.0) * 1000.0)));
+    int n = rubraview_fmt(file, sizeof(file), "{}_{:02}-{:02}-{:03}{}.png", PROVEN_ARG(rubraview_bytes_view(name.ptr, (int)(stem < 400 ? stem : 400))),
+                     PROVEN_ARG((int)(at / 60.0)), PROVEN_ARG((int)fmod(at, 60.0)), PROVEN_ARG((int)(fmod(at, 1.0) * 1000.0)), PROVEN_ARG(of_area ? "_area" : ""));
     if (n <= 0) return;
     proven_u8str_view_t target = rubraview_path_join(app->arena, rubraview_path_dirname(path), (proven_u8str_view_t){ .ptr = (const proven_byte_t *)file, .size = (size_t)n });
     /* The frame as the writer wants it: its own rows, alpha full. */

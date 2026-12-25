@@ -347,7 +347,7 @@ bool handle_chrome_click(app_state_t *app, double x, double y) {
     /* The edge buttons (owner, 2026-09-29), under everything above. RV-285: decided when let go (edge_press_release):
        a plain press is the smallest move; with the column up, or dragged along it, the button let go on. */
     rubraview_edge_side_t at_side = edge_nav_side(app, x, y);
-    if (at_side != RUBRAVIEW_EDGE_NONE) {
+    if (at_side != RUBRAVIEW_EDGE_NONE && !area_takes(app, x, y)) {   /* RV-334: an area marked up to the picture's edge */
         bool again = rubraview_edge_press_repeats((rubraview_edge_side_t)app->edge_plain_side, app->edge_plain_at, at_side,
                                                   rubraview_pal_time_now_seconds());   /* clicks in a row: each the smallest move */
         rubraview_edge_press_begin(&app->edge_press, at_side, edge_column_shown(app) && !again, x, y);

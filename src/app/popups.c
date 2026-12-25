@@ -773,6 +773,7 @@ void draw_notice(app_state_t *app, double win_w, double win_h, double chrome_dpi
     draw_sizecard(app, win_w, win_h, chrome_dpi);       /* RV-367 */
     draw_keycard(app, win_w, win_h, chrome_dpi);        /* R432: the key group's card, over the rest */
     draw_lyricbox_bar(app, (int32_t)win_w, (int32_t)win_h);   /* RV-369: over the page and its cover */
+    draw_area(app, win_w, win_h, chrome_dpi);           /* RV-334 */
     draw_cpick(app);                                    /* RV-331 */
     draw_undo_list(app, win_w, win_h, chrome_dpi);   /* RV-376 */
     draw_noticebox(app, win_w, win_h, chrome_dpi);   /* RV-371: was a band across the window */

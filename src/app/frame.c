@@ -183,6 +183,7 @@ void frame_tick(app_state_t *app, frame_clock_t *fc, size_t handled) {
     /* The summary of the scene names the spread's pages only: a page further down the strip is drawn because it came. */
     if (decodepool_take(app, 2)) app->media_new_picture = true;
     save_job_poll(app, false);
+    area_poll(app, false);   /* RV-334 */
     apply_all_poll(app, false);
     if (app->edit_reopen_at > 0 && app->edit_after[0]) {
         /* RV-270: the frame loop is over: the saved frame opened as a file is (its folder's pictures, it on

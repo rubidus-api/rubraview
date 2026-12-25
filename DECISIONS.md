@@ -4945,3 +4945,21 @@ Do not store credentials, private infrastructure details, personal data, private
 - Decision: in every copy, the maker is asked for the newest file's address, the browser downloads it, and the file the user picks is unpacked, tried and named. The default folder is the user's own Local AppData, `tools.folder` another.
 - Alternatives: the viewer's own download kept outside the Store (two ways to explain and test); ProgramData as the default (every user may write there, so one user could put a DLL into another's viewer); Program Files as the default (needs an administrator each time).
 - Consequences: one step more than before outside the Store. The browser's file is not compared with the release's SHA-256 before it is unpacked, only said when it is the same; HTTPS, the unpack's rules, the licence and the try in a process of its own remain. Certification is decided by Microsoft's reviewers: these rules make a refusal unlikely, not impossible.
+
+## D-455: Checks First, Then The Selection Area; Formats Held; The Keys To Phase 5
+
+- Date: 2026-12-25
+- Status: Accepted (owner, 2026-12-25: "1가 2가 3가 4다 5나 6가 7가 8 가" on the report giving each choice with its background, outcome and recommendation).
+- Context: v1.82.0 is out; eleven fixes of the 1.78.0 review were built but never seen working on Windows, and three plans waited for an answer.
+- Decision: (1) the checks not run are run on Windows before new features. (2) RV-334 in all three slices; the web search puts the area on the clipboard and opens the site's page, Rubraview sending nothing; the site is a setting, Google as it comes. (3) RV-335: only the probe of Windows' recogniser, its results shown to the owner. (4) RV-338 is held. (5) RFC-0013 phases 4 and 5 both. (6) The lyric upload is checked up to the request, nothing sent (T558's 201 stays not run). (7) The kit notice 0.21.0 applied (0.21.1 installed, the kit's version that day). (8) The Store gets a version after the checks and with its listing brought up to date.
+- Alternatives: new features first (a fault then has two possible causes); phase 4 alone, which was recommended, since phase 5 changes keys people know.
+- Consequences: phase 5 asks RFC-0013's Q2 again, with the whole list of changed keys, before it is put in.
+
+## D-456: 1.83.0; Text Recognised In A Selected Area Only; Key Suggestions Begun
+
+- Date: 2026-12-25
+- Status: Accepted (owner, 2026-12-25: "네, 이해한 내용대로 계속 진행해 주세요" on three questions, each with its recommendation).
+- Context: the Windows checks found two defects in released versions (RV-410); the OCR probe read Korean and English across and Japanese down well, Korean down not at all.
+- Decision: (1) RV-334 and RV-410 merged and released as 1.83.0. (2) RV-335 begins with the selected area only: its text recognised by Windows and copied; no text layer over whole pages. (3) RFC-0013 phase 4 as its plan says; the built-in keys do not move.
+- Alternatives: a text layer over the whole page (much more work, its quality on scans unknown); OCR held.
+- Consequences: the area's text button can be judged on real comics before more is built. Phase 5 is still asked about with the whole list of changed keys.

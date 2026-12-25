@@ -455,6 +455,7 @@ typedef struct save_job {
     volatile LONG done;
     int result;
     const char *why;   /* RV-139: SAVE_UNWRITABLE, when the writer said why (an N_ literal) */
+    bool source_temp;  /* RV-334: `source` is an archive page put there for this, removed after */
     char taken[512];   /* RV-266: the copy's name that was already there ("" when it was free) */
 } save_job_t;
 
@@ -1240,6 +1241,7 @@ typedef struct app_state {
     rubraview_orientation_t orientation;   /* RV-041, per view rather than per file */
     int32_t                 text_turn;     /* RV-385 (R421): a text page turned whole, quarter turns clockwise, 0..3 */
     bool   orient_set_aside;               /* RV-265 (D-321): Edit open, the page drawn as it saves; read view_orientation() */
+    bool   frame_area, area_to_web;        /* RV-334: that frame cut to the area marked; the search page opened once it is copied */
     int    frame_wanted;                   /* RV-108: FRAME_COPY or FRAME_SAVE, until the next frame is shown */
     bool   swipe_going;                    /* RV-107: a pan gesture under way, and how far it has gone */
     double swipe_dx, swipe_dy, swipe_pan_x, swipe_pan_y;
@@ -3293,6 +3295,26 @@ proven_u8str_view_t picker_tool_label(const app_state_t *app, int which, char *b
 double picker_top(const app_state_t *app);
 size_t picture_bytes(size_t w, size_t h, size_t per_pixel, size_t extra);
 void picture_copy(app_state_t *app);
+/* RV-334 (R459): the area marked on the picture (area.c), and what of the page's copying and saving it uses */
+bool picture_copy_part(app_state_t *app, int32_t page, const rubraview_crop_rect_t *part);
+void page_write_area(app_state_t *app, int32_t page, rubraview_crop_rect_t area);
+proven_u8str_view_t area_out_path(app_state_t *app, int32_t page, proven_u8str_view_t ext);
+void *page_read_whole(app_state_t *app, int32_t page, size_t *size);
+proven_u8str_view_t save_read_whole(proven_u8str_view_t path, void **out_mem);
+void area_toggle(app_state_t *app);
+bool area_action(app_state_t *app, proven_u8str_view_t action);
+bool area_key(app_state_t *app, rubraview_key_combo_t combo);
+bool area_box_press(app_state_t *app, double x, double y, bool left);
+bool area_press(app_state_t *app, double x, double y, bool left);
+bool area_motion(app_state_t *app, double x, double y);
+bool area_release(app_state_t *app);
+bool area_export(app_state_t *app);
+bool area_marking(void);
+bool area_takes(app_state_t *app, double x, double y);
+bool area_frame_part(app_state_t *app, int32_t width, int32_t height, rubraview_crop_rect_t *out);
+void area_web_open(app_state_t *app);
+void area_poll(app_state_t *app, bool wait);
+void draw_area(app_state_t *app, double win_w, double win_h, double dpi);
 int place_font_begin(app_state_t *app, int which, double *size);
 void place_font_end(app_state_t *app, int before);
 double place_size(app_state_t *app, int which);

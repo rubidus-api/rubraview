@@ -229,6 +229,7 @@ static const char *const PARTS[] = {
 "  choice viewer.transition        \"Turning a page\"          cut | fade | slide | zoom | dissolve = fade wired\n"
 "  toggle viewer.wheel_strip       \"Thumbnails while the wheel turns pages\" = true wired\n"
 "  choice viewer.wheel_next        \"The next file or page by the wheel turned\" down | up = down wired\n"
+"  choice viewer.search_site       \"Search the web for an area with\" google | bing | tineye | yandex = google wired\n"
 "  choice viewer.wheel_zoom        \"Ctrl+wheel enlarges turned\" up | down = up wired\n"
 "  toggle viewer.navigator         \"Navigator in the middle of the window\" = true wired\n"
 "  toggle viewer.side_areas        \"Clicks on the sides turn\" = true wired\n"
@@ -634,6 +635,7 @@ static const char *const PARTS[] = {
 "help viewer.pixel_grid \"Zoomed past 400 %, a thin grid shows each pixel's edges: for pixel art and close checks.\"\n"
 "help viewer.whole_zoom \"On: a small drawing is enlarged only by whole steps (x2, x3...), so every pixel stays the same size and nothing is blurred.\"\n"
 "help viewer.wheel_strip \"On: turning pages with the wheel brings up a strip of thumbnails at the bottom for a moment. Off: the pages turn and nothing comes up (the filmstrip, Shift+F, is not changed).\"\n",
+"help viewer.search_site \"Select an area (Shift+S), then Search the web: Rubraview asks, puts the area on the clipboard and opens this site's page in your browser, where you paste it (Ctrl+V). It sends nothing itself.\"\n"
 "help viewer.wheel_next \"On a picture and in a book: down (towards you) shows the next file or page and up the one before, or the other way round. Films and music keep the wheel as the volume.\"\n"
 "help viewer.wheel_zoom \"Ctrl+wheel on a picture: up (away from you) enlarges and down shrinks, or the other way round.\"\n"
 "help viewer.navigator \"The middle of the window shows a see-through box under the pointer; a click there opens a widget of button groups at it. On a picture or a book: a page bar, the page turn, the file turn, the first and the last, the archive or folder (left before, right after); on a film or music: play / pause, a time bar, 5 s, 5 %, the file, the folder or archive. Its X, Esc, a click outside it or the pointer away for 2 s closes it.\"\n"

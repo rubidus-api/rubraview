@@ -32,6 +32,7 @@ static const char *const KEYMAP_PARTS[] = {
     "GC = \"Copy to a folder\"\n"
     "GM = \"Move to a folder\"\n"
     "F = \"File\"\n"
+    "FA = \"Area of the picture\"\n"   /* RV-334 */
     "W = \"Window\"\n"   /* R433.4 (D-441): the program's windows, the keys window first */
     "[repeat]\n"
     "G = \"T, Shift+T, S, Shift+S, I, Shift+I\"\n"
@@ -111,6 +112,12 @@ static const char *const KEYMAP_PARTS[] = {
     /* §3.13 / §3.10 / §3.11 */
     "open_edit = \"E\"\n"
     "pick_colour = \"Shift+K\"\n"   /* RV-331: the colour picker */
+    /* RV-334 (R459): an area marked on the picture; Ctrl+C and Ctrl+Shift+S are its own while there is one */
+    "select_area = \"Shift+S, F A A\"\n"
+    "area_copy = \"F A C\"\n"
+    "area_save = \"F A S\"\n"
+    "area_cut = \"F A X\"\n"
+    "area_search = \"F A W\"\n"
     "quick_export = \"Ctrl+E, F E\"\n"
     "save_as = \"Ctrl+Shift+S, F S\"\n"
     "open_batch = \"Ctrl+B, F B\"\n"

@@ -33,7 +33,6 @@ void app_end(app_state_t *app) {
     list_walk_drop(app);
     view_read_drop(app);
     if (app->book_index) { rubraview_archive_index_free(app->book_index); rubraview_free(app->book_index); app->book_index = NULL; }
-    folder_list_drop(app);   /* RV-393 */
     subtitle_job_drop(app);
     recent_flush(app, true);
     decodepool_stop();
@@ -61,6 +60,7 @@ void app_end(app_state_t *app) {
     layout_save(app);
     text_close(app);   /* RFC-0005: its place is kept */
     history_remember(app);
+    folder_list_drop(app);   /* RV-393; RV-410: after the place, which is not written while the folder is still being listed */
     if (app->history_path.size > 0 && app->history.count > 0) {
         /* D-99: other viewers wrote their places since this one read the file:
            theirs and this one's are put together, each book at its newer place. */
@@ -80,6 +80,7 @@ void app_end(app_state_t *app) {
     rubraview_pal_thumbs_stop(app->strip_thumbs);
     strip_cells_free(app);
     tiles_reset(app);                       /* D-40: its textures, then its thread */
+    area_poll(app, true);       /* RV-334: a cut being written is finished */
     save_job_poll(app, true);   /* a copy being written is finished, not cut off */
     apply_all_poll(app, true);  /* the copy in hand is finished, the rest left */
     arc_job_poll(app, true);    /* D-88: an archive being written again is stopped; the old one stands */

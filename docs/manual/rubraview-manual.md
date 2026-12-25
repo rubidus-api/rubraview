@@ -7,9 +7,9 @@ A viewer for images, comic archives and (later) video, for Windows.
 A build puts everything under `dist/`:
 
 ```
-dist/rubraview-v1.82.0.exe              the viewer, as built
-dist/rubraview-v1.82.0.zip              the release bundle, zipped — the download
-dist/rubraview-v1.82.0.msi              the Windows installer
+dist/rubraview-v1.83.0.exe              the viewer, as built
+dist/rubraview-v1.83.0.zip              the release bundle, zipped — the download
+dist/rubraview-v1.83.0.msi              the Windows installer
 dist/rubraview.exe                      the viewer on its own — the other download
 ```
 
@@ -549,6 +549,26 @@ out — the archive itself, for a page inside one.
 
 A multi-page TIFF or a multi-size `.ico` uses `.` and `,` to step
 through its pages, and opens an `.ico` at its largest layer.
+
+## Selecting an area
+
+`Shift+S`, or **Area** on the Toolbar, turns the next drag into an area of the
+picture, or of the film's frame on screen. Drag inside the area to move it, its
+edges and corners to size it; a click on it shows its box, and `Esc` lets it go.
+Turning the page lets it go too.
+
+- **Copy the area** (`Ctrl+C` while there is one) puts it on the clipboard, at
+  the picture's own size.
+- **Save the area...** opens Export; its button writes the area as
+  `name_area.ext` beside the picture, or beside the archive the page is in. A
+  film's frame is saved as a PNG beside the film.
+- **Cut the JPEG without loss...** writes a new JPEG holding only the area, its
+  pixels not compressed again. A JPEG can be cut only at the edges of its small
+  blocks, so the cut may be a little wider than the area: you are shown it and
+  asked first. The original stays as it is.
+- **Search the web...** asks, copies the area and opens a search site's page in
+  your browser; paste it there (`Ctrl+V`). Rubraview sends nothing itself.
+  Settings › Viewer chooses the site: Google, Bing, TinEye or Yandex.
 
 ## Adjusting a picture
 
@@ -2637,6 +2657,11 @@ listed under a later heading only means that while that is on screen.
 | `Ctrl+Shift+R`, `F R` | The recent files in a list widget: when each was opened, its size and folder; take files off the list |
 | `E` | Adjust the picture |
 | `Shift+K` | Colour picker: the colour under the pointer in HEX, RGB, HSL, HSV and OKLCH, copied or dragged |
+| `Shift+S`, `F A A` | Select an area of the picture or the film's frame: copy it, save it, cut a JPEG to it or search the web for it |
+| `F A C` | Copy the area selected |
+| `F A S` | Save the area selected as a picture |
+| `F A X` | Cut the JPEG to the area selected without writing its pixels again, as a new file |
+| `F A W` | Search the web for the area selected (asks first; copies it and opens the page) |
 | `Ctrl+E`, `F E` | Export |
 | `Ctrl+Shift+S`, `F S` | Save a copy as |
 | `Ctrl+B`, `F B` | Convert many files |

@@ -435,7 +435,7 @@ void panel_button(app_state_t *app, int32_t index) {
             panel_close(app);
             break;
         case PANEL_EXPORT_NOW:
-            panel_write_current(app, app->export_from_edit);   /* opened from Edit: the edits written in */
+            if (!area_export(app)) panel_write_current(app, app->export_from_edit);   /* opened from Edit: the edits written in */
             panel_close(app);
             break;
         case PANEL_BATCH_CROP:   /* RV-187: a crop or an effect kept from saved choices, dropped (Edit's steps do them now) */

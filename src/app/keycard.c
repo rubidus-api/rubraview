@@ -12,7 +12,7 @@
 enum { KC_CELLS = 64 };
 
 /* The built-in groups' names (default_keymap.c's [groups]), for the language packs; the card says them through rubraview_tr_u8 */
-static const char *const BUILT_IN_GROUPS[] = { N_("Go and folders"), N_("Copy to a folder"), N_("Move to a folder"), N_("File"), N_("Window") };
+static const char *const BUILT_IN_GROUPS[] = { N_("Go and folders"), N_("Copy to a folder"), N_("Move to a folder"), N_("File"), N_("Area of the picture"), N_("Window") };
 
 static struct {
     rubraview_keyseq_state_t st;

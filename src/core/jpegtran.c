@@ -159,7 +159,7 @@ static rubraview_jpegtran_result_t run_transform(proven_arena_t *arena,
                                                  proven_mem_view_t data_view,
                                                  JXFORM_CODE jxform, bool trim,
                                                  bool copy_markers, bool progressive,
-                                                 bool optimise, int restart_rows) {
+                                                 bool optimise, int restart_rows, const uint32_t *crop) {
     const uint8_t *data = (const uint8_t *)data_view.ptr;
     size_t size = (size_t)data_view.size;
     rubraview_jpegtran_result_t result = {
@@ -186,7 +186,13 @@ static rubraview_jpegtran_result_t run_transform(proven_arena_t *arena,
     info.trim = trim;
     info.perfect = false;
     info.force_grayscale = false;
-    info.crop = false;
+    info.crop = crop != NULL;
+    if (crop) {   /* x, y, width, height: held inside the picture by the caller */
+        info.crop_xoffset = crop[0]; info.crop_xoffset_set = JCROP_POS;
+        info.crop_yoffset = crop[1]; info.crop_yoffset_set = JCROP_POS;
+        info.crop_width = crop[2];   info.crop_width_set = JCROP_POS;
+        info.crop_height = crop[3];  info.crop_height_set = JCROP_POS;
+    }
 
     src.err = jpeg_std_error(&src_err.pub);
     src_err.pub.error_exit = jt_error_exit;
@@ -305,7 +311,7 @@ static rubraview_jpegtran_result_t transform(proven_arena_t *arena,
     }
 
     result = run_transform(arena, rubraview_mem_view(data, size), to_jxform(op),
-                           edge_policy == RUBRAVIEW_JPEGTRAN_TRIM, copy_markers, false, false, 0);
+                           edge_policy == RUBRAVIEW_JPEGTRAN_TRIM, copy_markers, false, false, 0, NULL);
     if (result.err == RUBRAVIEW_JPEGTRAN_OK) result.was_exact = exact;
     return result;
 }
@@ -324,7 +330,7 @@ rubraview_jpegtran_result_t rubraview_jpegtran_progressive(proven_arena_t *arena
                                                            proven_mem_view_t data_view) {
     const uint8_t *data = (const uint8_t *)data_view.ptr;
     size_t size = (size_t)data_view.size;
-    return run_transform(arena, rubraview_mem_view(data, size), JXFORM_NONE, false, true, true, false, 0);
+    return run_transform(arena, rubraview_mem_view(data, size), JXFORM_NONE, false, true, true, false, 0, NULL);
 }
 
 rubraview_jpegtran_result_t rubraview_jpegtran_rewrite(proven_arena_t *arena, proven_mem_view_t data_view,
@@ -333,7 +339,21 @@ rubraview_jpegtran_result_t rubraview_jpegtran_rewrite(proven_arena_t *arena, pr
     size_t size = (size_t)data_view.size;
     if (restart_rows < 0) restart_rows = 0;
     if (restart_rows > 64) restart_rows = 64;
-    return run_transform(arena, rubraview_mem_view(data, size), JXFORM_NONE, false, keep_markers, progressive, optimise, (int)restart_rows);
+    return run_transform(arena, rubraview_mem_view(data, size), JXFORM_NONE, false, keep_markers, progressive, optimise, (int)restart_rows, NULL);
+}
+
+rubraview_jpegtran_result_t rubraview_jpegtran_crop(proven_arena_t *arena, proven_mem_view_t data_view,
+                                                    int32_t x, int32_t y, int32_t width, int32_t height) {
+    rubraview_jpegtran_result_t bad = { .err = RUBRAVIEW_JPEGTRAN_ERR_NOT_A_JPEG, .data = PROVEN_LIT(""), .was_exact = true };
+    const uint8_t *data = (const uint8_t *)data_view.ptr;
+    if (!arena || !data || data_view.size < 4 || data[0] != 0xFF || data[1] != 0xD8) return bad;
+    int32_t w = 0, h = 0, mw = 0, mh = 0;
+    bad.err = RUBRAVIEW_JPEGTRAN_ERR_CORRUPT;
+    if (!rubraview_jpegtran_probe(data_view, &w, &h, &mw, &mh)) return bad;
+    bad.err = RUBRAVIEW_JPEGTRAN_ERR_UNSUPPORTED;
+    if (x < 0 || y < 0 || width < 1 || height < 1 || width > w || height > h || x > w - width || y > h - height) return bad;
+    const uint32_t crop[4] = { (uint32_t)x, (uint32_t)y, (uint32_t)width, (uint32_t)height };
+    return run_transform(arena, data_view, JXFORM_NONE, false, true, false, true, 0, crop);
 }
 
 rubraview_jpegtran_result_t rubraview_jpegtran_strip_metadata(proven_arena_t *arena,

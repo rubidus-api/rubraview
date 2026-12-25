@@ -81,6 +81,7 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
                 app->key_repeat = false;
                 break;
             }
+            if (area_key(app, event->key.combo)) break;   /* RV-334: its question, and Esc */
             if (key_is(event->key.combo, "Escape") && cpick_escape(app)) break;   /* RV-331: leaves the colour picker */
             if (favedit_key(app, event->key.combo)) break;
             if (key_is(event->key.combo, "Escape") && app->notice_history) { app->notice_history = false; break; }   /* notices list first, any mode */
@@ -118,6 +119,7 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
 
         case RUBRAVIEW_WINDOW_EVENT_MOUSE_MOVE: {
             if (favedit_motion(app, event->mouse.x, event->mouse.y)) { app->pointer_x = event->mouse.x; app->pointer_y = event->mouse.y; break; }
+            if (area_motion(app, event->mouse.x, event->mouse.y)) break;   /* RV-334 */
             if (cpick_motion(app, event->mouse.x, event->mouse.y)) break;   /* RV-331 */
             if (foldercard_motion(app, event->mouse.x)) { app->pointer_x = event->mouse.x; app->pointer_y = event->mouse.y; break; }   /* RV-296 */
             if (sizecard_motion(app, event->mouse.x, event->mouse.y)) { app->pointer_x = event->mouse.x; app->pointer_y = event->mouse.y; break; }   /* RV-367 */
@@ -332,6 +334,7 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
             if (keycard_press(app, event->mouse.x, event->mouse.y, event->mouse.button == RUBRAVIEW_MOUSE_LEFT)) break;   /* R432: drawn over the rest */
             if (favedit_press(app, event->mouse.x, event->mouse.y, event->mouse.button, event->mouse.modifiers)) break;
             if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT && read_card_press(app, event->mouse.x, event->mouse.y)) break;   /* RV-392 */
+            if (area_box_press(app, event->mouse.x, event->mouse.y, event->mouse.button == RUBRAVIEW_MOUSE_LEFT)) break;   /* RV-334 */
             if (cpick_press(app, event->mouse.x, event->mouse.y, event->mouse.button == RUBRAVIEW_MOUSE_LEFT)) break;   /* RV-331 */
             if (event->mouse.button == RUBRAVIEW_MOUSE_RIGHT && sizecard_titlebar_press(app, event->mouse.x, event->mouse.y)) break;   /* RV-367, R403.1 */
             if (sizecard_open(app)) { if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT) (void)sizecard_press(app, event->mouse.x, event->mouse.y); break; }   /* RV-367: nothing under the card is pressed */
@@ -633,6 +636,9 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
             if (handle_chrome_click(app, event->mouse.x, event->mouse.y)) break;
             if (event->mouse.button == RUBRAVIEW_MOUSE_LEFT && subbox_press(app, event->mouse.x, event->mouse.y, false)) break;
 
+            if ((event->mouse.button == RUBRAVIEW_MOUSE_LEFT || event->mouse.button == RUBRAVIEW_MOUSE_RIGHT) &&
+                area_press(app, event->mouse.x, event->mouse.y, event->mouse.button == RUBRAVIEW_MOUSE_LEFT)) break;   /* RV-334 */
+
             rubraview_pointer_context_t ctx = pointer_context(app);
             rubraview_pointer_intent_t intent;
             if (event->mouse.button == RUBRAVIEW_MOUSE_MIDDLE) {
@@ -668,6 +674,7 @@ void frame_event(app_state_t *app, const rubraview_window_event_t *event) {
 
         case RUBRAVIEW_WINDOW_EVENT_MOUSE_UP:
             app->rename_dragging = false;   /* RV-293 */
+            if (area_release(app)) break;   /* RV-334 */
             if (cpick_release(app, event->mouse.x, event->mouse.y)) break;   /* RV-331 */
             foldercard_release(app);   /* RV-296 */
             if (sizecard_release(app)) break;   /* RV-367 */

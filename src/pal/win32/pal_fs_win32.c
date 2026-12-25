@@ -85,13 +85,6 @@ static bool path_to_wide_always_literal(proven_u8str_view_t path, WCHAR *out, si
     if (n == 0) return path_to_wide(path, out, cap);   /* relative: as it is */
     return MultiByteToWideChar(CP_UTF8, 0, lit, -1, out, (int)cap) > 0;
 }
-static WCHAR *path_to_wide_arena(proven_arena_t *arena, proven_u8str_view_t path) {
-    proven_result_mem_mut_t r = rubraview_arena_alloc_array(arena, RV_WPATH, sizeof(WCHAR));
-    if (!proven_is_ok(r.err)) return NULL;
-    WCHAR *w = (WCHAR *)(void *)r.value.ptr;
-    return path_to_wide(path, w, RV_WPATH) ? w : NULL;
-}
-
 static proven_u8str_view_t wide_to_u8str(proven_arena_t *arena, const WCHAR *wide) {
     if (!wide) return PROVEN_LIT("");
     int utf8_len = WideCharToMultiByte(CP_UTF8, 0, wide, -1, NULL, 0, NULL, NULL);
@@ -139,8 +132,8 @@ rubraview_fs_listing_t rubraview_pal_fs_list_dir_watched(proven_arena_t *arena, 
 
     /* FindFirstFileW needs a wildcard pattern: "<dir>\*". */
     proven_u8str_view_t pattern = rubraview_path_join(arena, dir_z, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)"*", .size = 1 });
-    WCHAR *wide_pattern = path_to_wide_arena(arena, pattern);
-    if (!wide_pattern) return listing;
+    WCHAR wide_pattern[RV_WPATH];
+    if (!path_to_wide(pattern, wide_pattern, RV_WPATH)) return listing;
 
     WIN32_FIND_DATAW find_data;
     HANDLE find = FindFirstFileExW(wide_pattern, FindExInfoBasic, &find_data,
@@ -195,8 +188,8 @@ rubraview_fs_listing_t rubraview_pal_fs_list_prefix(proven_arena_t *arena, prove
     pat_res.value.ptr[stem_prefix.size + 1u] = '\0';
     proven_u8str_view_t pat_view = { .ptr = (const proven_byte_t *)pat_res.value.ptr, .size = stem_prefix.size + 1u };
     proven_u8str_view_t pattern = rubraview_path_join(arena, dir_z, pat_view);
-    WCHAR *wide_pattern = path_to_wide_arena(arena, pattern);
-    if (!wide_pattern) return listing;
+    WCHAR wide_pattern[RV_WPATH];
+    if (!path_to_wide(pattern, wide_pattern, RV_WPATH)) return listing;
 
     WIN32_FIND_DATAW find_data;
     HANDLE find = FindFirstFileExW(wide_pattern, FindExInfoBasic, &find_data,
@@ -459,8 +452,8 @@ bool rubraview_pal_fs_stat(proven_arena_t *arena, proven_u8str_view_t path, rubr
     }
     path_z = rubraview_path_normalize_win(arena, path_z);
 
-    WCHAR *wide_path = path_to_wide_arena(arena, path_z);
-    if (!wide_path) return false;
+    WCHAR wide_path[RV_WPATH];   /* RV-410: not from the arena: a caller asks for one file with a 4 KB one, and it always failed */
+    if (!path_to_wide(path_z, wide_path, RV_WPATH)) return false;
 
     if (rubraview_path_unc(path_z, NULL, NULL) == RUBRAVIEW_UNC_SERVER) {   /* RV-326: a server alone is a folder of its shares */
         rubraview_fs_listing_t shares = rubraview_pal_net_shares(arena, path_z);

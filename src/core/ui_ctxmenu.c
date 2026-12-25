@@ -209,14 +209,14 @@ static const struct { const char *action; int category; } MENUCAT_OF[] = {
     { "insert_subtitle", RUBRAVIEW_MENUCAT_SUBTITLES }, { "end_subtitle", RUBRAVIEW_MENUCAT_SUBTITLES }, { "new_subtitle_file", RUBRAVIEW_MENUCAT_SUBTITLES },
     { "toggle_subtitle_window", RUBRAVIEW_MENUCAT_SUBTITLES }, { "toggle_subtitles", RUBRAVIEW_MENUCAT_SUBTITLES },
     { "open_batch", RUBRAVIEW_MENUCAT_EDIT }, { "print", RUBRAVIEW_MENUCAT_EDIT }, { "find_duplicates", RUBRAVIEW_MENUCAT_EDIT }, { "copy_frame", RUBRAVIEW_MENUCAT_EDIT },
-    { "save_frame", RUBRAVIEW_MENUCAT_EDIT }, { "open_edit", RUBRAVIEW_MENUCAT_EDIT }, { "pick_colour", RUBRAVIEW_MENUCAT_EDIT }, { "set_wallpaper", RUBRAVIEW_MENUCAT_EDIT }, { "quick_export", RUBRAVIEW_MENUCAT_EDIT },
+    { "save_frame", RUBRAVIEW_MENUCAT_EDIT }, { "open_edit", RUBRAVIEW_MENUCAT_EDIT }, { "pick_colour", RUBRAVIEW_MENUCAT_EDIT }, { "select_area", RUBRAVIEW_MENUCAT_EDIT }, { "set_wallpaper", RUBRAVIEW_MENUCAT_EDIT }, { "quick_export", RUBRAVIEW_MENUCAT_EDIT },
     { "picker_look_inside", RUBRAVIEW_MENUCAT_ARCHIVES },
     { "align_widget", RUBRAVIEW_MENUCAT_WIDGETS }, { "toggle_toolbox_bar", RUBRAVIEW_MENUCAT_WIDGETS }, { "open_settings", RUBRAVIEW_MENUCAT_WIDGETS }, { "open_log", RUBRAVIEW_MENUCAT_WIDGETS },
     { "toggle_help", RUBRAVIEW_MENUCAT_WIDGETS }, { "quit", RUBRAVIEW_MENUCAT_WIDGETS },
 };
 static const struct { const char *prefix; int category; } MENUCAT_PREFIX[] = {
     { "picker_extract", RUBRAVIEW_MENUCAT_ARCHIVES }, { "picker_compress", RUBRAVIEW_MENUCAT_ARCHIVES },
-    { "rate_", RUBRAVIEW_MENUCAT_FILES }, { "picker_", RUBRAVIEW_MENUCAT_FILES }, { "subtitle_", RUBRAVIEW_MENUCAT_SUBTITLES }, { "media_", RUBRAVIEW_MENUCAT_PLAY },
+    { "area_", RUBRAVIEW_MENUCAT_EDIT }, { "rate_", RUBRAVIEW_MENUCAT_FILES }, { "picker_", RUBRAVIEW_MENUCAT_FILES }, { "subtitle_", RUBRAVIEW_MENUCAT_SUBTITLES }, { "media_", RUBRAVIEW_MENUCAT_PLAY },
     { "music_lyrics_", RUBRAVIEW_MENUCAT_PLAY },   /* RV-323: a song's words found, edited, uploaded */
     { "layout_", RUBRAVIEW_MENUCAT_VIEW }, { "text_", RUBRAVIEW_MENUCAT_VIEW }, { "zoom_", RUBRAVIEW_MENUCAT_VIEW }, { "fit_", RUBRAVIEW_MENUCAT_VIEW },
     { "rotate_", RUBRAVIEW_MENUCAT_VIEW }, { "flip_", RUBRAVIEW_MENUCAT_VIEW },

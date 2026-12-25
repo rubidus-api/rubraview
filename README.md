@@ -1,4 +1,4 @@
-[한국어](README.ko.md) | **English** — **Rubraview v1.82.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.82.0/rubraview-v1.82.0.zip) · [MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.82.0/rubraview-v1.82.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.82.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE only](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
+[한국어](README.ko.md) | **English** — **Rubraview v1.83.0** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.83.0/rubraview-v1.83.0.zip) · [MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.83.0/rubraview-v1.83.0.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.83.0/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE only](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
 
 # Rubraview
 
@@ -105,6 +105,11 @@ ships with, so it cannot drift from them.
 | `Ctrl+Shift+R`, `F R` | The recent files in a list widget: when each was opened, its size and folder; take files off the list |
 | `E` | Adjust the picture |
 | `Shift+K` | Colour picker: the colour under the pointer in HEX, RGB, HSL, HSV and OKLCH, copied or dragged |
+| `Shift+S`, `F A A` | Select an area of the picture or the film's frame: copy it, save it, cut a JPEG to it or search the web for it |
+| `F A C` | Copy the area selected |
+| `F A S` | Save the area selected as a picture |
+| `F A X` | Cut the JPEG to the area selected without writing its pixels again, as a new file |
+| `F A W` | Search the web for the area selected (asks first; copies it and opens the page) |
 | `Ctrl+E`, `F E` | Export |
 | `Ctrl+Shift+S`, `F S` | Save a copy as |
 | `Ctrl+B`, `F B` | Convert many files |

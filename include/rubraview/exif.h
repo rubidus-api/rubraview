@@ -106,6 +106,20 @@ typedef struct rubraview_jpeg_strip_result {
 } rubraview_jpeg_strip_result_t;
 
 /**
+ * RV-334 (R459.4): a cut JPEG's bytes with everything that still shows or describes the whole picture taken out, in place;
+ * the new size is returned (0: not a JPEG it can walk, nothing changed). Gone: the EXIF block's small preview (its bytes
+ * cleared, its directory no longer named), the ones in the XMP and Photoshop blocks (blanked), an XMP block describing a
+ * gain map, the list of further pictures (MPF), and the extended XMP. The camera's facts, the colour profile, the rest of
+ * the XMP and Photoshop blocks and comments stay.
+ */
+size_t rubraview_jpeg_forget_previews(proven_mem_mut_t jpeg);
+
+/** The same for one block on its own, in place, its size kept: EXIF's as TIFF bytes, an XMP packet, a JPEG's APP13. */
+void rubraview_exif_forget_preview(proven_mem_mut_t tiff);
+void rubraview_xmp_forget_preview(proven_mem_mut_t xmp);
+void rubraview_app13_forget_preview(proven_mem_mut_t app13);
+
+/**
  * Return a copy of `jpeg` with its EXIF, XMP, and IPTC marker segments
  * removed, without decoding or re-encoding any pixel data. On a buffer
  * that is not a well-formed JPEG (bad SOI, or a marker walk that cannot

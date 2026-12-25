@@ -113,6 +113,15 @@ rubraview_jpegtran_result_t rubraview_jpegtran_progressive(proven_arena_t *arena
 rubraview_jpegtran_result_t rubraview_jpegtran_rewrite(proven_arena_t *arena, proven_mem_view_t data_view,
                                                        bool progressive, bool optimise, int32_t restart_rows, bool keep_markers);
 
+/**
+ * RV-334 (R459): the part of a JPEG at `x`, `y`, `width` x `height` (as stored), its coefficients as they are. The left and
+ * the top move out to the block boundary first (`rubraview_areasel_to_blocks`), so the result may be up to a block larger;
+ * an area not inside the picture is refused (ERR_UNSUPPORTED). Every marker is kept: what would still show the whole
+ * picture is taken out by `rubraview_jpeg_forget_previews`.
+ */
+rubraview_jpegtran_result_t rubraview_jpegtran_crop(proven_arena_t *arena, proven_mem_view_t data_view,
+                                                    int32_t x, int32_t y, int32_t width, int32_t height);
+
 /** Read a JPEG's size and MCU geometry without decoding it. */
 bool rubraview_jpegtran_probe(proven_mem_view_t data_view,
                               int32_t *out_width, int32_t *out_height,

@@ -479,6 +479,7 @@ static proven_u8str_view_t exif_upright(proven_arena_t *arena, proven_u8str_view
     uint8_t *t = (uint8_t*)res.value.ptr;
     proven_sys_mem_copy(t, exif.ptr, exif.size);
     size_t n = exif.size;
+    rubraview_exif_forget_preview(rubraview_mem_mut(t, n));   /* RV-334 (R459.4): the picture before it was cut or covered */
     bool le = t[0] == 'I';
     uint32_t ifd = le ? le32(t + 4) : be32(t + 4);
     if (ifd >= 8 && (size_t)ifd + 2 <= n) {
@@ -494,6 +495,22 @@ static proven_u8str_view_t exif_upright(proven_arena_t *arena, proven_u8str_view
         }
     }
     return (proven_u8str_view_t){ .ptr = (const proven_byte_t *)(const char*)t, .size = n };
+}
+
+/* RV-334 (R459.4): the small previews in the XMP and Photoshop blocks show the picture as it was before the edit. */
+static rubraview_details_src_t without_previews(proven_arena_t *arena, const rubraview_details_src_t *src) {
+    rubraview_details_src_t s = *src;
+    proven_u8str_view_t *blocks[2] = { &s.xmp, &s.iptc_app13 };
+    for (int i = 0; i < 2; ++i) {
+        if (blocks[i]->size == 0) continue;
+        proven_result_mem_mut_t res = proven_arena_alloc(arena, blocks[i]->size);
+        if (!proven_is_ok(res.err)) { *blocks[i] = PROVEN_LIT(""); continue; }
+        proven_sys_mem_copy(res.value.ptr, blocks[i]->ptr, blocks[i]->size);
+        proven_mem_mut_t own = rubraview_mem_mut((uint8_t *)res.value.ptr, blocks[i]->size);
+        if (i == 0) rubraview_xmp_forget_preview(own); else rubraview_app13_forget_preview(own);
+        blocks[i]->ptr = (const proven_byte_t *)res.value.ptr;
+    }
+    return s;
 }
 
 /* Words for what has no block of its own in this file: IPTC read but not copied, an EXIF only read, an XMP left out. */
@@ -938,6 +955,8 @@ rubraview_details_put_t rubraview_details_put(proven_arena_t *arena, rubraview_e
                                               proven_u8str_view_t file, const rubraview_details_src_t *src) {
     rubraview_details_put_t none = { .file = file, .all_kept = !src || !src->any };
     if (!arena || !src || !src->any || file.size == 0) return none;
+    rubraview_details_src_t clean = without_previews(arena, src);
+    src = &clean;
     switch (format) {
         case RUBRAVIEW_EXPORT_JPEG: return put_jpeg(arena, file, src);
         case RUBRAVIEW_EXPORT_PNG:  return put_png(arena, file, src);

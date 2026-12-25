@@ -58,6 +58,10 @@ In versions 1.65.0 to 1.80.0, other than the Microsoft Store's, choosing "Find b
 
 The clipboard is used only when you copy something yourself.
 
+## Searching the web for part of a picture
+
+When you select an area of a picture and choose "Search the web…", Rubraview asks first, then copies the area to the clipboard and opens the search site's page (Google, Bing, TinEye or Yandex, as chosen in Settings) in your browser. Rubraview itself sends nothing to it. If you paste the area there, that site receives it under its own terms and privacy policy.
+
 ## Microsoft Store and Windows
 
 If you install Rubraview from the Microsoft Store, Microsoft may collect information about the download, installation and use of apps, as described in the [Microsoft Privacy Statement](https://privacy.microsoft.com/privacystatement). The developer does not control this and receives only the aggregate reports Microsoft provides to app publishers. Error reports collected by Windows are handled under the same statement.
