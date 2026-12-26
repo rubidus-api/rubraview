@@ -82,11 +82,10 @@ typedef struct rubraview_window_event {
     } mouse;
 
     struct {
-        /* §3.19.2 / §3.19.1: paths arriving from outside. The strings
-           point into the window's own buffer and are valid until the
-           next poll, which is long enough to open them. */
-        const char *paths[16];
-        size_t      path_lengths[16];
+        /* §3.19.2 / §3.19.1: paths arriving from outside, all of them,
+           whole (RV-414, G-40). They are the window's own, NUL-ended,
+           and stay until the next event of these two kinds is polled. */
+        proven_u8str_view_t *paths;
         size_t      count;
         /* D-111: where in the client area they were let go (not for an
            OPEN_REQUEST, which comes from another program). */

@@ -120,7 +120,7 @@ static size_t convert(const uint8_t *b, size_t size, uint8_t *out) {
         if (to) wr32(to, le, 0);
         previous_next = to;
         at = more;
-        if (at > 0xFFFFFFFFu) return 0;
+        if (at > 0xFFFFFFFFu || at - first > size) return 0;   /* it is never larger than what it was made from: a loop */
         dir = rd64(in + entries * 20, le);
     }
     if (at == first) return 0;

@@ -66,10 +66,10 @@ rubraview_fs_listing_t rubraview_pal_fs_list_dir_watched(proven_arena_t *arena, 
 
     /* dir_path may be a slice; make a NUL-terminated copy for opendir. */
     proven_u8str_view_t dir_z = arena_dup(arena, rubraview_bytes_view((const char *)dir_path.ptr, dir_path.size));
-    if (dir_z.size == 0) return listing;
+    if (dir_z.size == 0) { listing.no_room = true; return listing; }
 
     DIR *dir = opendir((const char *)dir_z.ptr);
-    if (!dir) return listing;
+    if (!dir) { listing.unreadable = true; return listing; }
 
     entry_buf_t buf = {0};
     struct dirent *de;
@@ -86,7 +86,7 @@ rubraview_fs_listing_t rubraview_pal_fs_list_dir_watched(proven_arena_t *arena, 
             fill_from_stat(&entry, &st);
         }
 
-        entry_buf_push(arena, &buf, entry);
+        if (entry.name.size == 0 || entry.path.size == 0 || !entry_buf_push(arena, &buf, entry)) { listing.no_room = true; continue; }
         if (found) atomic_fetch_add(found, 1);
     }
     closedir(dir);
@@ -435,6 +435,7 @@ bool rubraview_pal_fs_move(proven_u8str_view_t from, proven_u8str_view_t to) {
     if (!z_of(from, a, sizeof a) || !z_of(to, b, sizeof b) || stat(b, &st) == 0) return false;   /* never over one there */
     return rename(a, b) == 0;
 }
+bool rubraview_pal_fs_move_name(proven_u8str_view_t from, proven_u8str_view_t to) { return rubraview_pal_fs_move(from, to); }
 bool rubraview_pal_fs_copy(proven_u8str_view_t from, proven_u8str_view_t to) { (void)from; (void)to; return false; }
 bool rubraview_pal_fs_copy_tree(proven_u8str_view_t from, proven_u8str_view_t to) { (void)from; (void)to; return false; }
 static bool tree_gone(const char *z) {

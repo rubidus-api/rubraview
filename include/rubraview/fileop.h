@@ -131,6 +131,7 @@ typedef struct rubraview_fileop {
     char *dir;                          /* the destination folder */
     rubraview_fileop_item_t *items;
     size_t count, capacity, cursor;
+    bool keep_both;                     /* RV-415: a name taken is never asked about: the one coming goes in as "name (2).ext" */
     bool same_recycles_copy;            /* a copy's same file: its source to the Recycle Bin (the owner's choice), or left */
     bool deletes_for_good;              /* RV-313: what the job removes (a replaced file, a moved or same source) deleted for good, not recycled */
     uint32_t serial;                    /* for the staging names */

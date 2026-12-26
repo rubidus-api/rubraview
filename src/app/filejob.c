@@ -14,11 +14,13 @@
 #include "rubraview/fileop.h"
 #include "rubraview/jobwire.h"
 #include "rubraview/jobnote.h"
+#include "rubraview/putqueue.h"
+#include "rubraview/path.h"
 #include <sddl.h>
 
 #define FJ_ARCADD 0xFFFFFFFFu   /* RV-260: a row of a writing into an archive (arcadd.c), answered on this thread */
 #define FJ_EXTRACT 0xFFFFFFFEu  /* RV-258: a row of an extraction (archwork.c), answered on this thread */
-enum { FJ_JOBS = 16 };
+enum { FJ_JOBS = 16, FJ_ROOM = 40 };   /* asked for at once; with those the viewer's end starts (RV-415: two kinds, ten folders) */
 
 typedef struct fj_item { char *source, *target, *why; uint8_t did, state; bool overwrote, gone_for_good; int32_t parent; } fj_item_t;
 
@@ -31,9 +33,12 @@ typedef struct fj_job {
     size_t   in_len, in_cap;
     bool     moving;
     int      basket;          /* the basket it empties as it moves (0..4), or -1 */
+    bool     quiet;           /* RV-297: no window of its own unless it takes long, asks or fails */
+    bool     keep_both;       /* RV-415: a name taken there: "name (2).ext", unasked */
     bool     from_cut;        /* a paste of a cut: the clipboard cleared after */
     int32_t  viewer_page;     /* RV-259: the viewer's own Copy / Move to folder of the page on screen, or -1 */
     char    *viewer_path;
+    rubraview_put_t put;      /* RV-415: culling's or Classify's, when it has paths */
     char    *temp_dir;        /* removed by the job; by us only when the job never started */
     rubraview_jobwire_progress_t progress;
     fj_item_t *items;
@@ -55,10 +60,12 @@ typedef struct fj_job {
     rubraview_jobwire_undo_done_t undo_done;
 } fj_job_t;
 
-static fj_job_t *g_jobs[FJ_JOBS];
+static fj_job_t *g_jobs[FJ_ROOM];
 static size_t    g_njobs;
 static int32_t   g_next_id;
 static unsigned  g_serial;
+static rubraview_putqueue_t g_puts;      /* RV-415: culling's and Classify's, one job at a time */
+static size_t    g_cls_done, g_cls_failed;   /* Classify's, until the last of its folders is done */
 static bool      g_same_recycles_copy;   /* the copy's same file: the last the reader chose */
 
 static clashui_t g_ui;   /* an extraction's and an archive's questions */
@@ -67,6 +74,7 @@ static uint32_t  m_aa_version, m_xx_version;
 bool filejob_same_recycles_copy(void) { return g_same_recycles_copy; }
 
 bool filejob_busy(void) {
+    if (g_puts.count > 0) return true;
     for (size_t j = 0; j < g_njobs; ++j) if (!g_jobs[j]->ended && !g_jobs[j]->undo) return true;   /* RV-378: an undo says its own */
     return false;
 }
@@ -86,6 +94,7 @@ static void job_free(fj_job_t *job) {
     rubraview_extract_rows_free(job->rows, job->nrows);
     rubraview_fhist_entry_free(&job->undo_entry);
     rubraview_free(job->viewer_path);
+    rubraview_put_free(&job->put);
     rubraview_free(job->temp_dir);
     rubraview_free(job->done_fields);
     rubraview_free(job);
@@ -189,7 +198,8 @@ static bool close_when_done_of(app_state_t *app) {
 static void put_start(fj_job_t *job, proven_u8str_view_t dir, const proven_u8str_view_t *sources, size_t n, app_state_t *app) {
     rubraview_jobwire_start_t st = {
         .moving = job->moving, .dir = dir, .basket = job->basket, .from_cut = job->from_cut, .viewer_page = job->viewer_page,
-        .quiet = job->viewer_page >= 0,   /* RV-297: the file on screen: said in the viewer, no window unless needed */
+        .keep_both = job->keep_both,
+        .quiet = job->quiet,   /* RV-297: the file on screen: said in the viewer, no window unless needed */
         .viewer_path = cstr(job->viewer_path ? job->viewer_path : ""), .temp_dir = cstr(job->temp_dir ? job->temp_dir : ""),
         .same_recycles_copy = g_same_recycles_copy, .lang_file = cstr(lang_file_in_use()),
         .ui_font = rubraview_settings_get_text(&app->settings, PROVEN_LIT("general"), PROVEN_LIT("ui_font")),
@@ -249,9 +259,9 @@ static bool spawn_job(app_state_t *app, fj_job_t *job, proven_u8str_view_t dir, 
 }
 
 static bool start_job(app_state_t *app, proven_u8str_view_t dir, const proven_u8str_view_t *sources, size_t n, bool moving, int basket,
-                      bool from_cut, int32_t page, proven_u8str_view_t viewer_path, proven_u8str_view_t temp_dir) {
+                      bool from_cut, int32_t page, proven_u8str_view_t viewer_path, proven_u8str_view_t temp_dir, rubraview_put_t *put) {
     if (n == 0 || dir.size == 0) return false;
-    if (g_njobs >= FJ_JOBS) { osd_say(app, TU8("too many copies at once: wait for one to end")); return false; }
+    if (g_njobs >= (put ? FJ_ROOM : FJ_JOBS)) { osd_say(app, TU8("too many copies at once: wait for one to end")); return false; }
     fj_job_t *job = (fj_job_t *)rubraview_alloc_zero(1, sizeof *job);
     if (!job) return false;
     job->moving = moving;
@@ -261,13 +271,16 @@ static bool start_job(app_state_t *app, proven_u8str_view_t dir, const proven_u8
     job->viewer_path = viewer_path.size ? rubraview_strndup_view(viewer_path) : NULL;
     job->temp_dir = temp_dir.size ? rubraview_strndup_view(temp_dir) : NULL;
     job->since = rubraview_pal_fs_bin_now();
-    if (!spawn_job(app, job, dir, sources, n)) return false;
+    job->quiet = page >= 0 || put;
+    job->keep_both = put && put->folder > 0;   /* Classify never asks (D-155) */
+    if (!spawn_job(app, job, dir, sources, n)) return false;   /* the job freed; `put` is still the caller's */
+    if (put) { job->put = *put; *put = (rubraview_put_t){ 0 }; }
     job->started = rubraview_pal_time_now_seconds();
     job->id = ++g_next_id;
     g_jobs[g_njobs++] = job;
     char said[200];
     int w = rubraview_fmt(said, sizeof said, moving ? T("moving {} into {}") : T("copying {} into {}"), PROVEN_ARG(n), PROVEN_ARG(rubraview_path_basename(dir)));
-    if (w > 0 && page >= 0) osd_say(app, cstr(said));   /* RV-305: a job with its own window says it there */
+    if (job->quiet) { if (w > 0 && (page >= 0 || job->put.folder > 0)) osd_say(app, cstr(said)); }   /* RV-305: a job with its own window says it there; culling said it at the key */
     else announce(app, job, moving ? T("the move's window is being opened...") : T("the copy's window is being opened..."));   /* RV-372 */
     app_log_paths(app, "file", moving ? T("move: {} -> {}") : T("copy: {} -> {}"), sources, n, dir);   /* RV-374 */
     return true;
@@ -276,19 +289,101 @@ static bool start_job(app_state_t *app, proven_u8str_view_t dir, const proven_u8
 /* RV-258: a copy or a move of `sources` into `dir`, every name checked before anything is done; the clashes asked in
    the job's window. `basket` (0..4, or -1) and `from_cut` say what is tidied when it ends. */
 bool filejob_start(app_state_t *app, proven_u8str_view_t dir, const proven_u8str_view_t *sources, size_t n, bool moving, int basket, bool from_cut) {
-    return start_job(app, dir, sources, n, moving, basket, from_cut, -1, PROVEN_LIT(""), PROVEN_LIT(""));
+    return start_job(app, dir, sources, n, moving, basket, from_cut, -1, PROVEN_LIT(""), PROVEN_LIT(""), NULL);
 }
 
 /* RV-259: the file on screen to a folder through the same check; a page inside an archive was written to a folder
    of its own in %TEMP% first (the job removes it). When it ends, a move takes the page out of the list as before. */
 bool filejob_start_viewer(app_state_t *app, proven_u8str_view_t dir, proven_u8str_view_t path, bool moving, int32_t page, proven_u8str_view_t temp_dir) {
-    return start_job(app, dir, &path, 1, moving, -1, false, page, path, temp_dir);
+    return start_job(app, dir, &path, 1, moving, -1, false, page, path, temp_dir, NULL);
+}
+
+/* ---- RV-415 (R466): culling (the digits) and Classify ----
+   What a key or Move all puts somewhere waits in g_puts; one job at a time carries it, quietly. A file being moved is
+   out of the pages from the press on; what did not go comes back to them, and to Classify's marks. */
+
+bool filejob_put(app_state_t *app, proven_u8str_view_t dir, const proven_u8str_view_t *paths, size_t n, bool moving, int32_t folder, uint32_t batch) {
+    (void)app;
+    return rubraview_putqueue_add(&g_puts, dir, paths, n, moving, folder, batch);
+}
+
+/* Counted with Classify's before any job: already in the folder, or no folder to put them in. */
+void filejob_classify_count(size_t done, size_t failed) { g_cls_done += done; g_cls_failed += failed; }
+
+void filejob_classify_said(app_state_t *app, bool moving) {
+    for (size_t j = 0; j < g_njobs; ++j) if (g_jobs[j]->put.folder > 0) return;
+    if (rubraview_putqueue_classified(&g_puts) > 0) return;   /* the last of the folders says it for all */
+    char said[160];
+    int n = g_cls_failed ? rubraview_fmt_cut(said, sizeof said, moving ? T("moved {}; {} could not be put there and are still set aside") : T("copied {}; {} could not be put there and are still set aside"), PROVEN_ARG(g_cls_done), PROVEN_ARG(g_cls_failed))
+                         : rubraview_fmt_cut(said, sizeof said, moving ? T("moved {}") : T("copied {}"), PROVEN_ARG(g_cls_done));
+    g_cls_done = g_cls_failed = 0;
+    if (n > 0) osd_say(app, rubraview_bytes_view(said, n));
+}
+
+/* The put is over: `items` say what became of its files; `unknown` when its process went without saying. */
+static void put_ended(app_state_t *app, rubraview_put_t *put, const fj_item_t *items, size_t nitems, bool unknown) {
+    proven_u8str_view_t *went = nitems ? (proven_u8str_view_t *)rubraview_malloc_product(nitems, sizeof *went, 1) : NULL;
+    proven_u8str_view_t *back = (proven_u8str_view_t *)rubraview_malloc_product(put->count, sizeof *back, 1);
+    bool *left = (bool *)rubraview_alloc_zero(put->count, sizeof *left);
+    if (!back || !left || (nitems && !went)) {
+        rubraview_free(went); rubraview_free(back); rubraview_free(left);
+        osd_say(app, TU8("out of memory"));
+        return;
+    }
+    size_t nw = 0, nb = 0;
+    for (size_t i = 0; i < nitems; ++i) {
+        bool source_gone = items[i].did == RUBRAVIEW_FILEOP_DID_MOVE || items[i].did == RUBRAVIEW_FILEOP_DID_RECYCLE_SOURCE || items[i].did == RUBRAVIEW_FILEOP_DID_DELETE_SOURCE;
+        if (items[i].parent >= 0 || !(source_gone || (!put->moving && items[i].did == RUBRAVIEW_FILEOP_DID_COPY))) continue;
+        went[nw++] = cstr(items[i].source);
+        if (source_gone && nb < put->count) back[nb++] = cstr(items[i].source);   /* listed again meanwhile, or a copy answered "the one there kept" */
+    }
+    if (nb) pages_follow(app, back, nb, NULL, 0, SIZE_MAX, false);
+    nb = 0;
+    size_t n = rubraview_put_left(put, went, nw, left), failed = 0;
+    for (size_t i = 0; n && i < put->count; ++i) {
+        proven_u8str_view_t path = cstr(put->paths[i]);
+        if (!left[i] || (unknown && !rubraview_pal_fs_exists(path))) continue;   /* gone, though nobody said so */
+        failed++;
+        if (put->folder > 0 && app->classify && rubraview_classify_folder_of(app->classify, path) == 0)   /* a mark made meanwhile stays */
+            (void)rubraview_classify_set(app->classify, app_keep(app, path), put->folder);
+        if (put->moving && rubraview_page_source_at(&app->source, path) < 0 && page_belongs(app, path)) back[nb++] = path;
+    }
+    if (nb) pages_follow(app, NULL, 0, back, nb, SIZE_MAX, false);
+    if (put->folder > 0) {
+        g_cls_done += put->count - failed;
+        g_cls_failed += failed;
+        if (app->classify_panel.open) classify_build(app);
+    }
+    rubraview_free(went);
+    rubraview_free(back);
+    rubraview_free(left);
+}
+
+/* The oldest one waiting is given a job; its files come back when none could be started. */
+static bool put_start_next(app_state_t *app) {
+    rubraview_put_t put;
+    if (!rubraview_putqueue_take(&g_puts, &put)) return false;
+    proven_u8str_view_t *sources = (proven_u8str_view_t *)rubraview_malloc_product(put.count, sizeof *sources, 1);
+    for (size_t i = 0; sources && i < put.count; ++i) sources[i] = cstr(put.paths[i]);
+    bool moving = put.moving, classified = put.folder > 0;
+    if (!sources || !start_job(app, cstr(put.dir), sources, put.count, moving, -1, false, -1, PROVEN_LIT(""), PROVEN_LIT(""), &put)) {
+        put_ended(app, &put, NULL, 0, false);
+        if (classified) filejob_classify_said(app, moving);
+    }
+    rubraview_free(sources);
+    rubraview_put_free(&put);   /* empty when the job took it */
+    return true;
+}
+
+static bool put_running(void) {
+    for (size_t j = 0; j < g_njobs; ++j) if (g_jobs[j]->put.count > 0) return true;
+    return false;
 }
 
 /* ---- a finished job, on the main thread: the undo, the basket, the clipboard, the words ---- */
 
 static void job_ended(app_state_t *app, fj_job_t *job) {
-    uint32_t batch = ++app->undo_batch;
+    uint32_t batch = job->put.count ? job->put.batch : ++app->undo_batch;   /* RV-415: one for the whole of a Classify */
     rubraview_pal_fs_bin_batch(true);   /* RV-379: the bin read once for all of this job's results */
     size_t done = 0, replaced = 0, replaced_for_good = 0, same = 0, skipped = job->end.skipped, failed = job->end.failed;
     bool *moved = NULL;
@@ -355,13 +450,14 @@ static void job_ended(app_state_t *app, fj_job_t *job) {
     }
     rubraview_free(moved);
     if (job->from_cut && moving && done > 0) { dragout_clip_pasted(app); if (failed == 0) rubraview_pal_clipboard_clear(app->window); }
+    bool on_screen = job->viewer_page >= 0 || (job->put.count > 0 && job->put.folder == 0);   /* said in the viewer */
     char line[260];
     int w = rubraview_fmt(line, sizeof line, moving ? T("{} moved, {} replaced, {} kept as there (the source removed), {} left, {} could not be  (Ctrl+Z takes it back)")
                                                    : T("{} copied, {} replaced, {} kept as there (the source removed), {} left, {} could not be  (Ctrl+Z takes it back)"),
                           PROVEN_ARG(done), PROVEN_ARG(replaced), PROVEN_ARG(same), PROVEN_ARG(skipped), PROVEN_ARG(failed));
     if (w > 0) {   /* RV-305: said here only for the file on screen, whose job shows no window */
         proven_u8str_view_t said_line = { .ptr = (const proven_byte_t *)line, .size = (size_t)w < sizeof line ? (size_t)w : sizeof line - 1 };
-        if (job->viewer_page >= 0) osd_say(app, said_line);
+        if (on_screen) osd_say(app, said_line);
         else app_log(app, "file", said_line);
     }
     {   /* RV-374: where what was done went, said short */
@@ -380,7 +476,7 @@ static void job_ended(app_state_t *app, fj_job_t *job) {
     if (replaced > replaced_for_good) app_log(app, "file", TU8("replaced files are in the Recycle Bin; Ctrl+Z takes the new ones away and puts them back"));
     if (replaced_for_good > 0) app_log(app, "file", PROVEN_LIT("replaced files were deleted for good (as chosen, or no Recycle Bin there); Ctrl+Z cannot bring them back"));
     if (app->picker_open) picker_navigate(app, app->picker_dir);   /* what arrived, listed */
-    if (job->viewer_page >= 0 && job->nitems > 0) {   /* RV-259: the viewer's own; its name there said, a move leaves the list */
+    if (on_screen && job->nitems > 0) {   /* RV-259: the viewer's own; its name there said, a move leaves the list */
         const fj_item_t *it = &job->items[0];
         if (it->state == RUBRAVIEW_FILEOP_DONE || it->did == RUBRAVIEW_FILEOP_DID_RECYCLE_SOURCE || it->did == RUBRAVIEW_FILEOP_DID_DELETE_SOURCE) {
             char said[sizeof app->notice];
@@ -598,6 +694,7 @@ static bool viewer_rows(app_state_t *app) {
 size_t filejob_pump(app_state_t *app) {
     size_t handled = viewer_rows(app) ? 1 : 0;
     if (rubraview_pal_time_now_seconds() - g_notes_at > 60.0) jobnotes_check(app);   /* RV-292: once a minute */
+    if (g_puts.count > 0 && !put_running() && put_start_next(app)) handled++;   /* RV-415 */
     if (g_njobs == 0) return handled;
     for (size_t j = 0; j < g_njobs;) {
         fj_job_t *job = g_jobs[j];
@@ -622,8 +719,13 @@ size_t filejob_pump(app_state_t *app) {
             ++j;
             continue;
         }
+        rubraview_put_t put = job->put;
+        job->put = (rubraview_put_t){ 0 };
+        if (put.count) put_ended(app, &put, job->items, job->nitems, job->broken && !job->ended);
         job_free(job);
         g_jobs[j] = g_jobs[--g_njobs];
+        if (put.folder > 0) filejob_classify_said(app, put.moving);
+        rubraview_put_free(&put);
     }
     /* RV-289.3: how far each job is shows in its own window, not on a card here */
     return handled;
@@ -633,7 +735,13 @@ size_t filejob_pump(app_state_t *app) {
 void filejob_shutdown(app_state_t *app) {
     clashwin_close(app);
     archwork_clash_shutdown();   /* RV-258: an extraction's questions left unasked */
-    double until = rubraview_pal_time_now_seconds() + 3.0;   /* a job just started: its START handed over first */
+    double grace = 3.0;   /* a job just started: its START handed over first */
+    if (g_puts.count > 0) {   /* RV-415: what was asked for and still waits is done all the same: a job for each folder */
+        rubraview_putqueue_join(&g_puts);
+        while (put_start_next(app)) grace = 15.0;
+        rubraview_putqueue_free(&g_puts);
+    }
+    double until = rubraview_pal_time_now_seconds() + grace;
     for (bool waiting = true; waiting && rubraview_pal_time_now_seconds() < until;) {
         waiting = false;
         for (size_t j = 0; j < g_njobs; ++j) {

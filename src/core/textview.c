@@ -127,8 +127,8 @@ static void end_para(builder_t *b) {
 /* One line of a joined run: a space before it unless either side is
    written without spaces. */
 static void join_line(builder_t *b, const char *s, size_t start, size_t end) {
-    rubraview_text_para_t *p = &b->v->paras[b->v->count - 1];
     if (b->failed || start >= end) return;
+    const rubraview_text_para_t *p = &b->v->paras[b->v->count - 1];
     if (b->v->len > p->start) {
         size_t i = start;
         uint32_t next = rubraview_text_next_cp(rubraview_bytes_view(s, end), &i);

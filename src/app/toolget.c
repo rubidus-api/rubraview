@@ -217,8 +217,9 @@ static bool probe(job_t *j, proven_u8str_view_t dir, int *code) {
         *code = r.exit_code;
         return r.ok;
     }
-    int cn = rubraview_fmt(cmd, sizeof cmd, "\"{}\" --ffmpeg-probe \"{}\"", PROVEN_ARG(j->exe), PROVEN_ARG(dir));
-    return cn > 0 && (size_t)cn < sizeof cmd && rubraview_pal_process_run_wait((proven_u8str_view_t){ .ptr = (const proven_byte_t *)cmd, .size = (size_t)cn }, 30000, code) && *code == 0;
+    cmd[0] = '\0';
+    return rubraview_command_add(cmd, sizeof cmd, proven_u8str_view_from_cstr(j->exe)) && rubraview_command_add(cmd, sizeof cmd, PROVEN_LIT("--ffmpeg-probe")) &&
+           rubraview_command_add(cmd, sizeof cmd, dir) && rubraview_pal_process_run_wait(proven_u8str_view_from_cstr(cmd), 30000, code) && *code == 0;
 }
 
 /* A folder of this very build left from before (removed while its DLLs were in use, or named no longer) is whole:

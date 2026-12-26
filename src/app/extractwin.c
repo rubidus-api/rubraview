@@ -369,7 +369,7 @@ void draw_extract_window(app_state_t *app) {
         char shown[600];
         size_t n = 0;
         if (app->xw_pw_shown) {
-            n = (size_t)rubraview_fmt(shown, sizeof shown, "{}{}", PROVEN_ARG(rubraview_bytes_view(app->xw_pw, (int)app->xw_pw_len)),
+            n = (size_t)rubraview_fmt_cut(shown, sizeof shown, "{}{}", PROVEN_ARG(rubraview_bytes_view(app->xw_pw, (int)app->xw_pw_len)),
                                       PROVEN_ARG(rubraview_bytes_view(app->xw_composing, (int)app->xw_composing_len)));
         } else {
             for (size_t i = 0; i < app->xw_pw_len && n + 3 < sizeof shown; ++i) { shown[n++] = (char)0xE2; shown[n++] = (char)0x97; shown[n++] = (char)0x8F; }

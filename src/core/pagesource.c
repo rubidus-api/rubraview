@@ -90,13 +90,17 @@ size_t rubraview_page_source_place(const rubraview_page_source_t *source, proven
 
 size_t rubraview_page_source_drop(rubraview_page_source_t *source, const proven_u8str_view_t *paths, size_t count, size_t *page) {
     size_t kept = 0, had = source->page_count, land = SIZE_MAX;
+    rubraview_pathset_t set;
+    bool fast = rubraview_pathset_init(&set, count);   /* no memory: one by one, slower and the same */
+    for (size_t k = 0; fast && k < count; ++k) (void)rubraview_pathset_put(&set, paths[k], k);
     for (size_t i = 0; i < had; ++i) {
-        bool gone = false;
-        for (size_t k = 0; k < count && !gone; ++k) gone = rubraview_path_same(source->pages[i].path, paths[k]);
+        bool gone = fast && rubraview_pathset_find(&set, source->pages[i].path) != SIZE_MAX;
+        for (size_t k = 0; !fast && k < count && !gone; ++k) gone = rubraview_path_same(source->pages[i].path, paths[k]);
         if (gone) continue;
         if (land == SIZE_MAX && i >= *page) land = kept;   /* the page itself, else the first after it that stays */
         source->pages[kept++] = source->pages[i];
     }
+    rubraview_pathset_free(&set);
     source->page_count = kept;
     *page = land != SIZE_MAX ? land : kept > 0 ? kept - 1 : 0;
     return had - kept;

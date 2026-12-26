@@ -44,10 +44,11 @@ static jpeg_marker_t jpeg_next_marker(jpeg_marker_iter_t *it) {
     if (it->pos + 2 > it->size || it->data[it->pos] != 0xFF) {
         return m; /* ok=false */
     }
+    m.segment_start = it->pos;
+    while (it->pos + 2 < it->size && it->data[it->pos + 1] == 0xFF) it->pos++;   /* fill bytes: any number of FF before a marker (T.81 B.1.1.2) */
 
     uint8_t code = it->data[it->pos + 1];
     m.code = code;
-    m.segment_start = it->pos;
 
     if (code == JPEG_MARKER_EOI || marker_has_no_length(code)) {
         m.has_length = false;
@@ -152,65 +153,6 @@ int32_t rubraview_exif_read_orientation(proven_mem_view_t jpeg_view) {
         if (m.code == JPEG_MARKER_SOS || m.code == JPEG_MARKER_EOI) break;
     }
     return 1;
-}
-
-rubraview_jpeg_strip_result_t rubraview_jpeg_privacy_strip(proven_arena_t *arena, proven_mem_view_t jpeg_view) {
-    const uint8_t *jpeg = (const uint8_t *)jpeg_view.ptr;
-    size_t size = (size_t)jpeg_view.size;
-    rubraview_jpeg_strip_result_t result = {0};
-    result.data = PROVEN_LIT("");
-
-    if (!arena || !jpeg || size < 2 || jpeg[0] != 0xFF || jpeg[1] != JPEG_MARKER_SOI) {
-        return result;
-    }
-
-    proven_result_mem_mut_t res = proven_arena_alloc(arena, size); /* output is never larger than input */
-    if (!proven_is_ok(res.err)) return result;
-    uint8_t *out = res.value.ptr;
-    size_t out_pos = 0;
-
-    proven_sys_mem_copy(out, jpeg, 2);
-    out_pos = 2;
-
-    jpeg_marker_iter_t it = { .data = jpeg, .size = size, .pos = 2 };
-    while (true) {
-        jpeg_marker_t m = jpeg_next_marker(&it);
-        if (!m.ok) break;
-
-        bool strip_this = false;
-        if (m.code == JPEG_MARKER_APP1 && m.has_length) {
-            if (m.payload_len >= 6 && proven_sys_mem_cmp(jpeg + m.payload_start, "Exif\0\0", 6) == 0) {
-                strip_this = true;
-                result.stripped_exif = true;
-            } else if (m.payload_len >= 29 && proven_sys_mem_cmp(jpeg + m.payload_start, "http://ns.adobe.com/xap/1.0/\0", 29) == 0) {
-                strip_this = true;
-                result.stripped_xmp = true;
-            }
-        } else if (m.code == JPEG_MARKER_APP13) {
-            strip_this = true;
-            result.stripped_iptc = true;
-        }
-
-        if (!strip_this) {
-            size_t seg_len = m.segment_end - m.segment_start;
-            proven_sys_mem_copy(out + out_pos, jpeg + m.segment_start, seg_len);
-            out_pos += seg_len;
-        }
-
-        if (m.code == JPEG_MARKER_SOS || m.code == JPEG_MARKER_EOI) break;
-    }
-
-    if (it.pos < size) {
-        size_t tail_len = size - it.pos;
-        proven_sys_mem_copy(out + out_pos, jpeg + it.pos, tail_len);
-        out_pos += tail_len;
-    }
-
-    proven_result_mem_mut_t shrunk = proven_arena_realloc_aligned(arena, out, size, out_pos, PROVEN_DEFAULT_ALIGNMENT);
-    uint8_t *final_ptr = proven_is_ok(shrunk.err) ? shrunk.value.ptr : out;
-
-    result.data = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)(const char*)final_ptr, .size = out_pos };
-    return result;
 }
 
 /* ---- RV-334: what still shows the whole picture after a cut ---- */

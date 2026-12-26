@@ -1,4 +1,5 @@
 #ifdef _WIN32
+#include "rubraview/path.h"
 #include "rubraview/pal/pal_wide.h"
 #include "rubraview/core.h"
 #include <windows.h>
@@ -83,33 +84,6 @@ proven_u8str_view_t rubraview_pal_gmic_temp(proven_arena_t *arena, uint32_t tag,
     return utf8_of(arena, name);
 }
 
-/* One argument as CommandLineToArgvW reads it back: quoted when it holds a space, a tab or a quote (or is
-   empty), with the backslashes before a quote doubled. */
-static bool append_arg(WCHAR *line, size_t cap, size_t *at, const WCHAR *arg) {
-    bool plain = arg[0] != L'\0' && !wcspbrk(arg, L" \t\"");
-    size_t n = *at;
-#define PUT(c) do { if (n + 1 >= cap) return false; line[n++] = (c); } while (0)
-    if (n > 0) PUT(L' ');
-    if (plain) {
-        for (const WCHAR *p = arg; *p; ++p) PUT(*p);
-    } else {
-        PUT(L'"');
-        for (const WCHAR *p = arg;; ++p) {
-            size_t slashes = 0;
-            while (*p == L'\\') { slashes++; p++; }
-            if (*p == L'\0') { for (size_t i = 0; i < slashes * 2; ++i) PUT(L'\\'); break; }
-            if (*p == L'"') { for (size_t i = 0; i < slashes * 2 + 1; ++i) PUT(L'\\'); PUT(L'"'); continue; }
-            for (size_t i = 0; i < slashes; ++i) PUT(L'\\');
-            PUT(*p);
-        }
-        PUT(L'"');
-    }
-#undef PUT
-    line[n] = L'\0';
-    *at = n;
-    return true;
-}
-
 /* What it writes, its last bytes kept: what an error says is at the end. */
 static void keep_tail(rubraview_gmic_exec_t *r, size_t *used, const char *data, DWORD n) {
     size_t cap = sizeof(r->said) - 1;
@@ -135,19 +109,19 @@ static void drain(HANDLE pipe, rubraview_gmic_exec_t *r, size_t *used) {
 rubraview_gmic_exec_t rubraview_pal_gmic_exec(proven_u8str_view_t exe, const proven_u8str_view_t *items, size_t count,
                                               uint32_t timeout_ms, bool (*tick)(void *context), void *context) {
     rubraview_gmic_exec_t r = { .exit_code = -1 };
+    static char line8[32768 * 3];
     static WCHAR line[32768];   /* Windows' longest command line; one run at a time (callers hold the edit thread) */
     static SRWLOCK line_lock = SRWLOCK_INIT;
-    WCHAR program[MAX_PATH + 1], arg[8192];
+    WCHAR program[MAX_PATH + 1];
     if (exe.size == 0 || count > RUBRAVIEW_GMIC_MAX_ITEMS || !wide_of(exe, program, MAX_PATH)) {
         rubraview_fmt(r.said, sizeof(r.said), "{}", PROVEN_ARG("gmic.exe was not found"));
         return r;
     }
     AcquireSRWLockExclusive(&line_lock);
-    size_t at = 0;
-    bool fits = append_arg(line, sizeof(line) / sizeof(line[0]), &at, program);
-    for (size_t i = 0; i < count && fits; ++i) {
-        fits = wide_of(items[i], arg, (int)(sizeof(arg) / sizeof(arg[0]))) && append_arg(line, sizeof(line) / sizeof(line[0]), &at, arg);
-    }
+    line8[0] = '\0';
+    bool fits = rubraview_command_add(line8, sizeof line8, exe);
+    for (size_t i = 0; i < count && fits; ++i) fits = rubraview_command_add(line8, sizeof line8, items[i]);
+    fits = fits && MultiByteToWideChar(CP_UTF8, 0, line8, -1, line, (int)(sizeof(line) / sizeof(line[0]))) > 0;
     if (!fits) {
         ReleaseSRWLockExclusive(&line_lock);
         rubraview_fmt(r.said, sizeof(r.said), "{}", PROVEN_ARG("the command is too long"));

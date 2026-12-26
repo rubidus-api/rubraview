@@ -96,10 +96,11 @@ struct rubraview_window {
     bool      drop_held;       /* R432: the key that opened the field is still down; its repeats are not typed */
     WCHAR     high_surrogate;  /* the first half of a character WM_CHAR split in two */
 
-    /* §3.19: dropped and handed-over paths, held until the next poll.
-       The event carries pointers into this, so it has to outlive the
-       message that filled it. */
-    char drop_storage[16][1024];
+    /* §3.19: the dropped or handed-over paths of the event polled last:
+       the app reads them after the poll. Those of events still in the
+       queue belong to them. */
+    proven_u8str_view_t *given;
+    size_t given_count;
     struct rv_drop_target *drop_target;   /* §3.19.2: the OLE drop target, when registered */
     unsigned drop_serial;                 /* one temporary folder per drop of virtual files */
     bool own_drop_on, own_drop_taken;     /* RV-227: our own drag taken on the basket button only */
@@ -116,10 +117,52 @@ struct rubraview_window {
     get_dpi_for_window_fn get_dpi_for_window;
 };
 
+/* Paths from outside, gathered one by one, then given to an event. */
+typedef struct path_list { proven_u8str_view_t *at; size_t count, cap; } path_list_t;
+
+static void paths_free(proven_u8str_view_t *paths, size_t count) {
+    for (size_t i = 0; i < count; ++i) rubraview_free((void *)(uintptr_t)paths[i].ptr);
+    rubraview_free(paths);
+}
+
+/* `text` (`size` bytes, no NUL needed) kept; what there is no memory for is left out. */
+static void path_list_add(path_list_t *l, const char *text, size_t size) {
+    if (size == 0) return;
+    char *copy = rubraview_strndup_view(rubraview_bytes_view(text, size));
+    if (!copy) return;
+    proven_u8str_view_t *more = rubraview_grow(l->at, &l->cap, l->count + 1, 16, sizeof *more);
+    if (!more) { rubraview_free(copy); return; }
+    l->at = more;
+    l->at[l->count++] = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)copy, .size = size };
+}
+
+static void path_list_add_wide(path_list_t *l, const WCHAR *wide) {
+    int need = WideCharToMultiByte(CP_UTF8, 0, wide, -1, NULL, 0, NULL, NULL);
+    char *text = need > 1 ? rubraview_alloc((size_t)need) : NULL;
+    if (text && WideCharToMultiByte(CP_UTF8, 0, wide, -1, text, need, NULL, NULL) > 1) path_list_add(l, text, (size_t)need - 1);
+    rubraview_free(text);
+}
+
+/* Every file of a drop, however many and however long their paths. */
+static void path_list_add_hdrop(path_list_t *l, HDROP drop) {
+    UINT dropped = DragQueryFileW(drop, 0xFFFFFFFFu, NULL, 0);
+    for (UINT i = 0; i < dropped; ++i) {
+        UINT len = DragQueryFileW(drop, i, NULL, 0);
+        WCHAR *wide = len > 0 && len < 32768 ? rubraview_malloc_product((size_t)len + 1, sizeof *wide, 1) : NULL;
+        if (wide && DragQueryFileW(drop, i, wide, len + 1) != 0) path_list_add_wide(l, wide);
+        rubraview_free(wide);
+    }
+}
+
+static bool event_gives_paths(const rubraview_window_event_t *e) {
+    return e->kind == RUBRAVIEW_WINDOW_EVENT_DROP || e->kind == RUBRAVIEW_WINDOW_EVENT_OPEN_REQUEST;
+}
+
 static void queue_push(struct rubraview_window *w, rubraview_window_event_t event) {
     if (w->queue_count == EVENT_QUEUE_CAPACITY) {
         /* Drop the oldest event rather than the newest: a stale mouse
            move matters less than the close or resize behind it. */
+        if (event_gives_paths(&w->queue[w->queue_head])) paths_free(w->queue[w->queue_head].drop.paths, w->queue[w->queue_head].drop.count);
         w->queue_head = (w->queue_head + 1) % EVENT_QUEUE_CAPACITY;
         w->queue_count--;
     }
@@ -230,9 +273,6 @@ static LRESULT wm_drop(struct rubraview_window *w, HWND hwnd, UINT msg, WPARAM w
     /* §3.19.2. The paths are copied out here because the drop
        handle must be freed before returning. */
     HDROP drop = (HDROP)wparam;
-    UINT dropped = DragQueryFileW(drop, 0xFFFFFFFFu, NULL, 0);
-    if (dropped > 16) dropped = 16;
-
     rubraview_window_event_t event = { .kind = RUBRAVIEW_WINDOW_EVENT_DROP };
     POINT at;
     if (DragQueryPoint(drop, &at)) {
@@ -240,18 +280,10 @@ static LRESULT wm_drop(struct rubraview_window *w, HWND hwnd, UINT msg, WPARAM w
         event.drop.x = (double)at.x;
         event.drop.y = (double)at.y;
     }
-    for (UINT i = 0; i < dropped; ++i) {
-        WCHAR wide[MAX_PATH * 2];
-        if (DragQueryFileW(drop, i, wide, (UINT)(sizeof(wide) / sizeof(wide[0]))) == 0) continue;
-
-        int written = WideCharToMultiByte(CP_UTF8, 0, wide, -1, w->drop_storage[event.drop.count],
-                                          (int)sizeof(w->drop_storage[0]), NULL, NULL);
-        if (written <= 1) continue;
-
-        event.drop.paths[event.drop.count] = w->drop_storage[event.drop.count];
-        event.drop.path_lengths[event.drop.count] = (size_t)(written - 1);
-        event.drop.count++;
-    }
+    path_list_t got = { 0 };
+    path_list_add_hdrop(&got, drop);
+    event.drop.paths = got.at;
+    event.drop.count = got.count;
     DragFinish(drop);
 
     if (event.drop.count > 0) queue_push(w, event);
@@ -286,15 +318,15 @@ static LRESULT wm_copydata(struct rubraview_window *w, HWND hwnd, UINT msg, WPAR
         return TRUE;
     }
 
-    size_t length = data->cbData;
-    if (length >= sizeof(w->drop_storage[0])) length = sizeof(w->drop_storage[0]) - 1;
-    proven_sys_mem_copy(w->drop_storage[0], data->lpData, length);
-    w->drop_storage[0][length] = '\0';
-
+    const char *text = data->lpData;
+    size_t length = 0;
+    while (length < data->cbData && text[length]) length++;
+    path_list_t got = { 0 };
+    path_list_add(&got, text, length);
+    if (got.count == 0) { rubraview_free(got.at); return TRUE; }
     rubraview_window_event_t event = { .kind = RUBRAVIEW_WINDOW_EVENT_OPEN_REQUEST };
-    event.drop.paths[0] = w->drop_storage[0];
-    event.drop.path_lengths[0] = proven_cstr_len(w->drop_storage[0]);
-    event.drop.count = 1;
+    event.drop.paths = got.at;
+    event.drop.count = got.count;
     queue_push(w, event);
 
     /* Bring this window forward: the reader asked for the file
@@ -1059,28 +1091,11 @@ static HRESULT STDMETHODCALLTYPE dt_drag_leave(IDropTarget *self) {
     return S_OK;
 }
 
-/* Adds one UTF-8 path to the event, into the window's storage. */
-static void drop_event_add_wide(struct rubraview_window *w, rubraview_window_event_t *event, const WCHAR *wide) {
-    if (event->drop.count >= 16) return;
-    int written = WideCharToMultiByte(CP_UTF8, 0, wide, -1, w->drop_storage[event->drop.count],
-                                      (int)sizeof(w->drop_storage[0]), NULL, NULL);
-    if (written <= 1) return;
-    event->drop.paths[event->drop.count] = w->drop_storage[event->drop.count];
-    event->drop.path_lengths[event->drop.count] = (size_t)(written - 1);
-    event->drop.count++;
-}
-
-static void drop_take_hdrop(struct rubraview_window *w, IDataObject *data, rubraview_window_event_t *event) {
+static void drop_take_hdrop(IDataObject *data, path_list_t *got) {
     FORMATETC fe = { CF_HDROP, NULL, DVASPECT_CONTENT, -1, TYMED_HGLOBAL };
     STGMEDIUM medium = {0};
     if (data->lpVtbl->GetData(data, &fe, &medium) != S_OK) return;
-    HDROP drop = (HDROP)medium.hGlobal;
-    UINT dropped = DragQueryFileW(drop, 0xFFFFFFFFu, NULL, 0);
-    for (UINT i = 0; i < dropped && event->drop.count < 16; ++i) {
-        WCHAR wide[MAX_PATH * 2];
-        if (DragQueryFileW(drop, i, wide, (UINT)(sizeof(wide) / sizeof(wide[0]))) == 0) continue;
-        drop_event_add_wide(w, event, wide);
-    }
+    path_list_add_hdrop(got, (HDROP)medium.hGlobal);
     ReleaseStgMedium(&medium);
 }
 
@@ -1130,11 +1145,15 @@ static bool drop_write_contents(IDataObject *data, LONG index, const WCHAR *path
     return ok;
 }
 
-static void drop_take_virtual(struct rubraview_window *w, IDataObject *data, rubraview_window_event_t *event) {
+static void drop_take_virtual(struct rubraview_window *w, IDataObject *data, path_list_t *got) {
     FORMATETC fe = { (CLIPFORMAT)cf_file_descriptor(), NULL, DVASPECT_CONTENT, -1, TYMED_HGLOBAL };
     STGMEDIUM medium = {0};
     if (data->lpVtbl->GetData(data, &fe, &medium) != S_OK) return;
     FILEGROUPDESCRIPTORW *group = (FILEGROUPDESCRIPTORW*)GlobalLock(medium.hGlobal);
+    /* how many it says, and never more than its memory holds: another program wrote it (RV-414, G-45) */
+    SIZE_T size = GlobalSize(medium.hGlobal), head = offsetof(FILEGROUPDESCRIPTORW, fgd);
+    UINT items = group && size >= head ? group->cItems : 0;
+    if (items > (size - head) / sizeof(FILEDESCRIPTORW)) items = (UINT)((size - head) / sizeof(FILEDESCRIPTORW));
     WCHAR root[MAX_PATH], folder[MAX_PATH];
     if (group && drop_root(root, MAX_PATH)) {
         /* A folder per drop, so two pictures both called image.jpg stay two. */
@@ -1143,18 +1162,21 @@ static void drop_take_virtual(struct rubraview_window *w, IDataObject *data, rub
         if (n > 0 && n < MAX_PATH) {
             CreateDirectoryW(root, NULL);
             CreateDirectoryW(folder, NULL);
-            for (UINT i = 0; i < group->cItems && event->drop.count < 16; ++i) {
+            for (UINT i = 0; i < items; ++i) {
                 const FILEDESCRIPTORW *fd = &group->fgd[i];
                 if ((fd->dwFlags & FD_ATTRIBUTES) && (fd->dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
+                WCHAR said[MAX_PATH + 1];
+                proven_sys_mem_copy(said, fd->cFileName, sizeof fd->cFileName);
+                said[MAX_PATH] = L'\0';   /* its own end is not trusted */
                 char raw[MAX_PATH * 4], safe[240];
-                int len = WideCharToMultiByte(CP_UTF8, 0, fd->cFileName, -1, raw, (int)sizeof(raw), NULL, NULL);
+                int len = WideCharToMultiByte(CP_UTF8, 0, said, -1, raw, (int)sizeof(raw), NULL, NULL);
                 if (len <= 1) continue;
                 proven_u8str_view_t name = rubraview_path_safe_name(safe, sizeof(safe), (proven_u8str_view_t){ .ptr = (const proven_byte_t *)raw, .size = (size_t)(len - 1) });
                 WCHAR wide_name[MAX_PATH], path[MAX_PATH * 2];
                 if (MultiByteToWideChar(CP_UTF8, 0, (const char *)name.ptr, -1, wide_name, MAX_PATH) <= 0) continue;
                 int m = rubraview_wfmt(path, MAX_PATH * 2, "{}\\{}", PROVEN_ARG(rubraview_wide_view(folder)), PROVEN_ARG(rubraview_wide_view(wide_name)));
                 if (m <= 0 || m >= MAX_PATH * 2) continue;
-                if (drop_write_contents(data, (LONG)i, path)) drop_event_add_wide(w, event, path);
+                if (drop_write_contents(data, (LONG)i, path)) path_list_add_wide(got, path);
             }
         }
     }
@@ -1189,10 +1211,11 @@ static HRESULT STDMETHODCALLTYPE dt_drop(IDropTarget *self, IDataObject *data, D
         event.drop.y = (double)at.y;
     }
     /* Real files first: a source that offers both (Explorer does) means them. */
-    if (data_has(data, CF_HDROP, TYMED_HGLOBAL)) drop_take_hdrop(t->window, data, &event);
-    if (event.drop.count == 0 && data_has(data, cf_file_descriptor(), TYMED_HGLOBAL)) {
-        drop_take_virtual(t->window, data, &event);
-    }
+    path_list_t got = { 0 };
+    if (data_has(data, CF_HDROP, TYMED_HGLOBAL)) drop_take_hdrop(data, &got);
+    if (got.count == 0 && data_has(data, cf_file_descriptor(), TYMED_HGLOBAL)) drop_take_virtual(t->window, data, &got);
+    event.drop.paths = got.at;
+    event.drop.count = got.count;
     if (event.drop.count > 0) queue_push(t->window, event);
     else if (effect) *effect = DROPEFFECT_NONE;
     return S_OK;
@@ -1227,6 +1250,13 @@ void rubraview_pal_window_destroy(rubraview_window_t *window) {
     }
     DestroyWindow(window->hwnd);
     window->hwnd = NULL;
+    for (; window->queue_count > 0; window->queue_count--, window->queue_head = (window->queue_head + 1) % EVENT_QUEUE_CAPACITY) {
+        rubraview_window_event_t *e = &window->queue[window->queue_head];
+        if (event_gives_paths(e)) paths_free(e->drop.paths, e->drop.count);
+    }
+    paths_free(window->given, window->given_count);
+    window->given = NULL;
+    window->given_count = 0;
     /* The struct itself belongs to the caller's arena. */
 }
 
@@ -1249,6 +1279,11 @@ bool rubraview_pal_window_poll_event(rubraview_window_t *window, rubraview_windo
     *out_event = window->queue[window->queue_head];
     window->queue_head = (window->queue_head + 1) % EVENT_QUEUE_CAPACITY;
     window->queue_count--;
+    if (event_gives_paths(out_event)) {
+        paths_free(window->given, window->given_count);
+        window->given = out_event->drop.paths;
+        window->given_count = out_event->drop.count;
+    }
     return true;
 }
 
@@ -1853,17 +1888,16 @@ bool rubraview_pal_instance_hand_over(proven_u8str_view_t path) {
     /* An empty path is a legitimate hand-over: "come to the front". */
     if (path.size == 0) return true;
 
-    char buffer[1024];
-    size_t length = path.size < sizeof(buffer) - 1 ? path.size : sizeof(buffer) - 1;
-    proven_sys_mem_copy(buffer, path.ptr, length);
-    buffer[length] = '\0';
+    char *buffer = rubraview_strndup_view(path);   /* whole: a cut one names another file */
+    if (!buffer) return true;
 
     COPYDATASTRUCT data = {
         .dwData = 1,   /* RUBRAVIEW_IPC_CMD_OPEN */
-        .cbData = (DWORD)(length + 1),
+        .cbData = (DWORD)(path.size + 1),
         .lpData = buffer,
     };
     SendMessageW(target, WM_COPYDATA, 0, (LPARAM)&data);
+    rubraview_free(buffer);
     return true;
 }
 
@@ -2481,7 +2515,8 @@ static bool start_process(WCHAR *wide, size_t n, const WCHAR *folder) {
 }
 
 /* RV-304: a PowerShell script as Explorer's "Run with PowerShell" runs it (SystemFileAssociations\.ps1\Shell\0): the
-   policy left alone when it is AllSigned, else Bypass for this one process; the path in single quotes, each ' doubled. */
+   policy left alone when it is AllSigned, else Bypass for this one process; the path in single quotes, each ' doubled, and each of the curly ones
+   PowerShell takes for it (U+2018 to U+201B): the rest of such a name would be a command (RV-414, G-46). */
 static bool start_powershell(const WCHAR *wide, size_t n, const WCHAR *folder) {
     WCHAR program[MAX_PATH], command[MAX_PATH * 4 + 256];
     UINT at = GetSystemDirectoryW(program, MAX_PATH);
@@ -2493,7 +2528,7 @@ static bool start_powershell(const WCHAR *wide, size_t n, const WCHAR *folder) {
     proven_sys_mem_copy(command, head, k * sizeof(WCHAR));
     for (size_t i = 0; i < n; ++i) {
         if (k + 8 >= sizeof(command) / sizeof(command[0])) return false;
-        if (wide[i] == L'\'') command[k++] = L'\'';
+        if (wide[i] == L'\'' || (wide[i] >= 0x2018 && wide[i] <= 0x201B)) command[k++] = wide[i];
         command[k++] = wide[i];
     }
     command[k++] = L'\'';

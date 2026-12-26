@@ -115,7 +115,7 @@ void rubraview_jobwire_put_start(rubraview_jobwire_out_t *out, const rubraview_j
                                  const proven_u8str_view_t *sources, size_t count) {
     if (!out || !s || count > UINT32_MAX) return;
     rubraview_jobwire_begin(out, RUBRAVIEW_JOBWIRE_START);
-    rubraview_jobwire_put_u8(out, (uint8_t)((s->moving ? 1u : 0u) | (s->quiet ? 2u : 0u) | (s->close_when_done ? 4u : 0u)));
+    rubraview_jobwire_put_u8(out, (uint8_t)((s->moving ? 1u : 0u) | (s->quiet ? 2u : 0u) | (s->close_when_done ? 4u : 0u) | (s->keep_both ? 8u : 0u)));
     rubraview_jobwire_put_str(out, s->dir);
     rubraview_jobwire_put_i32(out, s->basket);
     rubraview_jobwire_put_u8(out, s->from_cut);
@@ -138,6 +138,7 @@ void rubraview_jobwire_get_start(rubraview_jobwire_msg_t *msg, rubraview_jobwire
     s->moving = (m & 1u) != 0;
     s->quiet = (m & 2u) != 0;
     s->close_when_done = (m & 4u) != 0;
+    s->keep_both = (m & 8u) != 0;
     s->dir = rubraview_jobwire_get_str(msg);
     s->basket = rubraview_jobwire_get_i32(msg);
     s->from_cut = rubraview_jobwire_get_u8(msg) != 0;

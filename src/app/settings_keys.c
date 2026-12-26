@@ -574,7 +574,7 @@ size_t keys_table_row(app_state_t *app, size_t index, char *buffer, size_t capac
     size_t used = 0;
     keys[0] = '\0';
     if (app->key_capture == (int32_t)index) {
-        used = (size_t)rubraview_fmt(keys, sizeof(keys), T("> press a key (Esc: leave it)"));
+        used = (size_t)rubraview_fmt_cut(keys, sizeof(keys), T("> press a key (Esc: leave it)"));
     } else if (combo >= 0 && (size_t)combo < b->combo_count) {   /* RV-388 (R418): this row's key alone */
         char one[64];
         proven_u8str_view_t text = rubraview_key_combo_format(one, sizeof(one), b->combos[combo]);

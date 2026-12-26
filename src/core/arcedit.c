@@ -479,15 +479,19 @@ static fulta_arc_err_t disk_read(void *ctx, void *buf, size_t cap, size_t *got) 
 rubraview_arcedit_result_t rubraview_arcedit_add_files(rubraview_arcedit_job_t *job, const rubraview_arcedit_add_t *adds, size_t add_count) {
     if (!job || !job->archive_path || !job->out_path || (!adds && add_count)) return RUBRAVIEW_ARCEDIT_UNREADABLE;
     job->error = 0;
-    for (size_t k = 0; k < add_count; ++k) {
+    rubraview_pathset_t added;   /* the names to add, for "is one of them there already" */
+    if (!rubraview_pathset_init(&added, add_count)) return RUBRAVIEW_ARCEDIT_NO_MEMORY;
+    rubraview_arcedit_result_t bad = RUBRAVIEW_ARCEDIT_OK;
+    for (size_t k = 0; bad == RUBRAVIEW_ARCEDIT_OK && k < add_count; ++k) {
         const char *nm = adds[k].name;
-        if (!adds[k].path || !nm || !nm[0] || nm[0] == '/' || nm[proven_cstr_len(nm) - 1] == '/') return RUBRAVIEW_ARCEDIT_BAD_NAME;
-        for (size_t j = 0; j < k; ++j) if (same_name(adds[j].name, nm)) return RUBRAVIEW_ARCEDIT_NAME_TAKEN;
+        if (!adds[k].path || !nm || !nm[0] || nm[0] == '/' || nm[proven_cstr_len(nm) - 1] == '/') bad = RUBRAVIEW_ARCEDIT_BAD_NAME;
+        else if (rubraview_pathset_put(&added, proven_u8str_view_from_cstr(nm), k) != SIZE_MAX) bad = RUBRAVIEW_ARCEDIT_NAME_TAKEN;
     }
-    if (!job_note_volume(job, job->archive_path)) return RUBRAVIEW_ARCEDIT_NO_MEMORY;
+    if (bad == RUBRAVIEW_ARCEDIT_OK && !job_note_volume(job, job->archive_path)) bad = RUBRAVIEW_ARCEDIT_NO_MEMORY;
+    if (bad != RUBRAVIEW_ARCEDIT_OK) { rubraview_pathset_free(&added); return bad; }
     fulta_arc_t *arc = NULL;
     fulta_arc_err_t err = open_at(job->archive_path, job->codepage, job, job, &arc);
-    if (err != FULTA_ARC_OK) { job->error = err; return result_of(err, false); }
+    if (err != FULTA_ARC_OK) { rubraview_pathset_free(&added); job->error = err; return result_of(err, false); }
 
     rubraview_arcedit_result_t result = RUBRAVIEW_ARCEDIT_OK;
     fulta_arc_edit_t *edit = NULL;
@@ -518,8 +522,7 @@ rubraview_arcedit_result_t rubraview_arcedit_add_files(rubraview_arcedit_job_t *
     for (size_t i = 0; i < count; ++i) {
         const fulta_arc_entry_t *en = fulta_arc_entry(arc, i);
         if (!en || !en->name || gone[i] || (en->flags & FULTA_ARC_ENTRY_DIR)) continue;
-        for (size_t k = 0; k < add_count; ++k)
-            if (same_name(names[i] ? names[i] : en->name, adds[k].name)) { result = RUBRAVIEW_ARCEDIT_NAME_TAKEN; goto done; }
+        if (rubraview_pathset_find(&added, proven_u8str_view_from_cstr(names[i] ? names[i] : en->name)) != SIZE_MAX) { result = RUBRAVIEW_ARCEDIT_NAME_TAKEN; goto done; }
     }
     for (size_t i = 0; i < count && err == FULTA_ARC_OK; ++i) if (gone[i]) err = fulta_arc_edit_remove(edit, i);
     uint64_t total = 0;
@@ -554,6 +557,7 @@ rubraview_arcedit_result_t rubraview_arcedit_add_files(rubraview_arcedit_job_t *
     else if (!verify(job, want, want_count, NULL)) result = RUBRAVIEW_ARCEDIT_NOT_VERIFIED;
 
 done:
+    rubraview_pathset_free(&added);
     if (edit) fulta_arc_edit_free(edit);
     for (size_t k = 0; readers && k < add_count; ++k) if (readers[k].open && readers[k].src.close) readers[k].src.close(readers[k].src.ctx);
     fulta_arc_close(arc);

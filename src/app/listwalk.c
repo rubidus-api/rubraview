@@ -90,13 +90,7 @@ static DWORD WINAPI walk_main(LPVOID p) {
     if (is_list_file(w)) read_list_file(w);
     else rubraview_walk_paths(&w->walk, w->views, w->given_n);
     /* T693: RUBRAVIEW_READ_SLOW (ms) holds the result back, to see the card and Cancel on a fast disk */
-    WCHAR slow[16];
-    DWORD got = GetEnvironmentVariableW(L"RUBRAVIEW_READ_SLOW", slow, 16);
-    if (got > 0 && got < 16) {
-        long ms = 0;
-        for (DWORD i = 0; i < got && slow[i] >= L'0' && slow[i] <= L'9'; ++i) ms = ms * 10 + (slow[i] - L'0');
-        for (long t = 0; t < ms && !atomic_load(&w->stop); t += 50) Sleep(50);
-    }
+    read_slow_played(&w->stop);
     atomic_store(&w->done, 1);
     PostMessageW(w->hwnd, WM_NULL, 0, 0);
     walk_release(w);

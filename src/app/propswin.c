@@ -164,7 +164,7 @@ static bool props_apply(app_state_t *app) {
     if (!propsec_apply(app)) return false;   /* Windows refused a permission: the window stays, with why and the shield */
     if (!details_changed(v)) return true;
     char *lines = (char *)rubraview_alloc(PROPS_ROWS_MAX * 1200);
-    if (!lines) return true;
+    if (!lines) { pw_say(v, T("the details could not be written: the helper did not start")); return false; }   /* they stay typed */
     size_t at = 0;
     for (size_t i = 0; i < v->row_count; ++i) {
         if (!(v->rows[i].flags & PROPS_ROW_CHANGED)) continue;

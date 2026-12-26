@@ -573,6 +573,7 @@ void picker_filter_set(app_state_t *app, proven_u8str_view_t text) {
     picker_filter_sync(app);
     picker_filter_free(app);
     size_t keep = text.size < sizeof(app->picker_filter) ? text.size : sizeof(app->picker_filter) - 1;
+    while (keep > 0 && keep < text.size && ((unsigned char)text.ptr[keep] & 0xC0u) == 0x80u) --keep;   /* whole characters */
     proven_sys_mem_copy(app->picker_filter, text.ptr, keep);
     app->picker_filter[keep] = '\0';
     if (keep == 0) {

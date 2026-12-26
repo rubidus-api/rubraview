@@ -163,6 +163,7 @@ uint32_t rubraview_dupes_find(rubraview_dupe_file_t *files, size_t n, const rubr
         }
         if (pass == 0) atomic_store(&watch->total, total);
     }
+    if (!good) for (size_t i = 0; i < n; ++i) files[i].group = 0;   /* half of the groups are no answer */
     if (good && n > 1) qsort(files, n, sizeof *files, by_group);
     *ok = good;
     return good ? next - 1 : 0;

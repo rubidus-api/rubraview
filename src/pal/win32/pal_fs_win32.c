@@ -133,7 +133,8 @@ rubraview_fs_listing_t rubraview_pal_fs_list_dir_watched(proven_arena_t *arena, 
     /* FindFirstFileW needs a wildcard pattern: "<dir>\*". */
     proven_u8str_view_t pattern = rubraview_path_join(arena, dir_z, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)"*", .size = 1 });
     WCHAR wide_pattern[RV_WPATH];
-    if (!path_to_wide(pattern, wide_pattern, RV_WPATH)) return listing;
+    if (pattern.size == 0) { listing.no_room = true; return listing; }
+    if (!path_to_wide(pattern, wide_pattern, RV_WPATH)) { listing.unreadable = true; return listing; }
 
     WIN32_FIND_DATAW find_data;
     HANDLE find = FindFirstFileExW(wide_pattern, FindExInfoBasic, &find_data,
@@ -141,9 +142,13 @@ rubraview_fs_listing_t rubraview_pal_fs_list_dir_watched(proven_arena_t *arena, 
     if (find == INVALID_HANDLE_VALUE && GetLastError() == ERROR_INVALID_PARAMETER) {
         find = FindFirstFileW(wide_pattern, &find_data);
     }
-    if (find == INVALID_HANDLE_VALUE) return listing;
+    if (find == INVALID_HANDLE_VALUE) {
+        listing.unreadable = GetLastError() != ERROR_FILE_NOT_FOUND;   /* that one: an empty drive's root */
+        return listing;
+    }
 
     entry_buf_t buf = {0};
+    bool more = true;
     do {
         if (rubraview_wcmp(find_data.cFileName, L".") == 0 || rubraview_wcmp(find_data.cFileName, L"..") == 0) continue;
 
@@ -160,9 +165,11 @@ rubraview_fs_listing_t rubraview_pal_fs_list_dir_watched(proven_arena_t *arena, 
         entry.is_directory = (find_data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
         entry.is_offline = (find_data.dwFileAttributes & (FILE_ATTRIBUTE_OFFLINE | 0x00040000u | 0x00400000u)) != 0;
 
-        entry_buf_push(arena, &buf, entry);
+        /* no name or no path: it would stand for the folder itself */
+        if (entry.name.size == 0 || entry.path.size == 0 || !entry_buf_push(arena, &buf, entry)) { listing.no_room = true; continue; }
         if (found) atomic_fetch_add(found, 1);
-    } while (!(stop && atomic_load(stop)) && FindNextFileW(find, &find_data));
+    } while (!(stop && atomic_load(stop)) && (more = FindNextFileW(find, &find_data) != 0));
+    if (!more && GetLastError() != ERROR_NO_MORE_FILES) listing.unreadable = true;
 
     FindClose(find);
 
@@ -1388,6 +1395,11 @@ bool rubraview_pal_fs_move(proven_u8str_view_t from, proven_u8str_view_t to) {
     /* COPY_ALLOWED lets the move cross volumes; on the same volume it is
        a directory-entry update and costs nothing (§3.18.3). */
     return MoveFileExW(wfrom, wto, MOVEFILE_COPY_ALLOWED) != 0;
+}
+
+bool rubraview_pal_fs_move_name(proven_u8str_view_t from, proven_u8str_view_t to) {
+    WCHAR wfrom[RV_WPATH], wto[RV_WPATH];
+    return path_to_wide(from, wfrom, RV_WPATH) && path_to_wide(to, wto, RV_WPATH) && MoveFileExW(wfrom, wto, 0) != 0;
 }
 
 bool rubraview_pal_fs_replace(proven_u8str_view_t from, proven_u8str_view_t to) {

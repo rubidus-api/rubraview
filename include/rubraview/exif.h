@@ -98,13 +98,6 @@ bool rubraview_iptc_read(proven_mem_view_t data_view, rubraview_iptc_info_t *out
  */
 bool rubraview_exif_read(proven_mem_view_t data_view, rubraview_exif_info_t *out);
 
-typedef struct rubraview_jpeg_strip_result {
-    proven_u8str_view_t data;           /* arena-allocated JPEG bytes with the targeted segments removed */
-    bool    stripped_exif;  /* an APP1 segment with the "Exif\0\0" signature was removed */
-    bool    stripped_xmp;   /* an APP1 segment with the XMP "http://ns.adobe.com/xap/1.0/\0" signature was removed */
-    bool    stripped_iptc;  /* an APP13 segment (the conventional Photoshop/IPTC marker) was removed */
-} rubraview_jpeg_strip_result_t;
-
 /**
  * RV-334 (R459.4): a cut JPEG's bytes with everything that still shows or describes the whole picture taken out, in place;
  * the new size is returned (0: not a JPEG it can walk, nothing changed). Gone: the EXIF block's small preview (its bytes
@@ -118,16 +111,6 @@ size_t rubraview_jpeg_forget_previews(proven_mem_mut_t jpeg);
 void rubraview_exif_forget_preview(proven_mem_mut_t tiff);
 void rubraview_xmp_forget_preview(proven_mem_mut_t xmp);
 void rubraview_app13_forget_preview(proven_mem_mut_t app13);
-
-/**
- * Return a copy of `jpeg` with its EXIF, XMP, and IPTC marker segments
- * removed, without decoding or re-encoding any pixel data. On a buffer
- * that is not a well-formed JPEG (bad SOI, or a marker walk that cannot
- * proceed), returns the trailing bytes copied through unchanged from the
- * point parsing stopped, with no flags set — never corrupts, only fails
- * to strip.
- */
-rubraview_jpeg_strip_result_t rubraview_jpeg_privacy_strip(proven_arena_t *arena, proven_mem_view_t jpeg_view);
 
 #ifdef __cplusplus
 }

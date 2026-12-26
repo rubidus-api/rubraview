@@ -268,10 +268,15 @@ static void prepare_one(rubraview_fileop_t *op, size_t i) {
     it->state = RUBRAVIEW_FILEOP_PARKED;
 }
 
+/* RV-415: an item waiting for an answer is given its own, where nobody is to be asked. */
+static void keep_unasked(rubraview_fileop_t *op, size_t i) {
+    if (op->keep_both && op->items[i].state == RUBRAVIEW_FILEOP_PARKED) (void)rubraview_fileop_answer(op, i, RUBRAVIEW_FILEOP_ANSWER_KEEP_BOTH);
+}
+
 size_t rubraview_fileop_prepare(rubraview_fileop_t *op) {
     if (!op) return 0;
     for (size_t i = 0; i < op->count; ++i)   /* the count grows as folders are expanded: their entries are checked too */
-        if (!op->items[i].prepared) prepare_one(op, i);
+        if (!op->items[i].prepared) { prepare_one(op, i); keep_unasked(op, i); }
     recount(op);
     return op->parked;
 }
@@ -501,8 +506,10 @@ bool rubraview_fileop_step(rubraview_fileop_t *op, size_t max) {
     size_t n = 0;
     for (size_t i = 0; i < op->count && n < max; ++i) {
         if (!op->items[i].prepared) prepare_one(op, i);
+        keep_unasked(op, i);
         if (op->items[i].state != RUBRAVIEW_FILEOP_PENDING) continue;
         execute(op, i);
+        keep_unasked(op, i);   /* a name taken since the check: the next step carries it out */
         if (op->items[i].state == RUBRAVIEW_FILEOP_DONE) add_sidecars(op, i);
         n++;
     }

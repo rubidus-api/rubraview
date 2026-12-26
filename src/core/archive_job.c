@@ -7,6 +7,7 @@
 #include "rubraview/fileop.h"
 #include "rubraview/fhistory.h"
 #include "rubraview/lang.h"
+#include "rubraview/path.h"
 #include "rubraview/pal/pal_fs.h"
 #include "fulta/arc.h"
 
@@ -39,6 +40,7 @@ static bool device_name(proven_u8str_view_t s_view) {
     static const char *const DEV[] = { "con", "prn", "aux", "nul" };
     size_t stem = 0;
     while (stem < n && s[stem] != '.') stem++;
+    while (stem > 0 && s[stem - 1] == ' ') stem--;   /* "con .txt" is the device to Windows too */
     for (size_t i = 0; i < 4; ++i)
         if (stem == 3 && lower(s[0]) == DEV[i][0] && lower(s[1]) == DEV[i][1] && lower(s[2]) == DEV[i][2]) return true;
     if (stem == 4 && s[3] >= '1' && s[3] <= '9') {
@@ -52,16 +54,21 @@ size_t rubraview_archive_safe_part(proven_u8str_view_t part_view, char *out, siz
     const char *part = (const char *)part_view.ptr;
     size_t len = (size_t)part_view.size;
     if (!out || cap == 0) return 0;
-    size_t n = 0;
+    size_t n = 0, i = 0;
+    while (part && len > 0 && (part[len - 1] == '.' || part[len - 1] == ' ')) len--;   /* Windows drops them, and then names clash:
+                                                                                        first, so "con " is seen to be the device */
     if (part && len > 0 && device_name(rubraview_bytes_view(part, len)) && n + 1 < cap) out[n++] = '_';
-    for (size_t i = 0; part && i < len && n + 1 < cap; ++i) {
+    for (; part && i < len && n + 1 < cap; ++i) {
         unsigned char c = (unsigned char)part[i];
         bool bad = c < 0x20 || c == '<' || c == '>' || c == ':' || c == '"' || c == '|' || c == '?' || c == '*' ||
                    c == '/' || c == '\\';
         out[n++] = bad ? '_' : (char)c;
     }
-    while (n > 0 && (out[n - 1] == '.' || out[n - 1] == ' ')) n--;   /* Windows drops them, and then names clash */
-    if (n == 0 || (n == 1 && out[0] == '_' && len == 0)) { out[0] = '_'; n = 1; }
+    if (i < len) {   /* cut: at a character's edge, and not before a blank or a dot */
+        while (n > 0 && ((unsigned char)part[i] & 0xC0) == 0x80) { n--; i--; }
+        while (n > 0 && (out[n - 1] == '.' || out[n - 1] == ' ')) n--;
+    }
+    if (n == 0) { if (cap < 2) { out[0] = '\0'; return 0; } out[0] = '_'; n = 1; }
     out[n] = '\0';
     return n;
 }
@@ -238,11 +245,21 @@ static fulta_arc_err_t open_archive(const char *path, rubraview_codepage_t codep
     return fulta_arc_open(&src, &opt, out);
 }
 
-static bool picked(const rubraview_extract_job_t *job, size_t index) {
+/* The entries picked, looked up by their place in the archive: 0 is not picked, else its rule (RV-258) and one. NULL: all are. */
+typedef const uint8_t *picks_t;
+
+static bool picks_make(const rubraview_extract_job_t *job, size_t count, uint8_t **out) {
+    *out = NULL;
     if (!job->only) return true;
-    for (size_t i = 0; i < job->only_count; ++i) if (job->only[i] == index) return true;
-    return false;
+    uint8_t *p = rubraview_alloc_zero(count + 1, 1);
+    if (!p) return false;
+    for (size_t i = 0; i < job->only_count; ++i)
+        if (job->only[i] < count && !p[job->only[i]]) p[job->only[i]] = (uint8_t)(1 + (job->rules ? job->rules[i] : 0));
+    *out = p;
+    return true;
 }
+
+static bool picked(picks_t picks, size_t index) { return !picks || picks[index]; }
 
 void rubraview_extract_parked_free(rubraview_extract_parked_t *parked, size_t count) {
     for (size_t i = 0; parked && i < count; ++i) rubraview_free(parked[i].path);
@@ -250,10 +267,8 @@ void rubraview_extract_parked_free(rubraview_extract_parked_t *parked, size_t co
 }
 
 /* RV-258: what to do with entry `index` when its name is taken: its own rule, or the job's. */
-static rubraview_exists_rule_t rule_of(const rubraview_extract_job_t *job, size_t index) {
-    if (job->only && job->rules)
-        for (size_t i = 0; i < job->only_count; ++i) if (job->only[i] == index) return (rubraview_exists_rule_t)job->rules[i];
-    return job->exists;
+static rubraview_exists_rule_t rule_of(const rubraview_extract_job_t *job, picks_t picks, size_t index) {
+    return picks && job->rules ? (rubraview_exists_rule_t)(picks[index] - 1) : job->exists;
 }
 
 /* RV-258: whether `a` (`size` bytes, just written) and `b` hold the same bytes. An empty file maps to nothing:
@@ -290,7 +305,7 @@ static bool place_of(const rubraview_extract_job_t *job, const char *name, char 
         size_t len = end ? (size_t)(end - p) : proven_cstr_len(p);
         if (len > 0) {
             if (n > 0) { if (n + 1 >= cap) return false; out[n++] = sep; }
-            char part[512];
+            char part[1024];   /* a name of Windows' 255 letters, whatever they are */
             size_t m = rubraview_archive_safe_part(rubraview_bytes_view(p, len), part, sizeof part);
             if (n + m + 1 >= cap) return false;
             proven_sys_mem_copy(out + n, part, m);
@@ -304,12 +319,12 @@ static bool place_of(const rubraview_extract_job_t *job, const char *name, char 
 }
 
 /* Everything picked is in one top folder, or is one file: SMART writes it out as it is. */
-static bool one_top(const fulta_arc_t *arc, const rubraview_extract_job_t *job) {
+static bool one_top(const fulta_arc_t *arc, const rubraview_extract_job_t *job, picks_t picks) {
     const char *top = NULL;
     size_t top_len = 0, files = 0;
     bool foldered = true;
     for (size_t i = 0; i < fulta_arc_count(arc); ++i) {
-        if (!picked(job, i)) continue;
+        if (!picked(picks, i)) continue;
         const fulta_arc_entry_t *e = fulta_arc_entry(arc, i);
         const char *name = e->name;
         if (job->only && job->inner && rubraview_cstr_cmp_n(name, rubraview_bytes_view(job->inner, proven_cstr_len(job->inner))) == 0) name += proven_cstr_len(job->inner);
@@ -411,7 +426,7 @@ size_t rubraview_archive_index_level(const rubraview_archive_index_t *index, pro
                                      rubraview_archive_child_t *out, size_t cap) {
     if (!index) return 0;
     while (inner.size > 0 && inner.ptr[inner.size - 1] == '/') inner.size--;
-    size_t n = 0;
+    size_t n = 0, last = 0;
     /* the folders: named by an entry of their own or by what is in them */
     for (size_t i = 0; i < index->count; ++i) {
         const rubraview_archive_item_t *it = &index->items[i];
@@ -420,8 +435,12 @@ size_t rubraview_archive_index_level(const rubraview_archive_index_t *index, pro
         const char *slash = rubraview_cstr_chr(rest, '/');
         if (!slash && !it->is_dir) continue;
         size_t len = slash ? (size_t)(slash - rest) : proven_cstr_len(rest);
-        size_t k = 0;
-        while (k < n && !(out[k].name.size == len && proven_sys_mem_cmp(out[k].name.ptr, rest, len) == 0)) k++;
+        size_t k = last;   /* what is in a folder mostly comes one after another: the last one's first */
+        if (k >= n || out[k].name.size != len || proven_sys_mem_cmp(out[k].name.ptr, rest, len) != 0) {
+            k = 0;
+            while (k < n && !(out[k].name.size == len && proven_sys_mem_cmp(out[k].name.ptr, rest, len) == 0)) k++;
+        }
+        last = k;
         if (k == n) {   /* a new one */
             if (n == cap) continue;
             out[n++] = (rubraview_archive_child_t){ .name = { .ptr = (const proven_byte_t *)rest, .size = len },
@@ -555,7 +574,7 @@ static size_t platform_recycle_many(void *ctx, const char *const *paths, size_t 
     return rubraview_pal_fs_recycle_many(paths, n, done);
 }
 
-static void recycle_first(rubraview_extract_job_t *job, fulta_arc_t *arc, char sep, size_t *row_cap) {
+static void recycle_first(rubraview_extract_job_t *job, fulta_arc_t *arc, picks_t picks, char sep, size_t *row_cap) {
     bool any = job->exists == RUBRAVIEW_EXISTS_RECYCLE;
     for (size_t i = 0; !any && job->only && job->rules && i < job->only_count; ++i) any = job->rules[i] == RUBRAVIEW_EXISTS_RECYCLE;
     if (!any) return;
@@ -563,7 +582,7 @@ static void recycle_first(rubraview_extract_job_t *job, fulta_arc_t *arc, char s
     char **paths = NULL;
     char rel[RUBRAVIEW_ARCHIVE_PATH], path[RUBRAVIEW_ARCHIVE_PATH];
     for (size_t i = 0; i < fulta_arc_count(arc); ++i) {
-        if (!picked(job, i) || rule_of(job, i) != RUBRAVIEW_EXISTS_RECYCLE) continue;
+        if (!picked(picks, i) || rule_of(job, picks, i) != RUBRAVIEW_EXISTS_RECYCLE) continue;
         const fulta_arc_entry_t *e = fulta_arc_entry(arc, i);
         if (e->flags & (FULTA_ARC_ENTRY_DIR | FULTA_ARC_ENTRY_SYMLINK)) continue;
         if (!place_of(job, e->name, sep, rel, sizeof rel)) continue;
@@ -601,13 +620,20 @@ void rubraview_extract_run(rubraview_extract_job_t *job) {
     fulta_arc_t *arc = NULL;
     fulta_arc_err_t err = open_archive(job->archive, job->codepage, job, &arc);
     if (err != FULTA_ARC_OK) { job->result = result_of(err); say(job->why, sizeof job->why, fulta_arc_strerror(err), job->archive); return; }
+    uint8_t *picks = NULL;
+    if (!picks_make(job, fulta_arc_count(arc), &picks)) {
+        job->result = RUBRAVIEW_ARCHIVE_CANNOT_READ;
+        say(job->why, sizeof job->why, T("not enough memory"), job->archive);
+        fulta_arc_close(arc);
+        return;
+    }
 
     char sep = separator_of(job->dest);
     size_t dn = proven_cstr_len(job->dest);
     while (dn > 1 && (job->dest[dn - 1] == '/' || job->dest[dn - 1] == '\\')) dn--;
-    bool own_folder = job->mode == RUBRAVIEW_EXTRACT_FOLDER || (job->mode == RUBRAVIEW_EXTRACT_SMART && !one_top(arc, job));
+    bool own_folder = job->mode == RUBRAVIEW_EXTRACT_FOLDER || (job->mode == RUBRAVIEW_EXTRACT_SMART && !one_top(arc, job, picks));
     if (own_folder) {
-        char stem[512], want[RUBRAVIEW_ARCHIVE_PATH];
+        char stem[1024], want[RUBRAVIEW_ARCHIVE_PATH];
         rubraview_archive_stem(view(job->archive), stem, sizeof stem);
         rubraview_fmt(want, sizeof want, "{}{}{}", PROVEN_ARG(rubraview_bytes_view(job->dest, (int)dn)), PROVEN_ARG((char)sep), PROVEN_ARG(stem));
         /* a file or a folder of that name there already: book-1, so nothing is mixed into what was there */
@@ -619,7 +645,7 @@ void rubraview_extract_run(rubraview_extract_job_t *job) {
     uint64_t total = 0;
     uint32_t files_total = 0;
     for (size_t i = 0; i < fulta_arc_count(arc); ++i) {
-        if (!picked(job, i)) continue;
+        if (!picked(picks, i)) continue;
         const fulta_arc_entry_t *e = fulta_arc_entry(arc, i);
         total += e->size;
         if (!(e->flags & (FULTA_ARC_ENTRY_DIR | FULTA_ARC_ENTRY_SYMLINK))) files_total++;
@@ -632,15 +658,16 @@ void rubraview_extract_run(rubraview_extract_job_t *job) {
     if (!made_dirs(job, &row_cap, job->root, NULL, 0)) {
         job->result = RUBRAVIEW_ARCHIVE_CANNOT_WRITE;
         say(job->why, sizeof job->why, T("the folder could not be made"), job->root);
+        rubraview_free(picks);
         fulta_arc_close(arc);
         return;
     }
 
     char rel[RUBRAVIEW_ARCHIVE_PATH], path[RUBRAVIEW_ARCHIVE_PATH], final[RUBRAVIEW_ARCHIVE_PATH], part[RUBRAVIEW_ARCHIVE_PATH + 16];
-    recycle_first(job, arc, sep, &row_cap);   /* RV-379: the ones there that RECYCLE replaces, to the bin many at a call */
+    recycle_first(job, arc, picks, sep, &row_cap);   /* RV-379: the ones there that RECYCLE replaces, to the bin many at a call */
     for (size_t i = 0; i < fulta_arc_count(arc); ++i) {
         if (atomic_load(&job->cancel)) { job->result = RUBRAVIEW_ARCHIVE_CANCELLED; break; }
-        if (!picked(job, i)) continue;
+        if (!picked(picks, i)) continue;
         const fulta_arc_entry_t *e = fulta_arc_entry(arc, i);
         if (!place_of(job, e->name, sep, rel, sizeof rel)) continue;   /* the picked folder itself */
         int w = rubraview_fmt(path, sizeof path, "{}{}{}", PROVEN_ARG(job->root), PROVEN_ARG((char)sep), PROVEN_ARG(rel));
@@ -653,7 +680,7 @@ void rubraview_extract_run(rubraview_extract_job_t *job) {
         if (last) { *last = '\0'; (void)made_dirs(job, &row_cap, path, last_dir, sizeof last_dir); *last = sep; }
         proven_u8str_view_t pv = view(path);
         bool there = rubraview_pal_fs_exists(pv);
-        rubraview_exists_rule_t rule = rule_of(job, i);
+        rubraview_exists_rule_t rule = rule_of(job, picks, i);
         if (there && rule == RUBRAVIEW_EXISTS_PARK) {   /* RV-258: kept to be asked */
             rubraview_extract_parked_t *grown = rubraview_grow(job->parked, &parked_cap, job->parked_count + 1, 16, sizeof *grown);
             if (!grown) { job->failed++; continue; }
@@ -717,6 +744,7 @@ void rubraview_extract_run(rubraview_extract_job_t *job) {
         job->written++;
         atomic_fetch_add(&job->files, 1);
     }
+    rubraview_free(picks);
     fulta_arc_close(arc);
     if (made_root && job->written == 0 && job->result != RUBRAVIEW_ARCHIVE_DONE) {
         (void)rubraview_pal_fs_delete_tree(view(job->root));   /* a wrong password or a stop leaves no empty folder */
@@ -762,9 +790,7 @@ static char *dup_n(proven_u8str_view_t s_view) {
     return d;
 }
 
-static void list_add(pack_list_t *l, const char *name, proven_u8str_view_t path_view, int64_t mtime, bool dir) {
-    const char *path = (const char *)path_view.ptr;
-    uint64_t size = (uint64_t)path_view.size;
+static void list_add(pack_list_t *l, const char *name, const char *path, uint64_t size, int64_t mtime, bool dir) {
     if (l->failed) return;
     pack_item_t *more = rubraview_grow(l->items, &l->cap, l->count + 1, 64, sizeof *more);
     if (!more) { l->failed = true; return; }
@@ -780,28 +806,75 @@ static void list_free(pack_list_t *l) {
     *l = (pack_list_t){ 0 };
 }
 
-#define LIST_ARENA (16u << 20)
+#define LIST_ARENA (1u << 20)
 
+/* What is under `path`, into the list. All of it or a reason: an archive that quietly lacks a file is not made (RV-414, G-29). */
 static void walk(pack_list_t *l, const char *name, const char *path, rubraview_compress_job_t *job, int depth) {
-    if (depth > 64 || l->failed || atomic_load(&job->cancel)) return;
-    void *mem = rubraview_alloc(LIST_ARENA);
-    if (!mem) { l->failed = true; return; }
-    proven_arena_t arena = proven_arena_create((proven_mem_mut_t){ .ptr = mem, .size = LIST_ARENA });
-    rubraview_fs_listing_t listing = rubraview_pal_fs_list_dir(&arena, view(path));
+    if (l->failed || atomic_load(&job->cancel)) return;
+    if (depth > 64) { l->failed = true; say(job->why, sizeof job->why, T("the name is too long"), path); return; }
+    void *mem = NULL;
+    rubraview_fs_listing_t listing = { .no_room = true };
+    for (size_t room = LIST_ARENA; listing.no_room && room <= ((size_t)1 << 30); room *= 4) {   /* a folder of very many: again, with more */
+        rubraview_free(mem);
+        mem = rubraview_alloc(room);
+        if (!mem) break;
+        proven_arena_t arena = proven_arena_create((proven_mem_mut_t){ .ptr = mem, .size = room });
+        listing = rubraview_pal_fs_list_dir(&arena, view(path));
+    }
+    if (!mem || listing.no_room) { l->failed = true; rubraview_free(mem); return; }
+    if (listing.unreadable) { l->failed = true; say(job->why, sizeof job->why, T("it could not be read"), path); rubraview_free(mem); return; }
     char sep = separator_of(path);
     for (size_t i = 0; i < listing.count && !l->failed; ++i) {
         const rubraview_fs_entry_t *e = &listing.entries[i];
         char child_name[RUBRAVIEW_ARCHIVE_PATH], child_path[RUBRAVIEW_ARCHIVE_PATH];
-        int a = rubraview_fmt(child_name, sizeof child_name, "{}/{}{}", PROVEN_ARG(name), PROVEN_ARG(rubraview_bytes_view((const char *)e->name.ptr, (int)e->name.size)), PROVEN_ARG(e->is_directory ? "/" : ""));
-        int b = rubraview_fmt(child_path, sizeof child_path, "{}{}{}", PROVEN_ARG(path), PROVEN_ARG((char)sep), PROVEN_ARG(rubraview_bytes_view((const char *)e->name.ptr, (int)e->name.size)));
-        if (a <= 0 || b <= 0 || (size_t)a >= sizeof child_name || (size_t)b >= sizeof child_path) continue;
-        list_add(l, child_name, rubraview_bytes_view(child_path, e->size_bytes), e->mtime, e->is_directory);
+        int a = rubraview_fmt(child_name, sizeof child_name, "{}/{}{}", PROVEN_ARG(name), PROVEN_ARG(e->name), PROVEN_ARG(e->is_directory ? "/" : ""));
+        int b = rubraview_fmt(child_path, sizeof child_path, "{}{}{}", PROVEN_ARG(path), PROVEN_ARG((char)sep), PROVEN_ARG(e->name));
+        if (a <= 0 || b <= 0 || (size_t)a >= sizeof child_name || (size_t)b >= sizeof child_path) {
+            l->failed = true;
+            say(job->why, sizeof job->why, T("the name is too long"), path);
+            break;
+        }
+        list_add(l, child_name, child_path, e->size_bytes, e->mtime, e->is_directory);
         if (e->is_directory) {
             child_name[a - 1] = '\0';   /* without its '/' */
             walk(l, child_name, child_path, job, depth + 1);
         }
     }
     rubraview_free(mem);
+}
+
+/* Two sources of one name would be one entry twice: a folder is the one folder, with what is in both; a second file is
+   numbered as everywhere here, "name (2).ext" (D-311). Names are the same as Windows tells them, or one would not come out. */
+static bool list_unique(pack_list_t *l) {
+    rubraview_pathset_t set;
+    if (!rubraview_pathset_init(&set, l->count * 2)) return false;
+    size_t kept = 0;
+    bool ok = true;
+    for (size_t i = 0; i < l->count; ++i) {
+        pack_item_t it = l->items[i];
+        size_t first = rubraview_pathset_find(&set, view(it.name));
+        if (ok && first != SIZE_MAX && it.dir && l->items[first].dir) { rubraview_free(it.name); rubraview_free(it.path); continue; }
+        if (ok && first != SIZE_MAX) {
+            size_t len = proven_cstr_len(it.name), end = it.dir ? len - 1 : len, from = 0, dot = end;
+            for (size_t k = 0; k < end; ++k) if (it.name[k] == '/') from = k + 1;
+            for (size_t k = end; !it.dir && k > from + 1; --k) if (it.name[k - 1] == '.') { dot = k - 1; break; }
+            char renamed[RUBRAVIEW_ARCHIVE_PATH + 32];
+            bool taken = true;
+            for (unsigned k = 2; taken && k < 100000; ++k) {
+                rubraview_fmt(renamed, sizeof renamed, "{} ({}){}", PROVEN_ARG(rubraview_bytes_view(it.name, dot)), PROVEN_ARG(k), PROVEN_ARG(it.name + dot));
+                taken = rubraview_pathset_find(&set, view(renamed)) != SIZE_MAX;
+            }
+            char *name = taken ? NULL : rubraview_strdup(renamed);
+            if (name) { rubraview_free(it.name); it.name = name; }
+            else ok = false;   /* kept in the list, to be freed with it */
+        }
+        l->items[kept] = it;
+        (void)rubraview_pathset_put(&set, view(it.name), kept);
+        kept++;
+    }
+    l->count = kept;
+    rubraview_pathset_free(&set);
+    return ok;
 }
 
 typedef struct pack_reader {
@@ -1110,32 +1183,22 @@ void rubraview_compress_run(rubraview_compress_job_t *job) {
         while (n > 1 && (path[n - 1] == '/' || path[n - 1] == '\\')) n--;
         size_t from = 0;
         for (size_t i = 0; i < n; ++i) if (path[i] == '/' || path[i] == '\\') from = i + 1;
-        char base[512];
+        char base[1024];
         rubraview_archive_safe_part(rubraview_bytes_view(path + from, n - from), base, sizeof base);
         if (st.is_directory) {
-            char slashed[520];
+            char slashed[1032];
             rubraview_fmt(slashed, sizeof slashed, "{}/", PROVEN_ARG(base));
-            list_add(&list, slashed, rubraview_bytes_view(path, 0), st.mtime, true);
+            list_add(&list, slashed, path, 0, st.mtime, true);
             walk(&list, base, path, job, 0);
         } else {
-            list_add(&list, base, rubraview_bytes_view(path, st.size_bytes), st.mtime, false);
+            list_add(&list, base, path, st.size_bytes, st.mtime, false);
         }
     }
-    if (list.failed) { job->result = RUBRAVIEW_ARCHIVE_CANNOT_READ; say(job->why, sizeof job->why, T("not enough memory"), ""); list_free(&list); return; }
+    if (list.failed) { job->result = RUBRAVIEW_ARCHIVE_CANNOT_READ; if (!job->why[0]) say(job->why, sizeof job->why, T("not enough memory"), ""); list_free(&list); return; }
     if (atomic_load(&job->cancel)) { job->result = RUBRAVIEW_ARCHIVE_CANCELLED; list_free(&list); return; }
     if (list.count == 0) { job->result = RUBRAVIEW_ARCHIVE_NOTHING; list_free(&list); return; }
 
-    /* two sources of one name would be one entry twice: the second is numbered */
-    for (size_t i = 0; i < list.count; ++i) {
-        for (size_t j = 0; j < i; ++j) {
-            if (rubraview_cstr_cmp(list.items[i].name, list.items[j].name) != 0) continue;
-            char renamed[RUBRAVIEW_ARCHIVE_PATH];
-            rubraview_fmt(renamed, sizeof renamed, "{}-{}", PROVEN_ARG(list.items[i].name), PROVEN_ARG((size_t)i));
-            rubraview_free(list.items[i].name);
-            list.items[i].name = dup_n(rubraview_bytes_view(renamed, proven_cstr_len(renamed)));
-            break;
-        }
-    }
+    if (!list_unique(&list)) { job->result = RUBRAVIEW_ARCHIVE_CANNOT_READ; say(job->why, sizeof job->why, T("not enough memory"), ""); list_free(&list); return; }
 
     uint64_t total = 0;
     for (size_t i = 0; i < list.count; ++i) {

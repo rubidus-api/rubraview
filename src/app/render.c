@@ -1775,11 +1775,11 @@ static void draw_vobsub(app_state_t *app) {
         }
         if (!app->vobsub_texture) return;
         size_t pixels = picture_bytes((size_t)app->vobsub_cue.width, (size_t)app->vobsub_cue.height, 1u, 0);
-        proven_result_mem_mut_t mem = rubraview_arena_alloc_array(app->arena, pixels, sizeof(uint32_t));
-        if (!proven_is_ok(mem.err)) return;
-        uint32_t *bgra = (uint32_t*)mem.value.ptr;
+        uint32_t *bgra = rubraview_malloc_product(pixels, sizeof *bgra, 1);   /* only until it is the texture's (RV-414, G-51) */
+        if (!bgra) return;
         rubraview_vobsub_pixels(&app->vobsub_cue, bgra);
         rubraview_pal_texture_upload_bgra(app->vobsub_texture, (const uint8_t*)bgra, app->vobsub_cue.width * 4);
+        rubraview_free(bgra);
     }
     if (!app->vobsub_texture || app->vobsub_cue.width <= 0) return;
     /* The picture's own frame — 720x480 and such — onto the film's. */
@@ -1822,11 +1822,11 @@ static void draw_pgs(app_state_t *app) {
         }
         if (!app->pgs_texture) return;
         size_t pixels = picture_bytes((size_t)app->pgs_cue.width, (size_t)app->pgs_cue.height, 1u, 0);
-        proven_result_mem_mut_t mem = rubraview_arena_alloc_array(app->arena, pixels, sizeof(uint32_t));
-        if (!proven_is_ok(mem.err)) return;
-        uint32_t *bgra = (uint32_t*)mem.value.ptr;
+        uint32_t *bgra = rubraview_malloc_product(pixels, sizeof *bgra, 1);   /* only until it is the texture's (RV-414, G-51) */
+        if (!bgra) return;
         rubraview_pgs_pixels(&app->pgs_cue, bgra);
         rubraview_pal_texture_upload_bgra(app->pgs_texture, (const uint8_t*)bgra, app->pgs_cue.width * 4);
+        rubraview_free(bgra);
     }
     if (!app->pgs_texture || app->pgs_cue.width <= 0) return;
     if (app->media_position >= app->pgs_cue.end_seconds + app->subtitle.offset_seconds) return;

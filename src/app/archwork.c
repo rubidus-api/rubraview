@@ -590,7 +590,7 @@ static void archwork_take_done(archwork_t *w, const uint8_t *fields, size_t len)
     }
     w->ex.result = (rubraview_archive_result_t)d.result;
     w->written += d.written; w->skipped += d.skipped; w->failed += d.failed;
-    w->at = d.at;
+    w->at = d.at < w->count ? d.at : w->count ? w->count - 1 : 0;   /* the child's word, used as an index (RV-414, G-22) */
     rubraview_fmt(w->ex.why, sizeof w->ex.why, "{}", PROVEN_ARG(d.why));
     if (d.root.size) rubraview_fmt(w->last_root, sizeof w->last_root, "{}", PROVEN_ARG(d.root));
     for (uint32_t k = 0; k < d.parked && !m.bad; ++k) {
@@ -697,21 +697,6 @@ void archwork_poll(app_state_t *app, bool quitting) {
         app_log(app, "archive", cstr(line));
         if (app->picker_open) picker_navigate(app, app->picker_dir);
         work_free(w);
-        return;
-        if (app->rename_active) rename_end(app);
-        rename_field_begin(app);
-        app->rename_active = true;
-        app->rename_is_password = true;
-        app->password_for_extract = true;
-        size_t pn = proven_cstr_len(w->archives[w->at]);   /* the box says whose */
-        if (pn < sizeof(app->password_for)) { proven_sys_mem_copy(app->password_for, w->archives[w->at], pn); app->password_for_len = pn; }
-        rubraview_pal_window_text_input(app->window, true);
-        rubraview_pal_window_text_ime(app->window, false);   /* D-262: hidden, plain letters; the eye brings the IME */
-        proven_u8str_view_t name = rubraview_path_basename(proven_u8str_view_from_cstr(w->archives[w->at]));
-        rubraview_fmt(line, sizeof line, r == RUBRAVIEW_ARCHIVE_PASSWORD_WRONG ? T("wrong password for {}: type it again, then Enter")
-                                                                       : T("{} is locked: type its password, then Enter"),
-                 PROVEN_ARG(rubraview_bytes_view((const char *)name.ptr, (int)name.size)));
-        osd_say(app, cstr(line));
         return;
     }
     if (r == RUBRAVIEW_ARCHIVE_DONE || r == RUBRAVIEW_ARCHIVE_PARTLY || r == RUBRAVIEW_ARCHIVE_NOTHING) {
@@ -890,15 +875,4 @@ void archwork_clash_shutdown(void) {
     rubraview_free(g_x);
     g_x = NULL;
     g_xn = g_xcap = 0;
-}
-
-/* The password box's Enter or Esc, when it was asked for the work. True when it was. */
-bool archwork_password_box(app_state_t *app, bool entered, proven_u8str_view_t typed) {
-    if (app->password_for_extract) {
-        app->password_for_extract = false;
-        if (entered) archwork_password_typed(app, typed);
-        else { if (g_waiting) work_free(g_waiting); g_waiting = NULL; osd_say(app, TU8("not extracted: it needs its password")); }
-        return true;
-    }
-    return false;
 }

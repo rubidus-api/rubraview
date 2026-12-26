@@ -62,6 +62,9 @@ static bool cue_push(proven_arena_t *arena, cue_buf_t *b, rubraview_subtitle_cue
 /* `hh:mm:ss` followed by a fraction after either ',' (SubRip) or '.'
    (WebVTT). Hours may be missing, which WebVTT allows. Returns false on
    anything it does not recognise, and the caller skips that cue. */
+/* A time past this is no film's (a thousand hours and more), and hundreds of digits would make it infinite: not a time. */
+#define SUBTITLE_MAX_SECONDS 1.0e7
+
 static bool parse_clock(proven_u8str_view_t s, double *out) {
     s = proven_u8str_view_trim(s);
     if (s.size == 0) return false;
@@ -115,6 +118,7 @@ static bool parse_clock(proven_u8str_view_t s, double *out) {
 
     if (in_fraction && fraction_scale > 1.0) seconds += fraction / fraction_scale;
 
+    if (!(seconds <= SUBTITLE_MAX_SECONDS)) return false;
     *out = seconds;
     return true;
 }
@@ -474,7 +478,7 @@ static void parse_smi(proven_arena_t *arena, proven_u8str_view_t text, cue_buf_t
             size_t digits = v;
             while (v < tag_end && text.ptr[v] >= '0' && text.ptr[v] <= '9') v++;
             double ms = 0.0;
-            if (v > digits && rubraview_parse_double((proven_u8str_view_t){ .ptr = text.ptr + digits, .size = v - digits }, &ms)) {
+            if (v > digits && rubraview_parse_double((proven_u8str_view_t){ .ptr = text.ptr + digits, .size = v - digits }, &ms) && ms <= SUBTITLE_MAX_SECONDS * 1000.0) {
                 start_ms = ms;
                 open_digits = digits;
                 open_digits_len = v - digits;
@@ -688,7 +692,7 @@ static void parse_lrc(proven_arena_t *arena, proven_u8str_view_t text, cue_buf_t
                     double ms = 0.0;
                     proven_u8str_view_t v = proven_u8str_view_trim((proven_u8str_view_t){ inside.ptr + 7, inside.size - 7 });
                     if (v.size > 0 && v.ptr[0] == '+') { v.ptr++; v.size--; }
-                    if (rubraview_parse_double_prefix(v, &ms, NULL)) offset = -ms / 1000.0;   /* as lyrics.c reads it */
+                    if (rubraview_parse_double_prefix(v, &ms, NULL) && ms >= -SUBTITLE_MAX_SECONDS * 1000.0 && ms <= SUBTITLE_MAX_SECONDS * 1000.0) offset = -ms / 1000.0;   /* as lyrics.c reads it */
                 }
                 break;   /* a tag line ([ti:], [ar:] ...), or words beginning with a bracket */
             }

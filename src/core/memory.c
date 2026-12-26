@@ -418,9 +418,9 @@ char *rubraview_strdup(const char *text) {
 int rubraview_cstr_cmp_n(const char *a, proven_u8str_view_t b_view) {
     const char *b = (const char *)b_view.ptr;
     proven_size_t n = (proven_size_t)b_view.size;
-    proven_u8str_view_t x = proven_u8str_view_from_cstr(a ? a : ""), y = proven_u8str_view_from_cstr(b ? b : "");
+    proven_u8str_view_t x = proven_u8str_view_from_cstr(a ? a : ""), y = { .ptr = (const proven_byte_t *)(b ? b : "") };
     if (x.size > n) x.size = n;
-    if (y.size > n) y.size = n;
+    while (b && y.size < n && b[y.size]) y.size++;   /* `b` need not be NUL-ended: never past the view */
     return proven_u8str_view_cmp(x, y);
 }
 

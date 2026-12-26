@@ -269,14 +269,11 @@ size_t files_pump(app_state_t *app) {
             case RUBRAVIEW_WINDOW_EVENT_DROP:
                 /* RV-117: files from Explorer join the list at the row they are let go over */
                 if (event.drop.count > 0 && list_editable(app)) {
-                    proven_u8str_view_t paths[16];
-                    size_t n = event.drop.count < 16 ? event.drop.count : 16;
-                    for (size_t i = 0; i < n; ++i) paths[i] = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)event.drop.paths[i], .size = event.drop.path_lengths[i] };
                     listwin_sync(app);
                     size_t total = list_item_count(app);
                     size_t at = event.drop.has_point && !list_viewed(app) ? rubraview_listwin_insert_index(&app->files_list, event.drop.y, total)
                                                                           : SIZE_MAX;   /* the end when the walk is done */
-                    list_insert_paths(app, paths, n, at);
+                    list_insert_paths(app, event.drop.paths, event.drop.count, at);
                     app->files_dirty = true;
                 }
                 break;

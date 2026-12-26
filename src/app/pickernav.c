@@ -667,16 +667,9 @@ static void picker_read_release(picker_read_t *r) {
     rubraview_free(r);
 }
 
-/* RUBRAVIEW_READ_SLOW=<ms>: a slow share played for the VM checks (T691, T696): the reading waits that long, stoppable */
-static void read_slow(picker_read_t *r) {
-    WCHAR slow[16];
-    DWORD sn = GetEnvironmentVariableW(L"RUBRAVIEW_READ_SLOW", slow, 16);
-    for (long ms = (sn > 0 && sn < 16) ? wcstol(slow, NULL, 10) : 0; ms > 0 && !atomic_load(&r->stop); ms -= 50) Sleep(50);
-}
-
 static void read_probe(picker_read_t *r) {
     atomic_store(&r->probing, 1);
-    read_slow(r);
+    read_slow_played(&r->stop);
     r->net = atomic_load(&r->stop) ? RUBRAVIEW_NET_NOT_UNC : rubraview_pal_net_probe(r->dir, r->why, sizeof r->why);
     atomic_store(&r->probing, 0);
 }
@@ -688,7 +681,7 @@ static DWORD WINAPI picker_read_main(LPVOID p) {
     if (r->probe) read_probe(r);
     if (r->places || r->desktop) {
         bool com = SUCCEEDED(CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE));   /* the shell's desktop */
-        read_slow(r);
+        read_slow_played(&r->stop);
         if (!atomic_load(&r->stop)) r->listing = r->places ? rubraview_pal_fs_list_places(&r->arena) : rubraview_pal_fs_list_desktop(&r->arena);
         if (com) CoUninitialize();
     } else if (rubraview_readjob_after_probe(r->net) == RUBRAVIEW_READ_NET_SHOW && !atomic_load(&r->stop)) {
@@ -698,7 +691,7 @@ static DWORD WINAPI picker_read_main(LPVOID p) {
         } else if (r->target_mode == PICKER_TARGET_OPEN_VIEWER) {
             rubraview_fs_entry_t st;
             r->target_stat_ok = rubraview_pal_fs_stat(&r->arena, r->dir, &st);
-            read_slow(r);
+            read_slow_played(&r->stop);
             if (!r->target_stat_ok &&
                 rubraview_readjob_probe_after(remote, r->reached, r->probe, 0, atomic_load(&r->stop)) &&
                 !rubraview_pal_fs_exists(r->dir)) {
@@ -721,7 +714,7 @@ static DWORD WINAPI picker_read_main(LPVOID p) {
                 }
             } else {
                 r->listing = rubraview_pal_fs_list_dir_watched(&r->arena, r->dir, &r->stop, &r->found);
-                read_slow(r);
+                read_slow_played(&r->stop);
                 if (rubraview_readjob_probe_after(remote, r->reached, r->probe, r->listing.count, atomic_load(&r->stop)) &&
                     !r->target_stat_ok && !rubraview_pal_fs_exists(r->dir)) {
                     read_probe(r);
@@ -733,7 +726,7 @@ static DWORD WINAPI picker_read_main(LPVOID p) {
             }
         } else {
             r->listing = rubraview_pal_fs_list_dir_watched(&r->arena, r->dir, &r->stop, &r->found);
-            read_slow(r);
+            read_slow_played(&r->stop);
             /* RV-326 (R375): a server's or mapped drive's folder that lists nothing may want a sign-in */
             if (rubraview_readjob_probe_after(remote, r->reached, r->probe, r->listing.count, atomic_load(&r->stop)) &&
                 !rubraview_pal_fs_exists(r->dir)) read_probe(r);

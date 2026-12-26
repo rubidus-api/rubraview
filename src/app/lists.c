@@ -441,7 +441,9 @@ void list_insert_entries(app_state_t *app, const rubraview_fs_entry_t *got, size
     if (to > have) to = have;
     proven_result_mem_mut_t res = rubraview_arena_alloc_array(app->arena, count ? count : 1, sizeof(rubraview_fs_entry_t));
     size_t *order = (size_t*)rubraview_malloc_product((have + count + 1), sizeof(size_t), 1);
-    if (!proven_is_ok(res.err) || !order) { rubraview_free(order); return; }
+    rubraview_pathset_t listed = { 0 };
+    if (!proven_is_ok(res.err) || !order || !rubraview_pathset_init(&listed, have + count)) { rubraview_free(order); return; }
+    for (size_t k = 0; k < have; ++k) (void)rubraview_pathset_put(&listed, list_item_path(app, k), k);
     rubraview_fs_entry_t *added = (rubraview_fs_entry_t*)(void*)res.value.ptr;
     size_t n = 0, skipped = 0;
     for (size_t i = 0; i < count; ++i) {
@@ -451,14 +453,13 @@ void list_insert_entries(app_state_t *app, const rubraview_fs_entry_t *got, size
             skipped++;
             continue;
         }
-        bool there = false;
-        for (size_t k = 0; k < have && !there; ++k) there = rubraview_path_same(list_item_path(app, k), entry.path);
-        for (size_t k = 0; k < n && !there; ++k) there = rubraview_path_same(added[k].path, entry.path);
-        if (there) { skipped++; continue; }
+        if (rubraview_pathset_find(&listed, entry.path) != SIZE_MAX) { skipped++; continue; }
         entry.path = app_keep(app, entry.path);
         entry.name = rubraview_path_basename(entry.path);
+        (void)rubraview_pathset_put(&listed, entry.path, have + n);
         added[n++] = entry;
     }
+    rubraview_pathset_free(&listed);
     if (n == 0) {
         osd_say(app, TU8("nothing added: those are in the list already, or not files the viewer opens"));
         rubraview_free(order);
@@ -942,7 +943,7 @@ void recentwin_build(app_state_t *app) {
     for (size_t i = 0; i < n; ++i) {
         const rubraview_history_entry_t *e = &app->recent.list.entries[newest[i]];
         struct recent_row *row = &app->recent_rows[app->recent_row_count++];
-        rubraview_fs_entry_t st;
+        rubraview_fs_entry_t st = { 0 };
         *row = (struct recent_row){ .path = app_keep(app, e->path), .opened = e->timestamp };
         row->remote = rubraview_pal_net_is_remote(row->path);   /* R402.1: a network file not asked about */
         row->there = row->remote || rubraview_pal_fs_stat(app->arena, row->path, &st);

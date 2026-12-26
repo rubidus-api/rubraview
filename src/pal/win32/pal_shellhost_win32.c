@@ -577,8 +577,9 @@ static void answer_put(const WCHAR *list_file, const answer_t *a) {
     HANDLE f = CreateFileW(tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, NULL);
     if (f == INVALID_HANDLE_VALUE) return;
     DWORD wrote = 0;
-    if (a->len) WriteFile(f, a->buf, (DWORD)a->len, &wrote, NULL);
-    CloseHandle(f);
+    bool whole = a->len == 0 || (WriteFile(f, a->buf, (DWORD)a->len, &wrote, NULL) && wrote == (DWORD)a->len);
+    whole = CloseHandle(f) && whole;
+    if (!whole) { DeleteFileW(tmp); return; }   /* no answer rather than half of one */
     MoveFileExW(tmp, out, MOVEFILE_REPLACE_EXISTING);
 }
 
@@ -697,22 +698,31 @@ static HRESULT value_of(IPropertyDescription *d, const WCHAR *text, bool multi, 
     return d->lpVtbl->CoerceToCanonicalValue(d, v);
 }
 
+/* What the viewer asked, beside the list file; NULL when it could not be read whole: nothing is written then (RV-414, G-41). */
+static char *read_in(const WCHAR *list_file) {
+    WCHAR in[MAX_PATH * 2 + 8];
+    if (!rubraview_wcopy(in, MAX_PATH * 2 + 8, list_file) || !rubraview_wcat(in, MAX_PATH * 2 + 8, L".in")) return NULL;
+    char *input = NULL;
+    HANDLE f = CreateFileW(in, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
+    LARGE_INTEGER size = {0};
+    DWORD got = 0;
+    if (f != INVALID_HANDLE_VALUE && GetFileSizeEx(f, &size) && size.QuadPart < 4 * 1024 * 1024 &&
+        (input = (char *)rubraview_alloc((size_t)size.QuadPart + 1)) != NULL) {
+        if (ReadFile(f, input, (DWORD)size.QuadPart, &got, NULL) && got == (DWORD)size.QuadPart) input[got] = '\0';
+        else { rubraview_free(input); input = NULL; }
+    }
+    if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
+    DeleteFileW(in);
+    return input;
+}
+
+/* The path for the core's calls. False: it is not text (a lone surrogate) or too long, and no other file may be meant. */
+static bool path_u8(const WCHAR *path, char *out, size_t cap) { return WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path, -1, out, (int)cap, NULL, NULL) > 0; }
+
 /* The changes the viewer asked, on every file; one answer line a change. */
 static int props_write(WCHAR **paths, size_t count, const WCHAR *list_file) {
-    WCHAR in[MAX_PATH * 2 + 8];
     answer_t a = {0};
-    if (!rubraview_wcopy(in, MAX_PATH * 2 + 8, list_file) || !rubraview_wcat(in, MAX_PATH * 2 + 8, L".in")) return 11;
-    char *input = NULL;
-    {
-        HANDLE f = CreateFileW(in, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
-        LARGE_INTEGER size = {0};
-        DWORD got = 0;
-        if (f != INVALID_HANDLE_VALUE && GetFileSizeEx(f, &size) && size.QuadPart < 4 * 1024 * 1024 &&
-            (input = (char *)rubraview_alloc((size_t)size.QuadPart + 1)) != NULL && ReadFile(f, input, (DWORD)size.QuadPart, &got, NULL))
-            input[got] = '\0';
-        if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
-        DeleteFileW(in);
-    }
+    char *input = read_in(list_file);
     if (!input) return 11;
     static rubraview_props_row_t rows[128];
     size_t rows_n = rubraview_props_changes_read(proven_u8str_view_from_cstr(input), rows, 128);
@@ -766,21 +776,6 @@ static int props_write(WCHAR **paths, size_t count, const WCHAR *list_file) {
 
 /* ---- RV-281 phase 2: the elevated child's work, and a signature's certificate ---- */
 
-static char *read_in(const WCHAR *list_file) {
-    WCHAR in[MAX_PATH * 2 + 8];
-    if (!rubraview_wcopy(in, MAX_PATH * 2 + 8, list_file) || !rubraview_wcat(in, MAX_PATH * 2 + 8, L".in")) return NULL;
-    char *input = NULL;
-    HANDLE f = CreateFileW(in, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
-    LARGE_INTEGER size = {0};
-    DWORD got = 0;
-    if (f != INVALID_HANDLE_VALUE && GetFileSizeEx(f, &size) && size.QuadPart < 4 * 1024 * 1024 &&
-        (input = (char *)rubraview_alloc((size_t)size.QuadPart + 1)) != NULL && ReadFile(f, input, (DWORD)size.QuadPart, &got, NULL))
-        input[got] = '\0';
-    if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
-    DeleteFileW(in);
-    if (!input) input = (char *)rubraview_alloc_zero(1, 1);   /* nothing asked: an empty request */
-    return input;
-}
 
 static void answer_sec(answer_t *a, const rubraview_props_sec_t *sec, const rubraview_props_ace_t *aces, size_t n) {
     size_t cap = 4096 + n * 1200;
@@ -800,7 +795,7 @@ static int sec_write(const WCHAR *path, const WCHAR *list_file) {
     size_t n = rubraview_props_sec_read(proven_u8str_view_from_cstr(input), &change, aces, SEC_ACES_MAX);
     rubraview_free(input);
     char path8[2048];
-    WideCharToMultiByte(CP_UTF8, 0, path, -1, path8, sizeof path8, NULL, NULL);
+    if (!path_u8(path, path8, sizeof path8)) return 11;
     rubraview_props_sec_t answer = { .protect = -1 };
     if (!rubraview_pal_fileprops_security_write(path8, &change, aces, n, change.write_dacl, answer.error, sizeof answer.error) && !answer.error[0])
         (void)rubraview_fmt(answer.error, sizeof answer.error, "failed");
@@ -817,7 +812,7 @@ static int sec_write(const WCHAR *path, const WCHAR *list_file) {
 static int audit_rw(const WCHAR *path, const WCHAR *list_file, bool write) {
     static rubraview_props_ace_t aces[SEC_ACES_MAX];
     char path8[2048];
-    WideCharToMultiByte(CP_UTF8, 0, path, -1, path8, sizeof path8, NULL, NULL);
+    if (!path_u8(path, path8, sizeof path8)) return 11;
     rubraview_props_sec_t answer = { .protect = -1 };
     size_t n = 0;
     if (write) {

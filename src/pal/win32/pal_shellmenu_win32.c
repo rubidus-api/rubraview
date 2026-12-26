@@ -481,29 +481,40 @@ bool rubraview_pal_shell_thumbs_unregister(bool all_users) {
 
 /* ---- D-110: every trace, an older version's too ---- */
 
-#define WIPE_NAMES 256
-
-/* The names of the keys directly under `subkey`, as many as fit. */
-static DWORD child_names(HKEY root, const WCHAR *subkey, WCHAR names[][128], DWORD cap) {
-    HKEY key = NULL;
-    DWORD count = 0;
-    if (RegOpenKeyExW(root, subkey, 0, KEY_READ, &key) != ERROR_SUCCESS) return 0;
-    for (DWORD i = 0; count < cap; ++i) {
-        DWORD len = 128;
-        LONG got = RegEnumKeyExW(key, i, names[count], &len, NULL, NULL, NULL, NULL);
-        if (got == ERROR_NO_MORE_ITEMS) break;
-        if (got == ERROR_SUCCESS) count++;   /* a longer name is not one of ours */
-    }
-    RegCloseKey(key);
-    return count;
-}
-
 static bool wide_starts(const WCHAR *text, const WCHAR *lower_word) {
     for (; *lower_word; ++text, ++lower_word) {
         WCHAR c = *text >= L'A' && *text <= L'Z' ? (WCHAR)(*text - L'A' + L'a') : *text;
         if (c != *lower_word) return false;
     }
     return true;
+}
+
+typedef WCHAR wipe_name_t[128];
+
+/* The names of the keys directly under `subkey`: all of them (RV-414, G-43), or with `ours` only those that begin with it.
+   The caller frees; what there is no memory for is left out. */
+static wipe_name_t *child_names(HKEY root, const WCHAR *subkey, const WCHAR *ours, DWORD *out_count) {
+    HKEY key = NULL;
+    wipe_name_t *names = NULL;
+    size_t cap = 0;
+    DWORD count = 0;
+    *out_count = 0;
+    if (RegOpenKeyExW(root, subkey, 0, KEY_READ, &key) != ERROR_SUCCESS) return NULL;
+    for (DWORD i = 0;; ++i) {
+        WCHAR name[128];
+        DWORD len = 128;
+        LONG got = RegEnumKeyExW(key, i, name, &len, NULL, NULL, NULL, NULL);
+        if (got == ERROR_MORE_DATA) continue;   /* a longer name is not one of ours */
+        if (got != ERROR_SUCCESS) break;
+        if (ours && !wide_starts(name, ours)) continue;
+        wipe_name_t *more = rubraview_grow(names, &cap, count + 1, 64, sizeof *more);
+        if (!more) break;
+        names = more;
+        rubraview_wcopy(names[count++], 128, name);
+    }
+    RegCloseKey(key);
+    *out_count = count;
+    return names;
 }
 
 /* Is the verb `shell_key`\`verb` Rubraview's? By its name, or by what its
@@ -589,13 +600,13 @@ static int32_t wipe_extension(HKEY root, const WCHAR *ext) {
 /* Our verbs under `owner`\shell go; the key itself too when `tidy` and
    nothing is left in it. */
 static int32_t wipe_verbs(HKEY root, const WCHAR *owner, bool tidy) {
-    static WCHAR verbs[64][128];
     WCHAR shell[400], sub[540];
     int32_t removed = 0;
     if (rubraview_wlen(owner) + 8 >= 400) return 0;
     rubraview_wcopy_a(shell, owner);
     rubraview_wcat_a(shell, L"\\shell");
-    DWORD count = child_names(root, shell, verbs, 64);
+    DWORD count = 0;
+    wipe_name_t *verbs = child_names(root, shell, NULL, &count);
     for (DWORD i = 0; i < count; ++i) {
         if (!verb_is_ours(root, shell, verbs[i])) continue;
         rubraview_wcopy_a(sub, shell);
@@ -603,6 +614,7 @@ static int32_t wipe_verbs(HKEY root, const WCHAR *owner, bool tidy) {
         rubraview_wcat_a(sub, verbs[i]);
         if (RegDeleteTreeW(root, sub) == ERROR_SUCCESS) removed++;
     }
+    rubraview_free(verbs);
     if (count > 0) delete_if_empty(root, shell);
     if (tidy) delete_if_empty(root, owner);
     return removed;
@@ -632,7 +644,6 @@ static int32_t wipe_packages(void) {
 }
 
 int32_t rubraview_pal_shell_menu_wipe(bool all_users) {
-    static WCHAR names[WIPE_NAMES][128];
     static const WCHAR *const EVERYWHERE[] = {
         L"Software\\Classes\\*", L"Software\\Classes\\Directory", L"Software\\Classes\\Directory\\Background",
         L"Software\\Classes\\Folder", L"Software\\Classes\\Drive", L"Software\\Classes\\AllFilesystemObjects",
@@ -643,7 +654,8 @@ int32_t rubraview_pal_shell_menu_wipe(bool all_users) {
     int32_t removed = 0;
 
     /* The menu on a file type, whoever opens it: any type, not only the ones this version knows. */
-    DWORD count = child_names(root, L"Software\\Classes\\SystemFileAssociations", names, WIPE_NAMES);
+    DWORD count = 0;
+    wipe_name_t *names = child_names(root, L"Software\\Classes\\SystemFileAssociations", NULL, &count);
     for (DWORD i = 0; i < count; ++i) {
         rubraview_wcopy_a(sub, L"Software\\Classes\\SystemFileAssociations\\");
         rubraview_wcat_a(sub, names[i]);
@@ -660,26 +672,19 @@ int32_t rubraview_pal_shell_menu_wipe(bool all_users) {
     /* A type of ours left by an older list of extensions, and the programs "Open with" lists by
        their file's name (a download keeps its version in it). The types of this version's list
        went with the file types, which gave each extension back first. */
-    HKEY classes = NULL;
-    if (RegOpenKeyExW(root, L"Software\\Classes", 0, KEY_READ, &classes) == ERROR_SUCCESS) {
-        count = 0;
-        for (DWORD i = 0; count < WIPE_NAMES; ++i) {
-            DWORD len = 128;
-            LONG got = RegEnumKeyExW(classes, i, names[count], &len, NULL, NULL, NULL, NULL);
-            if (got == ERROR_NO_MORE_ITEMS) break;
-            if (got != ERROR_SUCCESS) continue;
-            /* An extension this version no longer lists may still point at such a type. */
-            if (names[count][0] == L'.') removed += wipe_extension(root, names[count]);
-            else if (wide_starts(names[count], L"rubraview.")) count++;
-        }
-        RegCloseKey(classes);
-        for (DWORD i = 0; i < count; ++i) {
-            rubraview_wcopy_a(sub, L"Software\\Classes\\");
-            rubraview_wcat_a(sub, names[i]);
-            if (RegDeleteTreeW(root, sub) == ERROR_SUCCESS) removed++;
-        }
+    /* An extension this version no longer lists may still point at such a type. */
+    rubraview_free(names);
+    names = child_names(root, L"Software\\Classes", L".", &count);
+    for (DWORD i = 0; i < count; ++i) removed += wipe_extension(root, names[i]);
+    rubraview_free(names);
+    names = child_names(root, L"Software\\Classes", L"rubraview.", &count);
+    for (DWORD i = 0; i < count; ++i) {
+        rubraview_wcopy_a(sub, L"Software\\Classes\\");
+        rubraview_wcat_a(sub, names[i]);
+        if (RegDeleteTreeW(root, sub) == ERROR_SUCCESS) removed++;
     }
-    count = child_names(root, L"Software\\Classes\\Applications", names, WIPE_NAMES);
+    rubraview_free(names);
+    names = child_names(root, L"Software\\Classes\\Applications", L"rubraview", &count);
     for (DWORD i = 0; i < count; ++i) {
         size_t len = rubraview_wlen(names[i]);
         if (len < 13 || !wide_starts(names[i], L"rubraview") || !wide_starts(names[i] + len - 4, L".exe")) continue;
@@ -687,6 +692,8 @@ int32_t rubraview_pal_shell_menu_wipe(bool all_users) {
         rubraview_wcat_a(sub, names[i]);
         if (RegDeleteTreeW(root, sub) == ERROR_SUCCESS) removed++;
     }
+
+    rubraview_free(names);
 
     /* What the Windows 11 item reads, and the packages themselves. */
     HKEY config = NULL;

@@ -340,6 +340,7 @@ static void id3_txxx(proven_arena_t *arena, proven_mem_view_t p_view, rubraview_
     else      { while (end < len && p[end] != 0) end++; }
     if (end >= len) return;
     size_t value_at = end + (wide ? 2u : 1u);
+    if (value_at > len) return;   /* a two-byte description with no end: it has no value */
     proven_u8str_view_t name = id3_text(arena, rubraview_mem_view(p, end));   /* the encoding byte and the description */
     proven_result_mem_mut_t res = proven_arena_alloc(arena, len - value_at + 1);
     if (!proven_is_ok(res.err)) return;
@@ -585,11 +586,13 @@ static void read_ogg(proven_arena_t *arena, const uint8_t *p, size_t len, rubrav
             if (out->sample_rate == 0) out->sample_rate = 48000;
         } else if (p[i] == 'O' && proven_sys_mem_cmp(p + i, "OpusTags", 8) == 0) {
             read_vorbis_comment(arena, rubraview_mem_view(p + i + 8, len - i - 8), out);
+            break;   /* one packet of them, after the head: the same words again in the sound are sound */
         } else if (p[i] == 0x01 && i + 30 < len && proven_sys_mem_cmp(p + i + 1, "vorbis", 6) == 0) {
             out->channels = p[i + 11];
             out->sample_rate = le32(p + i + 12);
         } else if (p[i] == 0x03 && i + 7 < len && proven_sys_mem_cmp(p + i + 1, "vorbis", 6) == 0) {
             read_vorbis_comment(arena, rubraview_mem_view(p + i + 7, len - i - 7), out);
+            break;
         }
     }
 }
@@ -679,7 +682,7 @@ static void mp4_walk(proven_arena_t *arena, proven_mem_view_t p_view, int depth,
             if (timescale > 0 && duration > 0 && out->duration_seconds == 0.0) {
                 out->duration_seconds = (double)duration / (double)timescale;
             }
-        } else if (four(name, "stsd") && body_len >= 36) {
+        } else if (four(name, "stsd") && body_len >= 42) {
             const uint8_t *entry = body + 8;
             if (four(entry + 4, "mp4a") || four(entry + 4, "alac")) {
                 out->codec = four(entry + 4, "alac") ? PROVEN_LIT("ALAC") : PROVEN_LIT("AAC");
@@ -787,12 +790,9 @@ static void mp4_qt_chapters(proven_arena_t *arena, const uint8_t *file, size_t f
 
     uint64_t time = 0;
     uint32_t stts_i = 0, stts_left = stts_n ? be32(stts + 8) : 0, sample = 0;
+    uint32_t next_run = 0, per = 0;             /* the stsc entry that holds the chunk: the last whose first is <= it */
     for (uint32_t chunk = 1; chunk <= chunks && sample < samples; ++chunk) {
-        uint32_t per = 0;                       /* the stsc entry that holds this chunk: the last whose first is <= it */
-        for (uint32_t e = 0; e < stsc_n; ++e) {
-            if (be32(stsc + 8 + 12 * e) > chunk) break;
-            per = be32(stsc + 8 + 12 * e + 4);
-        }
+        for (; next_run < stsc_n && be32(stsc + 8 + 12 * next_run) <= chunk; ++next_run) per = be32(stsc + 12 + 12 * next_run);
         uint64_t off = wide ? ((uint64_t)be32(stco + 8 + 8 * (chunk - 1)) << 32) | be32(stco + 12 + 8 * (chunk - 1))
                             : be32(stco + 8 + 4 * (chunk - 1));
         for (uint32_t k = 0; k < per && sample < samples; ++k, ++sample) {

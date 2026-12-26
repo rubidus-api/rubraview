@@ -1,6 +1,7 @@
 #include "rubraview/core.h"
 #include "rubraview/path.h"
 #include "rubraview/number.h"
+#include "rubraview/memory.h"
 #include <string.h>
 #include <ctype.h>
 
@@ -158,6 +159,79 @@ bool rubraview_path_same(proven_u8str_view_t a, proven_u8str_view_t b) {
         if (x != y) return false;
     }
     return true;
+}
+
+bool rubraview_command_add(char *line, size_t cap, proven_u8str_view_t arg) {
+    size_t from = proven_cstr_len(line), n = from;
+    bool plain = arg.size > 0;
+    for (size_t i = 0; i < arg.size; ++i) if (arg.ptr[i] == ' ' || arg.ptr[i] == '\t' || arg.ptr[i] == '"') plain = false;
+#define PUT(c) do { if (n + 1 >= cap) { line[from] = '\0'; return false; } line[n++] = (char)(c); } while (0)
+    if (n > 0) PUT(' ');
+    if (!plain) PUT('"');
+    size_t slashes = 0;
+    for (size_t i = 0; i < arg.size; ++i) {
+        char c = (char)arg.ptr[i];
+        if (c == '"') for (size_t k = 0; k < slashes + 1; ++k) PUT('\\');
+        slashes = c == '\\' ? slashes + 1 : 0;
+        PUT(c);
+    }
+    if (!plain) { for (size_t k = 0; k < slashes; ++k) PUT('\\'); PUT('"'); }
+#undef PUT
+    line[n] = '\0';
+    return true;
+}
+
+static size_t path_hash(proven_u8str_view_t path) {   /* FNV-1a of what rubraview_path_same compares */
+    uint64_t h = 0xcbf29ce484222325u;
+    for (proven_size_t i = 0; i < path.size; ++i) {
+        unsigned char c = (unsigned char)path.ptr[i];
+        if (c >= 'A' && c <= 'Z') c = (unsigned char)(c - 'A' + 'a');
+        if (c == '\\') c = '/';
+        h = (h ^ c) * 0x100000001b3u;
+    }
+    return (size_t)(h ^ (h >> 32));
+}
+
+bool rubraview_pathset_init(rubraview_pathset_t *set, size_t room) {
+    *set = (rubraview_pathset_t){ 0 };
+    if (room > SIZE_MAX / 8) return false;
+    size_t slots = 16;
+    while (slots < room * 2) slots *= 2;   /* at most half full */
+    set->slots = rubraview_alloc_zero(slots, sizeof *set->slots);
+    set->values = rubraview_malloc_product(slots, sizeof *set->values, 1);
+    if (!set->slots || !set->values) { rubraview_pathset_free(set); return false; }
+    set->mask = slots - 1;
+    set->room = room;
+    return true;
+}
+
+void rubraview_pathset_free(rubraview_pathset_t *set) {
+    rubraview_free(set->slots);
+    rubraview_free(set->values);
+    *set = (rubraview_pathset_t){ 0 };
+}
+
+static size_t pathset_slot(const rubraview_pathset_t *set, proven_u8str_view_t path) {
+    size_t at = path_hash(path) & set->mask;
+    while (set->slots[at].ptr && !rubraview_path_same(set->slots[at], path)) at = (at + 1) & set->mask;
+    return at;
+}
+
+size_t rubraview_pathset_find(const rubraview_pathset_t *set, proven_u8str_view_t path) {
+    if (!set->slots) return SIZE_MAX;
+    size_t at = pathset_slot(set, path);
+    return set->slots[at].ptr ? set->values[at] : SIZE_MAX;
+}
+
+size_t rubraview_pathset_put(rubraview_pathset_t *set, proven_u8str_view_t path, size_t value) {
+    if (!set->slots || !path.ptr) return SIZE_MAX;
+    size_t at = pathset_slot(set, path);
+    if (set->slots[at].ptr) return set->values[at];
+    if (set->count >= set->room) return SIZE_MAX;   /* more than was said: left out, never a full table */
+    set->slots[at] = path;
+    set->values[at] = value;
+    set->count++;
+    return SIZE_MAX;
 }
 
 static bool reserved_device_name(proven_u8str_view_t name_view) {

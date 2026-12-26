@@ -807,7 +807,7 @@ static bool h264_sps(proven_mem_view_t nal_view, uint64_t *w, uint64_t *h) {
                 if (!msb(&b, 1)) continue;
                 int size = i < 6 ? 16 : 64, last = 8, next = 8;
                 for (int j = 0; j < size && !b.bad; ++j) {
-                    if (next != 0) next = (last + se(&b) + 256) % 256;
+                    if (next != 0) next = (int)(((uint32_t)last + (uint32_t)se(&b)) & 255u);
                     last = next == 0 ? last : next;
                 }
             }
@@ -1095,7 +1095,7 @@ static bool read_flv(rubraview_head_src_t *src, rubraview_media_facts_t *out) {
         uint32_t size = be24(t + 1);
         if (t[0] == 18) {
             const uint8_t *b = size ? rubraview_head_bytes(src, tag + 11, size) : NULL;
-            if (!b || size < 13 || b[0] != 2 || be16(b + 1) != 10 || proven_sys_mem_cmp(b + 3, "onMetaData", 10) != 0) return true;
+            if (!b || size < 14 || b[0] != 2 || be16(b + 1) != 10 || proven_sys_mem_cmp(b + 3, "onMetaData", 10) != 0) return true;
             size_t at = 13;
             if (b[at] == 8) at += 5;
             else if (b[at] == 3) at += 1;
@@ -1250,13 +1250,14 @@ static bool read_mp3(rubraview_head_src_t *src, uint64_t base, rubraview_media_f
         if (at + f.length + 4 > got || mpa_frame(p + at + f.length, &g)) break;
     }
     if (!p || at + 4 > got) return true;
-    const uint8_t *x = p + at + 4 + (f.version == 3 ? (f.mono ? 17 : 32) : (f.mono ? 9 : 17));
-    if (x + 12 <= p + got && (proven_sys_mem_cmp(x, "Xing", 4) == 0 || proven_sys_mem_cmp(x, "Info", 4) == 0) && (be32(x + 4) & 1u)) {
+    size_t xing = at + 4 + (f.version == 3 ? (f.mono ? 17u : 32u) : (f.mono ? 9u : 17u)), vbri = at + 36;
+    const uint8_t *x = xing + 12 <= got ? p + xing : NULL;
+    if (x && (proven_sys_mem_cmp(x, "Xing", 4) == 0 || proven_sys_mem_cmp(x, "Info", 4) == 0) && (be32(x + 4) & 1u)) {
         set_seconds(out, (double)be32(x + 8) * f.samples / f.rate, false);
         return true;
     }
-    const uint8_t *v = p + at + 36;
-    if (v + 18 <= p + got && proven_sys_mem_cmp(v, "VBRI", 4) == 0) {
+    const uint8_t *v = vbri + 18 <= got ? p + vbri : NULL;
+    if (v && proven_sys_mem_cmp(v, "VBRI", 4) == 0) {
         set_seconds(out, (double)be32(v + 14) * f.samples / f.rate, false);
         return true;
     }
@@ -1331,7 +1332,7 @@ bool rubraview_media_wave_chunks(const uint8_t *head, size_t head_len, uint64_t 
     uint64_t at = w64 ? 40 : 12, data64 = 0;
     size_t hdr = w64 ? 24 : 8;
     bool have_data = false;
-    for (unsigned guard = 0; guard < 256 && at + hdr <= head_len; ++guard) {
+    for (unsigned guard = 0; guard < 256 && at <= head_len && head_len - at >= hdr; ++guard) {
         const uint8_t *c = head + at;
         uint64_t body = w64 ? le64(c + 16) : le32(c + 4);
         if (w64) { if (body < 24) return false; body -= 24; }   /* a Wave64 size counts its own header */
@@ -1339,7 +1340,7 @@ bool rubraview_media_wave_chunks(const uint8_t *head, size_t head_len, uint64_t 
         bool is_data = w64 ? w64_named(c, "data") : proven_sys_mem_cmp(c, "data", 4) == 0;
         bool is_fact = w64 ? w64_named(c, "fact") : proven_sys_mem_cmp(c, "fact", 4) == 0;
         if (is_fmt) {
-            if (body < 16 || body > 256 || at + hdr + body > head_len) return false;
+            if (body < 16 || body > 256 || body > head_len - at - hdr) return false;
             out->fmt = c + hdr;
             out->fmt_len = (uint32_t)body;
         } else if (!w64 && proven_sys_mem_cmp(c, "ds64", 4) == 0 && at + hdr + 24 <= head_len) {
@@ -1353,6 +1354,7 @@ bool rubraview_media_wave_chunks(const uint8_t *head, size_t head_len, uint64_t 
             have_data = true;
             break;
         }
+        if (body > UINT64_MAX - 64 - at) return false;   /* no file is that long: the sum would wrap round */
         uint64_t next = w64 ? at + hdr + ((body + 7u) & ~(uint64_t)7u) : at + hdr + body + (body & 1u);   /* Wave64 on 8 bytes */
         if (next <= at) return false;
         at = next;

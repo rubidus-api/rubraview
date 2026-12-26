@@ -29,12 +29,15 @@ void clashui_rows_free(clashui_row_t *rows, size_t n) {
 }
 
 void clashui_set_rows(clashui_t *ui, clashui_row_t *rows, size_t n) {
-    for (size_t k = 0; k < n; ++k)   /* the ticks the reader set are kept */
-        for (size_t o = 0; o < ui->nrows; ++o)
-            if (ui->rows[o].owner == rows[k].owner && ui->rows[o].index == rows[k].index) {
-                rows[k].keep_coming = ui->rows[o].keep_coming;
-                rows[k].keep_there = ui->rows[o].keep_there;
-            }
+    for (size_t k = 0, at = 0; k < n; ++k)   /* the ticks the reader set are kept; both lists are mostly in one order */
+        for (size_t t = 0; t < ui->nrows; ++t) {
+            size_t o = (at + t) % ui->nrows;
+            if (ui->rows[o].owner != rows[k].owner || ui->rows[o].index != rows[k].index) continue;
+            rows[k].keep_coming = ui->rows[o].keep_coming;
+            rows[k].keep_there = ui->rows[o].keep_there;
+            at = o + 1;
+            break;
+        }
     clashui_rows_free(ui->rows, ui->nrows);
     ui->rows = rows;
     ui->nrows = n;

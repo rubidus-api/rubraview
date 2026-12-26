@@ -209,10 +209,14 @@ static rubraview_jpegtran_result_t run_transform(proven_arena_t *arena,
         return result;
     }
 
-    jpeg_create_decompress(&src);
+    /* RV-414: "created" before it is: libjpeg takes its memory manager first and may fail after it, and its destroy goes by
+       `mem`, which it clears before anything else. */
+    src.mem = NULL;
     src_created = true;
-    jpeg_create_compress(&dst);
+    jpeg_create_decompress(&src);
+    dst.mem = NULL;
     dst_created = true;
+    jpeg_create_compress(&dst);
 
     jpeg_mem_src(&src, data, (unsigned long)size);
 

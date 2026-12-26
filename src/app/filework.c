@@ -76,23 +76,30 @@ void triage_curate(app_state_t *app, int32_t digit) {
     if (target.size == 0) return;
 
     bool moving = app->curation.mode == RUBRAVIEW_CURATION_MOVE;
-    bool ok = moving ? rubraview_pal_fs_move(path, target) : rubraview_pal_fs_copy(path, target);
-    if (!ok) {
-        osd_say(app, TU8("could not put the file there"));
+    if (moving && rubraview_path_same(rubraview_path_dirname(path), target_dir)) {
+        osd_say(app, TU8("it is already in that folder"));
         return;
     }
-
-    app_undo_push(app, (rubraview_file_action_t){
-        .op = moving ? RUBRAVIEW_FILE_OP_MOVE : RUBRAVIEW_FILE_OP_COPY,
-        .source_path = path,
-        .target_path = target,
-        .playlist_index = (size_t)page,
-        .batch = ++app->undo_batch,
-    });
-    if (moving) sidecar_moved(app, path, target, app->undo_batch);
-    else sidecar_copied(app, path, target, app->undo_batch);   /* RV-333 */
-
-    osd_say(app, moving ? TU8("moved") : TU8("copied"));
+    /* On one volume a move is a name changed: done here, at once. */
+    if (moving && rubraview_pal_fs_move_name(path, target)) {
+        app_undo_push(app, (rubraview_file_action_t){
+            .op = RUBRAVIEW_FILE_OP_MOVE,
+            .source_path = path,
+            .target_path = target,
+            .playlist_index = (size_t)page,
+            .batch = ++app->undo_batch,
+        });
+        sidecar_moved(app, path, target, app->undo_batch);   /* RV-333 */
+        osd_say(app, TU8("moved"));
+    } else {   /* RV-415 (R466): a copy, another volume, or a name taken there (asked about): a job's, the window free meanwhile */
+        if (!filejob_put(app, target_dir, &path, 1, moving, 0, ++app->undo_batch)) {
+            osd_say(app, TU8("could not put the file there"));
+            return;
+        }
+        char said[200];
+        int n = rubraview_fmt_cut(said, sizeof said, moving ? T("moving {} into {}") : T("copying {} into {}"), PROVEN_ARG((size_t)1), PROVEN_ARG(rubraview_path_basename(target_dir)));
+        if (n > 0) osd_say(app, rubraview_bytes_view(said, n));
+    }
 
     /* §3.18.3: a move takes the file out of the sequence, so the viewer
        advances; a copy leaves it, so it stays put. */
@@ -903,22 +910,23 @@ void list_add_entries(app_state_t *app, const rubraview_fs_entry_t *got, size_t 
     }
     size_t kept = n;
     proven_u8str_view_t first_named = PROVEN_LIT("");   /* the first of them that is, or now will be, in the list */
+    rubraview_pathset_t listed;
+    if (!rubraview_pathset_init(&listed, n + count)) return;
+    for (size_t k = 0; k < n; ++k) (void)rubraview_pathset_put(&listed, entries[k].path, k);
     for (size_t i = 0; i < count; ++i) {
         rubraview_fs_entry_t entry = got[i];
         if (entry.is_directory || is_station_path(entry.path)) continue;   /* a station joins only a list it opens */
         if (!path_is_list_row_kind(entry.path)) continue;
-        bool there = false;
-        for (size_t k = 0; k < n && !there; ++k) {
-            there = rubraview_path_same(entries[k].path, entry.path);
-            if (there && first_named.size == 0) first_named = entries[k].path;
-        }
-        if (there) continue;
+        size_t there = rubraview_pathset_find(&listed, entry.path);
+        if (there != SIZE_MAX) { if (first_named.size == 0) first_named = entries[there].path; continue; }
         entry.path = app_keep(app, entry.path);
         entry.name = rubraview_path_basename(entry.path);
+        (void)rubraview_pathset_put(&listed, entry.path, n);
         if (first_named.size == 0) first_named = entry.path;
         entries[n++] = entry;
         added++;
     }
+    rubraview_pathset_free(&listed);
 
     /* Several files opened at once in Explorer arrive one launch after
        another: the first is turned to, the rest only join the list. */
@@ -1241,21 +1249,18 @@ size_t shell_requests_pump(app_state_t *app) {
 }
 
 void handle_drop(app_state_t *app, const rubraview_window_event_t *event) {
-    size_t count = event->drop.count < 16 ? event->drop.count : 16;
+    const proven_u8str_view_t *given = event->drop.paths;
+    size_t count = event->drop.count;
     if (count == 0) return;   /* nothing was dropped: there is no first item to open */
 
     /* D-111: let go over the list window, they join the list at that row. */
     if (event->kind == RUBRAVIEW_WINDOW_EVENT_DROP && event->drop.has_point && app->listwin.open && list_editable(app) &&
         !app->picker_open && rubraview_rect_contains(rubraview_listwin_rect(&app->listwin), event->drop.x, event->drop.y)) {
-        proven_u8str_view_t paths[16];
-        for (size_t i = 0; i < count; ++i) paths[i] = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)event->drop.paths[i], .size = event->drop.path_lengths[i] };
         listwin_sync(app);
-        list_insert_paths(app, paths, count, list_viewed(app) ? SIZE_MAX : rubraview_listwin_insert_index(&app->listwin, event->drop.y, list_item_count(app)));
+        list_insert_paths(app, given, count, list_viewed(app) ? SIZE_MAX : rubraview_listwin_insert_index(&app->listwin, event->drop.y, list_item_count(app)));
         return;
     }
 
-    proven_u8str_view_t given[16];
-    for (size_t i = 0; i < count; ++i) given[i] = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)event->drop.paths[i], .size = event->drop.path_lengths[i] };
     if (window_taking_input(app) || rubraview_heldq_count(&app->heldq) > 0) {   /* RV-256: it waits its turn */
         if (rubraview_heldq_push(&app->heldq, RUBRAVIEW_HELDQ_DROP, 0, false, given, count)) { app_log(app, "held", given[0]); heldq_said(app); }
         else osd_say(app, TU8("too much is waiting: that request was dropped"));
@@ -1266,7 +1271,6 @@ void handle_drop(app_state_t *app, const rubraview_window_event_t *event) {
 
 /* A drop's paths opened. */
 static void handle_drop_paths(app_state_t *app, const proven_u8str_view_t *paths, size_t count) {
-    if (count > 16) count = 16;
     if (count > 0) app_log(app, "drop", paths[0]);   /* RV-256 */
     if (app->picker_open && picker_in_archive(app)) { arcadd_paths(app, paths, count, false); return; }   /* RV-260: into the archive shown */
     /* R444: what each one is, is asked on a thread, not here: one alone is a file or a folder opened as any is, and
@@ -1359,37 +1363,32 @@ void classify_mark(app_state_t *app, int32_t digit) {
     classify_build(app);
 }
 
+/* RV-415 (R466): each folder's files are one put of the job queue; they are out of the marks and, when moved, of the
+   pages from here on. filejob.c gives back what did not go, and says the count when the last folder is done. */
 static void classify_run(app_state_t *app, bool moving) {
     rubraview_classify_t *c = app->classify;
     if (!c || c->count == 0) { osd_say(app, TU8("nothing is set aside")); return; }
-    size_t done = 0, failed = 0, went = 0;
-    proven_u8str_view_t *gone = moving ? (proven_u8str_view_t *)rubraview_malloc_product(c->count, sizeof *gone, 1) : NULL;
-    for (size_t i = 0; i < c->count;) {
-        proven_u8str_view_t path = c->paths[i];
-        proven_u8str_view_t dir = rubraview_curation_target(&app->curation, c->folders[i]);
-        bool ok = false;
-        if (dir.size > 0 && (rubraview_pal_fs_make_dirs(dir) || rubraview_pal_fs_exists(dir))) {
-            if (moving && rubraview_path_same(rubraview_path_dirname(path), dir)) ok = true;   /* already there */
-            else {
-                proven_u8str_view_t target = rubraview_filing_target(app->arena, dir, rubraview_path_basename(path), filing_exists, NULL);
-                ok = target.size > 0 && (moving ? rubraview_pal_fs_move(path, target) : rubraview_pal_fs_copy(path, target));
-                if (ok) app_undo_push(app, (rubraview_file_action_t){
-                    .op = moving ? RUBRAVIEW_FILE_OP_MOVE : RUBRAVIEW_FILE_OP_COPY,
-                    .source_path = path, .target_path = target, .playlist_index = 0, .batch = ++app->undo_batch });
-                if (ok && gone) gone[went++] = app_keep(app, path);
-                if (ok && moving) sidecar_moved(app, path, target, app->undo_batch);   /* RV-333 */
-                else if (ok) sidecar_copied(app, path, target, app->undo_batch);
-            }
+    proven_u8str_view_t *paths = (proven_u8str_view_t *)rubraview_malloc_product(c->count, sizeof *paths, 1);
+    if (!paths) { osd_say(app, TU8("out of memory")); return; }
+    size_t there = 0, failed = 0, went = 0;   /* paths[0 .. went): handed to the queue */
+    uint32_t batch = ++app->undo_batch;
+    for (int32_t folder = 1; folder <= 9; ++folder) {
+        proven_u8str_view_t dir = rubraview_curation_target(&app->curation, folder);
+        bool usable = dir.size > 0 && rubraview_classify_count(c, folder) > 0 && (rubraview_pal_fs_make_dirs(dir) || rubraview_pal_fs_exists(dir));
+        size_t first = went;
+        for (size_t i = 0; i < c->count;) {
+            if (c->folders[i] != (uint8_t)folder) { ++i; continue; }
+            if (!usable) { ++failed; ++i; continue; }   /* kept, still set aside */
+            if (moving && rubraview_path_same(rubraview_path_dirname(c->paths[i]), dir)) { ++there; rubraview_classify_remove_at(c, i); continue; }
+            paths[went++] = c->paths[i++];
         }
-        if (ok) { rubraview_classify_remove_at(c, i); ++done; }
-        else { ++failed; ++i; }   /* kept, still set aside */
+        if (went > first && !filejob_put(app, dir, paths + first, went - first, moving, folder, batch)) { failed += went - first; went = first; }
+        for (size_t i = first; i < went; ++i) (void)rubraview_classify_set(c, paths[i], 0);
     }
-    char said[160];
-    int n = failed ? rubraview_fmt_cut(said, sizeof(said), moving ? T("moved {}; {} could not be put there and are still set aside") : T("copied {}; {} could not be put there and are still set aside"), PROVEN_ARG((size_t)done), PROVEN_ARG((size_t)failed))
-                   : rubraview_fmt_cut(said, sizeof(said), moving ? T("moved {}") : T("copied {}"), PROVEN_ARG((size_t)done));
-    osd_say(app, (proven_u8str_view_t){ (const proven_byte_t *)said, n > 0 ? (size_t)n : 0 });
-    if (went > 0) pages_follow(app, gone, went, NULL, 0, SIZE_MAX, false);
-    rubraview_free(gone);
+    filejob_classify_count(there, failed);
+    if (moving && went > 0) pages_follow(app, paths, went, NULL, 0, SIZE_MAX, false);
+    rubraview_free(paths);
+    filejob_classify_said(app, moving);   /* nothing for a job */
     classify_build(app);
 }
 
@@ -1871,6 +1870,7 @@ void print_archive_page(app_state_t *app) {
     proven_u8str_view_t shown = rubraview_path_basename(page_display_name(app, (size_t)page));
     proven_u8str_view_t stem = rubraview_path_stem(shown);
     proven_u8str_view_t ext = { .ptr = shown.ptr + stem.size, .size = shown.size - stem.size };
+    if (app->panel.open) panel_close(app);   /* first: closing a print panel deletes its page's file, and that would be this one (RV-414, G-39) */
     print_temp_drop(app);
     bool ok = arc_temp_path(app->print_temp, sizeof(app->print_temp), "print", ext);
     if (ok) {
@@ -1888,13 +1888,10 @@ void print_archive_page(app_state_t *app) {
         }
     }
     if (!ok) {
-        app->print_temp[0] = '\0';
+        print_temp_drop(app);   /* a half-written one too */
         osd_say(app, TU8("not printed: the page could not be read"));
         return;
     }
     proven_u8str_view_t path = cstr(app->print_temp);
-    char kept[sizeof(app->print_temp)];
-    proven_sys_mem_copy(kept, app->print_temp, sizeof(kept));
-    print_paths(app, &path, 1);                       /* closes a panel that is open, which drops the file's name */
-    proven_sys_mem_copy(app->print_temp, kept, sizeof(kept));
+    print_paths(app, &path, 1);
 }

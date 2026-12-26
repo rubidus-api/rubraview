@@ -182,11 +182,12 @@ static inline long rubraview_parse_long(const char *s, char **end, int base) {
     bool negative = p && (*p == '-');
     if (p && (*p == '-' || *p == '+')) p++;
     long v = 0;
+    const long most = (long)((~0ul) >> 1);   /* LONG_MAX: more digits than that stay at it, as strtol does */
     const char *digits = p;
     for (; p && *p; ++p) {
         int c = rubraview_ascii_tolower((unsigned char)*p), d = c >= '0' && c <= '9' ? c - '0' : base == 16 && c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
         if (d < 0) break;
-        v = v * base + d;
+        v = v > (most - d) / base ? most : v * base + d;
     }
     if (end) *end = (char *)(p == digits ? s : p);
     return negative ? -v : v;

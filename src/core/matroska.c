@@ -611,7 +611,8 @@ static bool ass_clock(proven_u8str_view_t s, int64_t *out_ns) {
     return true;
 }
 
-static int put_cue_order(const void *a, const void *b) {
+static int put_cue_order(const void *a, const void *b, void *ctx) {
+    (void)ctx;
     const rubraview_mkv_put_cue_t *x = a, *y = b;
     return x->start_ns < y->start_ns ? -1 : x->start_ns > y->start_ns ? 1 : 0;
 }
@@ -722,7 +723,7 @@ bool rubraview_mkv_put_track_from_subtitle(proven_arena_t *arena, const rubravie
         if (out->cues[i].start_ns < out->cues[i - 1].start_ns) {
             proven_array_t view = { .data = (proven_byte_t *)(void*)out->cues, .len = out->count, .cap = out->count,
                                     .elem_size = sizeof(rubraview_mkv_put_cue_t), .align = alignof(rubraview_mkv_put_cue_t) };
-            proven_array_sort(&view, put_cue_order);
+            if (!proven_is_ok(proven_array_sort_stable(&view, put_cue_order, NULL, proven_heap_allocator()))) { *out_why = N_("no memory"); return false; }
             break;
         }
     }
@@ -766,7 +767,10 @@ static uint64_t open_cluster_end(const rubraview_mkv_t *mkv, uint64_t body) {
 static uint64_t cluster_time(const rubraview_mkv_t *mkv, uint64_t body, uint64_t end) {
     elem_t e;
     for (uint64_t at = body; at < end && elem_at(mkv, at, end, &e); at = e.next) {
-        if (e.id == ID_TIMESTAMP) return read_uint(mkv, &e);
+        if (e.id == ID_TIMESTAMP) {   /* no film's clock goes that far: sums of it do not overflow */
+            uint64_t time = read_uint(mkv, &e);
+            return time > (uint64_t)INT64_MAX / 4 ? (uint64_t)INT64_MAX / 4 : time;
+        }
         if (e.unknown || e.next <= at || e.id == ID_SIMPLE_BLOCK || e.id == ID_BLOCK_GROUP) break;
     }
     return 0;

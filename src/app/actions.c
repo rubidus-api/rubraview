@@ -1756,11 +1756,6 @@ void memory_watch(app_state_t *app, double now) {
 /* The box given up: Esc, or its Cancel. */
 static void rename_cancel(app_state_t *app) {
     if (app->rename_is_extract) { rename_end(app); archwork_extract_dest_dropped(app); return; }   /* RV-240 */
-    if (app->rename_is_password && app->password_for_extract) {
-        rename_end(app);
-        (void)archwork_password_box(app, false, PROVEN_LIT(""));
-        return;
-    }
     if (app->rename_is_password) osd_say(app, TU8("not opened: it needs its password"));
     bool filter = app->rename_is_filter, listfilter = app->rename_is_listfilter;
     rename_end(app);

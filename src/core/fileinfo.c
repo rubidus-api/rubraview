@@ -46,11 +46,6 @@ void rubraview_info_addf_args(proven_arena_t *arena, rubraview_info_t *info, con
     rubraview_info_add(arena, info, label, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)buf, .size = len });
 }
 
-static size_t done(char *buf, size_t cap, int n) {
-    if (n < 0) { buf[0] = '\0'; return 0; }
-    return (size_t)n < cap ? (size_t)n : cap - 1;
-}
-
 size_t rubraview_info_bytes(char *buf, size_t cap, uint64_t bytes) {
     char digits[32], grouped[48];
     int d = rubraview_fmt(digits, sizeof(digits), "{}", PROVEN_ARG((unsigned long long)bytes));
@@ -60,19 +55,19 @@ size_t rubraview_info_bytes(char *buf, size_t cap, uint64_t bytes) {
         grouped[g++] = digits[i];
     }
     grouped[g] = '\0';
-    if (bytes < 1024) return done(buf, cap, rubraview_fmt(buf, cap, T("{} bytes"), PROVEN_ARG(grouped)));
+    if (bytes < 1024) return (size_t)rubraview_fmt_cut(buf, cap, T("{} bytes"), PROVEN_ARG(grouped));
     const char *const UNIT[] = { T("KB"), T("MB"), T("GB"), T("TB") };
     double v = (double)bytes / 1024.0;
     int u = 0;
     while (v >= 1024.0 && u < 3) { v /= 1024.0; ++u; }
-    return done(buf, cap, rubraview_fmt(buf, cap, T("{:.2} {} ({} bytes)"), PROVEN_ARG((double)v), PROVEN_ARG(UNIT[u]), PROVEN_ARG(grouped)));
+    return (size_t)rubraview_fmt_cut(buf, cap, T("{:.2} {} ({} bytes)"), PROVEN_ARG((double)v), PROVEN_ARG(UNIT[u]), PROVEN_ARG(grouped));
 }
 
 size_t rubraview_info_exposure(char *buf, size_t cap, uint32_t num, uint32_t den) {
     if (den == 0) { buf[0] = '\0'; return 0; }
     double s = (double)num / (double)den;
-    if (s >= 1.0 || num == 0) return done(buf, cap, rubraview_fmt(buf, cap, "{} s", PROVEN_ARG(rubraview_g_text((char[32]){0}, (double)(s), 6))));
-    return done(buf, cap, rubraview_fmt(buf, cap, "1/{:.0} s", PROVEN_ARG((double)(1.0 / s))));
+    if (s >= 1.0 || num == 0) return (size_t)rubraview_fmt_cut(buf, cap, "{} s", PROVEN_ARG(rubraview_g_text((char[32]){0}, (double)(s), 6)));
+    return (size_t)rubraview_fmt_cut(buf, cap, "1/{:.0} s", PROVEN_ARG((double)(1.0 / s)));
 }
 
 static size_t dms(char *buf, size_t cap, double v, char positive, char negative) {
@@ -83,32 +78,32 @@ static size_t dms(char *buf, size_t cap, double v, char positive, char negative)
     int min = (int)rest;
     double sec = (rest - min) * 60.0;
     if (sec >= 59.95) { sec = 0.0; if (++min == 60) { min = 0; ++deg; } }
-    return done(buf, cap, rubraview_fmt(buf, cap, "{}\xC2\xB0{}'{:.1}\"{}", PROVEN_ARG((int)deg), PROVEN_ARG((int)min), PROVEN_ARG((double)sec), PROVEN_ARG((char)hemisphere)));
+    return (size_t)rubraview_fmt_cut(buf, cap, "{}\xC2\xB0{}'{:.1}\"{}", PROVEN_ARG((int)deg), PROVEN_ARG((int)min), PROVEN_ARG((double)sec), PROVEN_ARG((char)hemisphere));
 }
 
 size_t rubraview_info_gps(char *buf, size_t cap, double latitude, double longitude) {
     char a[48], b[48];
     dms(a, sizeof(a), latitude, 'N', 'S');
     dms(b, sizeof(b), longitude, 'E', 'W');
-    return done(buf, cap, rubraview_fmt(buf, cap, "{} {}", PROVEN_ARG(a), PROVEN_ARG(b)));
+    return (size_t)rubraview_fmt_cut(buf, cap, "{} {}", PROVEN_ARG(a), PROVEN_ARG(b));
 }
 
 size_t rubraview_info_duration(char *buf, size_t cap, double seconds) {
     if (!(seconds >= 0.0)) seconds = 0.0;
     long long ms = llround(seconds * 1000.0);
     long long h = ms / 3600000, m = (ms / 60000) % 60, s = (ms / 1000) % 60, f = ms % 1000;
-    if (h > 0) return done(buf, cap, rubraview_fmt(buf, cap, "{}:{:02}:{:02}.{:03}", PROVEN_ARG((long long)h), PROVEN_ARG((long long)m), PROVEN_ARG((long long)s), PROVEN_ARG((long long)f)));
-    return done(buf, cap, rubraview_fmt(buf, cap, "{}:{:02}.{:03}", PROVEN_ARG((long long)m), PROVEN_ARG((long long)s), PROVEN_ARG((long long)f)));
+    if (h > 0) return (size_t)rubraview_fmt_cut(buf, cap, "{}:{:02}:{:02}.{:03}", PROVEN_ARG((long long)h), PROVEN_ARG((long long)m), PROVEN_ARG((long long)s), PROVEN_ARG((long long)f));
+    return (size_t)rubraview_fmt_cut(buf, cap, "{}:{:02}.{:03}", PROVEN_ARG((long long)m), PROVEN_ARG((long long)s), PROVEN_ARG((long long)f));
 }
 
 size_t rubraview_info_fourcc(char *buf, size_t cap, uint32_t fourcc) {
     char c[4] = { (char)(fourcc & 0xFF), (char)((fourcc >> 8) & 0xFF), (char)((fourcc >> 16) & 0xFF), (char)(fourcc >> 24) };
     bool printable = true;
     for (int i = 0; i < 4; ++i) printable = printable && c[i] >= 0x20 && c[i] < 0x7F;
-    if (!printable) return done(buf, cap, rubraview_fmt(buf, cap, "0x{:08X}", PROVEN_ARG((unsigned)fourcc)));
+    if (!printable) return (size_t)rubraview_fmt_cut(buf, cap, "0x{:08X}", PROVEN_ARG((unsigned)fourcc));
     int len = 4;
     while (len > 1 && c[len - 1] == ' ') --len;   /* 'VP9 ' reads "VP9" */
-    return done(buf, cap, rubraview_fmt(buf, cap, "{}", PROVEN_ARG(rubraview_bytes_view(c, len))));
+    return (size_t)rubraview_fmt_cut(buf, cap, "{}", PROVEN_ARG(rubraview_bytes_view(c, len)));
 }
 
 uint32_t rubraview_info_fourcc_or_name(uint32_t fourcc, const char *name) {
@@ -183,11 +178,11 @@ static const char *light_words(uint16_t stored) {   /* stored + 1 */
 
 /* The flash's bits in words: fired or not, its mode, red-eye, the return light. */
 static size_t flash_words(char *b, size_t cap, uint16_t f) {
-    if (f & 0x20) return done(b, cap, rubraview_fmt(b, cap, "{}", PROVEN_ARG(T("no flash"))));
+    if (f & 0x20) return (size_t)rubraview_fmt_cut(b, cap, "{}", PROVEN_ARG(T("no flash")));
     const char *mode = ((f >> 3) & 3) == 1 ? T(", forced on") : ((f >> 3) & 3) == 2 ? T(", forced off") : ((f >> 3) & 3) == 3 ? T(", auto") : "";
     const char *ret = ((f >> 1) & 3) == 2 ? T(", no return light seen") : ((f >> 1) & 3) == 3 ? T(", return light seen") : "";
-    return done(b, cap, rubraview_fmt(b, cap, "{}{}{}{}", PROVEN_ARG((f & 1) ? T("fired") : T("did not fire")), PROVEN_ARG(mode),
-                                 PROVEN_ARG((f & 0x40) ? T(", red-eye reduction") : ""), PROVEN_ARG(ret)));
+    return (size_t)rubraview_fmt_cut(b, cap, "{}{}{}{}", PROVEN_ARG((f & 1) ? T("fired") : T("did not fire")), PROVEN_ARG(mode),
+                                 PROVEN_ARG((f & 0x40) ? T(", red-eye reduction") : ""), PROVEN_ARG(ret));
 }
 
 void rubraview_info_add_exif(proven_arena_t *arena, rubraview_info_t *info, const rubraview_exif_info_t *x) {
@@ -318,19 +313,19 @@ size_t rubraview_info_aspect(char *buf, size_t cap, int32_t w, int32_t h) {
     if (w <= 0 || h <= 0) return 0;
     int32_t g = gcd32(w, h), a = w / g, c = h / g;
     double r = (double)w / (double)h;
-    if (a <= 32 && c <= 32) return done(buf, cap, rubraview_fmt(buf, cap, "{}:{} ({:.3})", PROVEN_ARG((int)a), PROVEN_ARG((int)c), PROVEN_ARG((double)r)));
+    if (a <= 32 && c <= 32) return (size_t)rubraview_fmt_cut(buf, cap, "{}:{} ({:.3})", PROVEN_ARG((int)a), PROVEN_ARG((int)c), PROVEN_ARG((double)r));
     /* Not a small ratio: the nearest common one within 1 %, if any. */
     static const int32_t COMMON[][2] = { {1,1}, {5,4}, {4,3}, {3,2}, {16,10}, {5,3}, {16,9}, {2,1}, {21,9}, {32,9}, {3,1} };
     for (size_t i = 0; i < sizeof(COMMON) / sizeof(COMMON[0]); ++i) {
         for (int flip = 0; flip < 2; ++flip) {
             double cr = flip ? (double)COMMON[i][1] / COMMON[i][0] : (double)COMMON[i][0] / COMMON[i][1];
             if (fabs(r - cr) / cr < 0.01) {
-                return done(buf, cap, rubraview_fmt(buf, cap, T("{:.3} (about {}:{})"), PROVEN_ARG((double)r),
-                                               PROVEN_ARG((int)COMMON[i][flip]), PROVEN_ARG((int)COMMON[i][!flip])));
+                return (size_t)rubraview_fmt_cut(buf, cap, T("{:.3} (about {}:{})"), PROVEN_ARG((double)r),
+                                               PROVEN_ARG((int)COMMON[i][flip]), PROVEN_ARG((int)COMMON[i][!flip]));
             }
         }
     }
-    return done(buf, cap, rubraview_fmt(buf, cap, "{:.3}:1", PROVEN_ARG((double)r)));
+    return (size_t)rubraview_fmt_cut(buf, cap, "{:.3}:1", PROVEN_ARG((double)r));
 }
 
 size_t rubraview_info_print_size(char *buf, size_t cap, int32_t w, int32_t h, double dpi_x, double dpi_y) {
@@ -339,7 +334,7 @@ size_t rubraview_info_print_size(char *buf, size_t cap, int32_t w, int32_t h, do
     if (w <= 0 || h <= 0 || !(dpi_x > 0)) return 0;
     if (!(dpi_y > 0)) dpi_y = dpi_x;
     double in_w = (double)w / dpi_x, in_h = (double)h / dpi_y;
-    return done(buf, cap, rubraview_fmt(buf, cap, "{:.1} x {:.1} cm ({:.2} x {:.2} in)", PROVEN_ARG((double)(in_w * 2.54)), PROVEN_ARG((double)(in_h * 2.54)), PROVEN_ARG((double)in_w), PROVEN_ARG((double)in_h)));
+    return (size_t)rubraview_fmt_cut(buf, cap, "{:.1} x {:.1} cm ({:.2} x {:.2} in)", PROVEN_ARG((double)(in_w * 2.54)), PROVEN_ARG((double)(in_h * 2.54)), PROVEN_ARG((double)in_w), PROVEN_ARG((double)in_h));
 }
 
 uint32_t rubraview_info_unique_colours(proven_arena_t *arena, const rubraview_pixbuf_t *p) {

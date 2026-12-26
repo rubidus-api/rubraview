@@ -546,10 +546,6 @@ void password_commit(app_state_t *app) {
     proven_sys_mem_copy(path, app->password_for, app->password_for_len);
     size_t path_len = app->password_for_len;
     rename_end(app);                                      /* wipes the box */
-    if (archwork_password_box(app, true, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)typed, .size = n })) {   /* RV-207 */
-        secure_wipe(rubraview_mem_mut(typed, sizeof(typed)));
-        return;
-    }
     if (n == 0) { secure_wipe(rubraview_mem_mut(typed, sizeof(typed))); return; }
     if (text_entry_password(app, rubraview_bytes_view(path, path_len), rubraview_bytes_view(typed, n))) {   /* R398 */
         secure_wipe(rubraview_mem_mut(typed, sizeof(typed)));
@@ -1201,6 +1197,8 @@ void finish_open(app_state_t *app, size_t start_page) {
     proven_result_mem_mut_t res = rubraview_arena_alloc_array(app->arena, page_count(app), sizeof(app_page_t));
     if (!proven_is_ok(res.err)) {
         app->source.page_count = 0;
+        app->layout.count = 0;   /* nor the old source's spreads: they name pages that are not there */
+        app->spread_index = 0;
         return;
     }
     app->pages = (app_page_t*)(void*)res.value.ptr;

@@ -357,6 +357,7 @@ bool rubraview_pal_drag_out_text(rubraview_window_t *window, proven_u8str_view_t
     HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, ((size_t)wn + 1) * sizeof(WCHAR));
     if (!g) return false;
     WCHAR *w = (WCHAR *)GlobalLock(g);
+    if (!w) { GlobalFree(g); return false; }
     MultiByteToWideChar(CP_UTF8, 0, (LPCCH)text.ptr, (int)text.size, w, wn);
     w[wn] = 0;
     GlobalUnlock(g);

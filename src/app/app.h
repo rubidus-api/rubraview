@@ -1537,7 +1537,6 @@ typedef struct app_state {
        memory only — never the settings, a log or the clipboard — and are
        wiped when the viewer closes. */
     bool                   rename_is_password;
-    bool                   password_for_extract;    /* the password box asks for an archive being extracted */
     bool                   rename_is_extract;       /* RV-240: the box asks where an extraction goes */
     bool                   extract_done;            /* RV-240: an extraction ended; its card asks what next */
     char                   extract_done_line[512];  /* what it said */
@@ -1667,6 +1666,8 @@ typedef struct app_state {
     proven_u8str_view_t       *info_static_rows;  /* the file's rows, below the Live ones (D-248) */
     bool                      *info_static_heading;
     size_t                     info_static_count;
+    size_t                     info_summary_at;     /* the first of the folder's rows among them; SIZE_MAX: none */
+    void                      *info_count_job;      /* the thread counting the folder (infowin.c) */
     void                      *info_live_mem;     /* the Live rows, made again once a second */
     proven_arena_t             info_live_arena;
     proven_u8str_view_t       *info_all_rows;     /* Live rows then the file's: what is drawn and copied */
@@ -2713,7 +2714,6 @@ void playlist_add(app_state_t *app, proven_u8str_view_t path, bool close_picker)
 void playlist_ask_open(app_state_t *app, proven_u8str_view_t path); /* RV-255: the card: as text, added, or in place */
 void playlist_ask_answer(app_state_t *app, int which);              /* 0 as text, 1 added, 2 in place, 3 nothing */
 bool playlist_ask_press(app_state_t *app, double x, double y);
-bool archwork_password_box(app_state_t *app, bool entered, proven_u8str_view_t typed);
 void filmcache_for(app_state_t *app, proven_u8str_view_t path);   /* RV-216 (D-249): the cache's settings for a film about to open */
 void live_start(app_state_t *app);  /* RV-215: a fresh second's measuring */
 void interval_set(app_state_t *app, double seconds);
@@ -3524,6 +3524,10 @@ void log_sb_to(app_state_t *app, size_t first);
 bool filejob_start(app_state_t *app, proven_u8str_view_t dir, const proven_u8str_view_t *sources, size_t n, bool moving, int basket, bool from_cut);   /* RV-258 */
 bool filejob_start_viewer(app_state_t *app, proven_u8str_view_t dir, proven_u8str_view_t path, bool moving, int32_t page, proven_u8str_view_t temp_dir);   /* RV-259 */
 bool filejob_busy(void);
+bool filejob_put(app_state_t *app, proven_u8str_view_t dir, const proven_u8str_view_t *paths, size_t n, bool moving, int32_t folder, uint32_t batch);   /* RV-415 */
+void filejob_classify_count(size_t done, size_t failed);
+void filejob_classify_said(app_state_t *app, bool moving);
+bool page_belongs(const app_state_t *app, proven_u8str_view_t path);   /* a file there is one of the folder or list open */
 const char *lang_file_in_use(void);   /* RV-289 */
 void jobnotes_check(app_state_t *app);
 int32_t filejob_archive_start(app_state_t *app, const rubraview_jobwire_archive_t *a, const proven_u8str_view_t *names, const size_t *only, const uint8_t *rules);
@@ -3831,6 +3835,7 @@ bool iogov_rt_try_acquire(int32_t prio, uint32_t *retry_ms);
 void iogov_rt_follow(app_state_t *app);
 void iogov_rt_release(int32_t prio, double latency_ms, uint64_t bytes, bool ok);
 bool iogov_rt_pace_begin(void *ctx, bool hurried, atomic_int *stop_flag);
+void read_slow_played(atomic_int *stop);   /* the VM checks' slow share (viewread.c) */
 bool iogov_rt_pace_begin_within(atomic_int *stop_flag, double max_wait_seconds);
 void media_end_resume(app_state_t *app);
 void iogov_rt_pace_end(void *ctx, bool hurried, double latency_ms, uint64_t bytes, bool ok);

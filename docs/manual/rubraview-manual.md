@@ -7,9 +7,9 @@ A viewer for images, comic archives and (later) video, for Windows.
 A build puts everything under `dist/`:
 
 ```
-dist/rubraview-v1.85.2.exe              the viewer, as built
-dist/rubraview-v1.85.2.zip              the release bundle, zipped — the download
-dist/rubraview-v1.85.2.msi              the Windows installer
+dist/rubraview-v1.85.3.exe              the viewer, as built
+dist/rubraview-v1.85.3.zip              the release bundle, zipped — the download
+dist/rubraview-v1.85.3.msi              the Windows installer
 dist/rubraview.exe                      the viewer on its own — the other download
 ```
 
@@ -934,6 +934,14 @@ curation_mode = move    ; or copy
 A number key sorts only when you have given it a folder; the ones you
 have not keep their usual meaning.
 
+A copy, and a move to another drive, goes on in the background: keep
+sorting, they are done one after another in the order you pressed, also
+after Rubraview is closed. A file being moved leaves the list at once and
+comes back to it if it could not go. When a file of that name is in the
+folder already, a window asks what to do; those after it wait for your
+answer. `Ctrl+Z` takes back the one that was done last, when none is still
+running.
+
 Two more keys do the same with a folder each, whatever the number keys are
 set to: `Ctrl+Shift+C` **copies** the file on screen to one folder and `Ctrl+Shift+M` **moves**
 it to another (Settings › Files › The file on screen, to a folder; or
@@ -1104,7 +1112,8 @@ for it. Click a folder, or press its digit, and the picture on screen is
 set aside for it — nothing moves yet — and the next one comes. Look
 through them all, then press **Copy all set aside** or **Move all set
 aside**: every one goes to its folder at once, a name already there never
-replaced (`name (2).jpg`). `Ctrl+Z` undoes them, one press for all.
+replaced (`name (2).jpg`). It is done in the background; a picture that
+could not go is set aside again. `Ctrl+Z` undoes them, one press for all.
 **This one goes to ...** takes the picture on screen off the list;
 **Forget what is set aside** empties it.
 

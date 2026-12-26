@@ -50,11 +50,12 @@ static void view_release(view_read_t *r) {
     if (r && atomic_fetch_sub(&r->refs, 1) == 1) view_free(r);
 }
 
-/* RUBRAVIEW_READ_SLOW=<ms>: a slow share played for the VM checks, as for the other readings; stoppable. */
-static void view_slow(view_read_t *r) {
+/* RUBRAVIEW_READ_SLOW=<ms>: a slow share played for the VM checks, by every thread that reads a folder or a file to be
+   shown; stoppable. */
+void read_slow_played(atomic_int *stop) {
     WCHAR slow[16];
     DWORD n = GetEnvironmentVariableW(L"RUBRAVIEW_READ_SLOW", slow, 16);
-    for (long ms = (n > 0 && n < 16) ? wcstol(slow, NULL, 10) : 0; ms > 0 && !atomic_load(&r->stop); ms -= 50) Sleep(50);
+    for (long ms = (n > 0 && n < 16) ? wcstol(slow, NULL, 10) : 0; ms > 0 && !atomic_load(stop); ms -= 50) Sleep(50);
 }
 
 /* R446: its entries listed in a process of their own first, which a broken archive ends in place of the viewer; then it
@@ -143,7 +144,7 @@ static DWORD WINAPI view_main(LPVOID p) {
         r->got.listed = true;
         rubraview_walk_folder(&r->walk, r->path);
     }
-    if (!r->got.index) view_slow(r);   /* an archive's was played where its entries were listed */
+    if (!r->got.index) read_slow_played(&r->stop);   /* an archive's was played where its entries were listed */
     atomic_store(&r->done, 1);
     PostMessageW(r->hwnd, WM_NULL, 0, 0);
     view_release(r);

@@ -438,7 +438,7 @@ static bool busy(app_state_t *app) {
 }
 
 /* A file at `path` is one of the folder on screen, or of those under it when they are listed too; of a list, one that went from it. */
-static bool in_the_list(const app_state_t *app, proven_u8str_view_t path) {
+bool page_belongs(const app_state_t *app, proven_u8str_view_t path) {
     if (app->list_is_set) return set_gone_at(app, path) >= 0;
     proven_u8str_view_t dir = rubraview_path_dirname(path);
     if (rubraview_path_same(dir, app->source_dir)) return true;
@@ -473,7 +473,7 @@ static void follow(app_state_t *app, const rubraview_fhist_entry_t *e, bool redo
         if (left) gone[ng++] = cstr(left);
         bool rename = left && back && rubraview_path_same(rubraview_path_dirname(cstr(left)), rubraview_path_dirname(cstr(back))) &&
                       rubraview_page_source_at(&app->source, cstr(left)) >= 0;   /* its row is there under the other name */
-        if (back && (rename || in_the_list(app, cstr(back)))) came[nc++] = cstr(back);
+        if (back && (rename || page_belongs(app, cstr(back)))) came[nc++] = cstr(back);
     }
     bool renamed = ng == 1 && nc == 1 && rubraview_page_source_at(&app->source, gone[0]) >= 0;   /* it stays in its place */
     if (ng + nc > 0) pages_follow(app, gone, ng, came, nc, renamed ? SIZE_MAX : e->playlist_index,

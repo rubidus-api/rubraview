@@ -36,6 +36,8 @@ typedef struct rubraview_fs_entry {
 typedef struct rubraview_fs_listing {
     rubraview_fs_entry_t *entries;
     size_t count;
+    bool unreadable;   /* RV-414 (G-29): list_dir could not open the folder, or the disk stopped answering part way */
+    bool no_room;      /*   some of it did not fit in the arena: with a larger one it would be there */
 } rubraview_fs_listing_t;
 
 /**
@@ -324,6 +326,8 @@ bool rubraview_pal_fs_identity(proven_u8str_view_t path, rubraview_fhist_id_t *o
 
 /** Move or rename a file. Used by both §3.18.2 and §3.18.3. */
 bool rubraview_pal_fs_move(proven_u8str_view_t from, proven_u8str_view_t to);
+/** Only the name changed, never the bytes copied: false on another volume, and when `to` is there (RV-415). */
+bool rubraview_pal_fs_move_name(proven_u8str_view_t from, proven_u8str_view_t to);
 
 /**
  * D-88: `from` takes `to`'s name, in one step, whether or not `to`

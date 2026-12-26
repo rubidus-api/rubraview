@@ -432,6 +432,23 @@ static bool edit_is_copy_name(proven_u8str_view_t path, proven_u8str_view_t patt
     return rubraview_glob_match_list((proven_u8str_view_t){ .ptr = stem.ptr, .size = stem.size - 1 - digits }, pattern);
 }
 
+/* What "apply to all" is for: the pictures, but not a copy Edit made before (`copies`: how those are named). */
+static bool apply_all_takes(proven_u8str_view_t path, proven_u8str_view_t copies) {
+    return path.size > 0 && rubraview_glob_match_list(rubraview_path_basename(path), PROVEN_LIT(IMAGE_FILTER)) && !edit_is_copy_name(path, copies);
+}
+
+static proven_u8str_view_t source_page_path(const app_state_t *app, size_t i) { return app->source.pages[i].path; }
+
+static void apply_all_gather(app_state_t *app, apply_all_job_t *job, proven_u8str_view_t copies, size_t count,
+                             proven_u8str_view_t (*path_at)(const app_state_t *app, size_t i)) {
+    job->paths = (char**)rubraview_alloc_zero(count ? count : 1, sizeof(char*));
+    for (size_t i = 0; job->paths && i < count; ++i) {
+        proven_u8str_view_t p = path_at(app, i);
+        char *copy = apply_all_takes(p, copies) ? rubraview_strndup_view(p) : NULL;
+        if (copy) job->paths[job->count++] = copy;
+    }
+}
+
 void apply_all_typed(app_state_t *app) {
     proven_u8str_view_t text = rubraview_textedit_text(&app->rename_ec.te);
     char pattern[160];
@@ -446,18 +463,7 @@ void apply_all_typed(app_state_t *app) {
     rubraview_settings_set_text(&app->settings, PROVEN_LIT("edit"), PROVEN_LIT("copy_name"), app_keep(app, cstr(pattern)));
     apply_all_job_t *job = (apply_all_job_t*)rubraview_alloc_zero(1, sizeof(*job));
     if (!job) return;
-    size_t count = list_item_count(app);
-    job->paths = (char**)rubraview_alloc_zero(count ? count : 1, sizeof(char*));
-    for (size_t i = 0; job->paths && i < count; ++i) {
-        proven_u8str_view_t p = list_item_path(app, i);
-        if (p.size == 0 || !rubraview_glob_match_list(rubraview_path_basename(p), PROVEN_LIT(IMAGE_FILTER))) continue;   /* pictures only */
-        if (edit_is_copy_name(p, cstr(pattern))) continue;                                                    /* not a copy made before */
-        char *copy = (char*)rubraview_alloc(p.size + 1);
-        if (!copy) continue;
-        proven_sys_mem_copy(copy, p.ptr, p.size);
-        copy[p.size] = '\0';
-        job->paths[job->count++] = copy;
-    }
+    apply_all_gather(app, job, cstr(pattern), list_item_count(app), list_item_path);
     if (job->count == 0) { rubraview_free(job->paths); rubraview_free(job); osd_say(app, TU8("no pictures in the list")); return; }
     *star = '\0';
     rubraview_fmt(job->prefix, sizeof(job->prefix), "{}", PROVEN_ARG(pattern));
@@ -498,7 +504,7 @@ void apply_all_originals(app_state_t *app) {
     proven_u8str_view_t copies = rubraview_settings_get_text(&app->settings, PROVEN_LIT("edit"), PROVEN_LIT("copy_name"));   /* Edit's copies are not originals */
     for (size_t i = 0; i < count; ++i) {
         proven_u8str_view_t p = app->source.pages[i].path;
-        if (p.size > 0 && rubraview_glob_match_list(rubraview_path_basename(p), PROVEN_LIT(IMAGE_FILTER)) && !edit_is_copy_name(p, copies)) pictures++;
+        if (apply_all_takes(p, copies)) pictures++;
     }
     if (pictures == 0) { osd_say(app, TU8("no pictures in the list")); return; }
     double now = rubraview_pal_time_now_seconds();
@@ -512,16 +518,7 @@ void apply_all_originals(app_state_t *app) {
     asked_at = -100.0;
     apply_all_job_t *job = (apply_all_job_t*)rubraview_alloc_zero(1, sizeof(*job));
     if (!job) return;
-    job->paths = (char**)rubraview_alloc_zero(count ? count : 1, sizeof(char*));
-    for (size_t i = 0; job->paths && i < count; ++i) {
-        proven_u8str_view_t p = app->source.pages[i].path;
-        if (p.size == 0 || !rubraview_glob_match_list(rubraview_path_basename(p), PROVEN_LIT(IMAGE_FILTER)) || edit_is_copy_name(p, copies)) continue;
-        char *copy = (char*)rubraview_alloc(p.size + 1);
-        if (!copy) continue;
-        proven_sys_mem_copy(copy, p.ptr, p.size);
-        copy[p.size] = '\0';
-        job->paths[job->count++] = copy;
-    }
+    apply_all_gather(app, job, copies, count, source_page_path);
     if (job->count == 0) { rubraview_free(job->paths); rubraview_free(job); return; }
     job->over = true;
     job->said = (char**)rubraview_alloc_zero(job->count, sizeof(char*));

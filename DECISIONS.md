@@ -4981,3 +4981,21 @@ Do not store credentials, private infrastructure details, personal data, private
 - Decision: (1) `>` zooms in and `<` out (`Shift+Period`, `Shift+Comma`), a text's letters too; `Plus` and `Minus` stay. (2) `V` is the View group, as RFC-0013 §5 has it. A film's `R` stays the next sound track, `A A` beside it. A text's `N` stays its encoding; RFC-0013 §5.3's `N` for the next find, and `Shift+Z` for redo, are not put in.
 - Alternatives: `D` / `Shift+D` (free, one hand, no meaning); `]` / `[` (the folder's keys moved to two strokes); `V` left empty.
 - Consequences: three keys stop doing what they did: `P` alone, `R` and `V`.
+
+## D-460: Culling And Classify Through A Queue Of File Jobs
+
+- Date: 2026-12-26
+- Status: Accepted (the owner's word to go on with RV-415; the choices below are the implementer's).
+- Context: a number key's copy or move and Classify's Copy all / Move all ran on the window's thread: 1 GB to another drive held it for five seconds on the test VM, a large film on a slow disk for minutes.
+- Decision: (1) one queue, one job at a time: pressing on through a folder neither starts a process a key at once nor meets the limit of 16 jobs, and one disk is not asked for several files together. (2) A move within one volume stays a rename on the window's thread. (3) The file leaves the pages at the press, not at the job's end, so that culling goes on and the film watched by then is not opened again; what did not go comes back. (4) A number key asks about a name taken, as the other copies do. Classify still numbers it unasked, as D-155 says.
+- Alternatives: a job for each press (processes and disks fighting, a limit met in seconds); a thread in the viewer (a crash or an exit would end it; D-356's reasons for a process stand).
+- Consequences: a question left unanswered holds those after it. A film that is moved is closed first, as before. In a list (not a folder) only the last 64 files that went can come back by themselves.
+
+## D-459: An Archive Is Made Whole Or Not; What The Second Review Left
+
+- Date: 2026-12-26
+- Status: Accepted (the owner asked for the review, the plan and the fixes in one; the choices below are the reviewer's, RFC-0020).
+- Context: RV-414. Compressing skipped what it could not read and ended as done, so a user who deleted the originals lost it.
+- Decision: (1) what a compression was asked for and cannot read ends it as failed, naming the path; no archive is left. (2) A junction is followed as before, to 64 levels, and fails past them. (3) Two folders of one name are joined; files take D-311's "name (2).ext". (4) Not fixed and written down: subtitle files made to be slow (G-20), a volume number of dozens of digits (G-32), the copies of culling and classifying on the UI thread (G-44, RV-415).
+- Alternatives: done with a warning (a warning passes unread, and the originals are gone); a question for each file (an unattended job would wait).
+- Consequences: a folder with one unreadable subfolder can no longer be compressed as it is: the user leaves it out.

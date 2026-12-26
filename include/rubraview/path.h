@@ -102,6 +102,30 @@ bool rubraview_path_has_ext(proven_u8str_view_t path, const char *ext);
 bool rubraview_path_same(proven_u8str_view_t a, proven_u8str_view_t b);
 
 /**
+ * RV-414 (K-6): `arg` added to the command line in `line` (NUL-ended), a blank before it when it is not the first, as
+ * CommandLineToArgvW reads it back: quoted when it is empty or holds a blank or a quote, the backslashes before a quote
+ * doubled ("D:\\" ends in two, or its last quote would be part of the name). False, and nothing added, when it does not fit.
+ */
+bool rubraview_command_add(char *line, size_t cap, proven_u8str_view_t arg);
+
+/**
+ * RV-414 (K-1): paths looked up by rubraview_path_same without going through all of them. The paths are only borrowed:
+ * they stay where they are until the set is freed. `room` is the most that will be put in; false when there is no memory.
+ */
+typedef struct rubraview_pathset {
+    proven_u8str_view_t *slots;   /* an empty place has no `ptr` */
+    size_t *values;
+    size_t mask, count, room;
+} rubraview_pathset_t;
+
+bool rubraview_pathset_init(rubraview_pathset_t *set, size_t room);
+void rubraview_pathset_free(rubraview_pathset_t *set);
+/** The value kept with the path that is the same as `path`; SIZE_MAX when none is. */
+size_t rubraview_pathset_find(const rubraview_pathset_t *set, proven_u8str_view_t path);
+/** Puts `path` in with `value`, and answers SIZE_MAX; when the same path is there already, its value, and nothing changes. */
+size_t rubraview_pathset_put(rubraview_pathset_t *set, proven_u8str_view_t path, size_t value);
+
+/**
  * A file name another program handed over (a browser's dragged picture, a
  * mail attachment — §3.19.2), made safe to create in a folder of ours:
  * only its last part is kept (no "..\\" or "C:\\" walks out), the
