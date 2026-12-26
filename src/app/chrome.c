@@ -612,8 +612,8 @@ bool visualizer_live(const app_state_t *app) {
 /* The music page's analyser and lyrics (owner, 2026-09-30). The analyser
    is a strip above the song's words: 64 bands with falling peaks, or the
    wave itself; the lyrics are the line being sung with three before and
-   three after, near the top, and a click on one goes there. */
-void draw_music_extras(app_state_t *app, int32_t win_w, int32_t win_h) {
+   three after, near the top, and a click on one goes there. `words_more` is what draw_music_words answered. */
+void draw_music_extras(app_state_t *app, int32_t win_w, int32_t win_h, double words_more) {
     for (size_t i = 0; i < 7; ++i) app->lyric_row_index[i] = -1;
     if (!app->media || app->media_info.has_video) return;
     double dpi = rubraview_pal_window_dpi_scale(app->window);
@@ -622,7 +622,8 @@ void draw_music_extras(app_state_t *app, int32_t win_w, int32_t win_h) {
     int viz = (int)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("audio"), PROVEN_LIT("visualizer")));
     if (viz > 0) {
         double h = 64.0 * dpi, w = (double)win_w * 0.6;
-        double x0 = ((double)win_w - w) * 0.5, y0 = (double)win_h - chrome - 96.0 * dpi - h;
+        double x0 = ((double)win_w - w) * 0.5, y0 = (double)win_h - chrome - 96.0 * dpi - words_more - h;
+        if (y0 < 0.0) y0 = 0.0;
         static float samples[RUBRAVIEW_FFT_SIZE], imag[RUBRAVIEW_FFT_SIZE];
         size_t n = rubraview_pal_audio_tap_read(samples, RUBRAVIEW_FFT_SIZE);
         double now = rubraview_pal_time_now_seconds();
@@ -670,8 +671,9 @@ void draw_music_extras(app_state_t *app, int32_t win_w, int32_t win_h) {
     draw_lyricbox(app, win_w, win_h);   /* RV-369 (R404.3): the words in a box of their own */
 }
 
-void draw_music_words(app_state_t *app, int32_t win_w, int32_t win_h) {
-    if (!app->media || app->media_info.has_video || !app->music_tags_read) return;
+/* Answers how much taller the words are than three lines of one row each: the analyser above them moves up by it. */
+double draw_music_words(app_state_t *app, int32_t win_w, int32_t win_h) {
+    if (!app->media || app->media_info.has_video || !app->music_tags_read) return 0.0;
     rubraview_tags_t cue_tags = app->music_tags;
     if (app->music_cue.count > 1) {
         /* With a `.cue`, the track playing is named, not the whole file. */
@@ -688,76 +690,74 @@ void draw_music_words(app_state_t *app, int32_t win_w, int32_t win_h) {
         }
     }
     const rubraview_tags_t *t = &cue_tags;
-    if (t->title.size == 0 && t->artist.size == 0 && t->album.size == 0 && t->codec.size == 0) return;
+    if (t->title.size == 0 && t->artist.size == 0 && t->album.size == 0 && t->codec.size == 0) return 0.0;
 
     double dpi = rubraview_pal_window_dpi_scale(app->window);
     double size = 17.0 * dpi;
 
-    /* The block sits **above** the seek bar and the status line, not
-       across them: how many lines there are is known first, and the
-       whole thing is placed from the bottom up. */
-    bool has_name = t->title.size > 0 || t->artist.size > 0;
-    bool has_record = t->album.size > 0 || t->year.size > 0 || t->track_number.size > 0;
-    double height = (has_name ? size * 1.6 : 0.0) + (has_record ? size * 1.4 : 0.0) + size * 1.4;
-    double chrome = 56.0 * dpi + (app->filmstrip.visible ? FILMSTRIP_THUMB : 0.0);
-    double bottom = (double)win_h - chrome - height - 8.0 * dpi;
-    if (bottom < 0.0) bottom = 0.0;
-
-    char line[320];
-    int n = 0;
-    /* The name, and who made it. */
-    if (has_name) {
-        if (t->title.size > 0 && t->artist.size > 0) {
-            n = rubraview_fmt_cut(line, sizeof(line), "{}  —  {}",
-                         PROVEN_ARG(rubraview_bytes_view(t->title.ptr, (int)t->title.size)), PROVEN_ARG(rubraview_bytes_view(t->artist.ptr, (int)t->artist.size)));
-        } else {
-            proven_u8str_view_t one = t->title.size > 0 ? t->title : t->artist;
-            n = rubraview_fmt_cut(line, sizeof(line), "{}", PROVEN_ARG(rubraview_bytes_view(one.ptr, (int)one.size)));
-        }
-        if (n > 0) {
-            rubraview_pal_rect_t rect = { 0.0, bottom, (double)win_w, size * 1.6 };
-            rubraview_pal_render_draw_text(app->renderer, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n },
-                                           rect, size, THEMED(ON_PICTURE, 0xFFF0F0F0u), RUBRAVIEW_TEXT_CENTER);
-            bottom += size * 1.6;
-        }
+    /* The three lines: the name and who made it; the record, its year and the track's number on it; what the sound is. */
+    char name[320], record[320], what[160];
+    int name_n = 0, record_n = 0, what_n = 0;
+    if (t->title.size > 0 && t->artist.size > 0) {
+        name_n = rubraview_fmt_cut(name, sizeof(name), "{}  —  {}",
+                     PROVEN_ARG(rubraview_bytes_view(t->title.ptr, (int)t->title.size)), PROVEN_ARG(rubraview_bytes_view(t->artist.ptr, (int)t->artist.size)));
+    } else if (t->title.size > 0 || t->artist.size > 0) {
+        proven_u8str_view_t one = t->title.size > 0 ? t->title : t->artist;
+        name_n = rubraview_fmt_cut(name, sizeof(name), "{}", PROVEN_ARG(rubraview_bytes_view(one.ptr, (int)one.size)));
     }
-    /* The record, its year, and the track's number on it. */
-    if (has_record) {
-        n = rubraview_fmt_cut(line, sizeof(line), "{}{}{}{}{}{}",
+    if (t->album.size > 0 || t->year.size > 0 || t->track_number.size > 0) {
+        record_n = rubraview_fmt_cut(record, sizeof(record), "{}{}{}{}{}{}",
                      PROVEN_ARG(rubraview_bytes_view(t->album.ptr, (int)t->album.size)),
                      PROVEN_ARG(t->album.size > 0 && t->year.size > 0 ? "  (" : ""),
                      PROVEN_ARG(rubraview_bytes_view(t->year.ptr, (int)t->year.size)),
                      PROVEN_ARG(t->album.size > 0 && t->year.size > 0 ? ")" : ""),
                      PROVEN_ARG(t->track_number.size > 0 ? "   no. " : ""),
                      PROVEN_ARG(rubraview_bytes_view(t->track_number.ptr, (int)t->track_number.size)));
-        if (n > 0) {
-            rubraview_pal_rect_t rect = { 0.0, bottom, (double)win_w, size * 1.4 };
-            rubraview_pal_render_draw_text(app->renderer, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)line, .size = (size_t)n },
-                                           rect, size * 0.8, THEMED(ON_PICTURE, 0xFFF0F0F0u), RUBRAVIEW_TEXT_CENTER);
-            bottom += size * 1.4;
-        }
     }
-    /* What the sound is. */
-    {
-        char what[160];
-        int w = 0;
-        if (t->codec.size > 0) w += rubraview_fmt_cut(what + w, sizeof(what) - (size_t)w, "{}", PROVEN_ARG(rubraview_bytes_view(t->codec.ptr, (int)t->codec.size)));
-        if (t->bitrate_kbps > 0) w += rubraview_fmt_cut(what + w, sizeof(what) - (size_t)w, T("{}{} kbps"), PROVEN_ARG(w > 0 ? "  ·  " : ""), PROVEN_ARG((unsigned)t->bitrate_kbps));
-        if (t->sample_rate > 0) {
-            w += rubraview_fmt_cut(what + w, sizeof(what) - (size_t)w, T("{}{:.1} kHz"), PROVEN_ARG(w > 0 ? "  ·  " : ""),
-                          PROVEN_ARG((double)t->sample_rate / 1000.0));
-        }
-        if (t->bits_per_sample > 0) w += rubraview_fmt_cut(what + w, sizeof(what) - (size_t)w, T("  ·  {} bit"), PROVEN_ARG((unsigned)t->bits_per_sample));
-        if (t->channels > 0) {
-            w += rubraview_fmt_cut(what + w, sizeof(what) - (size_t)w, "  ·  {}",
-                          PROVEN_ARG(t->channels == 1 ? "mono" : t->channels == 2 ? "stereo" : "multi"));
-        }
-        if (w > 0) {
-            rubraview_pal_rect_t rect = { 0.0, bottom, (double)win_w, size * 1.4 };
-            rubraview_pal_render_draw_text(app->renderer, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)what, .size = (size_t)w },
-                                           rect, size * 0.75, THEMED(ON_PICTURE, 0xB0F0F0F0u), RUBRAVIEW_TEXT_CENTER);
-        }
+    if (t->codec.size > 0) what_n += rubraview_fmt_cut(what + what_n, sizeof(what) - (size_t)what_n, "{}", PROVEN_ARG(rubraview_bytes_view(t->codec.ptr, (int)t->codec.size)));
+    if (t->bitrate_kbps > 0) what_n += rubraview_fmt_cut(what + what_n, sizeof(what) - (size_t)what_n, T("{}{} kbps"), PROVEN_ARG(what_n > 0 ? "  ·  " : ""), PROVEN_ARG((unsigned)t->bitrate_kbps));
+    if (t->sample_rate > 0) {
+        what_n += rubraview_fmt_cut(what + what_n, sizeof(what) - (size_t)what_n, T("{}{:.1} kHz"), PROVEN_ARG(what_n > 0 ? "  ·  " : ""),
+                      PROVEN_ARG((double)t->sample_rate / 1000.0));
     }
+    if (t->bits_per_sample > 0) what_n += rubraview_fmt_cut(what + what_n, sizeof(what) - (size_t)what_n, T("  ·  {} bit"), PROVEN_ARG((unsigned)t->bits_per_sample));
+    if (t->channels > 0) {
+        what_n += rubraview_fmt_cut(what + what_n, sizeof(what) - (size_t)what_n, "  ·  {}",
+                      PROVEN_ARG(t->channels == 1 ? "mono" : t->channels == 2 ? "stereo" : "multi"));
+    }
+
+    /* The block sits **above** the seek bar and the status line, not across them: how tall each line is, wrapped
+       where the window makes it, is known first (RV-412), and the whole is placed from the bottom up. */
+    struct { const char *text; int n; double font, h; uint32_t ink; } lines[3] = {
+        { name, name_n, size, size * 1.6, THEMED(ON_PICTURE, 0xFFF0F0F0u) },
+        { record, record_n, size * 0.8, size * 1.4, THEMED(ON_PICTURE, 0xFFF0F0F0u) },
+        { what, what_n, size * 0.75, size * 1.4, THEMED(ON_PICTURE, 0xB0F0F0F0u) },
+    };
+    double margin = 16.0 * dpi;
+    double room = (double)win_w - 2.0 * margin;
+    if (room < size) { margin = 0.0; room = (double)win_w; }
+    double height = 0.0, more = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        if (lines[i].n <= 0) { if (i < 2) lines[i].h = 0.0; height += lines[i].h; continue; }
+        double tw = 0.0, th = 0.0;
+        proven_u8str_view_t text = { .ptr = (const proven_byte_t *)lines[i].text, .size = (size_t)lines[i].n };
+        if (rubraview_pal_render_measure_text_wrapped(app->renderer, text, lines[i].font, room, &tw, &th) && th + 0.3 * size > lines[i].h) {
+            more += th + 0.3 * size - lines[i].h;
+            lines[i].h = th + 0.3 * size;
+        }
+        height += lines[i].h;
+    }
+    double chrome = 56.0 * dpi + (app->filmstrip.visible ? FILMSTRIP_THUMB : 0.0);
+    double y = (double)win_h - chrome - height - 8.0 * dpi;
+    if (y < 0.0) y = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        if (lines[i].n > 0) {
+            rubraview_pal_render_draw_text(app->renderer, (proven_u8str_view_t){ .ptr = (const proven_byte_t *)lines[i].text, .size = (size_t)lines[i].n },
+                                           (rubraview_pal_rect_t){ margin, y, room, lines[i].h }, lines[i].font, lines[i].ink, RUBRAVIEW_TEXT_CENTER);
+        }
+        y += lines[i].h;
+    }
+    return more;
 }
 
 /* The strip: the page at the top of the window and those under it, as

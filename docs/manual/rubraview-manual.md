@@ -7,9 +7,9 @@ A viewer for images, comic archives and (later) video, for Windows.
 A build puts everything under `dist/`:
 
 ```
-dist/rubraview-v1.85.1.exe              the viewer, as built
-dist/rubraview-v1.85.1.zip              the release bundle, zipped — the download
-dist/rubraview-v1.85.1.msi              the Windows installer
+dist/rubraview-v1.85.2.exe              the viewer, as built
+dist/rubraview-v1.85.2.zip              the release bundle, zipped — the download
+dist/rubraview-v1.85.2.msi              the Windows installer
 dist/rubraview.exe                      the viewer on its own — the other download
 ```
 
@@ -33,7 +33,9 @@ Settings for. It asks for an administrator once. A newer installer
 replaces an older one; Installed apps removes it and its registration.
 Settings and history stay in your profile either way. After an upgrade
 every extension is registered again: if you had switched some off for
-every user, do it again in Settings › Explorer.
+every user, do it again in Settings › Explorer. For installing on many
+computers without a window, see "For administrators" in the
+[README](https://github.com/rubidus-api/rubraview#for-administrators-installing-on-many-computers).
 
 `rubraview.exe` needs nothing installed beside it. Double-click it, or
 give it a file or a folder:

@@ -1,4 +1,4 @@
-**한국어** | [English](README.md) — **Rubraview v1.85.1** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.85.1/rubraview-v1.85.1.zip) · [설치 파일 MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.85.1/rubraview-v1.85.1.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.85.1/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE만](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
+**한국어** | [English](README.md) — **Rubraview v1.85.2** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.85.2/rubraview-v1.85.2.zip) · [설치 파일 MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.85.2/rubraview-v1.85.2.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.85.2/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE만](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
 
 # Rubraview
 
@@ -654,6 +654,49 @@ Windows 11 새 메뉴에도 들어갑니다(두 파일은 `rubraview.exe` 옆에
 | `--open`, `--new-window`, `--open-only`, `--add`, `--browse`, `--convert`, `--print` `파일들...` | 우클릭 메뉴 항목이 실행하는 것: 열기, 새 창에서 열기, 이것만 열기, 열린 창의 목록에 넣기, 압축 파일 내부 보기, 이 파일들로 배치 패널, 인쇄 |
 | `--batch ...` | 창 없이 여러 파일 변환. 옵션은 [설명서](docs/manual/rubraview-manual.md)에 |
 | `--version` | 버전 |
+
+## 관리자용: 여러 컴퓨터에 설치하기
+
+MSI는 Windows Installer 패키지이므로 그룹 정책, Intune, Configuration Manager 같은 도구로 배포할 수 있습니다. 컴퓨터의 모든 사용자에게 설치되며 관리자 권한이 필요합니다.
+
+**설치와 업그레이드:**
+
+```bat
+msiexec /i rubraview-v<버전>.msi /qn RPCLOSE=no /l*v "%TEMP%\rubraview-install.log"
+```
+
+새 버전의 MSI로 같은 명령을 실행하면 이전 버전이 교체됩니다. 더 새 버전 위에 옛 MSI는 설치되지 않습니다(1603).
+
+**제거:**
+
+```bat
+msiexec /x rubraview-v<버전>.msi /qn RPCLOSE=no RPEXTRA=keep /l*v "%TEMP%\rubraview-remove.log"
+```
+
+`.msi` 파일이 없으면 그 자리에 제품 코드를 씁니다. 제품 코드는 버전마다 다르며, PowerShell에서는 `"{...}"`처럼 따옴표로 감쌉니다. 사용자마다의 설정과 기록은 남습니다.
+
+| 속성 | 하는 일 |
+|---|---|
+| `RPCLOSE=no` | 열려 있는 Rubraview를 닫지 않고 계속합니다. 그 창은 다시 열 때까지 이전 버전입니다 |
+| `RPCLOSE=yes` | 열려 있는 Rubraview를 모두 닫고 계속합니다. **저장하지 않은 작업을 잃을 수 있습니다.** |
+| `RPEXTRA=keep` | 제거할 때, FFmpeg DLL처럼 프로그램 폴더에 나중에 넣은 파일을 남깁니다 |
+| `RPEXTRA=delete` | 제거할 때, 그런 파일도 함께 지웁니다 |
+| `INSTALLDIR="D:\Apps\Rubraview"` | 다른 폴더에 설치합니다. **업그레이드할 때마다 다시 주어야 합니다.** 주지 않으면 새 버전은 Program Files로 갑니다 |
+
+`/qn`에는 물어볼 창이 없습니다. Rubraview가 열려 있는데 `RPCLOSE`를 주지 않았거나, 제거할 때 그런 파일이 있는데 `RPEXTRA`를 주지 않았으면, 아무것도 바꾸지 않고 1603으로 멈춥니다.
+
+| 종료 코드 | 뜻 |
+|---|---|
+| 0 | 성공 |
+| 3010 | 성공, Windows를 다시 시작해야 함(자동으로 다시 시작하지 않음) |
+| 1603 | 실패, 설치 전 상태로 되돌림. 원인은 로그에 있음 |
+| 1618 | 다른 설치가 진행 중. 잠시 뒤 다시 실행 |
+
+- **Intune:** 위 명령으로 Win32 앱을 만들고, 검색 규칙은 MSI 제품 코드로 지정합니다.
+- **그룹 정책:** 컴퓨터 구성 › 소프트웨어 설치에 `.msi`를 "할당"으로 추가합니다. 명령줄 속성은 줄 수 없고, 필요하면 변환 파일(`.mst`)에 담습니다.
+- **Microsoft Store판**은 따로 설치되는 것입니다. 조용한 설치는 이를 묻지 않으므로, Store판이 있는 컴퓨터에는 둘 다 남습니다.
+
+전체에 배포하기 전에 몇 대에서 설치, 업그레이드, 제거를 먼저 시험해 보십시오.
 
 ## 무엇으로 지었나
 

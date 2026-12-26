@@ -2236,8 +2236,8 @@ void render_frame(app_state_t *app) {
     }
 
     if (!app->picker_open) {
-        draw_music_words(app, win_w, win_h);
-        draw_music_extras(app, win_w, win_h);
+        double words_more = draw_music_words(app, win_w, win_h);
+        draw_music_extras(app, win_w, win_h, words_more);
     }
     {   /* RV-195: under a pinned title bar nothing of the page shows through (a strip scrolled up, a transition);
            a text page keeps its own margin there, in its paper */

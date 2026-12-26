@@ -2390,8 +2390,8 @@ void draw_list_tools(app_state_t *app, rubraview_renderer_t *rr, const rubraview
 void draw_listwin(app_state_t *app, double win_w, double win_h);
 void draw_mini_window(app_state_t *app);
 void draw_music_backdrop(app_state_t *app, int32_t win_w, int32_t win_h);
-void draw_music_extras(app_state_t *app, int32_t win_w, int32_t win_h);
-void draw_music_words(app_state_t *app, int32_t win_w, int32_t win_h);
+void draw_music_extras(app_state_t *app, int32_t win_w, int32_t win_h, double words_more);
+double draw_music_words(app_state_t *app, int32_t win_w, int32_t win_h);
 void draw_notice(app_state_t *app, double win_w, double win_h, double chrome_dpi);
 void draw_outlined_text(rubraview_renderer_t *renderer, proven_u8str_view_t text, rubraview_pal_rect_t rect,
                                double size, double outline, uint32_t argb);

@@ -1,4 +1,4 @@
-[한국어](README.ko.md) | **English** — **Rubraview v1.85.1** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.85.1/rubraview-v1.85.1.zip) · [MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.85.1/rubraview-v1.85.1.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.85.1/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE only](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
+[한국어](README.ko.md) | **English** — **Rubraview v1.85.2** — [ZIP(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.85.2/rubraview-v1.85.2.zip) · [MSI(x64)](https://github.com/rubidus-api/rubraview/releases/download/v1.85.2/rubraview-v1.85.2.msi) · [EXE](https://github.com/rubidus-api/rubraview/releases/download/v1.85.2/rubraview.exe) · [Pages](https://rubidus-api.github.io/rubraview/) · [Microsoft Store v1.39.43](https://apps.microsoft.com/detail/9n99b2x63k7x) · [EXE only](https://github.com/rubidus-api/rubraview/releases/latest/download/rubraview.exe)
 
 # Rubraview
 
@@ -657,6 +657,49 @@ ALZ, EGG) get the menu without becoming Rubraview's to open by double click.
 | `--open`, `--new-window`, `--open-only`, `--add`, `--browse`, `--convert`, `--print` `FILES...` | What the right-click menu's items run: open; open in a new window; open only these; add to the open window's list; an archive's entries; the batch panel on these; print |
 | `--batch ...` | Converts many files without a window; the [manual](docs/manual/rubraview-manual.md) lists its options |
 | `--version` | The version |
+
+## For administrators: installing on many computers
+
+The MSI is a Windows Installer package, so Group Policy, Intune, Configuration Manager and the like can deploy it. It installs for every user of the computer and needs administrator rights.
+
+**Install, and upgrade:**
+
+```bat
+msiexec /i rubraview-v<version>.msi /qn RPCLOSE=no /l*v "%TEMP%\rubraview-install.log"
+```
+
+The same command with a newer MSI replaces the older version. An older MSI does not go over a newer version (1603).
+
+**Remove:**
+
+```bat
+msiexec /x rubraview-v<version>.msi /qn RPCLOSE=no RPEXTRA=keep /l*v "%TEMP%\rubraview-remove.log"
+```
+
+Without the `.msi` file, give the product code in its place. Every version has its own; in PowerShell put it in quotes (`"{...}"`). Each user's settings and history stay.
+
+| Property | What it does |
+|---|---|
+| `RPCLOSE=no` | Goes on without closing a Rubraview that is open; it stays the old version until it is opened again |
+| `RPCLOSE=yes` | Closes every open Rubraview, then goes on. **Unsaved work in it can be lost.** |
+| `RPEXTRA=keep` | On removal, keeps files that were put in the program's folder later, such as FFmpeg's DLLs |
+| `RPEXTRA=delete` | On removal, deletes those files too |
+| `INSTALLDIR="D:\Apps\Rubraview"` | Installs in another folder. **Give it again at every upgrade**: without it the new version goes to Program Files |
+
+With `/qn` there is no window to ask in: when Rubraview is open and `RPCLOSE` is not given, or a removal finds such files and `RPEXTRA` is not given, it stops with 1603 and changes nothing.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Done |
+| 3010 | Done; Windows must be restarted (it is not restarted by itself) |
+| 1603 | Failed, and put back as it was; the log says why |
+| 1618 | Another installation is running; try again later |
+
+- **Intune:** add it as a Win32 app with the commands above, and detect it by the MSI product code.
+- **Group Policy:** add the `.msi` as *Assigned* under Computer Configuration › Software installation. It takes no properties on a command line; a transform (`.mst`) can hold them.
+- **The Microsoft Store's copy** is a separate installation. A silent installation does not ask about it, so a computer that has it ends up with both.
+
+Try the installation, an upgrade and the removal on a few computers first.
 
 ## Stack & Architecture
 
