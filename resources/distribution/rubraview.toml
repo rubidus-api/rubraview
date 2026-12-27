@@ -70,6 +70,10 @@ source = "$(STAGE)/rubraview_menu.msix"
 dir = "INSTALLDIR"
 source = "$(STAGE)/manual.md"
 
+[file.ManualKo]
+dir = "INSTALLDIR"
+source = "$(STAGE)/manual.ko.md"
+
 [file.Changelog]
 dir = "INSTALLDIR"
 source = "$(STAGE)/CHANGELOG.md"
