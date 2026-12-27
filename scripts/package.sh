@@ -50,6 +50,7 @@ cp dist/rubraview_thumbs.dll dist/rubraview_thumbs.exe "$out/"
 python3 scripts/make-menu-package.py "$version" "$out/rubraview_menu.msix"
 
 cp docs/manual/rubraview-manual.md "$out/manual.md"
+cp docs/manual/rubraview-manual.ko.md "$out/manual.ko.md"   # RV-419
 # RV-114: the language packs, files beside the program (none is built in).
 mkdir -p "$out/lang"
 cp resources/distribution/lang/*.txt "$out/lang/"

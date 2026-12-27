@@ -21,6 +21,7 @@ static void tile_set_reset(struct tile_set *ts) {
     ts->page = -1;
     ts->page_texture = NULL;
     ts->asked_count = 0;
+    ts->wants_bytes = false;
     if (ts->tiles) rubraview_pal_tiles_want(ts->tiles, ts->generation, NULL, 0);
 }
 
@@ -75,39 +76,36 @@ static void tile_set_take_all(app_state_t *app, struct tile_set *ts) {
     }
 }
 
-void tiles_take_all(app_state_t *app) {
-    app->tiles_arrived = false;
-    for (size_t i = 0; i < TILE_SETS; ++i) tile_set_take_all(app, &app->tile_sets[i]);
+/* RV-085: an archive page has no file for the thread to read, so its bytes are handed over — read on a thread of
+   their own (R467.1). A page that cannot be had so gives none: every tile fails once and is not asked for again, as
+   for a file that cannot be read. */
+static void tiles_ask_archive_page(app_state_t *app, struct tile_set *ts, page_fetch_who_t who, int32_t index, int32_t pw, int32_t ph) {
+    if (!ts->wants_bytes) return;
+    page_fetch_answer_t answer = page_fetch_start(app, who, (size_t)index, ts->generation);
+    if (answer == PAGE_FETCH_LATER) return;   /* asked again when it is drawn after what is being read has come */
+    ts->wants_bytes = false;
+    if (answer == PAGE_FETCH_NOT) rubraview_pal_tiles_source_bytes(ts->tiles, ts->generation, rubraview_mem_mut(NULL, 0), true, pw, ph);
 }
 
-/* RV-085: an archive page has no file for the thread to read, so it is
-   read here once — the page source (a CB7's solid block, the SDK's index)
-   belongs to this thread — into an arena of just its size, not the app's,
-   and handed over as a copy. Without it every tile fails once and is not
-   asked for again, as for a file that cannot be read. */
-static void tiles_give_archive_page(app_state_t *app, struct tile_set *ts, int32_t index, int32_t pw, int32_t ph) {
-    uint8_t *copy = NULL;
-    size_t copy_size = 0;
-    uint64_t size = rubraview_page_source_entry_size(&app->source, (size_t)index);
-    size_t budget = rubraview_page_source_read_budget(&app->source, (size_t)index);
-    /* Not a page that must be decoded again from far back (a streamed 7z block). */
-    bool close_by = page_read_cost(app, (size_t)index) <= PAGE_JOB_MIN_COST;
-    void *mem = close_by && size > 0 && size <= MAX_PAGE_BYTES && budget > 0 ? rubraview_alloc(budget) : NULL;
-    if (mem) {
-        proven_arena_t scratch = proven_arena_create((proven_mem_mut_t){ .ptr = (proven_byte_t*)mem, .size = budget });
-        AcquireSRWLockExclusive(&app->source_lock);
-        rubraview_page_bytes_t bytes = rubraview_page_source_read(&scratch, &app->source, (size_t)index, MAX_PAGE_BYTES);
-        ReleaseSRWLockExclusive(&app->source_lock);
-        if (bytes.ok && bytes.data.size > 0) {
-            copy = (uint8_t*)rubraview_alloc(bytes.data.size);
-            if (copy) {
-                proven_sys_mem_copy(copy, bytes.data.ptr, bytes.data.size);
-                copy_size = bytes.data.size;
-            }
-        }
-        rubraview_free(mem);
+static void tiles_take_bytes(app_state_t *app, struct tile_set *ts, page_fetch_who_t who) {
+    size_t index = 0;
+    uint32_t generation = 0;
+    proven_mem_mut_t bytes = { 0 };
+    if (!page_fetch_take(app, who, &index, &generation, &bytes)) return;
+    app->tiles_arrived = true;   /* drawn again: its tiles are asked for, or the page turned to meanwhile */
+    if (generation != ts->generation || !ts->tiles || ts->page != (int32_t)index || index >= page_count(app)) { rubraview_free(bytes.ptr); return; }
+    int32_t pw = 0, ph = 0;
+    page_picture_size(&app->pages[index], &pw, &ph);
+    rubraview_pal_tiles_source_bytes(ts->tiles, ts->generation, bytes, true, pw, ph);
+    ts->asked_count = 0;   /* what was asked for before the bytes were there was not heard */
+}
+
+void tiles_take_all(app_state_t *app) {
+    app->tiles_arrived = false;
+    for (size_t i = 0; i < TILE_SETS; ++i) {
+        tiles_take_bytes(app, &app->tile_sets[i], i == 0 ? PAGE_FETCH_TILES_A : PAGE_FETCH_TILES_B);
+        tile_set_take_all(app, &app->tile_sets[i]);
     }
-    rubraview_pal_tiles_source_bytes(ts->tiles, ts->generation, rubraview_mem_mut(copy, copy_size), true, pw, ph);
 }
 
 /* D-81: is this page, shown larger than its own pixels, to be enlarged
@@ -153,9 +151,10 @@ void draw_page_tiles(app_state_t *app, int which, int32_t index, const app_page_
         if (path.size > 0) {
             rubraview_pal_tiles_source(ts->tiles, ts->generation, path, true, pw, ph);
         } else {
-            tiles_give_archive_page(app, ts, index, pw, ph);
+            ts->wants_bytes = true;
         }
     }
+    tiles_ask_archive_page(app, ts, which == 1 ? PAGE_FETCH_TILES_B : PAGE_FETCH_TILES_A, index, pw, ph);
 
     rubraview_mat3x2_t inverse;
     if (!rubraview_mat3x2_invert(place, &inverse)) return;
@@ -249,7 +248,16 @@ void picker_thumbs_step(app_state_t *app) {
     /* The newest request is made first, so the last tile on screen is asked
        for first and the first one last: they fill in from the top. */
     rubraview_virtual_range_t visible = rubraview_picker_visible(&app->picker);
-    int book_reads = 0;
+    size_t came = 0;
+    uint32_t came_for = 0;
+    proven_mem_mut_t bytes = { 0 };
+    if (page_fetch_take(app, PAGE_FETCH_PICKER, &came, &came_for, &bytes)) {   /* R467.1: `came` is its row's page */
+        size_t row = app->picker_fetch_row;
+        bool wanted = came_for == app->picker_generation && row < app->picker_thumb_count;
+        bool given = wanted && bytes.ptr && rubraview_pal_thumbs_request_bytes(app->thumbs, app->picker_generation, row, tw / th, bytes);
+        if (wanted) app->picker_thumbs[row].state = given ? 3 : 2;
+        if (!given && !(wanted && bytes.ptr)) rubraview_free(bytes.ptr);
+    }
     rubraview_pal_thumbs_keep_out(app->thumbs, rubraview_settings_get_text(&app->settings, PROVEN_LIT("thumbs"), PROVEN_LIT("skip_dirs")));   /* R396: what a shortcut names */
     for (size_t k = visible.count; k-- > 0;) {
         size_t index = visible.first + k;
@@ -278,26 +286,15 @@ void picker_thumbs_step(app_state_t *app) {
             continue;
         }
         if (app->picker_in_book) {
-            /* A page in the book has no file to ask about: its bytes go to
-               the thread instead (owner, 2026-09-29) — three a pass, so the
-               picker keeps moving, and never a page far inside a streamed
-               7z block. */
+            /* A page in the book has no file to ask about: its bytes go to the thread instead (owner, 2026-09-29), read
+               on a thread one after another (R467.1), and never a page far inside a streamed 7z block. */
             size_t page = app->picker_page_of && index >= app->picker_page_skip
                 ? app->picker_page_of[index - app->picker_page_skip] : RUBRAVIEW_PICKER_NOT_A_PAGE;
-            if (entry->is_directory || page == RUBRAVIEW_PICKER_NOT_A_PAGE || page >= page_count(app) ||
-                page_read_cost(app, page) > PAGE_JOB_MIN_COST) { t->state = 2; continue; }
-            if (book_reads >= 3) continue;   /* the next pass */
-            book_reads++;
-            void *mem = NULL;
-            rubraview_page_bytes_t pb = page_read_owned(&app->source, &app->source_lock, page, &mem);
-            uint8_t *copy = pb.ok && pb.data.size > 0 ? (uint8_t*)rubraview_alloc(pb.data.size) : NULL;
-            if (copy) proven_sys_mem_copy(copy, pb.data.ptr, pb.data.size);
-            rubraview_free(mem);
-            if (copy && rubraview_pal_thumbs_request_bytes(app->thumbs, app->picker_generation, index, tw / th, rubraview_mem_mut(copy, pb.data.size))) {
-                t->state = 3;
-            } else {
-                t->state = 2;
-            }
+            if (entry->is_directory || page == RUBRAVIEW_PICKER_NOT_A_PAGE || page >= page_count(app)) { t->state = 2; continue; }
+            if (t->state != 0) continue;   /* its bytes are with the thumbnails' thread */
+            page_fetch_answer_t answer = page_fetch_start(app, PAGE_FETCH_PICKER, page, app->picker_generation);
+            if (answer == PAGE_FETCH_NOT) t->state = 2;
+            if (answer == PAGE_FETCH_BEGUN) { app->picker_fetch_row = index; t->state = 4; }
             continue;
         }
         /* Asked again while waiting, it moves to the front of the queue. */

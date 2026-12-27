@@ -411,6 +411,15 @@ typedef struct page_job {
     volatile LONG done;
 } page_job_t;
 
+/* R467.1: an archive page's bytes for its tiles or its thumbnail, read on a thread (pagefetch.c) */
+typedef struct page_fetch page_fetch_t;
+typedef enum { PAGE_FETCH_TILES_A, PAGE_FETCH_TILES_B, PAGE_FETCH_PICKER, PAGE_FETCH_STRIP, PAGE_FETCH_COUNT } page_fetch_who_t;
+typedef enum { PAGE_FETCH_NOT, PAGE_FETCH_LATER, PAGE_FETCH_BEGUN } page_fetch_answer_t;   /* cannot be read so; not yet; on its way */
+
+/* R467.2: what a printer is asked (printask.c), each with all that is above it */
+typedef struct print_ask print_ask_t;
+typedef enum { PRINT_ASK_NONE, PRINT_ASK_SHEET, PRINT_ASK_PAPERS, PRINT_ASK_DEVICES } print_ask_kind_t;
+
 #define PAGE_JOB_MIN_COST (32u * 1024u * 1024u)   /* bytes to decode first before a page goes to the thread */
 
 /* D-88: an archive written again with one page deleted, renamed, replaced
@@ -1377,6 +1386,8 @@ typedef struct app_state {
     int32_t                   print_paper;              /* index; -1 the printer's own */
     rubraview_print_sheet_t   print_sheet;
     bool                      print_sheet_ok;
+    print_ask_t              *print_ask;                /* R467.2: a printer being asked, or NULL */
+    print_ask_kind_t          print_asking, print_ask_next;   /* what is not known yet; what to ask after it */
     int32_t                   print_preview_sheet;      /* which sheet the preview shows, 0 first */
     rubraview_texture_t      *print_thumbs[9];
     int32_t                   print_thumb_w[9], print_thumb_h[9];
@@ -1486,6 +1497,8 @@ typedef struct app_state {
     bool                   key_repeat;          /* RFC-0010: the key now dispatched is Windows' auto-repeat */
     bool                   close_widget_only;   /* RFC-0010: Q is Esc that never ends the program */
     struct save_job       *save_job;   /* Save a copy in progress on its own thread, or NULL */
+    page_fetch_t          *page_fetch[PAGE_FETCH_COUNT];   /* R467.1 */
+    bool                   source_remote;   /* the open archive is on a share */
     struct page_job       *page_job;   /* a far page being read on its own thread, or NULL */
     SRWLOCK                source_lock;/* held around every read of the page source */
     bool                   rename_is_extension;   /* the box is taking an extension for the picked files */
@@ -1850,7 +1863,8 @@ typedef struct app_state {
     /* D-34: one picture per listed item, made on a thread of its own for
        the tiles on screen and added as each arrives. 0 = not asked for,
        1 = ready, 2 = none to show, 3 = asked for. */
-    struct picker_thumb { uint8_t state; rubraview_texture_t *texture; rubraview_picker_media_t media; } *picker_thumbs;
+    struct picker_thumb { uint8_t state; rubraview_texture_t *texture; rubraview_picker_media_t media; } *picker_thumbs;   /* state: 0 not asked, 1 there, 2 none, 3 being made, 4 its bytes being read */
+    size_t                 picker_fetch_row;   /* the row PAGE_FETCH_PICKER reads for */
     size_t                 picker_thumb_count;
     rubraview_thumbs_t    *thumbs;              /* the thread, started with the first picker */
     uint32_t               picker_generation;   /* one per listing: late results are known by it */
@@ -1888,6 +1902,7 @@ typedef struct app_state {
         rubraview_tiles_t     *tiles;          /* the thread, started with the first page that needs it */
         uint32_t               generation;     /* one per page: late tiles are known by it */
         int32_t                page;           /* the page the tiles are for, -1 none */
+        bool                   wants_bytes;    /* R467.1: an archive's page: its bytes still to be asked for */
         rubraview_texture_t   *page_texture;   /* ...and its texture then: reloaded is a new page */
         struct tile_slot {
             rubraview_tile_key_t key;
@@ -2993,6 +3008,10 @@ rubraview_interpolation_t film_interpolation(const app_state_t *app);   /* RV-27
 rubraview_interpolation_t page_draw_interpolation(const app_state_t *app, int32_t index);
 void page_job_poll(app_state_t *app);
 void page_job_stop(app_state_t *app);
+bool page_fetch_any(const app_state_t *app);
+page_fetch_answer_t page_fetch_start(app_state_t *app, page_fetch_who_t who, size_t index, uint32_t tag);
+bool page_fetch_take(app_state_t *app, page_fetch_who_t who, size_t *index, uint32_t *tag, proven_mem_mut_t *bytes);
+void page_fetch_stop(app_state_t *app);
 bool page_moves(app_state_t *app, size_t index, const rubraview_page_bytes_t *bytes);
 uint64_t page_read_cost(app_state_t *app, size_t index);
 rubraview_page_bytes_t page_read_owned(rubraview_page_source_t *source, SRWLOCK *lock, size_t index, void **out_mem);
@@ -3347,11 +3366,12 @@ rubraview_decoder_mode_t decoder_mode_from_ini(proven_arena_t *arena, proven_u8s
 void prev_spread(app_state_t *app);
 void print_archive_page(app_state_t *app);
 void print_now(app_state_t *app);
-void print_papers_load(app_state_t *app);
+void print_ask(app_state_t *app, print_ask_kind_t kind);
+void print_ask_poll(app_state_t *app);
+void print_ask_quit(app_state_t *app);
 void print_paths(app_state_t *app, const proven_u8str_view_t *paths, size_t count);
 proven_u8str_view_t print_printer_name(const app_state_t *app);
 proven_u8str_view_t print_row_text(const rubraview_panel_row_t *row, proven_mem_mut_t buffer_view);
-void print_sheet_load(app_state_t *app);
 void print_temp_drop(app_state_t *app);
 void print_thumbs_load(app_state_t *app);
 int probe_gpu_file(proven_arena_t *arena, proven_u8str_view_t path);

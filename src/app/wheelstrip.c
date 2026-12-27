@@ -105,7 +105,14 @@ void strip_step(app_state_t *app, double dt) {
     }
     /* The ones in view, nearest the page last so they are made first; a list row's, pointed at, last of all. */
     rubraview_virtual_range_t visible = shown > 0.0 ? rubraview_filmstrip_visible(&app->filmstrip) : (rubraview_virtual_range_t){0};
-    int book_reads = 0;
+    size_t came = 0;
+    uint32_t came_for = 0;
+    proven_mem_mut_t bytes = { 0 };
+    if (page_fetch_take(app, PAGE_FETCH_STRIP, &came, &came_for, &bytes)) {   /* R467.1 */
+        bool wanted = came_for == app->strip_generation && came < app->strip_cell_count;
+        if (wanted) app->strip_cells[came].state = bytes.ptr && rubraview_pal_thumbs_request_bytes(app->strip_thumbs, app->strip_generation, came, 1.0, bytes) ? 3 : 2;
+        else rubraview_free(bytes.ptr);
+    }
     for (size_t k = visible.count + (tip ? 1 : 0); k-- > 0;) {
         size_t index = k == visible.count ? (size_t)app->list_tip_page : visible.first + k;
         if (index >= app->strip_cell_count) continue;
@@ -116,16 +123,10 @@ void strip_step(app_state_t *app, double dt) {
             t->state = rubraview_pal_thumbs_request(app->strip_thumbs, app->strip_generation, index, false, 1.0, path) ? 3 : 2;
             continue;
         }
-        /* A page inside a book: its bytes, three a pass, never one far inside a streamed block. */
-        if (page_read_cost(app, index) > PAGE_JOB_MIN_COST) { t->state = 2; continue; }
-        if (book_reads >= 3) continue;
-        book_reads++;
-        void *mem = NULL;
-        rubraview_page_bytes_t pb = page_read_owned(&app->source, &app->source_lock, index, &mem);
-        uint8_t *copy = pb.ok && pb.data.size > 0 ? (uint8_t*)rubraview_alloc(pb.data.size) : NULL;
-        if (copy) proven_sys_mem_copy(copy, pb.data.ptr, pb.data.size);
-        rubraview_free(mem);
-        t->state = copy && rubraview_pal_thumbs_request_bytes(app->strip_thumbs, app->strip_generation, index, 1.0, rubraview_mem_mut(copy, pb.data.size)) ? 3 : 2;
+        /* A page inside a book: its bytes, read on a thread one after another, never one far inside a streamed block. */
+        page_fetch_answer_t answer = page_fetch_start(app, PAGE_FETCH_STRIP, index, app->strip_generation);
+        if (answer == PAGE_FETCH_NOT) t->state = 2;
+        if (answer == PAGE_FETCH_BEGUN) t->state = 4;
     }
 }
 

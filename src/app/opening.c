@@ -436,6 +436,7 @@ void source_close(app_state_t *app) {
     if (app->book_index) { rubraview_archive_index_free(app->book_index); rubraview_free(app->book_index); app->book_index = NULL; }
     rubraview_page_source_close(&app->source);
     rubraview_pal_fs_unmap(&app->archive_map);
+    app->source_remote = false;
     app->archive_bytes = PROVEN_LIT("");
 }
 
@@ -450,6 +451,7 @@ static void source_leave(app_state_t *app, bool film_stays) {
     decodepool_reset_source(app); /* RV-393: drop queued/ready decodes for old source */
     text_forced_turn();   /* R398 */
     page_job_stop(app);   /* the thread reads this source */
+    page_fetch_stop(app);
     decodepool_leave_archive(app);   /* RV-398: and so may the decode pool */
 }
 
@@ -602,6 +604,7 @@ bool archive_take(app_state_t *app, view_got_t *got, proven_u8str_view_t path) {
     archive_order(app);
     app->archive_map = got->map;
     app->archive_bytes = (proven_u8str_view_t){ .ptr = (const proven_byte_t *)got->map.data, .size = (size_t)got->map.size };
+    app->source_remote = rubraview_pal_net_is_remote(path);
     app->book_index = got->index;
     app->book_index_serial = app->source_serial;
     app->list_is_set = false;

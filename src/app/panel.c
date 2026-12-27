@@ -52,17 +52,18 @@ void panel_apply_row(app_state_t *app, int32_t index) {
             case PANEL_PRINT_PRINTER:
                 app->print_printer = (int32_t)v;
                 rubraview_settings_set_text(&app->settings, PROVEN_LIT("print"), PROVEN_LIT("printer"), app_keep(app, print_printer_name(app)));
-                print_papers_load(app);
-                print_sheet_load(app);
+                app->print_paper_count = 0;   /* the other printer's */
+                app->print_paper = -1;
+                print_ask(app, PRINT_ASK_PAPERS);
                 panel_open_print(app);
                 break;
             case PANEL_PRINT_PAPER:
                 app->print_paper = (int32_t)v;
                 if (app->print_paper >= 0 && (size_t)app->print_paper < app->print_paper_count)
                     rubraview_settings_set(&app->settings, PROVEN_LIT("print"), PROVEN_LIT("paper"), (double)app->print_papers[app->print_paper].id);
-                print_sheet_load(app);
+                print_ask(app, PRINT_ASK_SHEET);
                 break;
-            case PANEL_PRINT_ORIENT: rubraview_settings_set(&app->settings, PROVEN_LIT("print"), PROVEN_LIT("orientation"), v); print_sheet_load(app); break;
+            case PANEL_PRINT_ORIENT: rubraview_settings_set(&app->settings, PROVEN_LIT("print"), PROVEN_LIT("orientation"), v); print_ask(app, PRINT_ASK_SHEET); break;
             case PANEL_PRINT_COPIES: rubraview_settings_set(&app->settings, PROVEN_LIT("print"), PROVEN_LIT("copies"), v); break;
             case PANEL_PRINT_SHEET:  app->print_preview_sheet = (int32_t)v; print_thumbs_load(app); break;
             default: break;

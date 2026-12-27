@@ -92,6 +92,7 @@ void app_end(app_state_t *app) {
     rubraview_baskets_free(&app->baskets);   /* RV-227: for this run only */          /* RV-223: ours off the clipboard, our folders gone */
     app_undo_quit(app);         /* RV-376 (D-89): the archives' earlier files kept for undo go with the program */
     print_temp_drop(app);
+    print_ask_quit(app);        /* R467.2 */
     for (size_t i = 0; i < TILE_SETS; ++i) rubraview_pal_tiles_stop(app->tile_sets[i].tiles);
     rubraview_pal_gpu_resample_stop();       /* D-38 */
     app->thumbs = NULL;

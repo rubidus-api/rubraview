@@ -1021,8 +1021,9 @@ void address_typed(app_state_t *app) {
     list_add_station(app, cstr(a), cstr(t));
 }
 
-static void print_devices_load(app_state_t *app);
 static void print_thumbs_drop(app_state_t *app);
+
+static const app_state_t *g_print_app;   /* whose printers and papers the row words name */
 
 /* D-87: these pictures are to be printed: how is asked first, in the panel. */
 void print_paths(app_state_t *app, const proven_u8str_view_t *paths, size_t count) {
@@ -1033,7 +1034,8 @@ void print_paths(app_state_t *app, const proven_u8str_view_t *paths, size_t coun
     app->print_list_count = count;
     if (app->panel.open) panel_close(app);
     app->print_preview_sheet = 0;
-    print_devices_load(app);   /* 1.19.0 */
+    g_print_app = app;
+    print_ask(app, PRINT_ASK_DEVICES);   /* 1.19.0; R467.2: they answer later */
     print_thumbs_load(app);
     panel_open_print(app);
 }
@@ -1612,7 +1614,6 @@ static rubraview_print_options_t print_options(const app_state_t *app) {
    보여주세요. 프린터 선택도 가능해야 해요."): the printer, its paper and the way up in the panel, a preview of
    the sheet beside it ---- */
 
-static const app_state_t *g_print_app;   /* whose printers and papers the row words name */
 
 proven_u8str_view_t print_printer_name(const app_state_t *app) {
     if (app->print_printer < 0 || (size_t)app->print_printer >= app->print_printer_count) return PROVEN_LIT("");
@@ -1665,47 +1666,6 @@ void print_thumbs_load(app_state_t *app) {
     scratch_end(app, &sc);
 }
 
-void print_sheet_load(app_state_t *app) {
-    int32_t paper = app->print_paper >= 0 && (size_t)app->print_paper < app->print_paper_count ? app->print_papers[app->print_paper].id : 0;
-    app->print_sheet_ok = app->print_printer >= 0 &&
-                          rubraview_pal_printer_sheet(print_printer_name(app), paper, print_orientation(app), &app->print_sheet);
-}
-
-void print_papers_load(app_state_t *app) {
-    app->print_paper_count = 0;
-    app->print_paper = -1;
-    if (app->print_printer < 0) return;
-    int32_t own = 0;
-    app->print_paper_count = rubraview_pal_printer_papers(print_printer_name(app), app->print_papers, 160, &own);
-    int32_t want = (int32_t)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("print"), PROVEN_LIT("paper")));
-    for (size_t i = 0; i < app->print_paper_count; ++i) if (app->print_papers[i].id == want) app->print_paper = (int32_t)i;
-    for (size_t i = 0; i < app->print_paper_count && app->print_paper < 0; ++i) if (app->print_papers[i].id == own) app->print_paper = (int32_t)i;
-}
-
-static void print_devices_load(app_state_t *app) {
-    g_print_app = app;
-    rubraview_scratch_t sc;
-    proven_arena_t *sa = scratch_begin(app, &sc, 1u << 20);
-    proven_u8str_view_t names[32];
-    int32_t def = -1;
-    size_t n = rubraview_pal_printers(sa, names, 32, &def);
-    app->print_printer_count = 0;
-    for (size_t i = 0; i < n; ++i) {
-        if (names[i].size >= sizeof(app->print_printer_names[0])) continue;
-        proven_sys_mem_copy(app->print_printer_names[app->print_printer_count], names[i].ptr, names[i].size);
-        app->print_printer_names[app->print_printer_count][names[i].size] = '\0';
-        if ((int32_t)i == def) def = (int32_t)app->print_printer_count;
-        app->print_printer_count++;
-    }
-    scratch_end(app, &sc);
-    proven_u8str_view_t want = rubraview_settings_get_text(&app->settings, PROVEN_LIT("print"), PROVEN_LIT("printer"));
-    app->print_printer = def >= 0 && (size_t)def < app->print_printer_count ? def : (app->print_printer_count > 0 ? 0 : -1);
-    for (size_t i = 0; i < app->print_printer_count; ++i)
-        if (want.size > 0 && proven_u8str_view_eq(want, cstr(app->print_printer_names[i]))) app->print_printer = (int32_t)i;
-    print_papers_load(app);
-    print_sheet_load(app);
-}
-
 /* The sheet as it will come out, to the left of the panel: the paper, the part the printer reaches,
    the cells, and each picture where and how it goes — the same sums the printing does. */
 void draw_print_preview(app_state_t *app) {
@@ -1716,7 +1676,7 @@ void draw_print_preview(app_state_t *app) {
     double right = app->panel.bounds.x > (double)win_w * 0.3 ? app->panel.bounds.x : (double)win_w;
     rubraview_pal_render_fill_rect(app->renderer, (rubraview_pal_rect_t){ 0, 0, (double)win_w, (double)win_h }, THEMED(SURFACE, 0xE0202020u), 0.0);
     if (!app->print_sheet_ok) {
-        draw_outlined_text_aligned(app->renderer, app->print_printer < 0 ? TU8("no printer: Windows' own dialog prints")
+        draw_outlined_text_aligned(app->renderer, app->print_asking != PRINT_ASK_NONE ? TU8("asking the printer...") : app->print_printer < 0 ? TU8("no printer: Windows' own dialog prints")
                                                                         : TU8("the printer does not say its sheet"),
                                    (rubraview_pal_rect_t){ pad, pad, right - 2.0 * pad, 40.0 * dpi }, 16.0 * dpi, 2.0, THEMED(TEXT, 0xFFFFFFFFu), RUBRAVIEW_TEXT_LEFT);
         return;
@@ -1788,7 +1748,8 @@ void panel_open_print(app_state_t *app) {
                                rubraview_print_per_sheet_index(o.per_sheet), 5);
     size_t sheets = rubraview_print_sheets(app->print_list_count, o.per_sheet);
     if (sheets > 1) rubraview_panel_add_choice(&app->panel, PANEL_PRINT_SHEET, TU8("Preview of"), app->print_preview_sheet, (int32_t)(sheets < 999 ? sheets : 999));
-    rubraview_panel_add_separator(&app->panel);
+    bool asking = app->print_asking >= PRINT_ASK_PAPERS;   /* R467.2: no button before its printer has answered */
+    if (!asking) rubraview_panel_add_separator(&app->panel);
     static char label[64];
     if (app->print_printer_count == 0) {
         if (app->print_list_count == 1) rubraview_fmt(label, sizeof(label), T("Print..."));
@@ -1798,8 +1759,8 @@ void panel_open_print(app_state_t *app) {
     } else {
         rubraview_fmt(label, sizeof(label), T("Print the {} chosen files"), PROVEN_ARG((size_t)app->print_list_count));
     }
-    rubraview_panel_add_button(&app->panel, PANEL_PRINT_NOW, cstr(label));
-    if (app->print_printer_count > 0) rubraview_panel_add_button(&app->panel, PANEL_PRINT_DIALOG, TU8("With Windows' print dialog..."));
+    if (!asking) rubraview_panel_add_button(&app->panel, PANEL_PRINT_NOW, cstr(label));
+    if (!asking && app->print_printer_count > 0) rubraview_panel_add_button(&app->panel, PANEL_PRINT_DIALOG, TU8("With Windows' print dialog..."));
 
     app->panel.open = true;
     panel_relayout(app);

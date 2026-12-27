@@ -5035,3 +5035,12 @@ Do not store credentials, private infrastructure details, personal data, private
 - Decision: `build-manual-pdf.sh` makes both from the same source by the vendored kit, from v1.85.4; they are release assets, linked from the READMEs, the homes and the web manual, and are neither committed nor on the site.
 - Alternatives: a Korean edition too, as the others have: there is no Korean manual, and translating one is a work of its own.
 - Consequences: two more files a release (five in all); a release needs Typst and the workspace's fonts.
+
+## D-465: The Manual In Korean, Kept Beside The English One
+
+- Date: 2026-12-27
+- Status: Accepted (owner, 2026-12-27: "네 그렇게 추천대로 해 주세요", to a Korean manual as its own work for the next release).
+- Context: D-464 left the manual in English only; the other projects have both (doc-standard DS-R3, DS-G5b).
+- Decision: `docs/manual/rubraview-manual.ko.md`, in plain form (DS-R4), the names on screen those of `lang/ko.txt`. English stays the original. The chapters keep the English file names, so a page has one address in each language; the build compares headings, tables, lists and code of the two and stops at a difference. The release has seven files, the package `manual.ko.md`.
+- Alternatives: the Korean manual made from the program's words by a tool: only the key tables can be (they are).
+- Consequences: a change of the manual is written twice; what the comparison cannot see is a sentence changed in one only.

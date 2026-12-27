@@ -7,13 +7,13 @@ A viewer for images, comic archives and (later) video, for Windows.
 A build puts everything under `dist/`:
 
 ```
-dist/rubraview-v1.85.4.exe              the viewer, as built
-dist/rubraview-v1.85.4.zip              the release bundle, zipped — the download
-dist/rubraview-v1.85.4.msi              the Windows installer
+dist/rubraview-v1.85.5.exe              the viewer, as built
+dist/rubraview-v1.85.5.zip              the release bundle, zipped — the download
+dist/rubraview-v1.85.5.msi              the Windows installer
 dist/rubraview.exe                      the viewer on its own — the other download
 ```
 
-The bundle holds `rubraview.exe`, this manual, the changelog and the
+The bundle holds `rubraview.exe`, this manual in English and Korean, the changelog and the
 licences of the libraries it borrows. The same licences are also inside
 the program, at the end of the help window (`?`), so the executable can be
 downloaded on its own.
@@ -240,6 +240,7 @@ same way. A panel asks how first, and beside it a preview shows the sheet
 as it will come out: the paper in its proportions, the part the printer
 reaches (a grey line), the cells when several pictures go on a sheet, and
 each picture where and how it is printed. It changes as the choices do.
+Until the printer has answered, the preview says that it is being asked.
 **Print** sends it to the printer chosen, with no other dialog; **With
 Windows' print dialog...** opens Windows' own instead.
 
@@ -585,7 +586,7 @@ window is: everything that changes the picture is there, while the
 picture, the selection drawn on it and the preview stay in the viewer.
 Its tabs say what you are doing: **Adjust** (where, light, colour, levels
 and the curve, blur and sharpness), **Effects** (effects, plug-ins, G'MIC,
-FFmpeg filters), **Size** (the area, cropping, resizing) and **Edits**
+FFmpeg filters), **Size** (the area, cropping, resizing) and **History**
 (the list of edits, and doing them to many pictures). At the right of the
 tabs **Undo**, **Redo**, **Save a copy** and **Save** (over the original;
 it asks for a second press) are always there — on a narrow window as
@@ -830,10 +831,10 @@ eight parameters) and a complete sample, `posterise.c`.
 filters. Rubraview does not ship it; it runs G'MIC's own program, so you
 choose which version you use and its licence is between you and G'MIC.
 
-1. In Settings › External › G'MIC press **1. Download G'MIC**: your browser
+1. In Settings › External › G'MIC press **Download G'MIC**: your browser
    downloads the newest command-line version for Windows
    (`gmic_<version>_cli_win64.zip`, about 15 MB) from gmic.eu.
-2. When it is there, press **2. Install the downloaded file** and pick it.
+2. When it is there, press **Install the downloaded file** and pick it.
    Rubraview unpacks it, tries it and names its folder. A G'MIC you unpacked
    yourself is named in **gmic.exe or its folder**. (The GIMP, Photoshop,
    Paint.NET and Qt stand-alone downloads hold no `gmic.exe`.)
@@ -1545,8 +1546,8 @@ laid along the line and onto the next at the window's right edge. When the
 window is too low for them all, the wheel over the list scrolls it a line
 at a time. The arrow keys move between them (Up and Down to the nearest on
 the next line) and `Enter` presses one. `Esc` closes what is open — a list, a panel,
-a box, the Toolbar — and with nothing open turns the sound off and puts the
-window down at once; `Ctrl+Q` quits. After it comes the
+a box, the Toolbar — and with nothing open ends the program, as `Ctrl+Q`
+does; the backquote key turns the sound off and puts the window down at once. After it comes the
 name of the file on screen (the folder's, in the open-file screen), only
 shown: pressed and dragged, it moves the window as the rest of the bar
 does. At the right are **P** (the title bar stays shown, and the picture or
@@ -2035,7 +2036,7 @@ filename code page, the memory cap). Some worth knowing:
   language packs...** under it copies chosen packs (`ko.txt` and the like)
   to `lang` beside the program, or, where that folder takes no files (the
   Store's copy, Program Files), to the settings folder's. Each line is
-  `"English" = "translation"`; a line whose `%` placeholders differ from the
+  `"English" = "translation"`; a line whose `{}` placeholders differ from the
   English is left out. Persian is shown in its letters, but the windows are
   still laid out left to right.
 - **General › On startup** — started with no file, the viewer shows
@@ -2631,20 +2632,10 @@ Settings live in `settings.ini`. If there is one **beside
 else on the machine — this is portable mode, for a USB stick. Otherwise
 they live in `%APPDATA%\rubraview\`.
 
-Settings shown greyed are ones the program does not read yet. They are
-listed rather than hidden so you can see what is coming.
-
 ## What is not there yet
 
-- **RAR archives compressed by RAR 1.5** (made in 1994-1996). Versions
-  0.0.30 and 0.0.31 read them; archives are now read by FultaArc, which
-  does not have this method yet. It returns when it does.
 - RAR files that carry a filter program of their own
   (not one of RAR's six standard filters) are not read, by design.
-- **Selecting or pasting in the rename box.** It takes typing — Korean
-  and other IMEs included — and Backspace, but no selection, arrow keys or
-  clipboard yet. (The keys themselves work with the Korean IME in Hangul
-  mode: `F` is still full screen.)
 
 ## Keys
 

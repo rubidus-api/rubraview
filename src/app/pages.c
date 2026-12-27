@@ -58,7 +58,7 @@ void page_job_stop(app_state_t *app) {
 /* What it costs to reach a page, when nothing is reading it: bytes to
    decode first. While the thread reads, the stream's place is moving. */
 uint64_t page_read_cost(app_state_t *app, size_t index) {
-    if (app->page_job) return UINT64_MAX;
+    if (app->page_job || (!app->source.direct && page_fetch_any(app))) return UINT64_MAX;
     return rubraview_page_source_read_cost(&app->source, index);
 }
 
@@ -165,6 +165,10 @@ app_page_t *ensure_page_loaded_how(app_state_t *app, int32_t index, bool on_scre
     }
     if (page_read_cost(app, (size_t)index) > PAGE_JOB_MIN_COST) {
         if (on_screen) page_job_start(app, (size_t)index);
+        return page;
+    }
+    if (app->source_remote && !page_pooled(app, (size_t)index)) {   /* R467.1: a solid archive on a share: never waited for here, read ahead one by one */
+        page_job_start(app, (size_t)index);
         return page;
     }
 

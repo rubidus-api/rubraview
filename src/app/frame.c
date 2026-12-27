@@ -205,6 +205,7 @@ void frame_tick(app_state_t *app, frame_clock_t *fc, size_t handled) {
     dragout_poll(app, false);    /* RV-223 */
     basketarc_poll(app, false);  /* RV-320 */
     page_job_poll(app);
+    print_ask_poll(app);   /* R467.2 */
     arena_refill(app);
     memory_watch(app, rubraview_pal_time_now_seconds());
     if (app->media_skip_pending) {
