@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>5 영역 고르기 — Rubraview 설명서</title><link rel="alternate" hreflang="en" href="../../en/manual/rubraview-selecting-an-area.html"><link rel="icon" href="../../assets/icon.png" type="image/png"><style>@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-italic.woff2") format("woff2");
+  font-weight:400; font-style:italic; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+</style><link rel="stylesheet" href="/kit/v1/doc.css" onerror="this.onerror=null;this.href='../../assets/kit/v1/doc.css'"><style>p code, li code, td code { overflow-wrap: anywhere; }
+</style>
+<script>(function(){try{var L=localStorage,o='doc-read';if(o&&o!=='doc-read'&&L.getItem(o)!==null&&L.getItem('doc-read')===null){var v=JSON.parse(L.getItem(o)||'{}');delete v.width;L.setItem('doc-read',JSON.stringify(v));L.removeItem(o);}var s=JSON.parse(L.getItem('doc-read')||'{}');var r=document.documentElement;if(s.theme&&s.theme!=='auto')r.setAttribute('data-theme',s.theme);if(s.fg)r.style.setProperty('--fg',s.fg);if(s.bg)r.style.setProperty('--bg',s.bg);if(s.link)r.style.setProperty('--link',s.link);if(s.width==='fit')r.setAttribute('data-measure','fit');if(s.layout==='desktop'||s.layout==='mobile')r.setAttribute('data-layout',s.layout);if(s.layout==='desktop'){var m=document.querySelector('meta[name=viewport]');if(m)m.setAttribute('content','width=1100');}}catch(e){}})();</script></head>
+<body>
+<a class="skip" href="#content">본문으로 건너뛰기</a>
+<div class="bar"><button class="menu-btn" id="set-open" type="button" aria-expanded="false" aria-controls="here-panel" aria-label="메뉴" title="메뉴">☰</button><a class="home-btn" href="https://rubidus-api.github.io/" aria-label="전체 사이트" title="전체 사이트"><svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9.5 20v-6h5v6"/></svg></a><a class="back" href="index.html" aria-label="뒤로" title="뒤로">←</a><span class="place"><strong><a href="index.html">Rubraview 설명서</a></strong><span class="cur"> › 5장</span></span><span class="bar-nav"><a class="nb prev" href="rubraview-animated-images.html">‹ <span class="lbl">이전</span></a><a class="nb toc" href="index.html"><span class="lbl">목차</span></a><a class="nb next" href="rubraview-adjusting-a-picture.html"><span class="lbl">다음</span> ›</a></span></div><div id="here-panel" class="here-panel" hidden></div>
+<main id="content"><div class="wrap">
+<h2>5 영역 고르기</h2><p><code>Shift+S</code>나 툴바의 <strong>영역</strong>을 누르면 다음 드래그가 그림이나 지금 화면의 동영상 프레임에서 영역이 된다. 안쪽을 끌면 옮기고, 변과 모서리를 끌면 크기를 바꾼다. 클릭하면 상자가 나오고, <code>Esc</code>는 영역을 지운다. 쪽을 넘겨도 지워진다.</p><ul><li><strong>영역 복사</strong>(영역이 있을 때 <code>Ctrl+C</code>)는 그림의 원래 크기로 클립보드에 넣는다.</li><li><strong>글자를 텍스트로 복사</strong>(<code>F A T</code>)는 영역 안의 글자를 클립보드에 넣는다. 윈도우가 이 컴퓨터에서 읽으며 밖으로 보내는 것은 없다. 설정 › 뷰어 › <strong>영역의 글자를 읽을 언어</strong>에서 언어를 고른다. 윈도우가 아직 읽지 못하는 언어는 윈도우의 언어 설정에서 더하며, Rubraview가 그 설정을 열어 준다. 한국어와 영어의 가로줄, 일본어의 세로줄은 잘 읽고 한국어의 세로줄은 읽지 못한다. 줄을 자르지 말고 조금 여유 있게 고른다.</li><li><strong>영역 저장</strong>은 내보내기를 연다. 단추를 누르면 그림 옆에(압축 파일 안의 쪽이면 그 압축 파일 옆에) <code>name_area.ext</code>로 영역을 쓴다. 동영상의 프레임은 동영상 옆에 PNG로 저장된다.</li><li><strong>JPEG 무손실 자르기</strong>는 영역만 담은 새 JPEG를 다시 압축하지 않고 쓴다. JPEG는 작은 블록의 경계에서만 자를 수 있어 고른 영역보다 조금 넓을 수 있다. 자를 범위를 먼저 보여 주고 묻는다. 원본은 그대로다.</li><li><strong>웹에서 검색</strong>은 확인한 다음 영역을 복사하고 브라우저에 검색 사이트를 연다. 거기에 <code>Ctrl+V</code>로 붙여넣는다. Rubraview가 직접 보내는 것은 없다. 사이트는 설정 › 뷰어에서 고른다(Google, Bing, TinEye, Yandex).</li></ul>
+<div class="nav"><a href="rubraview-animated-images.html">← 이전</a><span class="sp"></span><a href="index.html">차례로</a><span class="sp"></span><a href="rubraview-adjusting-a-picture.html">다음 →</a></div>
+</div></main>
+<script type="application/json" id="doc-data">{"lang": "ko", "other": "../en/rubraview-selecting-an-area.html", "ver": "v1.85.5", "toc_full": "toc.html", "pdf": "https://github.com/rubidus-api/rubraview/releases/download/v1.85.5/rubraview-manual-1.85.5-ko.pdf", "repo": "https://github.com/rubidus-api/rubraview", "home": "https://rubidus-api.github.io/", "repos": "https://github.com/rubidus-api", "t_repo": "GitHub의 rubraview", "t_home": "rubidus-api.github.io - 공개한 모든 프로젝트", "t_repos": "github.com/rubidus-api - 모든 저장소", "links": [], "colors": true, "search_none": "찾은 것이 없다"}</script><script src="/kit/v1/doc.js" onerror="var s=document.createElement('script');s.src='../../assets/kit/v1/doc.js';document.body.appendChild(s)"></script></body></html>

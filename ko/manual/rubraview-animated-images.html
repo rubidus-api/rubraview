@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4 움직이는 그림 — Rubraview 설명서</title><link rel="alternate" hreflang="en" href="../../en/manual/rubraview-animated-images.html"><link rel="icon" href="../../assets/icon.png" type="image/png"><style>@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-italic.woff2") format("woff2");
+  font-weight:400; font-style:italic; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+</style><link rel="stylesheet" href="/kit/v1/doc.css" onerror="this.onerror=null;this.href='../../assets/kit/v1/doc.css'"><style>p code, li code, td code { overflow-wrap: anywhere; }
+</style>
+<script>(function(){try{var L=localStorage,o='doc-read';if(o&&o!=='doc-read'&&L.getItem(o)!==null&&L.getItem('doc-read')===null){var v=JSON.parse(L.getItem(o)||'{}');delete v.width;L.setItem('doc-read',JSON.stringify(v));L.removeItem(o);}var s=JSON.parse(L.getItem('doc-read')||'{}');var r=document.documentElement;if(s.theme&&s.theme!=='auto')r.setAttribute('data-theme',s.theme);if(s.fg)r.style.setProperty('--fg',s.fg);if(s.bg)r.style.setProperty('--bg',s.bg);if(s.link)r.style.setProperty('--link',s.link);if(s.width==='fit')r.setAttribute('data-measure','fit');if(s.layout==='desktop'||s.layout==='mobile')r.setAttribute('data-layout',s.layout);if(s.layout==='desktop'){var m=document.querySelector('meta[name=viewport]');if(m)m.setAttribute('content','width=1100');}}catch(e){}})();</script></head>
+<body>
+<a class="skip" href="#content">본문으로 건너뛰기</a>
+<div class="bar"><button class="menu-btn" id="set-open" type="button" aria-expanded="false" aria-controls="here-panel" aria-label="메뉴" title="메뉴">☰</button><a class="home-btn" href="https://rubidus-api.github.io/" aria-label="전체 사이트" title="전체 사이트"><svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9.5 20v-6h5v6"/></svg></a><a class="back" href="index.html" aria-label="뒤로" title="뒤로">←</a><span class="place"><strong><a href="index.html">Rubraview 설명서</a></strong><span class="cur"> › 4장</span></span><span class="bar-nav"><a class="nb prev" href="rubraview-reading.html">‹ <span class="lbl">이전</span></a><a class="nb toc" href="index.html"><span class="lbl">목차</span></a><a class="nb next" href="rubraview-selecting-an-area.html"><span class="lbl">다음</span> ›</a></span></div><div id="here-panel" class="here-panel" hidden></div>
+<main id="content"><div class="wrap">
+<h2>4 움직이는 그림</h2><p>움직이는 GIF, WebP, PNG(APNG. 확장자는 <code>.png</code>나 <code>.apng</code>)는 동영상처럼 재생된다. <code>Space</code>는 멈추고, <code>.</code>과 <code>,</code>은 한 프레임씩 가고, <code>Left</code>와 <code>Right</code>는 5초를 이동하고, <code>Shift+[</code>와 <code>Shift+]</code>는 반복할 구간의 두 끝을 정하고 <code>\</code>는 지운다. <code>Ctrl+]</code> / <code>Ctrl+[</code>는 속도를 0.25배에서 4배까지 바꾼다. 툴바에도 같은 단추와 정지, 클릭하는 탐색 막대가 있고, 멈춘 동안에는 제목에 위치가 나온다.</p><p>끝나면 처음부터 다시 돈다. 설정 › 뷰어 › 애니메이션이 끝나면, 또는 움직이는 그림이 화면에 있을 때 <code>Ctrl+R</code>로 거기서 멈추거나 다음 파일로 가게 한다. 길이에는 제한이 없다. 아주 긴 것은 그림 일부만 메모리에 두며, 뒤로 가도 빠르다.</p><p>툴바의 뒤로/앞으로 단추는 5초를 이동한다. 누르고 있으면 위로 다섯 단계(5초, 10초, 30초, 1분, 5분)가 펼쳐지고, 하나로 끌어 놓으면 된다. 동영상과 음악에서도 같다.</p><p><code>Ctrl+Enter</code>는 화면의 파일을 선택한 채로 탐색기 창을 연다. 압축 파일 안의 쪽이면 그 압축 파일이 선택된다.</p><p>여러 쪽짜리 TIFF나 크기가 여럿인 <code>.ico</code>는 <code>.</code>과 <code>,</code>으로 쪽을 넘기고, <code>.ico</code>는 가장 큰 그림부터 연다.</p>
+<div class="nav"><a href="rubraview-reading.html">← 이전</a><span class="sp"></span><a href="index.html">차례로</a><span class="sp"></span><a href="rubraview-selecting-an-area.html">다음 →</a></div>
+</div></main>
+<script type="application/json" id="doc-data">{"lang": "ko", "other": "../en/rubraview-animated-images.html", "ver": "v1.85.5", "toc_full": "toc.html", "pdf": "https://github.com/rubidus-api/rubraview/releases/download/v1.85.5/rubraview-manual-1.85.5-ko.pdf", "repo": "https://github.com/rubidus-api/rubraview", "home": "https://rubidus-api.github.io/", "repos": "https://github.com/rubidus-api", "t_repo": "GitHub의 rubraview", "t_home": "rubidus-api.github.io - 공개한 모든 프로젝트", "t_repos": "github.com/rubidus-api - 모든 저장소", "links": [], "colors": true, "search_none": "찾은 것이 없다"}</script><script src="/kit/v1/doc.js" onerror="var s=document.createElement('script');s.src='../../assets/kit/v1/doc.js';document.body.appendChild(s)"></script></body></html>
