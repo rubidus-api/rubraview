@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* compat.h - FultaArc: the few Rubraview core helpers the ported RAR reader uses (Rubraview's
  * include/rubraview/core.h, MIT, same author), so that the clean-room code keeps its shape (D-006). Strings are
  * proven's `proven_u8str_view_t`; Rubraview's own copy of that type was dropped (D-028). */

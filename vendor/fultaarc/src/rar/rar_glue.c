@@ -1,9 +1,10 @@
+/* SPDX-License-Identifier: MIT */
 /* rar_glue.c - FultaArc: the RAR reader (rar.c, codec/) behind FultaArc's API. MIT.
  *
- * rar.c and codec/ are the rar-decoder clean room's MIT code from Rubraview (written from docs/specs/rar.md Part A
+ * rar.c and codec/ are the rar-decoder clean room's MIT code from Rubraview (written from rar.md Part A
  * without access to UnRAR or to the spec's sources), ported by renaming only (D-006). This file connects them:
  * volumes found by name and mapped, the password callback, names in a code page, entries, extraction into sinks.
- * Archives of RAR 1.4 / 1.5 alone are read by rar15_glue.c, which hands every other RAR archive here; a RAR 1.5
+ * Archives of RAR 1.4 / 1.5 alone are read by glue15.c, which hands every other RAR archive here; a RAR 1.5
  * entry in an archive that mixes it with later ones is still reported unsupported (D-029). */
 #include "../core/internal.h"
 #include "core/fa_once.h"

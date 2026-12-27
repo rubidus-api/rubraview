@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* arc.c - FultaArc: opening an archive (format detection), entries, volumes, passwords, extraction. MIT. */
 #include "internal.h"
 
@@ -57,11 +58,12 @@ const char *fulta_arc_strerror(fulta_arc_err_t e) {
     case FULTA_ARC_ERR_BAD_NAME: return "name may not be stored";
     case FULTA_ARC_ERR_EXISTS: return "file exists";
     case FULTA_ARC_DAMAGED: return "output damaged";
+    case FULTA_ARC_END: return "no more entries";
     default: return "error";
     }
 }
 
-static void free_entries(fulta_arc_t *arc) {
+void fa_free_entries(fulta_arc_t *arc) {
     for (size_t i = 0; i < arc->count; i++) {
         fa_release(arc->alloc, arc->entries[i].name_owned);
         fa_release(arc->alloc, arc->entries[i].raw_owned);
@@ -70,15 +72,21 @@ static void free_entries(fulta_arc_t *arc) {
     arc->count = 0;
 }
 
+/* Close and release volumes `from` .. nvolumes-1. */
+static void drop_volumes(fulta_arc_t *arc, size_t from) {
+    while (arc->nvolumes > from) {
+        fulta_arc_source_t *v = arc->volumes[--arc->nvolumes];
+        if (v->close) v->close(v->ctx);
+        fa_release(arc->alloc, v);
+    }
+}
+
 static void free_all(fulta_arc_t *arc) {
     proven_allocator_t a = arc->alloc;           /* the archive itself lives in it too */
     if (arc->ops && arc->ops->close) arc->ops->close(arc);
-    free_entries(arc);
+    fa_free_entries(arc);
     fa_release(a, arc->entries);
-    for (size_t i = 0; i < arc->nvolumes; i++) {
-        if (arc->volumes[i]->close) arc->volumes[i]->close(arc->volumes[i]->ctx);
-        fa_release(a, arc->volumes[i]);
-    }
+    drop_volumes(arc, 0);
     fa_release(a, arc->volumes);
     fa_release(a, arc->name);
     if (arc->password) {
@@ -89,12 +97,13 @@ static void free_all(fulta_arc_t *arc) {
 }
 
 /* ---- transparent unwrap (reprobe): a gzip/bzip2/xz/zstd stream wrapping a container -----------------------------
- * When a single-entry wrapper decompresses to a known container (tar, …), the archive is re-opened on the
- * decompressed bytes so its members list directly (so `tar.gz` lists the tar's files). The payload is materialised
- * to memory, bounded by FA_REPROBE_CAP; a larger payload stays a single stored entry (still fully extractable by
- * streaming). The temp-file spill in the plan is a later refinement; this ships memory-only. See D-020. */
+ * When a single-entry wrapper decompresses to a known container (tar, ...), the archive is re-opened on the
+ * decompressed bytes so its members list directly (so `tar.gz` lists the tar's files). A payload up to
+ * FA_REPROBE_CAP (or options.max_memory, when smaller) is held in memory; a larger one is opened on a source that
+ * decodes it again instead (src/core/redecode.c): listed in one pass, extracted in order in one more, its entries
+ * marked SOLID. See D-020, D-051. */
 
-#define FA_REPROBE_CAP       (UINT64_C(1) << 30)   /* 1 GiB: in-memory decompress cap for reprobe */
+#define FA_REPROBE_CAP       (UINT64_C(64) << 20)  /* 64 MiB: the payload held in memory; past it, decode again */
 #define FA_REPROBE_MAX_DEPTH 6                      /* nested-wrapper guard */
 
 static bool is_wrapper(fulta_arc_format_t f) {
@@ -112,11 +121,6 @@ static const struct reprobe_container {
     { fa_tar_detect, FULTA_ARC_FORMAT_TAR },
 };
 
-static bool is_reprobe_container(fulta_arc_format_t f) {
-    for (size_t i = 0; i < sizeof REPROBE_CONTAINERS / sizeof *REPROBE_CONTAINERS; i++)
-        if (REPROBE_CONTAINERS[i].format == f) return true;
-    return false;
-}
 
 /* peek sink: capture up to one 512-byte block of the decompressed stream, then stop (FA_SINK_STOP). */
 typedef struct { uint8_t buf[512]; size_t n; } peek_sink_t;
@@ -129,87 +133,85 @@ static fulta_arc_err_t peek_write(void *ctx, const void *d, size_t n) {
     return p->n >= sizeof p->buf ? (fulta_arc_err_t)FA_SINK_STOP : FULTA_ARC_OK;
 }
 
-/* grow sink: accumulate the whole decompressed stream into a buffer of the archive's allocator, capped at
- * FA_REPROBE_CAP. */
-typedef struct { proven_allocator_t alloc; uint8_t *data; size_t n, cap; bool over; uint64_t limit; } grow_sink_t;
-static fulta_arc_err_t grow_write(void *ctx, const void *d, size_t n) {
-    grow_sink_t *g = ctx;
-    /* the payload outlives this archive (the inner one takes it over), so it cannot draw on this budget: max_memory
-       is checked here instead; past it, or past the cap, the wrapper simply stays a wrapper */
-    if (n > FA_REPROBE_CAP - g->n || (g->limit && g->n + n > g->limit)) { g->over = true; return (fulta_arc_err_t)FA_SINK_STOP; }
-    if (g->n + n > g->cap) {
-        size_t max_cap = (size_t)FA_REPROBE_CAP;
-        if (g->limit && g->limit < max_cap) max_cap = (size_t)g->limit;
-        size_t need = g->n + n;
-        size_t nc = g->cap ? g->cap : 65536;
-        if (nc > max_cap) nc = max_cap;
-        while (nc < need) nc = (nc > max_cap / 2) ? max_cap : (nc * 2);
-        uint8_t *p = fa_resize(g->alloc, g->data, g->cap, nc);
-        if (!p) return FULTA_ARC_ERR_NOMEM;
-        g->data = p;
-        g->cap = nc;
-    }
-    memcpy(g->data + g->n, d, n);
-    g->n += n;
-    return FULTA_ARC_OK;
-}
-
 static fulta_arc_err_t open_core(const fulta_arc_source_t *source, const fulta_arc_options_t *options,
-                                 fulta_arc_t **out, int depth);
+                                 fulta_arc_t **out, int depth, const fa_format_ops_t *only);
+
+/* The payload is a container: open it as `ops` on a source that holds its decoded bytes up to the bound and decodes
+ * them again past it. The wrapper's source is handed over only when that worked; on any failure the wrapper is kept
+ * (*out stays arc). */
+static void reprobe_redecode(fulta_arc_t *arc, const fulta_arc_options_t *options, fulta_arc_t **out, int depth,
+                             fulta_arc_format_t container) {
+    const fa_format_ops_t *ops = NULL;
+    if (container == FULTA_ARC_FORMAT_TAR) ops = &fa_tar_ops;
+    if (!ops) return;
+    uint64_t keep = FA_REPROBE_CAP;          /* held in memory up to the bound: max_memory when it is smaller */
+    if (arc->opt.max_memory && arc->opt.max_memory < keep) keep = arc->opt.max_memory;
+    fulta_arc_source_t vs;
+    if (fa_source_redecode(arc->volumes[0], options, keep, &vs)) return;
+    fulta_arc_options_t io = options ? *options : (fulta_arc_options_t){0};
+    io.name = arc->entries[0].pub.name;
+    io.volume = NULL;
+    io.volume_ctx = NULL;
+    fulta_arc_t *inner = NULL;
+    if (open_core(&vs, &io, &inner, depth + 1, ops)) return;   /* closed vs; the wrapper's source untouched */
+    uint64_t total;
+    bool kept;
+    if (fa_redecode_finish(inner->volumes[0], &total, &kept)) {   /* the wrapper's own check failed at its end */
+        fulta_arc_close(inner);
+        return;
+    }
+    inner->volumes[0]->size = total;
+    for (size_t i = 0; i < inner->count && !kept; i++) {      /* decoded again: an entry needs the ones before it */
+        inner->entries[i].pub.flags |= FULTA_ARC_ENTRY_SOLID;
+        inner->entries[i].pub.solid_group = 0;
+    }
+    fa_redecode_own(inner->volumes[0]);                         /* the compressed source is the inner archive's now */
+    arc->volumes[0]->close = NULL;
+    fulta_arc_close(arc);
+    *out = inner;
+}
 
 /* If `arc` is a single-entry wrapper whose payload is a known container, re-open on the decompressed bytes and hand
  * that inner archive back. Otherwise leave `arc`. Never fails the open: on any trouble the wrapper is kept. */
 static fulta_arc_err_t reprobe(fulta_arc_t *arc, const fulta_arc_options_t *options, fulta_arc_t **out, int depth) {
     *out = arc;
-    /* count != 1: the wrapper readers list the first member/stream only (T010–T013), so a wrapper is always one
-     * entry today; if one ever grows multi-member, it must not be promoted (promotion drops all but the payload). */
+    /* count != 1: a wrapper reader lists one entry (gzip its first member, lzip every member as one entry; T010–T013);
+     * one that ever lists several must not be promoted (promotion drops all but the payload). */
     if (depth >= FA_REPROBE_MAX_DEPTH || !is_wrapper(arc->format) || arc->count != 1) return FULTA_ARC_OK;
     if (arc->entries[0].pub.flags & (FULTA_ARC_ENTRY_DIR | FULTA_ARC_ENTRY_UNSUPPORTED)) return FULTA_ARC_OK;
 
     /* peek the first block; bail cheaply unless it looks like a container we promote to */
     peek_sink_t pk = {0};
     fulta_arc_sink_t psink = { &pk, peek_write };
+    unsigned threads = arc->limits.threads;   /* 512 bytes: on this thread, not blocks read ahead (RFC-0005) */
+    arc->limits.threads = 0;
+    arc->limits.peek = true;                  /* and by the cheapest route: no index walk, no whole part */
     fulta_arc_err_t pe = fulta_arc_extract(arc, 0, &psink);
+    arc->limits.peek = false;
+    arc->limits.threads = threads;
     if (pe && pe != (fulta_arc_err_t)FA_SINK_STOP) return FULTA_ARC_OK;   /* decode failed: keep the wrapper */
-    bool container = false;
+    fulta_arc_format_t container = FULTA_ARC_FORMAT_UNKNOWN;
     for (size_t i = 0; i < sizeof REPROBE_CONTAINERS / sizeof *REPROBE_CONTAINERS; i++)
-        if (REPROBE_CONTAINERS[i].detect(pk.buf, pk.n)) { container = true; break; }
-    if (!container) return FULTA_ARC_OK;
+        if (REPROBE_CONTAINERS[i].detect(pk.buf, pk.n)) { container = REPROBE_CONTAINERS[i].format; break; }
+    if (container == FULTA_ARC_FORMAT_UNKNOWN) return FULTA_ARC_OK;
 
-    /* a container: decompress the whole payload into memory (bounded by the cap) */
-    grow_sink_t g = {.alloc = arc->alloc, .limit = arc->opt.max_memory};
-    fulta_arc_sink_t gsink = { &g, grow_write };
-    fulta_arc_err_t ge = fulta_arc_extract(arc, 0, &gsink);
-    if ((ge && ge != (fulta_arc_err_t)FA_SINK_STOP) || g.over || g.n == 0) { fa_release(g.alloc, g.data); return FULTA_ARC_OK; }
-
-    fulta_arc_source_t msrc = fa_source_memory_owned(g.alloc, g.data, g.n);
-    if (!msrc.ctx) { fa_release(g.alloc, g.data); return FULTA_ARC_OK; }     /* not yet owned: free the buffer */
-    /* g.data is now owned by msrc; open_core consumes msrc on success or failure (free_all closes it) */
-
-    fulta_arc_options_t io = options ? *options : (fulta_arc_options_t){0};
-    io.name = arc->entries[0].pub.name;   /* the de-suffixed name; open_core strndups it before detection */
-    io.volume = NULL;                     /* an unwrapped stream has no sibling volumes */
-    io.volume_ctx = NULL;
-    fulta_arc_t *inner = NULL;
-    fulta_arc_err_t ie = open_core(&msrc, &io, &inner, depth + 1);
-    if (ie == FULTA_ARC_OK && inner && is_reprobe_container(inner->format)) {
-        fulta_arc_close(arc);             /* drop the wrapper and its original source */
-        *out = inner;
-        return FULTA_ARC_OK;
-    }
-    if (inner) fulta_arc_close(inner);    /* not a promotable container: frees msrc + the buffer */
-    return FULTA_ARC_OK;                  /* keep the wrapper */
+    /* a container: open it on a source that holds its decoded bytes while they fit the bound, else decodes again */
+    reprobe_redecode(arc, options, out, depth, container);
+    return FULTA_ARC_OK;                  /* *out: the container, or the wrapper kept */
 }
 
 fulta_arc_err_t fulta_arc_open(const fulta_arc_source_t *source, const fulta_arc_options_t *options, fulta_arc_t **out) {
-    return open_core(source, options, out, 0);
+    return open_core(source, options, out, 0, NULL);
 }
 
+/* `only`: open as that format, without detection or reprobe (the redecode path, which knows it is a tar) */
 static fulta_arc_err_t open_core(const fulta_arc_source_t *source, const fulta_arc_options_t *options,
-                                 fulta_arc_t **out, int depth) {
-    if (!out) return FULTA_ARC_ERR_INVALID_ARG;
-    *out = NULL;
-    if (!source || !source->read_at) return FULTA_ARC_ERR_INVALID_ARG;
+                                 fulta_arc_t **out, int depth, const fa_format_ops_t *only) {
+    if (out) *out = NULL;
+    if (!out || !source || !source->read_at) {   /* the source is the archive's also on this failure (arc.h) */
+        if (source && source->close) source->close(source->ctx);
+        return FULTA_ARC_ERR_INVALID_ARG;
+    }
     proven_allocator_t a;                        /* the caller's allocator (all three functions) or proven's heap */
     if (fa_allocator_pick(options ? &options->allocator : NULL, &a)) {
         if (source->close) source->close(source->ctx);
@@ -221,6 +223,7 @@ static fulta_arc_err_t open_core(const fulta_arc_source_t *source, const fulta_a
         return FULTA_ARC_ERR_NOMEM;
     }
     arc->alloc = a;
+    fulta_arc_err_t e;
     arc->volumes = fa_zalloc(a, 4, sizeof *arc->volumes);
     fulta_arc_source_t *first = fa_alloc(a, sizeof *first);
     if (!arc->volumes || !first) {
@@ -234,27 +237,19 @@ static fulta_arc_err_t open_core(const fulta_arc_source_t *source, const fulta_a
     arc->capvolumes = 4;
     arc->volumes[0] = first;
     arc->nvolumes = 1;
-    if (options) arc->opt = *options;
-    arc->opt.name = NULL;
-    if (options && options->name) {
-        arc->name = fa_strdup_view(a, proven_u8str_view_from_cstr(options->name));
-        if (!arc->name) { free_all(arc); return FULTA_ARC_ERR_NOMEM; }
-        arc->opt.name = arc->name;
-    }
-    arc->limits.max_dictionary = arc->opt.max_dictionary ? arc->opt.max_dictionary : (UINT64_C(1) << 30);
-    arc->limits.cancel = arc->opt.cancel;
-    arc->limits.cancel_ctx = arc->opt.cancel_ctx;
-    if (fa_allocator_pick(&arc->opt.allocator, &a)) { free_all(arc); return FULTA_ARC_ERR_INVALID_ARG; }
-    arc->alloc = a;                              /* re-bridged: the bridge points into arc->opt.allocator, which lives
-                                                    as long as the archive (the caller's copy may not) */
-    arc->limits.alloc = a;
-    arc->budget = (fa_budget_t){ .backing = a, .limit = arc->opt.max_memory };
-    arc->limits.budget = &arc->budget;
+    if ((e = fa_arc_setup(arc, options))) { free_all(arc); return e; }
 
+    if (only) {
+        arc->ops = only;
+        arc->format = only->format;
+        if ((e = only->open(arc, 0))) { free_all(arc); return e; }
+        *out = arc;
+        return FULTA_ARC_OK;
+    }
     /* detection: the head of the file; SFX stubs are searched by the readers that support them */
     uint8_t head[64] = {0};
     size_t n = 0;
-    fulta_arc_err_t e = source->read_at(source->ctx, 0, head, sizeof head, &n);
+    e = source->read_at(source->ctx, 0, head, sizeof head, &n);
     if (e) { free_all(arc); return e; }
     for (size_t i = 0; i < sizeof FORMATS / sizeof *FORMATS; i++) {
         uint64_t off = 0;
@@ -274,12 +269,63 @@ static fulta_arc_err_t open_core(const fulta_arc_source_t *source, const fulta_a
         if (!e) return reprobe(arc, options, out, depth);
         if (arc->ops->close) arc->ops->close(arc);
         arc->state = NULL;
-        free_entries(arc);
+        fa_free_entries(arc);
+        drop_volumes(arc, 1);                   /* the volumes it opened were found by its own naming: the next
+                                                   reader asks for its own (fa_volume would hand these back) */
         if (e != FULTA_ARC_ERR_NOT_ARCHIVE) { arc->ops = NULL; free_all(arc); return e; }
     }
     arc->ops = NULL;
     free_all(arc);
     return FULTA_ARC_ERR_NOT_ARCHIVE;
+}
+
+fulta_arc_err_t fa_arc_setup(fulta_arc_t *arc, const fulta_arc_options_t *options) {
+    proven_allocator_t a = arc->alloc;
+    if (options) arc->opt = *options;
+    arc->opt.name = NULL;
+    if (options && options->name) {
+        arc->name = fa_strdup_view(a, proven_u8str_view_from_cstr(options->name));
+        if (!arc->name) return FULTA_ARC_ERR_NOMEM;
+        arc->opt.name = arc->name;
+    }
+    arc->limits.max_dictionary = arc->opt.max_dictionary ? arc->opt.max_dictionary : (UINT64_C(1) << 30);
+    arc->limits.cancel = arc->opt.cancel;
+    arc->limits.cancel_ctx = arc->opt.cancel_ctx;
+    arc->limits.threads = arc->opt.threads;
+    arc->limits.executor = arc->opt.executor;
+    arc->keep = arc->opt.keep_damaged;
+    arc->limits.lenient = arc->keep;
+    arc->limits.par_cap = arc->opt.max_memory ? arc->opt.max_memory : FA_PAR_DEFAULT_CAP;
+    if (fa_allocator_pick(&arc->opt.allocator, &a)) return FULTA_ARC_ERR_INVALID_ARG;
+    arc->alloc = a;                              /* re-bridged: the bridge points into arc->opt.allocator, which lives
+                                                    as long as the archive (the caller's copy may not) */
+    arc->limits.alloc = a;
+    arc->budget = (fa_budget_t){ .backing = a, .limit = arc->opt.max_memory };
+    arc->limits.budget = &arc->budget;
+    return FULTA_ARC_OK;
+}
+
+void fa_arc_shell_free(fulta_arc_t *arc) {
+    proven_allocator_t a = arc->alloc;
+    fa_free_entries(arc);
+    fa_release(a, arc->entries);
+    arc->entries = NULL;
+    arc->cap = 0;
+    fa_release(a, arc->name);
+    arc->name = NULL;
+    if (arc->password) {
+        proven_mem_wipe((proven_mem_mut_t){.ptr = (proven_byte_t *)arc->password, .size = strlen(arc->password)});
+        fa_release(a, arc->password);
+        arc->password = NULL;
+    }
+}
+
+fulta_arc_format_t fa_probe_format(const uint8_t *head, size_t n) {
+    for (size_t i = 0; i < sizeof FORMATS / sizeof *FORMATS; i++) {
+        uint64_t off = 0;
+        if (FORMATS[i]->probe && FORMATS[i]->probe(head, n, &off)) return FORMATS[i]->format;
+    }
+    return FULTA_ARC_FORMAT_UNKNOWN;
 }
 
 void fulta_arc_close(fulta_arc_t *arc) {
@@ -294,8 +340,24 @@ const fulta_arc_entry_t *fulta_arc_entry(const fulta_arc_t *arc, size_t index) {
     return &arc->entries[index].pub;
 }
 
-fulta_arc_err_t fulta_arc_extract(fulta_arc_t *arc, size_t index, const fulta_arc_sink_t *sink) {
-    if (!arc || !sink || !sink->write) return FULTA_ARC_ERR_INVALID_ARG;
+/* The bytes the caller's sink accepted, for fulta_arc_damage_t.delivered. A NULL write discards (fulta_arc_test). */
+typedef struct count_sink { const fulta_arc_sink_t *inner; uint64_t n; } count_sink_t;
+
+static fulta_arc_err_t count_write(void *ctx, const void *data, size_t n) {
+    count_sink_t *c = ctx;
+    if (c->inner) {
+        fulta_arc_err_t e = c->inner->write(c->inner->ctx, data, n);
+        if (e) return e;
+    }
+    c->n += n;
+    return FULTA_ARC_OK;
+}
+
+/* One extraction with `keep` for its damage. The mode lasts for this call only: it is put back after it. */
+static fulta_arc_err_t extract_mode(fulta_arc_t *arc, size_t index, const fulta_arc_sink_t *sink, bool keep,
+                                    fulta_arc_damage_t *damage, bool discard) {
+    if (damage) *damage = (fulta_arc_damage_t){0};
+    if (!arc || (!discard && (!sink || !sink->write))) return FULTA_ARC_ERR_INVALID_ARG;
     if (index >= arc->count) return FULTA_ARC_ERR_INVALID_ARG;
     if (arc->entries[index].pub.flags & FULTA_ARC_ENTRY_DIR) return FULTA_ARC_OK;
     /* a sink, progress, cancel or password callback that extracts from this same archive would pull its decoder
@@ -304,10 +366,57 @@ fulta_arc_err_t fulta_arc_extract(fulta_arc_t *arc, size_t index, const fulta_ar
     fa_budget_arm(&arc->budget);              /* a fresh decode: clear any sticky budget trip from a prior extract */
     arc->progress_done = 0;
     arc->progress_total = (arc->entries[index].pub.flags & FULTA_ARC_ENTRY_UNKNOWN_SIZE) ? 0 : arc->entries[index].pub.size;
+    arc->keep = keep;
+    arc->limits.lenient = keep;
+    arc->limits.damage = NULL;
+    arc->damage = (fa_damage_t){0};
+    count_sink_t cs = { discard ? NULL : sink, 0 };
+    fulta_arc_sink_t csink = { &cs, count_write };
     arc->busy = true;
-    fulta_arc_err_t e = arc->ops->extract(arc, index, sink);
+    fulta_arc_err_t e = arc->ops->extract(arc, index, damage || discard ? &csink : sink);
     arc->busy = false;
+    arc->keep = arc->opt.keep_damaged;
+    arc->limits.lenient = arc->keep;
+    arc->limits.damage = NULL;
+    if (damage) {
+        damage->delivered = cs.n;
+        damage->error = e == FULTA_ARC_OK ? FULTA_ARC_OK : arc->damage.error;   /* OK: whatever a trial noted */
+        if (!damage->error && fa_is_damage(e)) damage->error = e;   /* a reader that does not note its damage */
+        if (!damage->error && e == FULTA_ARC_OK) damage->verified = cs.n;
+        else if (damage->error) damage->verified = arc->damage.verified < cs.n ? arc->damage.verified : cs.n;
+    }
     return e;
+}
+
+fulta_arc_err_t fulta_arc_extract(fulta_arc_t *arc, size_t index, const fulta_arc_sink_t *sink) {
+    return extract_mode(arc, index, sink, arc ? arc->opt.keep_damaged : false, NULL, false);
+}
+
+fulta_arc_err_t fulta_arc_extract_ex(fulta_arc_t *arc, size_t index, const fulta_arc_sink_t *sink,
+                                     fulta_arc_damage_mode_t mode, fulta_arc_damage_t *damage) {
+    if (damage) *damage = (fulta_arc_damage_t){0};
+    if (!arc) return FULTA_ARC_ERR_INVALID_ARG;
+    bool keep;
+    switch (mode) {
+    case FULTA_ARC_DAMAGE_DEFAULT: keep = arc->opt.keep_damaged; break;
+    case FULTA_ARC_DAMAGE_REFUSE: keep = false; break;
+    case FULTA_ARC_DAMAGE_RECOVER: keep = true; break;
+    default: return FULTA_ARC_ERR_INVALID_ARG;
+    }
+    return extract_mode(arc, index, sink, keep, damage, false);
+}
+
+fulta_arc_err_t fulta_arc_test(fulta_arc_t *arc, size_t index, fulta_arc_damage_t *damage) {
+    fulta_arc_damage_t d;
+    fulta_arc_err_t e = extract_mode(arc, index, NULL, true, &d, true);
+    if (damage) *damage = d;
+    return e;
+}
+
+fulta_arc_err_t fa_damage_end(fulta_arc_t *arc, fulta_arc_err_t e) {
+    if (!e || !fa_is_damage(e)) return e;
+    fa_damage_note(&arc->damage, e, 0);
+    return arc->keep ? FULTA_ARC_DAMAGED : e;
 }
 
 fulta_arc_err_t fulta_arc_check_password(fulta_arc_t *arc, size_t index) {
@@ -357,11 +466,11 @@ static fulta_arc_err_t mem_sink_write(void *ctx, const void *data, size_t n) {
     return FULTA_ARC_OK;
 }
 
-fulta_arc_err_t fulta_arc_extract_alloc(fulta_arc_t *arc, size_t index, void **out_data, size_t *out_size) {
+static fulta_arc_err_t extract_alloc(fulta_arc_t *arc, size_t index, size_t limit, void **out_data, size_t *out_size) {
     if (!out_data || !out_size || !arc) return FULTA_ARC_ERR_INVALID_ARG;
     *out_data = NULL;
     *out_size = 0;
-    mem_sink_t m = {.alloc = arc->alloc, .limit = SIZE_MAX};
+    mem_sink_t m = {.alloc = arc->alloc, .limit = limit};
     fulta_arc_sink_t sink = {.ctx = &m, .write = mem_sink_write};
     fulta_arc_err_t e = fulta_arc_extract(arc, index, &sink);
     if (e && e != FULTA_ARC_DAMAGED) { fa_release(m.alloc, m.data); return e; }
@@ -372,6 +481,16 @@ fulta_arc_err_t fulta_arc_extract_alloc(fulta_arc_t *arc, size_t index, void **o
     *out_data = m.data;
     *out_size = m.size;
     return e;   /* FULTA_ARC_OK, or FULTA_ARC_DAMAGED with the bytes that decoded */
+}
+
+fulta_arc_err_t fulta_arc_extract_alloc(fulta_arc_t *arc, size_t index, void **out_data, size_t *out_size) {
+    return extract_alloc(arc, index, SIZE_MAX, out_data, out_size);
+}
+
+/* the sink refuses with LIMIT past the bound; a sink's error is passed back as it is, never "damaged" */
+fulta_arc_err_t fulta_arc_extract_alloc_max(fulta_arc_t *arc, size_t index, size_t max_size, void **out_data,
+                                            size_t *out_size) {
+    return extract_alloc(arc, index, max_size, out_data, out_size);
 }
 
 void fulta_arc_free(void *data) {
@@ -460,7 +579,11 @@ fulta_arc_err_t fa_volume(fulta_arc_t *arc, uint32_t index, const char *name, co
     fulta_arc_source_t *s = fa_zalloc(arc->alloc, 1, sizeof *s);
     if (!s) return FULTA_ARC_ERR_NOMEM;
     fulta_arc_err_t e = arc->opt.volume(arc->opt.volume_ctx, index, name, s);
-    if (e || !s->read_at) { fa_release(arc->alloc, s); return FULTA_ARC_ERR_VOLUME_MISSING; }
+    if (e || !s->read_at) {
+        if (!e && s->close) s->close(s->ctx);   /* given to us (OK) but unusable: still ours to close */
+        fa_release(arc->alloc, s);
+        return FULTA_ARC_ERR_VOLUME_MISSING;
+    }
     arc->volumes[arc->nvolumes++] = s;
     *out = s;
     return FULTA_ARC_OK;
@@ -519,9 +642,7 @@ fulta_arc_err_t fa_pump(fa_stream_t *s, uint64_t size, bool has_crc, uint32_t cr
     }
     fa_release(a, buf);
     if (!e && has_crc && c != crc) e = FULTA_ARC_ERR_CHECKSUM;
-    /* keep what decoded: a decode-side failure becomes FULTA_ARC_DAMAGED, the sink already has the bytes */
-    if (e && allow_damaged && arc && arc->opt.keep_damaged && e != FULTA_ARC_ERR_CANCELLED &&
-        e != FULTA_ARC_ERR_NOMEM)
-        return FULTA_ARC_DAMAGED;
-    return e;
+    /* keep what decoded: damage becomes FULTA_ARC_DAMAGED, the sink already has the bytes */
+    if (e && arc && allow_damaged) return fa_damage_end(arc, e);
+    return e;   /* a trial pass (a MAC, PKZIP 1.01's CRC test): its caller decides what the error means */
 }

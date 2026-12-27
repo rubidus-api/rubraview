@@ -307,6 +307,17 @@ bool filejob_put(app_state_t *app, proven_u8str_view_t dir, const proven_u8str_v
     return rubraview_putqueue_add(&g_puts, dir, paths, n, moving, folder, batch);
 }
 
+/* RV-416 (R466.2): the files waiting to be moved or being moved, in `set` (the caller frees it); false: none. */
+bool filejob_moving(rubraview_pathset_t *set) {
+    size_t n = 0;
+    for (size_t i = 0; i < g_puts.count; ++i) n += g_puts.puts[i].moving ? g_puts.puts[i].count : 0;
+    for (size_t j = 0; j < g_njobs; ++j) n += g_jobs[j]->put.moving ? g_jobs[j]->put.count : 0;
+    if (n == 0 || !rubraview_pathset_init(set, n)) return false;
+    rubraview_put_moving(g_puts.puts, g_puts.count, set);
+    for (size_t j = 0; j < g_njobs; ++j) rubraview_put_moving(&g_jobs[j]->put, 1, set);
+    return true;
+}
+
 /* Counted with Classify's before any job: already in the folder, or no folder to put them in. */
 void filejob_classify_count(size_t done, size_t failed) { g_cls_done += done; g_cls_failed += failed; }
 

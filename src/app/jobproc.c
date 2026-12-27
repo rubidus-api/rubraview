@@ -123,6 +123,7 @@ static const char *cause_words(const rubraview_fileop_item_t *it) {
         case RUBRAVIEW_FILEOP_CAUSE_MISMATCH:  return T("the copy did not match its source: the source is kept");
         default: break;
     }
+    if (it->error) return T("Windows refused it");   /* RV-416: in the reader's language; the window adds the number */
     return it->why && it->why[0] ? it->why : T("Windows refused it");
 }
 
@@ -276,7 +277,9 @@ static DWORD WINAPI worker(void *arg) {
         if (done) break;
         bool more;
         if (stop) { rubraview_fileop_stop(&J.op); more = false; }   /* between items: nothing left half-written */
-        else if (!J.prepared) { (void)rubraview_fileop_prepare(&J.op); J.prepared = true; more = true; }
+        else if (!J.prepared) {
+            if (J.quiet && J.op.dir) (void)rubraview_pal_fs_make_dirs(cstr(J.op.dir));   /* RV-416: a share's folder, which the viewer did not ask about */
+            (void)rubraview_fileop_prepare(&J.op); J.prepared = true; more = true; }
         else more = rubraview_fileop_step(&J.op, 1);   /* one item, so answers and Stop are taken between */
         publish(stop || (J.prepared && rubraview_fileop_finished(&J.op)));
         if (!more && !J.finished) WaitForSingleObject(J.wake, 250);   /* only answers can move it on */
@@ -1371,7 +1374,9 @@ static bool failed_line(size_t i, char *l1, size_t c1, int *n1, char *l2, size_t
         const rubraview_fileop_item_t *it = &J.op.items[j];
         if (!round_top(j)) continue;
         if (k++ != i) continue;
-        *n1 = rubraview_fmt(l1, c1, "{}  -  {}", PROVEN_ARG(rubraview_path_basename(cstr(it->source))), PROVEN_ARG(cause_words(it)));
+        bool unknown = it->error && rubraview_fileop_cause_of(it->error, it->why) == RUBRAVIEW_FILEOP_CAUSE_OTHER;
+        *n1 = unknown ? rubraview_fmt(l1, c1, "{}  -  {} ({})", PROVEN_ARG(rubraview_path_basename(cstr(it->source))), PROVEN_ARG(cause_words(it)), PROVEN_ARG(it->error))
+                      : rubraview_fmt(l1, c1, "{}  -  {}", PROVEN_ARG(rubraview_path_basename(cstr(it->source))), PROVEN_ARG(cause_words(it)));
         *n2 = rubraview_fmt(l2, c2, "{}  ->  {}", PROVEN_ARG(rubraview_path_dirname(cstr(it->source))), PROVEN_ARG(rubraview_path_dirname(cstr(it->target))));
         return true;
     }

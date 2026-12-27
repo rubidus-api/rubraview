@@ -60,6 +60,12 @@ void triage_delete(app_state_t *app, bool permanent) {
     pages_follow(app, &path, 1, NULL, 0, SIZE_MAX, false);   /* §3.18.1: the next one, or the one before */
 }
 
+/* RV-416 (R466.1): the folder files are to go into is there, or made. A share may not answer for half a minute or more:
+   it is never asked on this thread; the job makes it, and says when it could not. */
+static bool put_dir_ready(proven_u8str_view_t dir) {
+    return rubraview_pal_net_is_remote(dir) || rubraview_pal_fs_make_dirs(dir) || rubraview_pal_fs_exists(dir);
+}
+
 void triage_curate(app_state_t *app, int32_t digit) {
     proven_u8str_view_t path = current_file_path(app);
     if (path.size == 0) return;
@@ -70,7 +76,8 @@ void triage_curate(app_state_t *app, int32_t digit) {
     int32_t page = current_page_index(app);
     if (page < 0) return;
 
-    rubraview_pal_fs_make_dirs(target_dir);
+    bool remote = rubraview_pal_net_is_remote(target_dir) || rubraview_pal_net_is_remote(path);
+    if (!remote) rubraview_pal_fs_make_dirs(target_dir);
     proven_u8str_view_t name = rubraview_path_basename(path);
     proven_u8str_view_t target = rubraview_path_join(app->arena, target_dir, name);
     if (target.size == 0) return;
@@ -80,8 +87,8 @@ void triage_curate(app_state_t *app, int32_t digit) {
         osd_say(app, TU8("it is already in that folder"));
         return;
     }
-    /* On one volume a move is a name changed: done here, at once. */
-    if (moving && rubraview_pal_fs_move_name(path, target)) {
+    /* On one volume of this computer a move is a name changed: done here, at once. RV-416: a share's is a job's. */
+    if (moving && !remote && rubraview_pal_fs_move_name(path, target)) {
         app_undo_push(app, (rubraview_file_action_t){
             .op = RUBRAVIEW_FILE_OP_MOVE,
             .source_path = path,
@@ -139,7 +146,7 @@ void filing_put_to(app_state_t *app, proven_u8str_view_t dir, bool moving) {
     proven_u8str_view_t name = rubraview_path_basename(in_archive ? app->source.pages[page].name : path);
     if (name.size == 0) return;
 
-    if (!rubraview_pal_fs_make_dirs(dir) && !rubraview_pal_fs_exists(dir)) {
+    if (!put_dir_ready(dir)) {
         osd_say(app, TU8("that folder could not be made"));
         return;
     }
@@ -800,7 +807,7 @@ void open_set_ordered(app_state_t *app, rubraview_fs_entry_t *entries, size_t co
     bool ascending = true;
     rubraview_sort_mode_t mode = folder_sort_mode(app, &ascending);
     if (as_given) mode = RUBRAVIEW_SORT_AS_GIVEN;
-    app->set_gone_n = 0;
+    rubraview_gonelist_clear(&app->set_gone);
     app->list_is_set = true;   /* a playlist or picked files: the playlist window says so */
     char kinds_buf[1024];   /* 1.25.0: text files too while the text viewer is on (a sorted folder kept them out) */
     /* RV-276: comics and archives are rows of a list too, read in their place (listbook.c) */
@@ -1374,7 +1381,7 @@ static void classify_run(app_state_t *app, bool moving) {
     uint32_t batch = ++app->undo_batch;
     for (int32_t folder = 1; folder <= 9; ++folder) {
         proven_u8str_view_t dir = rubraview_curation_target(&app->curation, folder);
-        bool usable = dir.size > 0 && rubraview_classify_count(c, folder) > 0 && (rubraview_pal_fs_make_dirs(dir) || rubraview_pal_fs_exists(dir));
+        bool usable = dir.size > 0 && rubraview_classify_count(c, folder) > 0 && put_dir_ready(dir);
         size_t first = went;
         for (size_t i = 0; i < c->count;) {
             if (c->folders[i] != (uint8_t)folder) { ++i; continue; }

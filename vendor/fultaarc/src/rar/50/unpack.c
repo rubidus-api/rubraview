@@ -1,8 +1,9 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * Rubraview's RAR codec (MIT): the RAR 5.0 algorithm and its RAR 7.0 variant (compression information
- * versions 0 and 1). Written from docs/specs/rar-decompression.md, sections 12.1 to 12.6.
+ * versions 0 and 1). Written from rar-decompression.md, sections 12.1 to 12.6.
  */
-#include "rc_unpack.h"
+#include "../codec/rc_unpack.h"
 
 #define NC 306
 #define LDC 16

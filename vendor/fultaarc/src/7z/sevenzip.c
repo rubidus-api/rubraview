@@ -1,5 +1,6 @@
-/* sevenzip.c - FultaArc: 7z reader. MIT. Written from docs/specs/7z.md (FultaArc's format document, from the LZMA
- * SDK's public-domain DOC/7zFormat.txt and 7zArcIn.c) and docs/specs/crypto.md section 3 (7zAES). Codecs: the
+/* SPDX-License-Identifier: MIT */
+/* sevenzip.c - FultaArc: 7z reader. MIT. Written from 7z.md (FultaArc's format document, from the LZMA
+ * SDK's public-domain DOC/7zFormat.txt and 7zArcIn.c) and crypto.md section 3 (7zAES). Codecs: the
  * vendored LZMA SDK (LZMA, LZMA2, PPMd, branch filters, Delta), bzip2 1.0.8, FultaArc's inflate and BCJ2. */
 #include "../core/internal.h"
 
@@ -393,6 +394,12 @@ fulta_arc_err_t fa_7z_derive_key(proven_allocator_t a, const char *pw, const uin
     const uint8_t *s = (const uint8_t *)pw;
     size_t n = strlen(pw);
     fulta_arc_err_t e = FULTA_ARC_OK;
+    /* the whole UTF-16 form at once (at most 2 bytes per UTF-8 byte), so the buffer never moves: a grow would
+       leave a copy of the password in the freed block, which nothing wipes */
+    if (n > SIZE_MAX / 2 - 1) return FULTA_ARC_ERR_NOMEM;
+    u.cap = 2 * n + 2;
+    u.data = fa_alloc(a, u.cap);
+    if (!u.data) return FULTA_ARC_ERR_NOMEM;
     for (size_t i = 0; i < n;) {
         uint32_t cp = s[i];
         size_t len = 1;
@@ -914,7 +921,7 @@ static fulta_arc_err_t sz_extract(fulta_arc_t *arc, size_t index, const fulta_ar
     }
     if (!e) {
         st->cur_pos = sf->offset;
-        e = fa_pump(st->cur, sf->size, sf->has_crc, sf->crc, sink, arc, true);
+        e = fa_pump(st->cur, sf->size, sf->has_crc, sf->crc, sink, arc, !f->encrypted);   /* 7zAES: below */
     }
     if (!e) {
         st->cur_pos += sf->size;

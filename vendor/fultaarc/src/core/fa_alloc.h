@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* fa_alloc.h - FultaArc: allocation through proven's allocator trait (D-038). Shared by the core and by the ported
  * RAR and ALZ modules, which do not include internal.h. MIT. */
 #ifndef FA_ALLOC_H

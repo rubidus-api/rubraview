@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* compress.c - FultaArc: Unix compress (.Z) LZW decoder. MIT.
  * Original FultaArc code from the public-domain `compress`/LZW stream format (the algorithm published with BSD
  * `compress(1)` and widely re-described; the Unisys LZW patents have expired). No GPL/LGPL source read or copied.
@@ -6,7 +7,7 @@
  * fills, up to maxbits. The stream is byte-grouped: codes are read in groups of 8 at the current width (so a group
  * is `n_bits` bytes), and a width change or a CLEAR (block_mode code 256) re-aligns to the next group boundary -
  * the decoder mirrors that by reading exactly `n_bits` bytes per group and refilling immediately on a width change.
- * See docs/research/formats/compress.md. */
+ * See compress.md. */
 #include "../core/internal.h"
 
 #define CMP_INIT_BITS 9

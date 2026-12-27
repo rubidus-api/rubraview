@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: MIT */
 /* xz.c - FultaArc: xz stream reader (.xz, the outer wrapper of tar.xz). MIT.
- * Written from docs/research/formats/xz.md and the public .xz format spec; the payload is the vendored LZMA SDK /
+ * Written from xz.md and the public .xz format spec; the payload is the vendored LZMA SDK /
  * FultaArc's xz container decoder (codec-xz.md, also used for ZIP method 95), which checks the stream's CRCs. A
  * .xz file is one xz stream from offset 0: one entry (named from the archive name, since .xz stores no filename),
  * streamed to the sink. No writer; no encryption. See D-020. */
@@ -12,7 +13,7 @@ static bool xz_probe(const uint8_t *head, size_t n, uint64_t *offset) {
     return true;
 }
 
-static char *xz_derive_name(proven_allocator_t alloc, const char *archive_name) {
+char *fa_xz_derive_name(proven_allocator_t alloc, const char *archive_name) {
     const char *base = archive_name ? archive_name : "";
     for (const char *p = base; *p; p++) if (*p == '/' || *p == '\\') base = p + 1;
     size_t len = strlen(base);
@@ -38,9 +39,9 @@ static fulta_arc_err_t xz_open(fulta_arc_t *arc, uint64_t offset) {
     if (src->size < 6 || fa_source_read_exact(src, 0, fa_bytes_mut(h, 6))) return FULTA_ARC_ERR_NOT_ARCHIVE;
     if (memcmp(h, XZ_MAGIC, 6) != 0) return FULTA_ARC_ERR_NOT_ARCHIVE;
 
-    char *name = xz_derive_name(arc->alloc, arc->name);
-    const char *use = name ? name : "data";
-    fa_entry_t *e = fa_add_entry(arc, fa_bytes((const uint8_t *)use, strlen(use)), use, "xz");
+    char *name = fa_xz_derive_name(arc->alloc, arc->name);
+    const char *use = name;                 /* NULL: out of memory, the open fails (no stand-in name) */
+    fa_entry_t *e = !use ? NULL : fa_add_entry(arc, fa_bytes((const uint8_t *)use, strlen(use)), use, "xz");
     fa_release(arc->alloc, name);
     if (!e) return FULTA_ARC_ERR_NOMEM;
     e->pub.size = 0;                        /* decoded from the stream; not pre-read here */
@@ -54,9 +55,19 @@ static fulta_arc_err_t xz_extract(fulta_arc_t *arc, size_t index, const fulta_ar
     fa_piece_t piece = { src, 0, src->size };
     fa_range_t range = { &piece, 1, src->size };
     fa_stream_t *d = NULL;
+    arc->limits.damage = &arc->damage;      /* the xz's output is the entry: its blocks are noted (the copy keeps it) */
     fulta_arc_err_t e = fa_dec_xz_range(&range, 0, src->size, &arc->limits, &d);
+    arc->limits.damage = NULL;
+    if (fa_is_damage(e)) {                  /* no index to read (a file cut short, say): front to back instead, as the
+                                               stream API reads it, so the blocks before the damage still decode */
+        fa_stream_t *s = NULL;
+        fulta_arc_err_t ie = e;
+        if ((e = fa_stream_range(arc->alloc, &range, 0, src->size, &s))) return e;
+        e = fa_dec_xz_forward(s, &arc->limits, &d);   /* takes s, also on failure */
+        if (e == FULTA_ARC_ERR_NOT_ARCHIVE) e = ie;   /* not even a stream header: the index's error */
+    }
     if (e) return e;
-    e = fa_pump(d, UINT64_MAX, false, 0, sink, arc, arc->opt.keep_damaged);   /* xz checks its own CRCs */
+    e = fa_pump(d, UINT64_MAX, false, 0, sink, arc, true);   /* xz checks its own CRCs */
     fa_stream_destroy(d);
     return e;
 }

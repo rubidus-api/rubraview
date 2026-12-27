@@ -956,7 +956,15 @@ void subtitle_job_drop(app_state_t *app) {
 
 void subtitle_job_remap_page(app_state_t *app, int32_t old_page, int32_t new_page) {
     sub_job_t *j = (sub_job_t*)app->subtitle_job;
-    if (j && j->page == old_page) j->page = new_page;
+    if (!j || j->page != old_page) return;
+    j->page = new_page;
+    j->serial = app->source_serial;   /* RV-416: the same film's still, the pages around it changed */
+}
+
+/* RV-416: the film and the track opened ahead of the next page let go; the one playing goes on. */
+void media_next_drop(app_state_t *app) {
+    film_ahead_drop(app);
+    music_next_close(app);
 }
 
 void subtitle_job_poll(app_state_t *app) {

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* write.c - FultaArc: writing ZIP and 7z archives. MIT.
  * Ported from Rubraview's src/core/archive_write.c (MIT, D-68 there; written by Rubraview's owner-side session from
  * PKWARE's APPNOTE and the LZMA SDK's DOC/7zFormat.txt — no clean room is needed for these formats) to FultaArc's

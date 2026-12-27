@@ -1,7 +1,8 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * Rubraview's RAR codec (MIT): the machinery the three algorithms share -- packed input, the MSB-first bit
  * reader, canonical Huffman codes, the window with its output and filters. Written from
- * docs/specs/rar-decompression.md (sections 7, 10.2, 12.5). Internal to src/core/rarcodec/.
+ * rar-decompression.md (sections 7, 10.2, 12.5). Internal to src/rar/.
  */
 #ifndef FA_RARCODEC_UNPACK_H
 #define FA_RARCODEC_UNPACK_H
@@ -132,7 +133,7 @@ typedef struct rc_unpack {
     rc_bits_t bits;
 
 
-    /* RAR 2.0 (unpack20.c) */
+    /* RAR 2.0 (20/unpack.c) */
     struct {
         uint8_t lengths[1028];
         rc_huff_t main, dist, len, audio[4];
@@ -145,7 +146,7 @@ typedef struct rc_unpack {
         bool tables_read;
     } v20;
 
-    /* RAR 2.9 (unpack29.c) */
+    /* RAR 2.9 (29/unpack.c) */
     struct {
         uint8_t lengths[404];
         rc_huff_t mc, dc, ldc, rc;
@@ -166,7 +167,7 @@ typedef struct rc_unpack {
         size_t last_num;
     } v29;
 
-    /* RAR 5 (unpack50.c) */
+    /* RAR 5 (50/unpack.c) */
     struct {
         rc_huff_t nc, dc, ldc, rc;
         uint64_t D[4];

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* internal.h - FultaArc internals shared by the core, the format readers and the codecs. MIT. */
 #ifndef FULTA_ARC_INTERNAL_H
 #define FULTA_ARC_INTERNAL_H
@@ -122,6 +123,9 @@ struct fa_stream {
     fulta_arc_err_t (*read)(fa_stream_t *s, void *buf, size_t n, size_t *got);
     void (*destroy)(fa_stream_t *s);
     proven_allocator_t alloc;   /* the stream object and its buffers live here; a decoder takes its input's */
+    /* Optional (NULL: none): after the decoder's end, append to `out` the input bytes it took from its source but did
+     * not use (read ahead past its end), so a container can go on after it (gzip's trailer, an xz block's check). */
+    fulta_arc_err_t (*unused)(fa_stream_t *s, fa_buf_t *out);
 };
 
 /* A zeroed stream object of `size` bytes whose first member is its fa_stream_t, living in `a`, with read/destroy
@@ -138,6 +142,19 @@ void fa_stream_destroy(fa_stream_t *s);
 fulta_arc_err_t fa_stream_range(proven_allocator_t a, const fa_range_t *r, uint64_t offset, uint64_t size, fa_stream_t **out);
 /* A stream over memory (not copied). */
 fulta_arc_err_t fa_stream_memory(proven_allocator_t a, const void *data, size_t size, fa_stream_t **out);
+
+/* A stream that can be given bytes back (fa_stream_unread): they are read again before the rest of `in`, which it
+ * owns. fa_stream_pb_pos counts the bytes taken through it (bytes given back are not counted). Forward-only readers
+ * use it to go on after a decoder that read ahead (the decoder reads it through fa_stream_borrow). */
+fulta_arc_err_t fa_stream_pushback(fa_stream_t *in, fa_stream_t **out);
+fulta_arc_err_t fa_stream_unread(fa_stream_t *pb, proven_mem_view_t data);   /* INVALID_ARG unless pb is one */
+uint64_t fa_stream_pb_pos(const fa_stream_t *pb);
+/* A stream that reads `in` without owning it: destroying it leaves `in` alone (a decoder owns its input). */
+fulta_arc_err_t fa_stream_borrow(fa_stream_t *in, fa_stream_t **out);
+/* After a decoder over fa_stream_borrow(pb) has ended: give its unused input back to pb. */
+fulta_arc_err_t fa_stream_give_back(fa_stream_t *decoder, fa_stream_t *pb);
+/* Whether a decoder that has ended holds input it read ahead and did not use. Allocates nothing: safe on a worker. */
+bool fa_stream_has_unused(fa_stream_t *decoder);
 
 /* Buffered byte reader over a stream, for decoders that read byte by byte. */
 typedef struct fa_bytes {
@@ -164,7 +181,70 @@ typedef struct fa_limits {
     fa_budget_t *budget;   /* the owning archive's codec memory budget; may be NULL (unlimited). A pointer, never
                               embedded by value: fa_limits_t is copied (e.g. the xz decoder keeps its own), and all
                               copies must share one live counter. */
+    unsigned threads;      /* options.threads (RFC-0005): 0 = decode on the calling thread only */
+    fulta_arc_executor_t executor;   /* options.executor: all-NULL = the built-in pool */
+    uint64_t par_cap;      /* the bound on what parallel parts may hold, the budget's live bytes included:
+                              options.max_memory, or FA_PAR_DEFAULT_CAP when that is 0 (unlimited) */
+    bool lenient;          /* the running extraction recovers (arc->keep): a reader that finds a defect it can
+                              decode past (the xz index reader's padding, sizes and LZMA2 end) goes on, and gives the
+                              defect's error after its last byte instead of at the defect. Integrity only: never a
+                              limit or a bound. */
+    bool peek;             /* the open-time peek at the first 512 bytes (reprobe): a reader may take a cheaper route
+                              (zstd streams instead of walking its frames). Nothing it gives is kept. */
+    struct fa_damage *damage;   /* set only while a reader whose output is the whole entry runs (a plain .xz or .lz,
+                              a ZIP entry of method 95): it notes there where its first damaged block or member
+                              starts. NULL otherwise. Only the calling thread writes it. */
 } fa_limits_t;
+
+/* The first damage of the extraction that is running (fulta_arc_damage_t's source). */
+typedef struct fa_damage {
+    fulta_arc_err_t error;   /* 0: none yet */
+    uint64_t verified;       /* the bytes before the damaged unit, which passed their checks */
+} fa_damage_t;
+
+/* Damage, as opposed to a limit, a resource, the source, a password or a method: the data is wrong or incomplete.
+ * Only these are recovered (FULTA_ARC_DAMAGED) or reported. */
+static inline bool fa_is_damage(fulta_arc_err_t e) {
+    return e == FULTA_ARC_ERR_CORRUPT || e == FULTA_ARC_ERR_TRUNCATED || e == FULTA_ARC_ERR_CHECKSUM ||
+           e == FULTA_ARC_ERR_VOLUME_MISSING;
+}
+/* Note `e` as the first damage, with `verified` bytes checked before it, unless one is noted already. */
+static inline void fa_damage_note(fa_damage_t *d, fulta_arc_err_t e, uint64_t verified) {
+    if (d && !d->error && fa_is_damage(e)) { d->error = e; d->verified = verified; }
+}
+
+/* ---- the parallel-decoding engine (src/core/parallel.c, RFC-0005) ----------------------------------------------
+ * A task is a part of the input that decodes on its own. The calling thread allocates the task (and its buffers and
+ * decoder), submits it, waits for it in order, and frees it after fa_par_free (a queued task may still be looked at
+ * until the pool is joined). `run` must use nothing of the caller's: no allocator, source, sink or callback. */
+#define FA_PAR_MAX_THREADS 64
+#define FA_PAR_DEFAULT_CAP (UINT64_C(1) << 30)
+typedef struct fa_par fa_par_t;
+typedef struct fa_task {
+    _Atomic int state;
+    void (*run)(struct fa_task *t);
+    fa_par_t *par;
+    bool queued;           /* in the pool's queue, or the executor's: only its job (or the claim) runs it */
+    struct fa_ticket *ticket;   /* with an executor: shared with the call the executor will make; NULL once settled */
+} fa_task_t;
+unsigned fa_par_threads(unsigned threads);   /* worker threads to start for options.threads (0: none) */
+/* *out NULL: no pool. With ex->submit set, no thread is started: tasks go to the caller's executor. */
+fulta_arc_err_t fa_par_new(proven_allocator_t a, unsigned workers, const fulta_arc_executor_t *ex, fa_par_t **out);
+unsigned fa_par_workers(const fa_par_t *p);
+void fa_par_free(fa_par_t *p);               /* after every task is settled (fa_par_wait); joins; NULL is a no-op */
+void fa_par_abort(fa_par_t *p);
+bool fa_par_aborted(const fa_par_t *p);      /* for a task's run: stop early */
+void fa_par_submit(fa_par_t *p, fa_task_t *t);   /* p may be NULL: the task then runs in fa_par_wait */
+void fa_par_wait(fa_par_t *p, fa_task_t *t);     /* until t is done; runs it here if the queue refused it, and
+                                                    helps with the queue's jobs meanwhile */
+bool fa_par_done(const fa_task_t *t);
+/* Whether a part of `in_len` input and `out_len` output bytes, whose decoder allocates a window of `dict` bytes, fits
+ * the bound with the `used` bytes other parts in flight hold and the budget's live bytes; its cost through *cost. The
+ * cost must not be less than what the part allocates, or sibling parts could run the budget out and fail where one
+ * thread succeeds (rule 9); 1 MiB covers the decoder's state and buffers. Each term is at most the cap, so the sum
+ * cannot wrap. */
+bool fa_par_fits(const fa_limits_t *lim, uint64_t used, uint64_t in_len, uint64_t out_len, uint64_t dict,
+                 uint64_t *cost);
 
 /* Each takes ownership of `in` (destroyed with the decoder). `out_size` is the expected output size (UINT64_MAX:
  * unknown, decode to the stream's own end). */
@@ -182,7 +262,7 @@ fulta_arc_err_t fa_lzx_create(proven_allocator_t a, unsigned window_bits, uint8_
 fulta_arc_err_t fa_lzx_chunk(fa_lzx_t *lzx, const uint8_t *in, size_t in_len, uint64_t uncomp);
 void fa_lzx_finish(fa_lzx_t *lzx);
 void fa_lzx_destroy(fa_lzx_t *lzx);
-/* CAB Quantum decompression (CFFOLDER typeCompress 2; src/codec/quantum.c, from the sibling clean room's record).
+/* CAB Quantum decompression (CFFOLDER typeCompress 2; src/cab/quantum.c, from the sibling clean room's record).
  * Same seam as LZX: one state per folder (adaptive tables and window span the CFDATAs; the arithmetic coder
  * restarts per block), `out`/`out_cap` the folder's cumulative buffer, one fa_quantum_chunk per CFDATA with its
  * payload and cbUncomp. window_bits = (typeCompress >> 8) & 0x1F, 10..21. A copy that would cross the block's
@@ -197,8 +277,17 @@ fulta_arc_err_t fa_dec_bzip2(fa_stream_t *in, uint64_t out_size, const fa_limits
 /* Unix compress (.Z) LZW decode (src/codec/compress.c); reads the 3-byte header itself. The table is maxbits-bounded
  * (<= 256 KiB), not archive-driven, so it takes no budget. */
 fulta_arc_err_t fa_dec_compress(fa_stream_t *in, fa_stream_t **out);
+/* As fa_dec_lzma, with the window sized for `size_hint` bytes while the output is bounded by out_size (UINT64_MAX: to
+ * the end marker), as fa_dec_lzma2_hint. */
+fulta_arc_err_t fa_dec_lzma_hint(fa_stream_t *in, const uint8_t props[5], uint64_t out_size, uint64_t size_hint,
+                                 const fa_limits_t *lim, fa_stream_t **out);
 fulta_arc_err_t fa_dec_lzma(fa_stream_t *in, const uint8_t props[5], uint64_t out_size, const fa_limits_t *lim,
                             fa_stream_t **out);
+/* As fa_dec_lzma2, but the dictionary is sized for `size_hint` bytes (as fa_dec_lzma2 sizes it for out_size) while
+ * the output stays bounded by out_size (UINT64_MAX: to LZMA2's end byte, so a reader can check that the end is there).
+ * More than size_hint bytes of output decode only while their matches stay within that dictionary. */
+fulta_arc_err_t fa_dec_lzma2_hint(fa_stream_t *in, uint8_t prop, uint64_t out_size, uint64_t size_hint,
+                                  const fa_limits_t *lim, fa_stream_t **out);
 fulta_arc_err_t fa_dec_lzma2(fa_stream_t *in, uint8_t prop, uint64_t out_size, const fa_limits_t *lim,
                              fa_stream_t **out);
 fulta_arc_err_t fa_dec_ppmd7z(fa_stream_t *in, const uint8_t *props, size_t nprops, uint64_t out_size,
@@ -214,13 +303,44 @@ fulta_arc_err_t fa_dec_bcj2(fa_stream_t *ins[4], uint64_t out_size, fa_stream_t 
 fulta_arc_err_t fa_dec_ppmd8_zip(fa_stream_t *in, uint64_t out_size, const fa_limits_t *lim, fa_stream_t **out);
 /* The .xz container over a byte range (ZIP method 95), blocks located through its index. */
 fulta_arc_err_t fa_dec_xz_range(const fa_range_t *r, uint64_t off, uint64_t len, const fa_limits_t *lim, fa_stream_t **out);
-/* AZO (EGG method 3; docs/specs/azo.md), decoding only. */
+/* AZO (EGG method 3; azo.md), decoding only. */
 /* PKZIP 1.x (zip.md 6.2-6.4): Shrink, Reduce with factor 1-4, Implode with the ZIP entry's general flags and a
  * minimum match length (0: the APPNOTE's rule, 3 with a literal tree, else 2) */
 fulta_arc_err_t fa_dec_unshrink(fa_stream_t *in, uint64_t out_size, fa_stream_t **out);
 fulta_arc_err_t fa_dec_unreduce(fa_stream_t *in, int factor, uint64_t out_size, fa_stream_t **out);
 fulta_arc_err_t fa_dec_explode(fa_stream_t *in, uint16_t flags, int min_len, uint64_t out_size, fa_stream_t **out);
 fulta_arc_err_t fa_dec_zstd(fa_stream_t *in, uint64_t out_size, const fa_limits_t *lim, fa_stream_t **out);
+/* One whole raw Deflate stream `in[0..n)` into `out` (at most `cap` bytes), with the decoder in `work` (of
+ * fa_inflate_work_size() bytes, made by the caller): allocates nothing and calls nothing of the caller's, so a
+ * worker may run it. *used: the input bytes the stream used; *out_len: the bytes it gave (also on an error, those
+ * before it). More output than `cap` is CORRUPT. */
+size_t fa_inflate_work_size(void);
+fulta_arc_err_t fa_inflate_mem(void *work, const uint8_t *in, size_t n, uint8_t *out, size_t cap, size_t *used,
+                               size_t *out_len);
+/* One bzip2 stream as a parallel part (src/codec/codecs.c, D-064). fa_bz_part_new runs on the calling thread: it
+ * reads the 4-byte stream header, which is where the decoder allocates (on lim's budget), and from then on the
+ * decoder's allocator refuses. fa_bz_part_run allocates nothing and calls nothing of the caller's: it decodes from
+ * in[*in_pos..in_len) into out (at most cap bytes) and says what came of it. */
+typedef struct fa_bz_part fa_bz_part_t;
+enum { FA_BZ_MORE = 1, FA_BZ_END, FA_BZ_FAIL };   /* out is full; the stream ended at in_len; anything else */
+uint64_t fa_bz_part_window(uint8_t level);       /* what the decoder allocates for block size '1'..'9' */
+fulta_arc_err_t fa_bz_part_new(proven_allocator_t a, const fa_limits_t *lim, const uint8_t hdr[4], fa_bz_part_t **out);
+int fa_bz_part_run(fa_bz_part_t *b, const uint8_t *in, size_t in_len, size_t *in_pos, uint8_t *out, size_t cap,
+                   size_t *out_len);
+void fa_bz_part_free(proven_allocator_t a, fa_bz_part_t *b);
+/* The bytes of the bzip2 streams that ended well before decoder `d` (fa_dec_bzip2) starts: its damage report counts
+ * from there. */
+void fa_dec_bzip2_base(fa_stream_t *d, uint64_t verified);
+/* A zstd frame at the start of `h`, or skippable frames leading to one within its `n` bytes (src/filter/zstd.c). */
+bool fa_zstd_detect(const uint8_t *h, size_t n);
+/* The largest window fa_dec_zstd accepts under `lim` (its windowLogMax). */
+uint64_t fa_zstd_window_max(const fa_limits_t *lim);
+/* One whole zstd frame, `src` of `n` bytes, into `dst` (at most `cap`), in one pass, with a static context in `work`
+ * of fa_zstd_frame_work() bytes. Allocates nothing and calls nothing of the caller's. *out_len: the bytes it gave;
+ * 0 on error. Errors as fa_dec_zstd's: CORRUPT, or NOMEM. */
+size_t fa_zstd_frame_work(void);
+fulta_arc_err_t fa_zstd_frame(void *work, size_t work_size, const uint8_t *src, size_t n, uint8_t *dst, size_t cap,
+                              size_t *out_len);
 fulta_arc_err_t fa_dec_azo(fa_stream_t *in, const fa_limits_t *lim, fa_stream_t **out);   /* buffers on lim's budget */
 
 /* Limit a stream to exactly `size` bytes (TRUNCATED if it ends sooner; the rest of the inner stream is ignored). */
@@ -228,6 +348,8 @@ fulta_arc_err_t fa_stream_limit(fa_stream_t *in, uint64_t size, fa_stream_t **ou
 /* As fa_stream_limit, but validates that `in` ends cleanly right after `size` bytes (for a trailer like AZO's
  * end record that the consumer would otherwise stop short of). */
 fulta_arc_err_t fa_stream_limit_strict(fa_stream_t *in, uint64_t size, fa_stream_t **out);
+/* As fa_stream_limit_strict, with the end checked by the read after the last byte (pump it with UINT64_MAX). */
+fulta_arc_err_t fa_stream_limit_end(fa_stream_t *in, uint64_t size, fa_stream_t **out);
 
 /* ---- crypto (src/crypto) ------------------------------------------------------------------------------------ */
 
@@ -357,7 +479,14 @@ struct fulta_arc {
     uint32_t password_attempts;
     uint64_t progress_done, progress_total;   /* reset per fulta_arc_extract; fed to opt.progress */
     bool busy;                           /* inside extract/check_password: a nested call from a callback is refused */
+    bool keep;                           /* the running extraction recovers damage: options.keep_damaged, or the
+                                            mode given to fulta_arc_extract_ex for that one call */
+    fa_damage_t damage;                  /* the running extraction's first damage; reset by each extraction */
 };
+
+/* A reader's error at the end of an entry: noted as the entry's damage, and FULTA_ARC_DAMAGED when the running
+ * extraction recovers and `e` is damage. Other errors are returned as they are. */
+fulta_arc_err_t fa_damage_end(fulta_arc_t *arc, fulta_arc_err_t e);
 
 /* The archive's budgeted allocator (options.max_memory, D-041): for every buffer whose size the archive chooses
  * (codec state, a whole decoded entry or folder, chunk buffers). Blocks from it are released through it, never
@@ -391,9 +520,52 @@ extern const fa_format_ops_t fa_zip_ops, fa_7z_ops, fa_rar_ops, fa_alz_ops, fa_e
  * the public fulta_arc_err_t range and fa_pump returns a sink error verbatim, so nothing maps or mistakes it. */
 #define FA_SINK_STOP 0x7000
 
-/* A memory source that OWNS its buffer: close() frees the buffer too (unlike fulta_arc_source_memory, which only
- * references the caller's data). Used to back an unwrapped stream for the reprobe layer. Takes ownership of `buf`. */
-fulta_arc_source_t fa_source_memory_owned(proven_allocator_t a, uint8_t *buf, size_t size);   /* buf from `a` */
+
+/* The member name a wrapper without one gets from the archive's name: its last part with the wrapper's suffix
+ * taken off (".gz" -> "", ".tgz" -> ".tar", ...); "data" when nothing is left. In `alloc`; NULL on no memory. */
+char *fa_gzip_derive_name(proven_allocator_t alloc, const char *archive_name);
+char *fa_bzip2_derive_name(proven_allocator_t alloc, const char *archive_name);
+char *fa_xz_derive_name(proven_allocator_t alloc, const char *archive_name);
+char *fa_zstd_derive_name(proven_allocator_t alloc, const char *archive_name);
+char *fa_lzip_derive_name(proven_allocator_t alloc, const char *archive_name);
+char *fa_compress_derive_name(proven_allocator_t alloc, const char *archive_name);
+
+/* Forward-only wrapper decoders for the stream API (src/core/stream.c): each takes `in` (also on failure) and reads
+ * it front to back, checking what follows the payload (gzip and lzip trailers, xz block checks, index and footer).
+ * The first member only, as the indexed readers. */
+fulta_arc_err_t fa_gzip_forward(fa_stream_t *in, char **fname, int64_t *mtime_ns, fa_stream_t **out);
+fulta_arc_err_t fa_lzip_forward(fa_stream_t *in, const fa_limits_t *lim, fa_stream_t **out);
+/* A whole lzip, zstd or bzip2 file `src` decoded by its indexed reader, its parts in parallel when lim->threads
+ * asks: what fulta_arc_extract gives for its one entry, as a stream (the redecode source of a compressed tar). Each
+ * falls back to reading front to back where its walk or scan does not hold. */
+fulta_arc_err_t fa_gzip_indexed(proven_allocator_t a, const fulta_arc_source_t *src, const fa_limits_t *lim,
+                                fa_stream_t **out);   /* every member; BGZF's in parallel (D-066) */
+fulta_arc_err_t fa_lzip_indexed(proven_allocator_t a, const fulta_arc_source_t *src, const fa_limits_t *lim,
+                                fa_stream_t **out);
+fulta_arc_err_t fa_zstd_indexed(proven_allocator_t a, const fulta_arc_source_t *src, const fa_limits_t *lim,
+                                fa_stream_t **out);
+fulta_arc_err_t fa_bzip2_indexed(proven_allocator_t a, const fulta_arc_source_t *src, const fa_limits_t *lim,
+                                 fa_stream_t **out);
+fulta_arc_err_t fa_dec_xz_forward(fa_stream_t *in, const fa_limits_t *lim, fa_stream_t **out);
+
+/* The stream wrapper at the start of `in` (a fa_stream_pushback stream), decoded front to back: *dec takes `in`, also
+ * on failure. *format: the wrapper's, or UNKNOWN when there is none (then *dec is `in`). gzip's FNAME and time go to
+ * *gz_name (in in's allocator) and *gz_mtime when those are not NULL. src/core/stream.c. */
+fulta_arc_err_t fa_unwrap_forward(fa_stream_t *in, const fa_limits_t *lim, fulta_arc_format_t *format, char **gz_name,
+                                  int64_t *gz_mtime, fa_stream_t **dec);
+/* Up to n bytes from s, fewer only at its end. */
+fulta_arc_err_t fa_stream_fill(fa_stream_t *s, uint8_t *buf, size_t n, size_t *got);
+
+/* A source over the compressed bytes `orig` (not owned until fa_redecode_own) that gives their decoded bytes: held in
+ * memory while they fit `keep` bytes, else by decoding again (src/core/redecode.c). Size UINT64_MAX until
+ * fa_redecode_finish has decoded to the end (and the wrapper's checks passed) and given the total. The options'
+ * allocator and limits apply to its decoders. */
+fulta_arc_err_t fa_source_redecode(const fulta_arc_source_t *orig, const fulta_arc_options_t *opt, uint64_t keep,
+                                   fulta_arc_source_t *out);
+bool fa_source_is_redecode(const fulta_arc_source_t *s);
+/* *kept: every decoded byte fit `keep` and is held (read from memory from now on, no decoding again) */
+fulta_arc_err_t fa_redecode_finish(const fulta_arc_source_t *s, uint64_t *total, bool *kept);
+void fa_redecode_own(const fulta_arc_source_t *s);
 
 /* True when `h` (n bytes, needs >= 512) looks like a tar header block: not all-zero and the ustar checksum matches.
  * The reprobe layer uses this to decide whether an unwrapped stream is a tar before fully decompressing it. */
@@ -524,6 +696,16 @@ int64_t fa_write_mtime_utc(const fulta_arc_entry_t *e, int32_t dos_offset);
 /* fulta_arc_write_file with options->volume_size set (src/write/write.c). */
 fulta_arc_err_t fa_write_file_split(const char *path, fulta_arc_format_t format, const fulta_arc_write_entry_t *entries,
                                     size_t count, const fulta_arc_write_options_t *options);
+
+/* Copy the options into `arc` (arc->alloc set to the first pick of their allocator): the name, the limits, the
+ * re-bridged allocator, the budget. On failure the caller releases what was made (free_all, fa_arc_shell_free). */
+fulta_arc_err_t fa_arc_setup(fulta_arc_t *arc, const fulta_arc_options_t *options);
+/* Release what fa_arc_setup and fa_add_entry made in an archive object that has no reader or volumes (the stream's
+ * embedded one), not the object itself. */
+void fa_arc_shell_free(fulta_arc_t *arc);
+void fa_free_entries(fulta_arc_t *arc);   /* the entries' strings; count = 0 (the array stays) */
+/* The format whose signature `head` starts with (the readers' probes, in detection order), or UNKNOWN. */
+fulta_arc_format_t fa_probe_format(const uint8_t *head, size_t n);
 
 /* Add an entry; strings are copied. Returns the new entry or NULL (no memory). */
 fa_entry_t *fa_add_entry(fulta_arc_t *arc, proven_mem_view_t raw_name, const char *utf8_name,

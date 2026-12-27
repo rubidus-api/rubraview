@@ -1,6 +1,7 @@
+/* SPDX-License-Identifier: MIT */
 /* crypto.c - FultaArc: AES (FIPS 197), SHA-1 and SHA-256 (FIPS 180-4), HMAC (RFC 2104), PBKDF2 (RFC 8018),
  * LEA (KS X 3246 / KISA's specification), traditional PKWARE encryption (APPNOTE), and decrypting streams for
- * AES-CBC and the CTR variants of docs/specs/crypto.md. MIT. Written from those standards. */
+ * AES-CBC and the CTR variants of crypto.md. MIT. Written from those standards. */
 #include "../core/internal.h"
 #include "core/fa_once.h"
 

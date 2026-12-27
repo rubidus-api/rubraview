@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* edit.c - FultaArc: archive editing (delete / replace / add) for ZIP and 7z. MIT. See D-015 (RV-090).
  *
  * An edit starts from an open archive with every entry marked "copy", and remove/replace/add mutate that plan.
@@ -13,6 +14,8 @@
 
 struct fulta_arc_edit {
     proven_allocator_t alloc;     /* the source archive's: this plan and its names live there (D-038) */
+    fulta_arc_allocator_t ua;     /* the caller's allocator, copied: `alloc` bridges to this copy, not to the
+                                     archive's, so freeing the edit reads nothing of a closed archive */
     fulta_arc_t *arc;
     fa_edit_item_t *items;
     size_t n, cap;
@@ -60,7 +63,8 @@ fulta_arc_err_t fulta_arc_edit_begin(fulta_arc_t *arc, fulta_arc_edit_t **out) {
     *out = NULL;
     fulta_arc_edit_t *ed = fa_zalloc(arc->alloc, 1, sizeof *ed);
     if (!ed) return FULTA_ARC_ERR_NOMEM;
-    ed->alloc = arc->alloc;
+    ed->ua = arc->opt.allocator;
+    if (fa_allocator_pick(&ed->ua, &ed->alloc)) { fa_release(arc->alloc, ed); return FULTA_ARC_ERR_INVALID_ARG; }
     ed->arc = arc;
     for (size_t i = 0; i < fulta_arc_count(arc); i++) {
         fa_edit_item_t it = { .is_copy = true, .src = arc, .src_index = i };
@@ -91,15 +95,15 @@ fulta_arc_err_t fulta_arc_edit_replace(fulta_arc_edit_t *edit, size_t index, con
     if (name) { nm = own_name(edit, name); if (!nm) return FULTA_ARC_ERR_NOMEM; }
     fa_edit_item_t *it = &edit->items[at];
     if (reader && reader->read) {                            /* new data: re-encode */
-        it->is_copy = false;
-        it->reader = *reader;
-        it->name = nm ? nm : NULL;                           /* a data replace must carry a name */
-        if (!it->name) {                                     /* keep the source name as a UTF-8 copy */
+        if (!nm) {                                           /* a data replace must carry a name: keep the source's */
             const fulta_arc_entry_t *e = fulta_arc_entry(edit->arc, index);
             if (!e) return FULTA_ARC_ERR_INVALID_ARG;
-            it->name = own_name(edit, e->name);
-            if (!it->name) return FULTA_ARC_ERR_NOMEM;
+            nm = own_name(edit, e->name);
+            if (!nm) return FULTA_ARC_ERR_NOMEM;             /* the item is still as it was */
         }
+        it->is_copy = false;                                 /* changed only once nothing can fail */
+        it->reader = *reader;
+        it->name = nm;
     } else {                                                 /* rename only: keep the packed bytes */
         if (!nm) return FULTA_ARC_ERR_INVALID_ARG;           /* nothing to do */
         it->is_copy = true;
@@ -243,7 +247,9 @@ fulta_arc_err_t fulta_arc_edit_write_file(fulta_arc_edit_t *edit, fulta_arc_form
 
 void fulta_arc_edit_free(fulta_arc_edit_t *edit) {
     if (!edit) return;
-    proven_allocator_t a = edit->alloc;
+    fulta_arc_allocator_t ua = edit->ua;   /* the last release frees the block that holds edit->ua */
+    proven_allocator_t a;
+    if (fa_allocator_pick(&ua, &a)) return;  /* not reached: begin checked the same allocator */
     for (size_t i = 0; i < edit->nown; i++) fa_release(a, edit->owned[i]);
     fa_release(a, edit->owned);
     fa_release(a, edit->items);

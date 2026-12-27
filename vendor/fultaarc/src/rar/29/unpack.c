@@ -1,10 +1,11 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * Rubraview's RAR codec (MIT): the RAR 2.9 / 3.x algorithm -- LZ blocks, PPMd blocks and the RAR 3 filter
- * records. Written from docs/specs/rar-decompression.md, sections 9, 10.1-10.3 and 11; the PPMd model and
+ * records. Written from rar-decompression.md, sections 9, 10.1-10.3 and 11; the PPMd model and
  * its original range coder are the LZMA SDK's public-domain Ppmd7.c / Ppmd7aDec.c (vendor/lzma), used through
  * the entry points spec 11 names.
  */
-#include "rc_unpack.h"
+#include "../codec/rc_unpack.h"
 #include <stdlib.h>
 #include <string.h>
 

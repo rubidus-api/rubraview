@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* util.c - FultaArc: memory, buffers, CRC-32, ranges, streams, text helpers. MIT. */
 #include "internal.h"
 
@@ -178,7 +179,7 @@ void fa_buf_free(fa_buf_t *b) {
 
 /* ---- CRC-32 ------------------------------------------------------------------------------------------------- */
 
-/* CRC-32 (IEEE 802.3, as ZIP): proven's, which reads eight bytes a step. */
+/* CRC-32 (IEEE 802.3, as ZIP): proven's, folded by carry-less multiply where the processor has it. */
 uint32_t fa_crc32(uint32_t crc, proven_mem_view_t data) {
     return proven_crc32_update(crc, data);
 }
@@ -279,6 +280,89 @@ void *fa_stream_new(proven_allocator_t a, size_t size, fulta_arc_err_t (*read)(f
     return s;
 }
 
+/* ---- pushback and borrowed streams (forward-only reading) ---- */
+
+typedef struct pb_stream { fa_stream_t base; fa_stream_t *in; fa_buf_t back; size_t bpos; uint64_t pos; } pb_stream_t;
+
+static fulta_arc_err_t pb_read(fa_stream_t *st, void *buf, size_t n, size_t *got) {
+    pb_stream_t *s = (pb_stream_t *)st;
+    *got = 0;
+    if (s->bpos < s->back.size) {                         /* bytes given back first */
+        size_t k = s->back.size - s->bpos < n ? s->back.size - s->bpos : n;
+        memcpy(buf, s->back.data + s->bpos, k);
+        s->bpos += k;
+        if (s->bpos == s->back.size) s->bpos = s->back.size = 0;
+        *got = k;
+        s->pos += k;
+        return FULTA_ARC_OK;
+    }
+    fulta_arc_err_t e = s->in->read(s->in, buf, n, got);
+    if (!e) s->pos += *got;
+    return e;
+}
+
+static void pb_destroy(fa_stream_t *st) {
+    pb_stream_t *s = (pb_stream_t *)st;
+    fa_stream_destroy(s->in);
+    fa_buf_free(&s->back);
+    fa_stream_release(st);
+}
+
+fulta_arc_err_t fa_stream_pushback(fa_stream_t *in, fa_stream_t **out) {
+    pb_stream_t *s = fa_stream_new(in->alloc, sizeof *s, pb_read, pb_destroy);
+    if (!s) { fa_stream_destroy(in); return FULTA_ARC_ERR_NOMEM; }
+    s->in = in;
+    s->back = (fa_buf_t){.alloc = in->alloc};
+    *out = &s->base;
+    return FULTA_ARC_OK;
+}
+
+fulta_arc_err_t fa_stream_unread(fa_stream_t *st, proven_mem_view_t data) {
+    if (!st || st->read != pb_read) return FULTA_ARC_ERR_INVALID_ARG;
+    pb_stream_t *s = (pb_stream_t *)st;
+    if (!data.size) return FULTA_ARC_OK;
+    if (data.size > s->pos) return FULTA_ARC_ERR_INVALID_ARG;   /* more than was ever taken */
+    /* the given-back bytes go in front of any still pending: new = data + back[bpos..] */
+    fa_buf_t nb = {.alloc = s->back.alloc};
+    fulta_arc_err_t e = fa_buf_append(&nb, data);
+    if (!e && s->bpos < s->back.size)
+        e = fa_buf_append(&nb, fa_bytes(s->back.data + s->bpos, s->back.size - s->bpos));
+    if (e) { fa_buf_free(&nb); return e; }
+    fa_buf_free(&s->back);
+    s->back = nb;
+    s->bpos = 0;
+    s->pos -= data.size;
+    return FULTA_ARC_OK;
+}
+
+uint64_t fa_stream_pb_pos(const fa_stream_t *st) {
+    return st && st->read == pb_read ? ((const pb_stream_t *)st)->pos : 0;
+}
+
+typedef struct borrow_stream { fa_stream_t base; fa_stream_t *in; } borrow_stream_t;
+
+static fulta_arc_err_t borrow_read(fa_stream_t *st, void *buf, size_t n, size_t *got) {
+    borrow_stream_t *s = (borrow_stream_t *)st;
+    return s->in->read(s->in, buf, n, got);
+}
+
+fulta_arc_err_t fa_stream_borrow(fa_stream_t *in, fa_stream_t **out) {
+    borrow_stream_t *s = fa_stream_new(in->alloc, sizeof *s, borrow_read, fa_stream_release);
+    if (!s) return FULTA_ARC_ERR_NOMEM;
+    s->in = in;
+    *out = &s->base;
+    return FULTA_ARC_OK;
+}
+
+fulta_arc_err_t fa_stream_give_back(fa_stream_t *decoder, fa_stream_t *pb) {
+    if (!decoder->unused) return FULTA_ARC_OK;
+    fa_buf_t b = {.alloc = decoder->alloc};
+    fulta_arc_err_t e = decoder->unused(decoder, &b);
+    if (!e) e = fa_stream_unread(pb, fa_bytes(b.data, b.size));
+    fa_buf_free(&b);
+    return e;
+}
+
 typedef struct range_stream {
     fa_stream_t base;
     fa_range_t range;
@@ -333,6 +417,22 @@ static fulta_arc_err_t mem_stream_read(fa_stream_t *s, void *buf, size_t n, size
 
 static void mem_stream_destroy(fa_stream_t *s) { fa_stream_release(s); }
 
+static proven_result_mem_mut_t na_alloc(void *c, proven_size_t n, proven_size_t al) {
+    (void)c; (void)n; (void)al;
+    return (proven_result_mem_mut_t){.err = PROVEN_ERR_NOMEM};
+}
+static proven_result_mem_mut_t na_realloc(void *c, void *p, proven_size_t o, proven_size_t n, proven_size_t al) {
+    (void)c; (void)p; (void)o; (void)n; (void)al;
+    return (proven_result_mem_mut_t){.err = PROVEN_ERR_NOMEM};
+}
+static void na_free(void *c, void *p) { (void)c; (void)p; }
+
+bool fa_stream_has_unused(fa_stream_t *dec) {          /* the leftover is copied into a buffer that refuses to grow */
+    if (!dec->unused) return false;
+    fa_buf_t left = {.alloc = {NULL, na_alloc, na_realloc, na_free}};
+    return dec->unused(dec, &left) != FULTA_ARC_OK || left.size;
+}
+
 fulta_arc_err_t fa_stream_memory(proven_allocator_t a, const void *data, size_t size, fa_stream_t **out) {
     mem_stream_t *m = fa_stream_new(a, sizeof *m, mem_stream_read, mem_stream_destroy);
     if (!m) return FULTA_ARC_ERR_NOMEM;
@@ -342,7 +442,7 @@ fulta_arc_err_t fa_stream_memory(proven_allocator_t a, const void *data, size_t 
     return FULTA_ARC_OK;
 }
 
-typedef struct limit_stream { fa_stream_t base; fa_stream_t *in; uint64_t left; bool strict, drained; } limit_stream_t;
+typedef struct limit_stream { fa_stream_t base; fa_stream_t *in; uint64_t left; bool strict, lazy, drained; } limit_stream_t;
 
 /* strict: the declared size is reached; draw one more inner byte so the inner decoder validates whatever follows
  * the data (e.g. AZO's end record), and reject anything that does not cleanly end there. Done eagerly, the moment
@@ -368,7 +468,7 @@ static fulta_arc_err_t limit_read(fa_stream_t *s, void *buf, size_t n, size_t *g
     if (e) return e;
     if (!*got) return FULTA_ARC_ERR_TRUNCATED;
     l->left -= *got;
-    if (!l->left) { fulta_arc_err_t de = limit_drain(l); if (de) return de; }   /* reached the size: validate now */
+    if (!l->left && !l->lazy) { fulta_arc_err_t de = limit_drain(l); if (de) return de; }   /* reached: validate now */
     return FULTA_ARC_OK;
 }
 
@@ -378,25 +478,33 @@ static void limit_destroy(fa_stream_t *s) {
     fa_stream_release(s);
 }
 
-static fulta_arc_err_t limit_make(fa_stream_t *in, uint64_t size, bool strict, fa_stream_t **out) {
+static fulta_arc_err_t limit_make(fa_stream_t *in, uint64_t size, bool strict, bool lazy, fa_stream_t **out) {
     limit_stream_t *l = fa_stream_new(in->alloc, sizeof *l, limit_read, limit_destroy);
     if (!l) { fa_stream_destroy(in); return FULTA_ARC_ERR_NOMEM; }
     l->in = in;
     l->left = size;
     l->strict = strict;
+    l->lazy = lazy;
     *out = &l->base;
     return FULTA_ARC_OK;
 }
 
 fulta_arc_err_t fa_stream_limit(fa_stream_t *in, uint64_t size, fa_stream_t **out) {
-    return limit_make(in, size, false, out);
+    return limit_make(in, size, false, false, out);
 }
 
 /* Like fa_stream_limit, but after `size` bytes it draws one more byte from `in` and fails (CORRUPT) unless `in`
  * is cleanly at its end there — so a decoder with a trailer (AZO's end record) still validates it even though the
  * consumer stops at the declared size. */
 fulta_arc_err_t fa_stream_limit_strict(fa_stream_t *in, uint64_t size, fa_stream_t **out) {
-    return limit_make(in, size, true, out);
+    return limit_make(in, size, true, false, out);
+}
+
+/* Like fa_stream_limit_strict, but `in` is checked for its end by the read after the last byte, so that read can
+ * report what `in` finds there (a block check, an error kept for the end) without losing the bytes before it. The
+ * consumer must read until a read gives nothing: fa_pump with an unknown size. */
+fulta_arc_err_t fa_stream_limit_end(fa_stream_t *in, uint64_t size, fa_stream_t **out) {
+    return limit_make(in, size, true, true, out);
 }
 
 void fa_bytes_init(fa_bytes_t *b, fa_stream_t *in) {

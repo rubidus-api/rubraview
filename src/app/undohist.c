@@ -438,7 +438,7 @@ static bool busy(app_state_t *app) {
 }
 
 /* A file at `path` is one of the folder on screen, or of those under it when they are listed too; of a list, one that went from it. */
-bool page_belongs(const app_state_t *app, proven_u8str_view_t path) {
+bool page_belongs(app_state_t *app, proven_u8str_view_t path) {
     if (app->list_is_set) return set_gone_at(app, path) >= 0;
     proven_u8str_view_t dir = rubraview_path_dirname(path);
     if (rubraview_path_same(dir, app->source_dir)) return true;

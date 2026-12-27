@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: MIT */
 /*
- * Rubraview's RAR codec (MIT): the rar_codec.h table. Written from docs/specs/rar-decompression.md;
+ * Rubraview's RAR codec (MIT): the rar_codec.h table. Written from rar-decompression.md;
  * the primitives behind it from FIPS 197, FIPS 180-4, RFC 2104, RFC 8018, RFC 7693 and the BLAKE2 paper.
  */
 #include "../rarcodec.h"

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* cpio.c - FultaArc: cpio reader - SVR4 "newc"/"crc", POSIX "odc", and old-binary. MIT.
  * Original FultaArc code from the public cpio formats (POSIX cpio + the documented SVR4 and old-binary layouts,
  * BSD cpio(5)); no GPL/LGPL source read or copied. A cpio archive is a flat sequence of members (header + name +
@@ -171,7 +172,7 @@ static fulta_arc_err_t cpio_extract(fulta_arc_t *arc, size_t index, const fulta_
     fa_stream_t *s = NULL;
     fulta_arc_err_t e = fa_stream_range(arc->alloc, &range, 0, it->size, &s);
     if (e) return e;
-    e = fa_pump(s, it->size, false, 0, sink, arc, arc->opt.keep_damaged);
+    e = fa_pump(s, it->size, false, 0, sink, arc, true);
     fa_stream_destroy(s);
     return e;
 }

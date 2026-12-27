@@ -658,8 +658,13 @@ void picker_clip_put_archive(app_state_t *app, bool moving) {
     g_clip_job = out_start(app, p);
     if (!g_clip_job) { pick_free(p); return; }
     g_clip_moving = moving;
+    /* RV-381: they are on the clipboard once they are written out: a paste elsewhere before that finds nothing, not
+       what was copied before them */
+    rubraview_pal_clipboard_clear(app->window);
     osd_say(app, TU8("taking them out of the archive..."));
 }
+
+bool dragout_clip_writing(void) { return g_clip_job != NULL; }
 
 /* RV-380 (R414.2): our own Ctrl+V into a folder of what an archive put on the clipboard: extracted straight into the
    folder by one extraction (names asked there), not copied on from our folder by a second job. True when it was ours

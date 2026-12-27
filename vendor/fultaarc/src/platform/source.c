@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* source.c - FultaArc: random-access sources over files (proven_c_lib's fs: UTF-8 paths on every platform) and
  * memory, the default volume resolver (files next to the first one), and the write-to-file sink. MIT. */
 #include "../core/internal.h"
@@ -43,9 +44,8 @@ fulta_arc_err_t fulta_arc_source_file(const char *path, fulta_arc_source_t *out)
     return FULTA_ARC_OK;
 }
 
-/* A memory source lives in `alloc` (proven's heap for the public constructors, which take no allocator; the
- * archive's for an owned buffer), and an owned buffer is released through it too. */
-typedef struct mem_src { proven_allocator_t alloc; const uint8_t *p; size_t n; uint8_t *owned; } mem_src_t;
+/* A memory source lives in `alloc` (proven's heap: the public constructor takes no allocator). */
+typedef struct mem_src { proven_allocator_t alloc; const uint8_t *p; size_t n; } mem_src_t;
 
 static fulta_arc_err_t mem_read_at(void *ctx, uint64_t offset, void *buf, size_t n, size_t *got) {
     const mem_src_t *m = ctx;
@@ -61,9 +61,7 @@ static fulta_arc_err_t mem_read_at(void *ctx, uint64_t offset, void *buf, size_t
 static void mem_close(void *ctx) {
     mem_src_t *m = ctx;
     if (!m) return;
-    proven_allocator_t a = m->alloc;
-    fa_release(a, m->owned);   /* NULL for a referencing source; the owned buffer for fa_source_memory_owned */
-    fa_release(a, m);
+    fa_release(m->alloc, m);
 }
 
 fulta_arc_source_t fulta_arc_source_memory(const void *data, size_t size) {
@@ -73,16 +71,6 @@ fulta_arc_source_t fulta_arc_source_memory(const void *data, size_t size) {
     m->alloc = a;
     m->p = data;
     m->n = size;
-    return (fulta_arc_source_t){.ctx = m, .size = size, .read_at = mem_read_at, .close = mem_close};
-}
-
-fulta_arc_source_t fa_source_memory_owned(proven_allocator_t a, uint8_t *buf, size_t size) {
-    mem_src_t *m = fa_zalloc(a, 1, sizeof *m);
-    if (!m) return (fulta_arc_source_t){0};
-    m->alloc = a;
-    m->p = buf;
-    m->n = size;
-    m->owned = buf;   /* freed by mem_close */
     return (fulta_arc_source_t){.ctx = m, .size = size, .read_at = mem_read_at, .close = mem_close};
 }
 

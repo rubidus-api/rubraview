@@ -1,8 +1,9 @@
+/* SPDX-License-Identifier: MIT */
 /* egg.c - FultaArc: EGG reader. MIT.
- * Written from docs/specs/egg.md (FultaArc's EGG document: egg-verify's specification checked against egg-container's
- * and the sample bytes; both clean rooms worked from ALZip's output alone) and docs/specs/crypto.md 1, 4-6. It reads
+ * Written from egg.md (FultaArc's EGG document: egg-verify's specification checked against egg-container's
+ * and the sample bytes; both clean rooms worked from ALZip's output alone) and crypto.md 1, 4-6. It reads
  * a file's data in several blocks, the time as local wall-clock time, the attribute bits 0x01/0x02/0x80, and AZO
- * (docs/specs/azo.md) — the three gaps of egg-container's reader that the owner asked to close (D-005 #7, D-008). */
+ * (azo.md) — the three gaps of egg-container's reader that the owner asked to close (D-005 #7, D-008). */
 #include "../core/internal.h"
 
 #include <stdio.h>
@@ -420,7 +421,9 @@ static fulta_arc_err_t egg_extract(fulta_arc_t *arc, size_t index, const fulta_a
             if ((e = fa_stream_range(arc->alloc, &st->range, b->data, b->in, &s))) return e;
             if (f->crypt != 0xFF && (e = decrypt(arc, f, b, &s))) return e;
             if ((e = decoder(arc, b, s, &s))) return e;
-            e = fa_pump(s, b->out, true, b->crc, sink, arc, true);           /* each block has its own CRC (egg.md 5) */
+            /* each block has its own CRC (egg.md 5). ZipCrypto (crypt 0) checks one byte of the password, so its
+               damage cannot be told from a wrong password: never recovered (D-062). AES and LEA have a MAC. */
+            e = fa_pump(s, b->out, true, b->crc, sink, arc, f->crypt != 0);
             fa_stream_destroy(s);
             if (e) return e;
         }

@@ -430,9 +430,9 @@ void history_remember(app_state_t *app) {
 
 /* The source is let go of: a CB7's decoded block (heap), and the archive's
    mapping. Every way out of a source comes through here. */
-static void source_leave(app_state_t *app);
+static void source_leave(app_state_t *app, bool film_stays);
 void source_close(app_state_t *app) {
-    source_leave(app);
+    source_leave(app, false);
     if (app->book_index) { rubraview_archive_index_free(app->book_index); rubraview_free(app->book_index); app->book_index = NULL; }
     rubraview_page_source_close(&app->source);
     rubraview_pal_fs_unmap(&app->archive_map);
@@ -440,13 +440,13 @@ void source_close(app_state_t *app) {
 }
 
 /* All that was made of the source and all that reads it gone; the source itself still open. */
-static void source_leave(app_state_t *app) {
+static void source_leave(app_state_t *app, bool film_stays) {
     unload_all_pages(app);   /* their pictures: the page table is made anew for what is opened next */
     app->source_serial++;   /* RV-392 P2: a walk asked for what was open is for nobody now */
     folder_list_drop(app);  /* RV-393: cancel pending sibling listing */
     app->source_folder_failed = false;
     app->source_folder_retry_keep_len = 0;
-    subtitle_job_drop(app); /* RV-393: cancel pending remote subtitle lookup */
+    if (!film_stays) subtitle_job_drop(app); /* RV-393: cancel pending remote subtitle lookup */
     decodepool_reset_source(app); /* RV-393: drop queued/ready decodes for old source */
     text_forced_turn();   /* R398 */
     page_job_stop(app);   /* the thread reads this source */
@@ -474,7 +474,7 @@ void archive_resort(app_state_t *app) {
     if (!app->source.arc || page_count(app) < 2 || app->arc_job) return;
     int32_t current = current_page_index(app);
     size_t entry = current >= 0 ? app->source.pages[current].entry_index : SIZE_MAX;
-    source_leave(app);
+    source_leave(app, false);
     archive_order(app);
     app->book_index_serial = app->source_serial;   /* the same archive's */
     finish_open(app, rubraview_page_source_land(&app->source, entry, PROVEN_LIT(""), 0));
@@ -752,6 +752,40 @@ static bool folder_list_start(app_state_t *app, proven_u8str_view_t dir, proven_
     return true;
 }
 
+/* The pages changed around the one on screen (at `new_idx` now, in the new page table): what is counted or laid out by
+   page made anew; the page itself, its film and its zoom, untouched. */
+static void splice_finish(app_state_t *app, int32_t new_idx) {
+    app->page_cache = rubraview_lru_create(app->arena, page_count(app) + 8u,
+                                           app->cache_budget > 0 ? app->cache_budget : PAGE_CACHE_BUDGET);
+    {
+        uint64_t scratch[4];
+        (void)rubraview_lru_touch(&app->page_cache, (uint64_t)new_idx, ESTIMATED_PAGE_BYTES, scratch, 4);
+    }
+    app->precache = rubraview_precache_create(app->jobs, &app->page_cache, page_count(app), ESTIMATED_PAGE_BYTES);
+    app->precache.want_ahead = app->precache.lookahead = (size_t)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("cache"), PROVEN_LIT("lookahead")));
+    app->precache.want_behind = app->precache.lookbehind = (size_t)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("cache"), PROVEN_LIT("lookbehind")));
+
+    app->layout_opts.anchor = new_idx;
+    app->layout.count = 0;
+    rebuild_layout(app);
+    app->spread_index = spread_for_chosen_page(app, new_idx);
+
+    int32_t win_w = 0, win_h = 0;
+    rubraview_pal_window_get_size(app->window, &win_w, &win_h);
+    double scale = rubraview_pal_window_dpi_scale(app->window);
+    bool strip_kept = app->filmstrip.visible;
+    app->filmstrip = rubraview_filmstrip_create(page_count(app), FILMSTRIP_THUMB * scale, (double)win_w);
+    app->filmstrip.visible = strip_kept;
+    app->osd_size_page = -1;
+    strip_cells_reset(app);
+    app->strip_peek_until = 0.0;
+    strip_follow(app, (size_t)new_idx);
+    app->filmstrip.scroll_offset = app->strip_target;
+    build_slides(app);
+    update_window_title(app);
+    update_precache(app);
+}
+
 void folder_list_poll(app_state_t *app) {
     folder_list_job_t *j = (folder_list_job_t*)app->folder_list_job;
     if (!j || !atomic_load(&j->done)) return;
@@ -786,16 +820,20 @@ void folder_list_poll(app_state_t *app) {
     if (!filtered) { fl_job_release(j); return; }
 
     size_t kept = 0;
+    rubraview_pathset_t going;
+    bool some_go = filejob_moving(&going);   /* RV-416: as in folder_filter */
     for (int pass = 0; pass < 2 && kept == 0; ++pass) {
         for (size_t i = 0; i < j->listing.count; ++i) {
             const rubraview_fs_entry_t *e = &j->listing.entries[i];
             if (e->is_directory) continue;
+            if (some_go && !rubraview_path_same(e->path, keep) && rubraview_pathset_find(&going, e->path) != SIZE_MAX) continue;
             if (folder_lists(app, e->name, pass == 0) ||
                 (rubraview_path_same(e->path, keep) && folder_lists(app, e->name, false))) {
                 filtered[kept++] = *e;
             }
         }
     }
+    if (some_go) rubraview_pathset_free(&going);
     if (kept <= 1u) {
         rubraview_free(filtered);
         fl_job_release(j);
@@ -853,35 +891,7 @@ void folder_list_poll(app_state_t *app) {
     app->prev_spread_valid = false;
     shuffle_reset_after_splice(app);
 
-    app->page_cache = rubraview_lru_create(app->arena, new_source.page_count + 8u,
-                                           app->cache_budget > 0 ? app->cache_budget : PAGE_CACHE_BUDGET);
-    {
-        uint64_t scratch[4];
-        (void)rubraview_lru_touch(&app->page_cache, (uint64_t)new_idx, ESTIMATED_PAGE_BYTES, scratch, 4);
-    }
-    app->precache = rubraview_precache_create(app->jobs, &app->page_cache, new_source.page_count, ESTIMATED_PAGE_BYTES);
-    app->precache.want_ahead = app->precache.lookahead = (size_t)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("cache"), PROVEN_LIT("lookahead")));
-    app->precache.want_behind = app->precache.lookbehind = (size_t)lround(rubraview_settings_get(&app->settings, PROVEN_LIT("cache"), PROVEN_LIT("lookbehind")));
-
-    app->layout_opts.anchor = new_idx;
-    app->layout.count = 0;
-    rebuild_layout(app);
-    app->spread_index = spread_for_chosen_page(app, new_idx);
-
-    int32_t win_w = 0, win_h = 0;
-    rubraview_pal_window_get_size(app->window, &win_w, &win_h);
-    double scale = rubraview_pal_window_dpi_scale(app->window);
-    bool strip_kept = app->filmstrip.visible;
-    app->filmstrip = rubraview_filmstrip_create(new_source.page_count, FILMSTRIP_THUMB * scale, (double)win_w);
-    app->filmstrip.visible = strip_kept;
-    app->osd_size_page = -1;
-    strip_cells_reset(app);
-    app->strip_peek_until = 0.0;
-    strip_follow(app, (size_t)new_idx);
-    app->filmstrip.scroll_offset = app->strip_target;
-    build_slides(app);
-    update_window_title(app);
-    update_precache(app);
+    splice_finish(app, new_idx);
 
     if (turn_delta != 0 && app->layout.count > 1) {
         int64_t dst = (int64_t)app->spread_index + (int64_t)turn_delta;
@@ -956,19 +966,22 @@ static bool open_single_instant(app_state_t *app, proven_u8str_view_t folder, co
 }
 
 /* The filters put to a folder's files, in place; when they leave nothing, the folder as it is, and `all` says so.
-   `keep` is a file listed whatever the filters say: the one that was opened by name. */
+   `keep` is a file listed whatever the filters say: the one that was opened by name. RV-416 (R466.2): a file being
+   moved away is there until its job is done with it, and is not listed: opened again, it could not be moved. */
 static size_t folder_filter(const app_state_t *app, rubraview_fs_entry_t *entries, size_t count, proven_u8str_view_t keep, bool *all) {
     size_t kept = 0;
+    rubraview_pathset_t going;
+    bool some_go = filejob_moving(&going);
     for (int pass = 0; pass < 2 && kept == 0; ++pass) {
         for (size_t i = 0; i < count; ++i) {
             const rubraview_fs_entry_t *e = &entries[i];
-            if (folder_lists(app, e->name, pass == 0) ||
-                (keep.size > 0 && rubraview_path_same(e->path, keep) && folder_lists(app, e->name, false))) {
-                entries[kept++] = *e;
-            }
+            bool named = keep.size > 0 && rubraview_path_same(e->path, keep);
+            if (some_go && !named && rubraview_pathset_find(&going, e->path) != SIZE_MAX) continue;
+            if (folder_lists(app, e->name, pass == 0) || (named && folder_lists(app, e->name, false))) entries[kept++] = *e;
         }
         *all = pass == 1;
     }
+    if (some_go) rubraview_pathset_free(&going);
     return kept;
 }
 
@@ -1016,7 +1029,10 @@ void view_relisted(app_state_t *app, const view_got_t *got, const view_then_t *t
     if (then->go.size > 0 && at == then->at) reading = then->go;
     reading = app_keep(app, reading);
     bool all = false;
-    size_t kept = folder_filter(app, got->entries, got->n, reading, &all);
+    rubraview_pathset_t going;
+    bool goes = false;   /* RV-416: what was on screen is on its way to another folder: the one after it is shown */
+    if (filejob_moving(&going)) { goes = rubraview_pathset_find(&going, reading) != SIZE_MAX; rubraview_pathset_free(&going); }
+    size_t kept = folder_filter(app, got->entries, got->n, goes ? PROVEN_LIT("") : reading, &all);
     if (!folder_take(app, got->dir, got->entries, kept, all, got->deep)) return;
     int32_t page = rubraview_page_source_at(&app->source, reading);
     if (page < 0) {
@@ -1029,13 +1045,34 @@ void view_relisted(app_state_t *app, const view_got_t *got, const view_then_t *t
 }
 
 /* The row a file had in the list on screen before it was deleted or moved from here; -1: it was none of its. */
-int32_t set_gone_at(const app_state_t *app, proven_u8str_view_t path) {
-    size_t kept = app->set_gone_n < 64 ? app->set_gone_n : 64;
-    for (size_t k = 1; app->list_is_set && k <= kept; ++k) {   /* the latest first */
-        size_t i = (app->set_gone_n - k) % 64;
-        if (rubraview_path_same(app->set_gone[i].path, path)) return (int32_t)app->set_gone[i].at;
+int32_t set_gone_at(app_state_t *app, proven_u8str_view_t path) {
+    size_t at = app->list_is_set ? rubraview_gonelist_find(&app->set_gone, path) : SIZE_MAX;
+    return at == SIZE_MAX ? -1 : (int32_t)at;
+}
+
+/* RV-416: the film of old page `was`, taken out of its table as `live`, on page `page` of the new one. False: it could
+   not be (its film closed, as for any other page). */
+static bool film_stays_at(app_state_t *app, int32_t was, size_t page, proven_u8str_view_t playing, app_page_t live) {
+    proven_result_mem_mut_t res = { .err = PROVEN_ERR_NOMEM };
+    if (rubraview_path_same(app->source.pages[page].path, playing)) res = rubraview_arena_alloc_array(app->arena, page_count(app), sizeof(app_page_t));
+    if (!proven_is_ok(res.err)) {
+        if (live.texture) rubraview_pal_texture_destroy(live.texture);
+        app->media_page = -1;
+        media_close(app);
+        return false;
     }
-    return -1;
+    int32_t now = (int32_t)page;
+    app->pages = (app_page_t *)(void *)res.value.ptr;
+    proven_sys_mem_set(app->pages, 0, page_count(app) * sizeof(app_page_t));
+    app->pages[page] = live;
+    app->media_page = now;
+    app->anim_page = -1;
+    app->layout_exempt = app->layout_exempt == was ? now : -1;
+    app->pending_decode_count = 0;
+    subtitle_job_remap_page(app, was, now);
+    app->prev_spread_valid = false;
+    splice_finish(app, now);
+    return true;
 }
 
 /* R445: what is open is files (a folder, a list), and files of it went (`gone`) or came (`came`): its pages changed in
@@ -1057,24 +1094,33 @@ void pages_follow(app_state_t *app, const proven_u8str_view_t *gone, size_t gone
         bool goes = false;
         for (size_t k = 0; k < gone_n && !goes; ++k) goes = rubraview_path_same(app->source.pages[i].path, gone[k]);
         if (goes && went++ == 0) first = i;
-        if (goes && app->list_is_set) {
-            size_t to = app->set_gone_n++ % 64;
-            app->set_gone[to].path = app->source.pages[i].path;
-            app->set_gone[to].at = i;
-        }
+        if (goes && app->list_is_set) (void)rubraview_gonelist_add(&app->set_gone, app->source.pages[i].path, i);
     }
     if (went == 0 && came_n == 0 && gone_n > 0) return;   /* none of them is here */
     if (at == SIZE_MAX) at = first == SIZE_MAX ? page_count(app) : first;
 
-    media_close(app);   /* its page is of the pages as they were */
-    if (went == page_count(app) && came_n == 0) {
-        pages_empty(app);
-        if (listing && gone_n > 0) view_read_relist(app, dir, gone[0]);
-        return;
+    /* RV-416: a film or a song on screen that is still there plays on: only the pages around it change */
+    bool stays = app->media && here >= 0 && app->media_page == here && !show && !listing && gone_n + came_n > 0;
+    for (size_t k = 0; k < gone_n && stays; ++k) stays = !rubraview_path_same(app->source.pages[here].path, gone[k]);
+    app_page_t live = { 0 };
+    proven_u8str_view_t playing = PROVEN_LIT("");
+    if (stays) {
+        playing = app->source.pages[here].path;
+        live = app->pages[here];
+        app->pages[here] = (app_page_t){ 0 };
+        media_next_drop(app);   /* what was opened ahead is of a page that may not be the next now */
+        source_leave(app, true);
+    } else {
+        media_close(app);   /* its page is of the pages as they were */
+        if (went == page_count(app) && came_n == 0) {
+            pages_empty(app);
+            if (listing && gone_n > 0) view_read_relist(app, dir, gone[0]);
+            return;
+        }
+        rubraview_page_source_t pages = app->source;
+        source_close(app);
+        app->source = pages;
     }
-    rubraview_page_source_t pages = app->source;
-    source_close(app);
-    app->source = pages;
     (void)rubraview_page_source_drop(&app->source, gone, gone_n, &page);
     app->shuffle_removed = went == 1 && came_n == 0 ? (int32_t)first : -1;   /* RV-288: the shuffle follows a page taken out */
 
@@ -1093,12 +1139,13 @@ void pages_follow(app_state_t *app, const proven_u8str_view_t *gone, size_t gone
         if (there < 0) {
             if (!rubraview_page_source_put(app->arena, &app->source, app_keep(app, came[k]), place)) break;
             if (place <= page && app->source.page_count > 1) page++;
+            rubraview_gonelist_back(&app->set_gone, came[k]);
         }
         if (show) { page = place; show = false; }   /* the first of them */
     }
     if (page_count(app) == 0) { pages_empty(app); return; }
     if (page >= page_count(app)) page = page_count(app) - 1;
-    finish_open(app, page);
+    if (!stays || !film_stays_at(app, here, page, playing, live)) finish_open(app, page);
     if (again) view_read_relist(app, dir, app->source.pages[page].path);
     else view_read_follow(app, before);
 }

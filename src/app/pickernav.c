@@ -1384,6 +1384,7 @@ void picker_clip_paste(app_state_t *app) {
         osd_say(app, TU8("nothing can be pasted here"));
         return;
     }
+    if (dragout_clip_writing()) { osd_say(app, TU8("still taking the last ones out (Esc stops it)")); return; }   /* RV-381 */
     if (!into_archive && dragout_clip_paste_into(app, dir)) return;   /* RV-380: out of an archive, straight in */
     enum { CLIP_BYTES = 1u << 20 };
     char *buf = (char*)rubraview_alloc(CLIP_BYTES);

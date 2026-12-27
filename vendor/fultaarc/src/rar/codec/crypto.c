@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: MIT */
 /*
- * Rubraview's RAR codec (MIT): checksums, hashes and ciphers. Written from docs/specs/rar-decompression.md
+ * Rubraview's RAR codec (MIT): checksums, hashes and ciphers. Written from rar-decompression.md
  * (sections 5 and 6) and the standards it names: ISO 3309 CRC-32, FIPS 197 (AES; the tables below were
  * generated from FIPS 197's definitions), FIPS 180-4 (SHA-1, SHA-256), RFC 2104 (HMAC), RFC 8018 (PBKDF2),
  * RFC 7693 and the BLAKE2 paper (BLAKE2s, BLAKE2sp).
@@ -186,11 +187,7 @@ void rc_sha256(const void *data, size_t size, uint8_t digest[32]) {
 
 /* ---- HMAC-SHA-256 (RFC 2104) and PBKDF2 (RFC 8018) ---- */
 
-typedef struct hmac_ctx {
-    rc_sha256_t inner, outer;   /* states after the padded key */
-} hmac_ctx_t;
-
-static void hmac_setup(hmac_ctx_t *c, const uint8_t *key, size_t key_len) {
+void rc_hmac_setup(hmac_ctx_t *c, const uint8_t *key, size_t key_len) {
     uint8_t k[64] = {0}, pad[64];
     if (key_len > 64) rc_sha256(key, key_len, k);
     else if (key_len > 0) memcpy(k, key, key_len);
@@ -204,7 +201,7 @@ static void hmac_setup(hmac_ctx_t *c, const uint8_t *key, size_t key_len) {
     rc_wipe(pad, sizeof(pad));
 }
 
-static void hmac_run(const hmac_ctx_t *c, const void *data, size_t size, uint8_t mac[32]) {
+void rc_hmac_run(const hmac_ctx_t *c, const void *data, size_t size, uint8_t mac[32]) {
     rc_sha256_t s = c->inner;
     uint8_t inner[32];
     rc_sha256_update(&s, data, size);
@@ -217,69 +214,9 @@ static void hmac_run(const hmac_ctx_t *c, const void *data, size_t size, uint8_t
 
 void rc_hmac_sha256(const uint8_t *key, size_t key_len, const void *data, size_t size, uint8_t mac[32]) {
     hmac_ctx_t c;
-    hmac_setup(&c, key, key_len);
-    hmac_run(&c, data, size, mac);
+    rc_hmac_setup(&c, key, key_len);
+    rc_hmac_run(&c, data, size, mac);
     rc_wipe(&c, sizeof(c));
-}
-
-/* Spec 6.2.1: one PBKDF2-HMAC-SHA-256 chain, read at 2^n, 2^n + 16 and 2^n + 32 iterations. */
-bool rc_kdf50(const uint8_t *pwd8, size_t pwd8_len, const uint8_t salt[16], unsigned lg2_count,
-              uint8_t key[32], uint8_t hash_key[32], uint8_t psw_check[8]) {
-    if (lg2_count > 24) return false;
-    hmac_ctx_t c;
-    hmac_setup(&c, pwd8, pwd8_len);
-    uint8_t msg[20], u[32], acc[32];
-    memcpy(msg, salt, 16);
-    msg[16] = 0; msg[17] = 0; msg[18] = 0; msg[19] = 1;
-    hmac_run(&c, msg, 20, u);
-    memcpy(acc, u, 32);
-    uint64_t total = ((uint64_t)1 << lg2_count) + 32;
-    for (uint64_t j = 2; j <= total; ++j) {
-        if (j - 1 == ((uint64_t)1 << lg2_count)) memcpy(key, acc, 32);
-        if (j - 1 == ((uint64_t)1 << lg2_count) + 16) memcpy(hash_key, acc, 32);
-        hmac_run(&c, u, 32, u);
-        for (int i = 0; i < 32; ++i) acc[i] ^= u[i];
-    }
-    uint8_t check[8] = {0};
-    for (int j = 0; j < 32; ++j) check[j & 7] ^= acc[j];
-    memcpy(psw_check, check, 8);
-    rc_wipe(&c, sizeof(c)); rc_wipe(u, sizeof(u)); rc_wipe(acc, sizeof(acc));
-    return true;
-}
-
-/* Spec 6.2.5: the HMAC of the CRC folded to 32 bits. */
-uint32_t rc_crc_to_mac(uint32_t crc, const uint8_t hash_key[32]) {
-    uint8_t raw[4], mac[32];
-    store32le(raw, crc);
-    rc_hmac_sha256(hash_key, 32, raw, 4, mac);
-    uint8_t m[4] = { mac[0], mac[1], mac[2], mac[3] };
-    for (int j = 4; j < 32; ++j) m[j & 3] ^= mac[j];
-    return load32le(m);
-}
-
-/* Spec 6.1.1: RAR 3's SHA-1 key derivation, 2^18 rounds. */
-void rc_kdf30(const uint8_t *pwd16, size_t pwd16_len, const uint8_t *salt, uint8_t key[16], uint8_t iv[16]) {
-    uint8_t p[256 + 8];
-    size_t plen = pwd16_len > 256 ? 256 : pwd16_len;
-    memcpy(p, pwd16, plen);
-    if (salt) { memcpy(p + plen, salt, 8); plen += 8; }
-    rc_sha1_t s;
-    rc_sha1_init(&s);
-    for (uint32_t i = 0; i < 0x40000; ++i) {
-        rc_sha1_update(&s, p, plen);
-        uint8_t n[3] = { (uint8_t)i, (uint8_t)(i >> 8), (uint8_t)(i >> 16) };
-        rc_sha1_update(&s, n, 3);
-        if (i % 0x4000 == 0) {
-            uint8_t d[20];
-            rc_sha1_final(&s, d);
-            iv[i / 0x4000] = d[19];
-        }
-    }
-    uint8_t d[20];
-    rc_sha1_final(&s, d);
-    for (int g = 0; g < 4; ++g)
-        for (int k = 0; k < 4; ++k) key[4 * g + k] = d[4 * g + 3 - k];
-    rc_wipe(&s, sizeof(s)); rc_wipe(d, sizeof(d)); rc_wipe(p, sizeof(p));
 }
 
 /* ---- AES (FIPS 197), decryption in CBC mode (spec 6) ---- */

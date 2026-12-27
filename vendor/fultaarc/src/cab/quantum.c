@@ -1,10 +1,11 @@
+/* SPDX-License-Identifier: MIT */
 /* quantum.c - FultaArc: Cabinet Quantum (CFFOLDER typeCompress type 2) folder decoder. MIT.
  * Original FultaArc code, written in the clean room fultaarc-cleanroom-quantum-lzx from that room's own
  * specification (a black-box derivation of the format against Windows' own cabinet reader, confirmed on Microsoft-made
  * cabinets); no third-party Quantum code or description (libmspack, cabextract, 7-Zip, wimlib, ...) was read. From the
- * first #define on, the code is the room's port/quantum.c unchanged; only this header comment and the include block
- * differ (the port's own includes and its standalone-build allocator switch give way to internal.h). The format, the
- * method and how each rule was found: docs/provenance/quantum/ (format.md, algorithm.md, derivation.md,
+ * first #define on, the code is the room's port/quantum.c but for the allocation of the state (D-038); this header comment and the
+ * include block differ too (the port's own includes and its standalone-build allocator switch give way to internal.h). The format, the
+ * method and how each rule was found: docs/provenance/cab/quantum/ (format.md, algorithm.md, derivation.md,
  * provenance.md). Section references in comments ("spec: Coder") point at the room's specification, whose sections
  * algorithm.md follows: Coder = section 2, Symbols = 4-5, Adaptation = 6, Window = 7; Container = format.md.
  *

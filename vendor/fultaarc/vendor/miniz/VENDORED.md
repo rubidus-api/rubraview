@@ -13,22 +13,11 @@ release archive rather than from a branch, so the bytes are reproducible.
 Copied from the archive unmodified: `miniz.c`, `miniz.h`, `LICENSE`,
 `readme.md`. The examples were not copied.
 
-## Why it is here
-
-Owner decision D-2 (2026-09-08, `DECISIONS.md`): CBZ pages are DEFLATE
-compressed, `proven_c_lib` has no inflater, and writing one that stands
-up to hostile archives (RFC-0001 §10.2) needs a fuzzing history this
-project does not have. miniz has one.
-
 ## How it is used
 
-Only through `src/core/archive.c`, and only for decompression — nothing
-else in the tree includes `miniz.h`, which is the "one job, one module"
-rule RFC-0001 §8.1 sets for a vendored library. `MINIZ_NO_STDIO`,
-`MINIZ_NO_ARCHIVE_APIS` and friends are defined at the include site so
-the ZIP reader stays rubraview's own: miniz supplies the inflate
-algorithm, not the container parsing, which §3.8.1's O(1) central
-directory index already does.
+Raw Deflate only: inflate for reading where `src/codec/inflate.c` is not used, and `tdefl_*` for writing (`src/write/write.c`).
+The file was first imported with Rubraview's code. `MINIZ_NO_STDIO`, `MINIZ_NO_ARCHIVE_APIS` and the other definitions of the
+Makefile (`MINIZ_DEF`) leave miniz's ZIP code out: the ZIP reader and writer are FultaArc's own.
 
 ## Updating
 

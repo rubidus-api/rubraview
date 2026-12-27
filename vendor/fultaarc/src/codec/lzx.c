@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* lzx.c - FultaArc: Microsoft Cabinet LZX decompression (CFFOLDER typeCompress 3). MIT.
  *
  * Original FultaArc code written from Microsoft's published open standard [MS-PATCH] "LZX DELTA Compression and

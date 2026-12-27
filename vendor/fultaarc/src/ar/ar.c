@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* ar.c - FultaArc: Unix ar archive reader (.a static libraries, .deb). MIT.
  * Original FultaArc code from the public ar format (BSD ar(5) + the documented SysV/GNU and BSD name extensions);
  * no GPL/LGPL source read or copied. An ar archive is the magic "!<arch>\n" then a sequence of members, each a
@@ -169,7 +170,7 @@ static fulta_arc_err_t ar_extract(fulta_arc_t *arc, size_t index, const fulta_ar
     fa_stream_t *s = NULL;
     fulta_arc_err_t e = fa_stream_range(arc->alloc, &range, 0, it->size, &s);
     if (e) return e;
-    e = fa_pump(s, it->size, false, 0, sink, arc, arc->opt.keep_damaged);
+    e = fa_pump(s, it->size, false, 0, sink, arc, true);
     fa_stream_destroy(s);
     return e;
 }

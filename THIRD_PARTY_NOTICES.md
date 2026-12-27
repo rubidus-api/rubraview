@@ -16,7 +16,7 @@ came from is in its `vendor/<name>/VENDORED.md`.
   too.
 - Additional notices from that project: `vendor/proven/THIRD_PARTY_NOTICES.md`
 
-## FultaArc 0.1.4
+## FultaArc 0.2.2
 
 - Vendored snapshot at `vendor/fultaarc/` (see `vendor/fultaarc/VENDORED.md`)
 - Licence: MIT — see `vendor/fultaarc/LICENSE`

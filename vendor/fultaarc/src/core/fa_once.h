@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* fa_once.h - FultaArc: run an initialiser once, safely across threads. MIT.
  * The library builds a few tables on first use (CRC-32/16/64, AES). Two threads opening their first archives at the
  * same time must not race on them: the first to arrive builds, the others wait until it is published (C11 atomics;

@@ -1,617 +1,400 @@
-/*
- * ALZ archive reading. The container parser (fa_alz_open_volumes and the
- * volume markers) is transcribed from the black-box clean room
- * fultaarc-cleanroom-alzegg (its c/src/ae_alz.c and docs/spec/alz.md, worked
- * out from ALZip's behaviour alone, commit 1f844a6), which replaces the
- * earlier unalz-derived reader for publication provenance (DECISIONS D-017,
- * owner 2026-10-09 "b"). The codec glue is unchanged and from each codec's
- * own documentation: RFC 1951 (deflate, through vendor/miniz), bzip2's
- * documentation and source (vendor/bzip2_alz, its framing changed as the
- * spec's section 3 says) and PKWARE's APPNOTE ("Traditional PKWARE
- * Encryption").
- * Licence: MIT (the project's, see LICENSE).
- */
-#include "alz.h"
-#include "../core/fa_once.h"
-#include <stdlib.h>
-#include <string.h>
+/* SPDX-License-Identifier: MIT */
+/* alz.c - FultaArc: ALZ reader. MIT.
+ * Written from the clean room's alz.md (worked out from ALZip's output alone; sections cited as "alz.md N") and its
+ * own reader ae_alz.c. Method 1 is alz_bzip2.h's; Deflate, ZipCrypto and the streams are the core's. */
+#include "../core/internal.h"
+#include "alz_bzip2.h"
 
-/* miniz for raw deflate and CRC-32, the cut-down bzip2 for method 1. Only
-   this module includes the latter (RFC-0001 §8.1's one-module rule). */
-#include "miniz.h"
-#include "proven/hash.h"   /* CRC-32: proven's slicing-by-8, about 5x miniz's mz_crc32 */
-#define BZ_NO_STDIO
-#define BZ_EXPORT          /* plain functions, not a DLL's pointers, on Windows too */
-#include "alz_bzlib.h"   /* FultaArc: ALZ framing, ALZBZ2_* symbols (vendor/bzip2_alz) */
+#include <stdio.h>
 
-/* libbzip2 built without stdio asks its user for this: an internal
-   consistency check failed, which input alone must never cause. */
-void bz_internal_error(int errcode);
-void bz_internal_error(int errcode) {
-    (void)errcode;
-    abort();
-}
+#define SIG_VOLUME  0x015A4C41u      /* "ALZ" 01: a volume's start (alz.md 1) */
+#define SIG_FILE    0x015A4C42u      /* "BLZ" 01: a file record (2.1) */
+#define SIG_COMMENT 0x015A4C45u      /* "ELZ" 01: the comment record (2.8) */
+#define SIG_END     0x015A4C43u      /* "CLZ" 01: a volume's 16-byte end (1) */
+#define SIG_LAST    0x025A4C43u      /* "CLZ" 02: ... of the last volume */
+#define SIG_MORE    0x035A4C43u      /* "CLZ" 03: ... when another volume follows */
 
-#define ALZ_NAME_MAX 255                 /* spec 1.2: longer names are refused */
-#define ALZ_ENC_HEADER 12                /* spec 4.1 */
-#define ALZ_CHUNK (64u * 1024u)
-#define ALZ_CHECK_DECODE_MAX (64u << 20) /* set_password decodes one file up to this size */
+#define MAX_VOLUMES 1000u                      /* as ae_alz.c */
+#define SLACK       (UINT64_C(64) << 10)       /* a declared size over what its packed bytes can hold */
+#define TRIAL_MAX   (UINT64_C(256) << 20)      /* up to this size a password is tried on the whole entry first */
 
-/* ---- the joined stream (spec 2) ---------------------------------------- */
-
-/* Volume `i`'s part of the stream: all of it but the 8-byte header of every
-   volume after the first and the 16-byte tail of every volume before the last. */
-static void segment(const fa_alz_archive_t *a, size_t i, const uint8_t **out_p, uint64_t *out_len) {
-    uint64_t head = i > 0 ? 8 : 0;
-    uint64_t tail = i + 1 < a->volume_count ? 16 : 0;
-    uint64_t size = a->volumes[i].size;
-    *out_p = a->volumes[i].data ? a->volumes[i].data + head : NULL;
-    *out_len = size > head + tail && a->volumes[i].data ? size - head - tail : 0;
-}
-
-/* The bytes at `off` that lie in one piece: a pointer and how many. */
-static const uint8_t *view(const fa_alz_archive_t *a, uint64_t off, uint64_t *out_len) {
-    for (size_t i = 0; i < a->volume_count; ++i) {
-        const uint8_t *p;
-        uint64_t len;
-        segment(a, i, &p, &len);
-        if (off < len) {
-            *out_len = len - off;
-            return p + off;
-        }
-        off -= len;
-    }
-    *out_len = 0;
-    return NULL;
-}
-
-/* `n` bytes from `off`, across volumes. False when they are not all there. */
-static bool read_at(const fa_alz_archive_t *a, uint64_t off, void *dst, size_t n) {
-    uint8_t *d = (uint8_t*)dst;
-    while (n > 0) {
-        uint64_t len;
-        const uint8_t *p = view(a, off, &len);
-        if (!p) return false;
-        size_t take = len < n ? (size_t)len : n;
-        memcpy(d, p, take);
-        d += take;
-        off += take;
-        n -= take;
-    }
-    return true;
-}
-
-static uint16_t le16(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
-static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
-static uint64_t le_n(const uint8_t *p, unsigned n) {
-    uint64_t v = 0;
-    for (unsigned i = n; i-- > 0;) v = (v << 8) | p[i];
-    return v;
-}
-
-/* ---- traditional PKWARE encryption (spec 4) ----------------------------- */
-
-typedef struct zip_keys {
-    uint32_t k0, k1, k2;
-} zip_keys_t;
-
-static uint32_t alz_crc_tab[256];
-static fa_once_t alz_crc_once;
-
-static void alz_crc_init(void) {
-    for (uint32_t n = 0; n < 256; ++n) {
-        uint32_t c = n;
-        for (int k = 0; k < 8; ++k) c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
-        alz_crc_tab[n] = c;
-    }
-}
-
-static uint32_t crc_step(const zip_keys_t *z, uint32_t k, uint8_t b) {
-    (void)z;
-    return alz_crc_tab[(k ^ b) & 0xFF] ^ (k >> 8);
-}
-
-static void keys_update(zip_keys_t *z, uint8_t b) {
-    z->k0 = crc_step(z, z->k0, b);
-    z->k1 = (z->k1 + (z->k0 & 0xFF)) * 134775813u + 1u;
-    z->k2 = crc_step(z, z->k2, (uint8_t)(z->k1 >> 24));
-}
-
-static void keys_init(zip_keys_t *z, const uint8_t *password, size_t len) {
-    fa_once(&alz_crc_once, alz_crc_init);
-    z->k0 = 0x12345678u;
-    z->k1 = 0x23456789u;
-    z->k2 = 0x34567890u;
-    for (size_t i = 0; i < len; ++i) keys_update(z, password[i]);
-}
-
-static void keys_decrypt(zip_keys_t *z, uint8_t *p, size_t n) {
-    for (size_t i = 0; i < n; ++i) {
-        uint32_t t = (z->k2 | 2u) & 0xFFFFu;
-        uint8_t c = (uint8_t)(p[i] ^ (((t * (t ^ 1u)) >> 8) & 0xFFu));
-        keys_update(z, c);
-        p[i] = c;
-    }
-}
-
-/* Wipe in a way the compiler may not drop. */
-static void wipe(void *p, size_t n) {
-    volatile uint8_t *v = (volatile uint8_t*)p;
-    while (n--) *v++ = 0;
-}
+typedef struct alz_item {
+    uint64_t off;            /* of the data in the record stream */
+    uint16_t method;
+    bool has_data;           /* false: a folder, or a record without sizes (2.1, 2.2) */
+    uint8_t enc[12];         /* the encryption header (2.6) */
+} alz_item_t;
 
 typedef struct alz_state {
-    proven_allocator_t alloc;   /* the archive's */
-    uint8_t *password;
-    size_t password_len;
-    bool password_ok;
+    fa_range_t range;        /* the record stream: the volumes' slices joined (1) */
+    alz_item_t *items;       /* one per entry */
+    size_t cap;
+    uint32_t comment_size;   /* from the last volume's end */
+    bool cut;                /* a volume is missing or has no end: the stream stops early */
+    bool split;              /* an end announced another volume */
+    bool bad_end;            /* ... and a comment record, which only the last volume has */
 } alz_state_t;
 
-static void state_forget(alz_state_t *s) {
-    if (!s) return;
-    if (s->password) {
-        wipe(s->password, s->password_len);
-        fa_release(s->alloc, s->password);
-    }
-    s->password = NULL;
-    s->password_len = 0;
-    s->password_ok = false;
+static bool alz_probe(const uint8_t *h, size_t n, uint64_t *off) {
+    *off = 0;
+    return n >= 4 && fa_le32(h) == SIG_VOLUME;
 }
 
-/* Keys ready for the entry's data: the 12-byte header decrypted and its
-   last byte checked (spec 4.2). */
-static fa_alz_err_t keys_for(const fa_alz_archive_t *a, const fa_alz_entry_t *e,
-                                    const uint8_t *password, size_t password_len, zip_keys_t *z) {
-    uint8_t header[ALZ_ENC_HEADER];
-    if (e->data_offset < ALZ_ENC_HEADER || !read_at(a, e->data_offset - ALZ_ENC_HEADER, header, sizeof(header)))
-        return FA_ALZ_ERR_TRUNCATED;
-    keys_init(z, password, password_len);
-    keys_decrypt(z, header, sizeof(header));
-    uint8_t want = (e->descriptor & 0x08) ? (uint8_t)(e->dos_time >> 8) : (uint8_t)(e->crc32 >> 24);
-    return header[ALZ_ENC_HEADER - 1] == want ? FA_ALZ_OK : FA_ALZ_ERR_BAD_PASSWORD;
-}
-
-/* ---- an entry's packed bytes, a piece at a time ------------------------- */
-
-typedef struct packed_reader {
-    const fa_alz_archive_t *a;
-    uint64_t off, left;
-    zip_keys_t *keys;            /* NULL when not encrypted */
-    uint8_t *buf;                /* ALZ_CHUNK bytes, for decrypting into */
-} packed_reader_t;
-
-/* The next piece: a view straight into a volume, or decrypted into `buf`.
-   0 when nothing is left, or the rest is not there. */
-static size_t packed_next(packed_reader_t *r, const uint8_t **out) {
-    if (r->left == 0) return 0;
-    uint64_t len;
-    const uint8_t *p = view(r->a, r->off, &len);
-    if (!p) return 0;
-    if (len > r->left) len = r->left;
-    if (len > ALZ_CHUNK) len = ALZ_CHUNK;
-    size_t n = (size_t)len;
-    if (r->keys) {
-        memcpy(r->buf, p, n);
-        keys_decrypt(r->keys, r->buf, n);
-        p = r->buf;
-    }
-    r->off += n;
-    r->left -= n;
-    *out = p;
-    return n;
-}
-
-static fa_alz_err_t copy_stored(packed_reader_t *r, uint8_t *out, uint64_t size) {
-    uint64_t done = 0;
-    const uint8_t *p;
-    size_t n;
-    while ((n = packed_next(r, &p)) > 0) {
-        memcpy(out + done, p, n);
-        done += n;
-    }
-    return done == size ? FA_ALZ_OK : FA_ALZ_ERR_TRUNCATED;
-}
-
-/* Spec 3.1: raw deflate, until the size is reached or the stream ends. */
-static fa_alz_err_t inflate_raw(packed_reader_t *r, uint8_t *out, uint64_t size) {
-    tinfl_decompressor *d = fa_alloc(r->a->alloc, sizeof(*d));
-    if (!d) return FA_ALZ_ERR_OUT_OF_MEMORY;
-    tinfl_init(d);
-    fa_alz_err_t err = FA_ALZ_ERR_CORRUPT_STREAM;
-    uint64_t produced = 0;
-    const uint8_t *in = NULL;
-    size_t in_len = 0;
-    for (;;) {
-        if (in_len == 0) in_len = packed_next(r, &in);
-        uint64_t room = size - produced;
-        size_t in_bytes = in_len;
-        size_t out_bytes = room > SIZE_MAX ? SIZE_MAX : (size_t)room;
-        mz_uint32 flags = TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF | (r->left > 0 ? TINFL_FLAG_HAS_MORE_INPUT : 0);
-        tinfl_status st = tinfl_decompress(d, in_len ? in : (const mz_uint8*)"", &in_bytes, out, out + produced, &out_bytes, flags);
-        if (in_bytes) in += in_bytes;              /* `in` is NULL until the first packed chunk: no offset on NULL */
-        in_len -= in_bytes;
-        produced += out_bytes;
-        if (st == TINFL_STATUS_DONE || produced == size) {
-            err = produced == size ? FA_ALZ_OK : FA_ALZ_ERR_CORRUPT_STREAM;
-            break;
+/* alz.md 1.1: a self-extracting file is a program ("MZ") with the archive behind it, to the end of the file. The
+ * archive's start is the first volume signature with a record or an end 8 bytes on. */
+static fulta_arc_err_t find_archive(const fulta_arc_source_t *src, uint64_t *base) {
+    enum { STEP = 16384, NEED = 12 };
+    uint8_t buf[STEP + NEED];
+    if (src->size < 26) return FULTA_ARC_ERR_NOT_ARCHIVE;
+    fulta_arc_err_t e = fa_source_read_exact(src, 0, fa_bytes_mut(buf, 2));
+    if (!e) e = fa_source_read_exact(src, src->size - 16, fa_bytes_mut(buf + 2, 16));
+    if (e) return e;
+    uint32_t last = fa_le32(buf + 14);
+    if (buf[0] != 'M' || buf[1] != 'Z' || fa_le32(buf + 2) != SIG_END || (last != SIG_LAST && last != SIG_MORE))
+        return FULTA_ARC_ERR_NOT_ARCHIVE;
+    for (uint64_t pos = 0; src->size - pos >= NEED; pos += STEP) {
+        size_t n = src->size - pos < sizeof buf ? (size_t)(src->size - pos) : sizeof buf;
+        if ((e = fa_source_read_exact(src, pos, fa_bytes_mut(buf, n)))) return e;
+        for (size_t i = 0; i < STEP && i + NEED <= n; i++) {
+            if (fa_le32(buf + i) != SIG_VOLUME) continue;
+            uint32_t s = fa_le32(buf + i + 8);
+            if (s == SIG_FILE || s == SIG_COMMENT || s == SIG_END) { *base = pos + i; return FULTA_ARC_OK; }
         }
-        if (st < 0) break;
-        if (st == TINFL_STATUS_NEEDS_MORE_INPUT && in_len == 0 && r->left == 0) break;   /* cut short */
-        if (in_bytes == 0 && out_bytes == 0 && in_len > 0) break;                         /* stuck */
+        if (n < sizeof buf) break;
     }
-    fa_release(r->a->alloc, d);
-    return err;
+    return FULTA_ARC_ERR_NOT_ARCHIVE;
 }
 
-/* bzip2's own state goes to the archive's allocator too (D-038); bzip2 adopts its libc default only when bzalloc is
-   left NULL. */
-static void *alz_bz_alloc(void *opaque, int n, int m) {
-    if (n < 0 || m < 0) return NULL;
-    return fa_alloc(*(const proven_allocator_t *)opaque, (size_t)n * (size_t)m);
+/* alz.md 1: volume `index` is an 8-byte header, a slice of the record stream and a 16-byte end. NOT_ARCHIVE: it is
+ * not that volume. One whose end is missing was cut short: its slice runs to the end of the file. */
+static fulta_arc_err_t add_volume(fulta_arc_t *arc, const fulta_arc_source_t *src, uint64_t base, uint32_t index,
+                                  bool *more) {
+    alz_state_t *st = arc->state;
+    uint8_t h[8], end[16];
+    *more = false;
+    if (base > src->size || src->size - base < sizeof h) return FULTA_ARC_ERR_NOT_ARCHIVE;
+    uint64_t body = src->size - base - sizeof h;
+    fulta_arc_err_t e = fa_source_read_exact(src, base, fa_bytes_mut(h, sizeof h));
+    if (e) return e;
+    /* ALZip does not check a first volume's number (S0023); of a later one it tells that this is the next */
+    if (fa_le32(h) != SIG_VOLUME || (index && fa_le16(h + 6) != index)) return FULTA_ARC_ERR_NOT_ARCHIVE;
+    bool whole = body >= sizeof end;
+    if (whole) {
+        if ((e = fa_source_read_exact(src, src->size - sizeof end, fa_bytes_mut(end, sizeof end)))) return e;
+        uint32_t last = fa_le32(end + 12);
+        whole = fa_le32(end) == SIG_END && (last == SIG_LAST || last == SIG_MORE);
+        *more = whole && last == SIG_MORE;
+    }
+    if (whole) body -= sizeof end;
+    if (whole && !*more) st->comment_size = fa_le32(end + 4);
+    if (!whole) st->cut = true;
+    if (*more) st->split = true;
+    if (*more && fa_le32(end + 4)) st->bad_end = true;
+    if (body > UINT64_MAX - st->range.size) return FULTA_ARC_ERR_CORRUPT;
+    fa_piece_t *p = fa_resize(arc->alloc, st->range.pieces, st->range.count * sizeof *p, (st->range.count + 1) * sizeof *p);
+    if (!p) return FULTA_ARC_ERR_NOMEM;
+    st->range.pieces = p;
+    p[st->range.count++] = (fa_piece_t){src, base + sizeof h, body};
+    st->range.size += body;
+    return FULTA_ARC_OK;
 }
-static void alz_bz_free(void *opaque, void *p) { fa_release(*(const proven_allocator_t *)opaque, p); }
 
-/* Spec 3.2: the cut-down bzip2, through vendor/bzip2. */
-static fa_alz_err_t bunzip_alz(packed_reader_t *r, uint8_t *out, uint64_t size) {
-    bz_stream s;
-    memset(&s, 0, sizeof(s));
-    s.bzalloc = alz_bz_alloc;
-    s.bzfree = alz_bz_free;
-    s.opaque = (void *)(uintptr_t)&r->a->alloc;
-    int init = BZ2_bzDecompressInit(&s, 0, 0);
-    if (init == BZ_MEM_ERROR) return FA_ALZ_ERR_OUT_OF_MEMORY;
-    if (init != BZ_OK) return FA_ALZ_ERR_CORRUPT_STREAM;
-    fa_alz_err_t err = FA_ALZ_ERR_CORRUPT_STREAM;
-    uint64_t produced = 0;
-    for (;;) {
-        if (s.avail_in == 0) {
-            const uint8_t *in = NULL;
-            size_t n = packed_next(r, &in);
-            /* The decoder only reads through next_in; its type is libbzip2's. */
-            s.next_in = n ? (char*)(uintptr_t)in : NULL;
-            s.avail_in = (unsigned)n;
+/* alz.md 1: NAME.alz (or the self-extracting program in its place, 1.1), then NAME.a00, NAME.a01, ... A volume that
+ * is not there, or is not the next one, ends the stream early. */
+static fulta_arc_err_t join_volumes(fulta_arc_t *arc, uint64_t base) {
+    alz_state_t *st = arc->state;
+    bool more;
+    fulta_arc_err_t e = add_volume(arc, arc->volumes[0], base, 0, &more);
+    const char *nm = arc->opt.name;
+    size_t len = nm ? strlen(nm) : 0;
+    for (uint32_t k = 1; !e && more; k++) {
+        if (k >= MAX_VOLUMES || (nm && (len < 4 || nm[len - 4] != '.'))) { st->cut = true; break; }
+        char *vn = NULL;
+        if (nm) {
+            if (!(vn = fa_alloc(arc->alloc, len + 8))) return FULTA_ARC_ERR_NOMEM;
+            memcpy(vn, nm, len - 3);
+            snprintf(vn + len - 3, 11, "a%02u", (unsigned)(k - 1));
         }
-        uint64_t room = size - produced;
-        if (room > (1u << 30)) room = 1u << 30;
-        s.next_out = (char*)(out + produced);
-        s.avail_out = (unsigned)room;
-        unsigned had_in = s.avail_in;
-        int ret = BZ2_bzDecompress(&s);
-        uint64_t made = room - s.avail_out;
-        produced += made;
-        if (ret == BZ_STREAM_END || (ret == BZ_OK && produced == size)) {
-            err = produced == size ? FA_ALZ_OK : FA_ALZ_ERR_CORRUPT_STREAM;
-            break;
-        }
-        if (ret == BZ_MEM_ERROR) { err = FA_ALZ_ERR_OUT_OF_MEMORY; break; }
-        if (ret != BZ_OK) break;
-        if (s.avail_in == 0 && r->left == 0 && made == 0 && had_in == 0) break;   /* cut short */
-    }
-    BZ2_bzDecompressEnd(&s);
-    return err;
-}
-
-/* Decode entry `e` into `out` (its size, plus one byte for a NUL). */
-static fa_alz_err_t decode(const fa_alz_archive_t *a, const fa_alz_entry_t *e,
-                                  const uint8_t *password, size_t password_len, uint8_t *out) {
-    if (e->truncated) return FA_ALZ_ERR_TRUNCATED;
-    if (e->method > FA_ALZ_METHOD_DEFLATE) return FA_ALZ_ERR_UNSUPPORTED;
-    if (e->method == FA_ALZ_METHOD_STORED && e->packed_size != e->size) return FA_ALZ_ERR_CORRUPT_STREAM;
-
-    zip_keys_t *keys = NULL;
-    uint8_t *buf = NULL;
-    fa_alz_err_t err = FA_ALZ_OK;
-    if (e->encrypted) {
-        if (!password) return FA_ALZ_ERR_ENCRYPTED;
-        keys = fa_alloc(a->alloc, sizeof(*keys));
-        buf = fa_alloc(a->alloc, ALZ_CHUNK);
-        if (!keys || !buf) { err = FA_ALZ_ERR_OUT_OF_MEMORY; goto done; }
-        err = keys_for(a, e, password, password_len, keys);
-        if (err != FA_ALZ_OK) goto done;
-    }
-
-    packed_reader_t r = { .a = a, .off = e->data_offset, .left = e->packed_size, .keys = keys, .buf = buf };
-    if (e->size > 0) {
-        if (e->method == FA_ALZ_METHOD_STORED) err = copy_stored(&r, out, e->size);
-        else if (e->method == FA_ALZ_METHOD_DEFLATE) err = inflate_raw(&r, out, e->size);
-        else err = bunzip_alz(&r, out, e->size);
-    }
-    if (err == FA_ALZ_OK) {
-        /* The one check the format keeps (spec 3): CRC-32 of the result. */
-        uint32_t crc = 0;
-        uint64_t done = 0;
-        while (done < e->size) {
-            size_t step = e->size - done > (1u << 30) ? (1u << 30) : (size_t)(e->size - done);
-            crc = proven_crc32_update(crc, (proven_mem_view_t){.ptr = out + done, .size = step});
-            done += step;
-        }
-        if (crc != e->crc32) err = FA_ALZ_ERR_CORRUPT_STREAM;
-    }
-done:
-    if (keys) { wipe(keys, sizeof(*keys)); fa_release(a->alloc, keys); }
-    if (buf) { wipe(buf, ALZ_CHUNK); fa_release(a->alloc, buf); }
-    return err;
-}
-
-/* ---- the listing (spec 1) ---------------------------------------------- */
-
-bool fa_alz_is_alz(const uint8_t *data, size_t size) {
-    return data && size >= 4 && data[0] == 'A' && data[1] == 'L' && data[2] == 'Z' && data[3] == 0x01;
-}
-
-/* Spec 5: no `..` component, no absolute name. On the raw bytes: `.`, `/`,
-   `\` and `:` are never the trail byte of a CP949 character. */
-static bool name_is_safe(const uint8_t *p, size_t n) {
-    if (n == 0 || p[0] == '\\' || p[0] == '/') return false;
-    if (n >= 2 && p[1] == ':') return false;
-    size_t start = 0;
-    for (size_t i = 0; i <= n; ++i) {
-        if (i < n && p[i] == 0) return false;
-        if (i == n || p[i] == '\\' || p[i] == '/') {
-            if (i - start == 2 && p[start] == '.' && p[start + 1] == '.') return false;
-            start = i + 1;
+        const fulta_arc_source_t *src = NULL;
+        e = fa_volume(arc, k, vn, &src);
+        fa_release(arc->alloc, vn);
+        if (!e) e = add_volume(arc, src, 0, k, &more);
+        if (e == FULTA_ARC_ERR_VOLUME_MISSING || e == FULTA_ARC_ERR_NOT_ARCHIVE) {
+            st->cut = true;
+            return FULTA_ARC_OK;
         }
     }
-    return true;
+    return e;
 }
 
-typedef struct entry_buf {
-    proven_allocator_t alloc;
-    fa_alz_entry_t *data;
-    size_t count, cap;
-} entry_buf_t;
-
-static bool entry_push(entry_buf_t *b, const fa_alz_entry_t *e) {
-    if (b->count == b->cap) {
-        size_t cap = b->cap ? b->cap * 2 : 32;
-        fa_alz_entry_t *grown = fa_resize(b->alloc, b->data, b->cap * sizeof(*grown), cap * sizeof(*grown));
-        if (!grown) return false;
-        b->data = grown;
-        b->cap = cap;
+static fulta_arc_err_t add_item(fulta_arc_t *arc, const uint8_t h[13], const uint8_t *sizes, const uint8_t *name,
+                                const alz_item_t *it) {
+    alz_state_t *st = arc->state;
+    uint8_t attr = h[6], d = h[11];
+    unsigned w = d >> 4;
+    size_t n = fa_le16(h + 4);
+    bool enc = it->has_data && (d & 1);
+    if (arc->count == st->cap) {
+        size_t nc = st->cap ? st->cap * 2 : 64;
+        if (nc > SIZE_MAX / sizeof *it) return FULTA_ARC_ERR_NOMEM;
+        alz_item_t *p = fa_resize(arc->alloc, st->items, st->cap * sizeof *p, nc * sizeof *p);
+        if (!p) return FULTA_ARC_ERR_NOMEM;
+        st->items = p;
+        st->cap = nc;
     }
-    b->data[b->count++] = *e;
-    return true;
-}
-
-fa_alz_result_t fa_alz_open(proven_allocator_t alloc, proven_arena_t *arena, const uint8_t *data, size_t size) {
-    fa_alz_volume_t one = { .data = data, .size = size };
-    return fa_alz_open_volumes(alloc, arena, &one, 1);
-}
-
-fa_alz_result_t fa_alz_open_volumes(proven_allocator_t alloc, proven_arena_t *arena, const fa_alz_volume_t *volumes,
-                                                  size_t volume_count) {
-    fa_alz_result_t result = { .err = FA_ALZ_ERR_NOT_AN_ALZ };
-    if (!arena || !volumes || volume_count == 0 || !fa_alz_is_alz(volumes[0].data, volumes[0].size)) return result;
-
-    proven_result_mem_mut_t vres = fa_alz_arena_alloc_array(arena, volume_count, sizeof(fa_alz_volume_t));
-    if (!proven_is_ok(vres.err)) { result.err = FA_ALZ_ERR_OUT_OF_MEMORY; return result; }
-    fa_alz_volume_t *vols = (fa_alz_volume_t*)(void*)vres.value.ptr;
-    memcpy(vols, volumes, volume_count * sizeof(*vols));
-
-    fa_alz_archive_t a = { .volumes = vols, .volume_count = volume_count };
-    for (size_t i = 0; i < volume_count; ++i) {
-        const uint8_t *p;
-        uint64_t len;
-        segment(&a, i, &p, &len);
-        a.size += len;
+    /* 2.7: no code page is recorded; CP949 unless the caller says otherwise */
+    bool legacy = false;
+    char *s = fa_decode_name(arc, fa_bytes(name, n), false, FULTA_ARC_CP_949, &legacy);
+    if (!s) return FULTA_ARC_ERR_NOMEM;
+    char method[24];
+    snprintf(method, sizeof method, "%s%s",                          /* 2.5; 3 is read as 2 (S0023) */
+             it->method == 0 ? "Store" : it->method == 1 ? "BZip2-ALZ" : it->method <= 3 ? "Deflate" : "Unknown",
+             enc ? ":ZipCrypto" : "");
+    fa_entry_t *en = fa_add_entry(arc, fa_bytes(name, n), fa_sanitize_name(s) ? s : "_", method);
+    fa_release(arc->alloc, s);
+    if (!en) return FULTA_ARC_ERR_NOMEM;
+    st->items[arc->count - 1] = *it;
+    en->pub.attributes = attr;                                       /* 2.2: Windows' bits */
+    if (attr & 0x10) en->pub.flags |= FULTA_ARC_ENTRY_DIR;
+    if (legacy) en->pub.flags |= FULTA_ARC_ENTRY_NAME_NOT_UNICODE;
+    if (st->split) en->pub.flags |= FULTA_ARC_ENTRY_SPLIT;
+    uint32_t dt = fa_le32(h + 7);
+    if (dt) {                                                        /* 2.3: local time; 0 is no time */
+        en->pub.mtime = fa_dos_time_ns((uint16_t)(dt >> 16), (uint16_t)dt);
+        en->pub.flags |= FULTA_ARC_ENTRY_HAS_MTIME | FULTA_ARC_ENTRY_MTIME_LOCAL;
     }
+    if (!it->has_data) return FULTA_ARC_OK;
+    uint64_t v[2] = {0, 0};
+    for (unsigned k = 0; k < 2 * w; k++) v[k / w] |= (uint64_t)sizes[6 + k] << (8 * (k % w));
+    en->pub.packed_size = v[0];
+    en->pub.size = v[1];
+    en->pub.crc32 = fa_le32(sizes + 2);
+    en->pub.flags |= FULTA_ARC_ENTRY_HAS_CRC32;
+    if (enc) en->pub.flags |= FULTA_ARC_ENTRY_ENCRYPTED;
+    if (it->method > 3) en->pub.flags |= FULTA_ARC_ENTRY_UNSUPPORTED;
+    return FULTA_ARC_OK;
+}
 
-    /* Record loop, from the black-box reader (fultaarc-cleanroom-alzegg ae_alz.c, docs/spec/alz.md 2): file
-       records "BLZ" 01, the comment record "ELZ" 01, then the end record "CLZ" 02/03 inside the volume tail. */
-    entry_buf_t list = {.alloc = alloc};
-    bool ended = false;
-    uint64_t off = 8;                                  /* "ALZ" 01, version byte 0x0A 0x00, the volume number u16 */
-    while (!ended) {
-        uint8_t sig[4];
-        if (off > a.size || a.size - off < 4 || !read_at(&a, off, sig, 4)) break;   /* the data ends */
-        off += 4;
-        if (memcmp(sig, "ELZ\x01", 4) == 0) {          /* 2.8: per-file / archive descriptions, last in the stream;
-                                                           the files are all listed before it (FultaArc has no
-                                                           comment surface yet, so the text is skipped, not an error) */
-            ended = true;
-            break;
+/* alz.md 2, 5: file records with nothing between them, then at most one comment record. `name` is scratch of 64 KiB.
+ * A record whose data runs past the stream is listed (its extraction says TRUNCATED) and ends the list. Damage ends
+ * the list too: the entries before it are given, and it is an error of open only when there are none. Errors that
+ * are not the archive's (the source's, NOMEM) are always returned. */
+static fulta_arc_err_t read_records(fulta_arc_t *arc, uint8_t *name) {
+    alz_state_t *st = arc->state;
+    const fa_range_t *r = &st->range;
+    bool comment = false;
+    fulta_arc_err_t e;
+    for (uint64_t pos = 0; pos < r->size && !comment;) {
+        uint8_t h[13], sizes[6 + 16] = {0};
+        if (r->size - pos < 4) goto short_header;
+        if ((e = fa_range_read_exact(r, pos, fa_bytes_mut(h, 4)))) return e;
+        uint32_t sig = fa_le32(h);
+        if (sig == SIG_END && st->cut) return FULTA_ARC_OK;          /* a whole end that is not the file's last bytes */
+        if (sig == SIG_COMMENT) {                                    /* 2.8: not shown, but its place is checked */
+            if (!st->cut && r->size - pos != st->comment_size) goto bad_record;
+            comment = true;
+            continue;
         }
-        if (memcmp(sig, "CLZ", 3) == 0 && (sig[3] == 0x01 || sig[3] == 0x02)) {
-            ended = true;                              /* the end record: every file has been listed */
-            break;
-        }
-        if (memcmp(sig, "BLZ\x01", 4) != 0) break;      /* damaged from here */
-
-        uint8_t fixed[9];
-        if (!read_at(&a, off, fixed, sizeof(fixed))) break;
-        off += sizeof(fixed);
-        fa_alz_entry_t e = {
-            .attributes = fixed[2],
-            .dos_time = le32(fixed + 3),
-            .descriptor = fixed[7],
-        };
-        uint16_t name_len = le16(fixed);
-        unsigned width = e.descriptor >> 4;
-        e.encrypted = (e.descriptor & 0x01) != 0;
-        if (width != 0 && width != 1 && width != 2 && width != 4 && width != 8) break;
-        if (width) {
-            uint8_t sizes[6 + 16];
-            if (!read_at(&a, off, sizes, 6 + 2 * width)) break;
-            off += 6 + 2 * width;
-            e.method = le16(sizes);                     /* 2.4: the method is a u16 (ALZip writes 0..3) */
-            if (e.method == 3) e.method = FA_ALZ_METHOD_DEFLATE;   /* ALZip's own readers decode method 3 as raw
-                                                           Deflate (clean room S0023); no writer emits it. Match
-                                                           ALZip rather than rejecting; the CRC-32 still guards. */
-            e.crc32 = le32(sizes + 2);
-            e.packed_size = le_n(sizes + 6, width);
-            e.size = le_n(sizes + 6 + width, width);
-        }
-        if (name_len == 0) break;                       /* ALZip refuses a record with no name */
-
-        uint8_t name[ALZ_NAME_MAX];
-        bool have_name = name_len <= ALZ_NAME_MAX;
-        if (have_name) { if (!read_at(&a, off, name, name_len)) break; }
-        else if (a.size - off < name_len) break;
-        off += name_len;
-        if (e.encrypted) off += ALZ_ENC_HEADER;
-        e.data_offset = off;
-        if (e.attributes & 0x10 || e.descriptor == 0) { /* a folder (2.2); its data, if any, are ignored */
-            e.size = 0;
-            e.packed_size = 0;
-            e.encrypted = false;
-        }
-        if (off > a.size || e.packed_size > a.size - off) {
-            /* Cut off (spec 1: what was listed before stays readable). */
-            e.truncated = true;
-            a.damaged = true;
-        }
-        /* folders are listed too (attribute 0x10 decides; their name may end in a separator) - ALZip lists them */
-        if (have_name && name_is_safe(name, name_len)) {
-            proven_result_mem_mut_t nres = proven_arena_alloc(arena, name_len);
-            if (!proven_is_ok(nres.err)) { fa_release(alloc, list.data); result.err = FA_ALZ_ERR_OUT_OF_MEMORY; return result; }
-            memcpy(nres.value.ptr, name, name_len);
-            e.name = (proven_u8str_view_t){ .ptr = nres.value.ptr, .size = name_len };
-            if (!entry_push(&list, &e)) { fa_release(alloc, list.data); result.err = FA_ALZ_ERR_OUT_OF_MEMORY; return result; }
-        }
-        if (e.truncated) break;
-        off += e.packed_size;
+        if (sig != SIG_FILE) goto bad_record;
+        if (r->size - pos < sizeof h) goto short_header;
+        if ((e = fa_range_read_exact(r, pos, fa_bytes_mut(h, sizeof h)))) return e;
+        pos += sizeof h;
+        unsigned w = h[11] >> 4, n = fa_le16(h + 4);
+        alz_item_t it = {.has_data = h[11] && !(h[6] & 0x10)};       /* a folder's data is ignored (2.2) */
+        if (h[11] && w != 1 && w != 2 && w != 4 && w != 8) goto bad_record;                 /* 2.4 */
+        if (!n) goto bad_record;                                     /* ALZip refuses an empty name (2.7) */
+        unsigned ns = h[11] ? 6 + 2 * w : 0, ne = h[11] & 1 ? sizeof it.enc : 0;
+        if (r->size - pos < ns + n + ne) goto short_header;
+        if ((e = fa_range_read_exact(r, pos, fa_bytes_mut(sizes, ns)))) return e;
+        if ((e = fa_range_read_exact(r, pos + ns, fa_bytes_mut(name, n)))) return e;
+        if ((e = fa_range_read_exact(r, pos + ns + n, fa_bytes_mut(it.enc, ne)))) return e;
+        pos += ns + n + ne;
+        it.off = pos;
+        it.method = it.has_data ? fa_le16(sizes) : 0;
+        if ((e = add_item(arc, h, sizes, name, &it))) return e;
+        uint64_t packed = 0;
+        for (unsigned k = 0; k < w && ns; k++) packed |= (uint64_t)sizes[6 + k] << (8 * k);
+        if (packed > r->size - pos) return FULTA_ARC_OK;
+        pos += packed;
     }
-    if (!ended) a.damaged = true;
-
-    if (list.count > 0) {
-        proven_result_mem_mut_t eres = fa_alz_arena_alloc_array(arena, list.count, sizeof(fa_alz_entry_t));
-        if (!proven_is_ok(eres.err)) { fa_release(alloc, list.data); result.err = FA_ALZ_ERR_OUT_OF_MEMORY; return result; }
-        a.entries = (fa_alz_entry_t*)(void*)eres.value.ptr;
-        memcpy(a.entries, list.data, list.count * sizeof(*a.entries));
-        a.entry_count = list.count;
-    }
-    fa_release(alloc, list.data);
-    a.alloc = alloc;
-    result.err = FA_ALZ_OK;
-    result.value = a;
-    return result;
+    if (st->bad_end || (!st->cut && st->comment_size && !comment)) goto bad_record;   /* announced but absent (1) */
+    if (!st->cut) return FULTA_ARC_OK;
+short_header:
+    return arc->count ? FULTA_ARC_OK : FULTA_ARC_ERR_TRUNCATED;
+bad_record:
+    return arc->count ? FULTA_ARC_OK : FULTA_ARC_ERR_CORRUPT;
 }
 
-/* ---- reading ------------------------------------------------------------ */
-
-bool fa_alz_needs_password(const fa_alz_archive_t *archive) {
-    if (!archive) return false;
-    const alz_state_t *s = (const alz_state_t*)archive->state;
-    if (s && s->password_ok) return false;
-    for (size_t i = 0; i < archive->entry_count; ++i)
-        if (archive->entries[i].encrypted) return true;
-    return false;
+static fulta_arc_err_t alz_open(fulta_arc_t *arc, uint64_t search) {
+    uint64_t base = search;
+    fulta_arc_err_t e;
+    /* a program file is searched only when the core asks; otherwise `search` is where the signature is */
+    if (search == UINT64_MAX && (e = find_archive(arc->volumes[0], &base))) return e;
+    if (!(arc->state = fa_zalloc(arc->alloc, 1, sizeof(alz_state_t)))) return FULTA_ARC_ERR_NOMEM;
+    if ((e = join_volumes(arc, base))) return e;
+    uint8_t *name = fa_alloc(arc->alloc, UINT16_MAX);
+    if (!name) return FULTA_ARC_ERR_NOMEM;
+    e = read_records(arc, name);
+    fa_release(arc->alloc, name);
+    return e;
 }
 
-fa_alz_err_t fa_alz_set_password(fa_alz_archive_t *archive, proven_u8str_view_t password) {
-    if (!archive) return FA_ALZ_ERR_BAD_INDEX;
-    alz_state_t *s = (alz_state_t*)archive->state;
-    if (!s) {
-        s = fa_zalloc(archive->alloc, 1, sizeof(*s));
-        if (!s) return FA_ALZ_ERR_OUT_OF_MEMORY;
-        s->alloc = archive->alloc;
-        archive->state = s;
-    }
-    state_forget(s);
-    s->password = fa_alloc(s->alloc, password.size ? password.size : 1);
-    if (!s->password) return FA_ALZ_ERR_OUT_OF_MEMORY;
-    if (password.size) memcpy(s->password, password.ptr, password.size);
-    s->password_len = password.size;
+/* ---- decoding ------------------------------------------------------------------------------------------------ */
 
-    /* Every encrypted file's check byte: one byte each, so a wrong password
-       that passes them all is rare once there are a few. */
-    zip_keys_t *z = fa_alloc(s->alloc, sizeof(*z));
-    if (!z) { state_forget(s); return FA_ALZ_ERR_OUT_OF_MEMORY; }
-    const fa_alz_entry_t *smallest = NULL;
-    fa_alz_err_t err = FA_ALZ_OK;
-    for (size_t i = 0; i < archive->entry_count && err == FA_ALZ_OK; ++i) {
-        const fa_alz_entry_t *e = &archive->entries[i];
-        if (!e->encrypted || e->truncated) continue;
-        err = keys_for(archive, e, s->password, s->password_len, z);
-        if (e->method <= FA_ALZ_METHOD_DEFLATE && e->size <= ALZ_CHECK_DECODE_MAX &&
-            (!smallest || e->size < smallest->size))
-            smallest = e;
-    }
-    wipe(z, sizeof(*z));
-    fa_release(s->alloc, z);
+typedef struct alz_data { fa_stream_t *s; uint8_t *block; } alz_data_t;   /* the decoded bytes; block: method 1's */
 
-    /* Then one of them decoded, and its CRC-32 compared (spec 4.2). */
-    if (err == FA_ALZ_OK && smallest) {
-        uint64_t ratio = smallest->method == FA_ALZ_METHOD_STORED ? 1
-                       : smallest->method == FA_ALZ_METHOD_DEFLATE ? 1032 : 2000000;
-        if (smallest->packed_size > UINT64_MAX / ratio ||
-            smallest->size > smallest->packed_size * ratio + 65536) {
-            err = FA_ALZ_ERR_CORRUPT_STREAM;
-        } else if (archive->max_memory && smallest->size + 1 > archive->max_memory) {
-            err = FA_ALZ_ERR_TOO_LARGE;
+static void data_close(fulta_arc_t *arc, alz_data_t *d) {
+    fa_stream_destroy(d->s);
+    fa_release(fa_arc_budget(arc), d->block);
+    *d = (alz_data_t){0};
+}
+
+typedef struct pull { fa_stream_t *in; fulta_arc_t *arc; fulta_arc_err_t err; uint8_t buf[16384]; } pull_t;
+
+static size_t pull_next(void *ctx, const uint8_t **p) {
+    pull_t *u = ctx;
+    size_t got = 0;
+    *p = u->buf;
+    if (!u->err && fa_cancelled(u->arc)) u->err = FULTA_ARC_ERR_CANCELLED;
+    if (!u->err) u->err = u->in->read(u->in, u->buf, sizeof u->buf, &got);
+    return u->err ? 0 : got;
+}
+
+/* alz.md 2.5: the entry's decoded bytes as a stream. Everything is made on the archive's budget. `keys`: past the
+ * encryption header (2.6), or NULL. On failure nothing is left open. */
+static fulta_arc_err_t data_open(fulta_arc_t *arc, size_t index, const fa_zipcrypto_t *keys, alz_data_t *d) {
+    const alz_state_t *st = arc->state;
+    const alz_item_t *it = &st->items[index];
+    const fulta_arc_entry_t *en = &arc->entries[index].pub;
+    proven_allocator_t a = fa_arc_budget(arc);
+    fa_stream_t *s;
+    *d = (alz_data_t){0};
+    /* the stream's own reads say TRUNCATED past the last piece, so a cut entry gives what is there */
+    fa_range_t r = st->range;
+    r.size = UINT64_MAX;
+    fulta_arc_err_t e = fa_stream_range(a, &r, it->off, en->packed_size, &s);
+    if (!e && keys) e = fa_dec_zipcrypto(s, keys, &s);
+    if (!e && it->method == 1) {
+        pull_t u = {.in = s, .arc = arc};
+        if (en->size > SIZE_MAX) e = FULTA_ARC_ERR_LIMIT;
+        else if (!(d->block = fa_alloc(a, (size_t)en->size))) e = FULTA_ARC_ERR_NOMEM;
+        else {
+            fa_alz_bz_t b = fa_alz_bunzip2(a, pull_next, &u, d->block, en->size);
+            if (b) e = u.err ? u.err : b == FA_ALZ_BZ_NOMEM ? FULTA_ARC_ERR_NOMEM : FULTA_ARC_ERR_CORRUPT;
         }
-        uint8_t *out = (err == FA_ALZ_OK) ? fa_alloc(s->alloc, (size_t)smallest->size + 1) : NULL;
-        if (err == FA_ALZ_OK && !out) err = FA_ALZ_ERR_OUT_OF_MEMORY;
-        else if (out) {
-            err = decode(archive, smallest, s->password, s->password_len, out);
-            wipe(out, (size_t)smallest->size);
-            fa_release(s->alloc, out);
-            if (err == FA_ALZ_ERR_CORRUPT_STREAM) err = FA_ALZ_ERR_BAD_PASSWORD;
+        fa_stream_destroy(s);
+        if (keys) fa_wipe(&u, sizeof u);
+        if (!e) e = fa_stream_memory(a, d->block, (size_t)en->size, &d->s);
+    } else if (!e) {
+        if (it->method) e = fa_dec_deflate(s, false, UINT64_MAX, &s);
+        if (!e) e = fa_stream_limit_end(s, en->size, &d->s);         /* exactly the declared size, then the end */
+    }
+    if (e) data_close(arc, d);
+    return e == FULTA_ARC_ERR_NOMEM ? fa_arc_nomem(arc) : e;
+}
+
+/* Read the data to its end and compare the CRC-32, giving the bytes to nobody. */
+static fulta_arc_err_t data_check(fulta_arc_t *arc, const alz_data_t *d, const fulta_arc_entry_t *en) {
+    uint8_t buf[16384];
+    uint32_t crc = 0;
+    size_t got = 0;
+    if (d->block) return fa_crc32(0, fa_bytes(d->block, (size_t)en->size)) == en->crc32 ? FULTA_ARC_OK : FULTA_ARC_ERR_CHECKSUM;
+    do {
+        if (fa_cancelled(arc)) return FULTA_ARC_ERR_CANCELLED;
+        fulta_arc_err_t e = d->s->read(d->s, buf, sizeof buf, &got);
+        if (e) return e;
+        crc = fa_crc32(crc, fa_bytes(buf, got));
+    } while (got);
+    return crc == en->crc32 ? FULTA_ARC_OK : FULTA_ARC_ERR_CHECKSUM;
+}
+
+/* alz.md 2.6: PKWARE's cipher; the header's last byte is the CRC-32's highest. That lets 1 wrong password in 256
+ * through, so the entry is decoded and its CRC compared before any byte is given out (up to TRIAL_MAX). */
+static fulta_arc_err_t try_password(fulta_arc_t *arc, size_t index, const char *pw, alz_data_t *d) {
+    const fulta_arc_entry_t *en = &arc->entries[index].pub;
+    const alz_state_t *st = arc->state;
+    uint8_t h[12];
+    fa_zipcrypto_t k;
+    memcpy(h, st->items[index].enc, sizeof h);
+    fa_zipcrypto_init(&k, (const uint8_t *)pw, strlen(pw));
+    fa_zipcrypto_decrypt(&k, h, sizeof h);
+    fulta_arc_err_t e = h[11] == en->crc32 >> 24 ? FULTA_ARC_OK : FULTA_ARC_ERR_PASSWORD_WRONG;
+    if (!e) e = data_open(arc, index, &k, d);
+    if (!e && (d->block || en->size <= TRIAL_MAX)) {
+        e = data_check(arc, d, en);
+        if (e || !d->block) data_close(arc, d);
+        if (!e && !d->block) e = data_open(arc, index, &k, d);       /* from the start again */
+    }
+    fa_wipe(&k, sizeof k);
+    fa_wipe(h, sizeof h);
+    return e;
+}
+
+/* Ask until a password opens the entry. A password is tried as its bytes, then in the caller's code page and in
+ * CP949 (2.6). When none opens it, but one passed the check byte, the entry is likely damaged: that error. */
+static fulta_arc_err_t unlock(fulta_arc_t *arc, size_t index, alz_data_t *d, const char **pw) {
+    fulta_arc_err_t bad = FULTA_ARC_ERR_PASSWORD_WRONG;
+    const fulta_arc_codepage_t cps[3] = {FULTA_ARC_CP_UTF8, arc->opt.codepage, FULTA_ARC_CP_949};
+    for (uint32_t attempt = 0; attempt <= 64; attempt++) {
+        fulta_arc_err_t e = fa_password(arc, attempt, pw);
+        if (e) return attempt && e == FULTA_ARC_ERR_PASSWORD_NEEDED ? bad : e;
+        for (int c = 0; c < 3; c++) {
+            char *conv = NULL;
+            if (c) {
+                if (cps[c] == FULTA_ARC_CP_AUTO || cps[c] == FULTA_ARC_CP_UTF8 || (c == 2 && cps[1] == cps[2])) continue;
+                conv = fa_utf8_to_codepage(arc->alloc, *pw, cps[c]);
+                if (!conv) continue;
+            }
+            bool same = conv && strcmp(conv, *pw) == 0;              /* ASCII: tried already */
+            e = same ? FULTA_ARC_ERR_PASSWORD_WRONG : try_password(arc, index, conv ? conv : *pw, d);
+            if (conv) fa_wipe(conv, strlen(conv));
+            fa_release(arc->alloc, conv);
+            if (!e) return FULTA_ARC_OK;
+            if (e == FULTA_ARC_ERR_PASSWORD_WRONG) continue;
+            if (!fa_is_damage(e)) return e;
+            if (bad == FULTA_ARC_ERR_PASSWORD_WRONG) bad = e;
         }
     }
-    if (err != FA_ALZ_OK) {
-        state_forget(s);
-        return err;
-    }
-    s->password_ok = true;
-    return FA_ALZ_OK;
+    return bad;
 }
 
-fa_alz_data_result_t fa_alz_read_entry(proven_arena_t *arena, const fa_alz_archive_t *archive,
-                                                      size_t index, uint64_t max_entry_bytes) {
-    fa_alz_data_result_t result = { .err = FA_ALZ_ERR_BAD_INDEX, .data = { .ptr = (const proven_byte_t*)"", .size = 0 } };
-    if (!arena || !archive || index >= archive->entry_count) return result;
-    const fa_alz_entry_t *e = &archive->entries[index];
-    if (e->truncated) { result.err = FA_ALZ_ERR_TRUNCATED; return result; }
-    if (e->method > FA_ALZ_METHOD_DEFLATE) { result.err = FA_ALZ_ERR_UNSUPPORTED; return result; }
-    if (e->size > max_entry_bytes || e->size >= SIZE_MAX) { result.err = FA_ALZ_ERR_TOO_LARGE; return result; }
-    const alz_state_t *s = (const alz_state_t*)archive->state;
-    if (e->encrypted && !(s && s->password)) { result.err = FA_ALZ_ERR_ENCRYPTED; return result; }
-
-    proven_result_mem_mut_t res = proven_arena_alloc(arena, (size_t)e->size + 1);
-    if (!proven_is_ok(res.err)) { result.err = FA_ALZ_ERR_OUT_OF_MEMORY; return result; }
-    uint8_t *out = (uint8_t*)res.value.ptr;
-    result.err = decode(archive, e, s ? s->password : NULL, s ? s->password_len : 0, out);
-    if (result.err != FA_ALZ_OK) return result;
-    out[e->size] = '\0';
-    result.data = (proven_mem_view_t){ .ptr = out, .size = (size_t)e->size };
-    return result;
+/* Whether `packed` bytes of `method` can hold `size`, looked at before anything is allocated for it. */
+static bool size_ok(uint16_t method, uint64_t packed, uint64_t size) {
+    if (method == 0) return size == packed;
+    uint64_t ratio = method == 1 ? 2000000 : 1032;
+    return size <= SLACK || (size - SLACK) / ratio <= packed;
 }
 
-proven_u8str_view_t fa_alz_volume_path(proven_arena_t *arena, proven_u8str_view_t first_path, unsigned number) {
-    proven_u8str_view_t none = PROVEN_LIT("");
-    if (!arena || number == 0 || number > 26 * 100 || first_path.size < 4) return none;
-    const char *ext = (const char *)first_path.ptr + first_path.size - 4;
-    if (ext[0] != '.' || (ext[1] | 0x20) != 'a' || (ext[2] | 0x20) != 'l' || (ext[3] | 0x20) != 'z') return none;
-    proven_result_mem_mut_t res = proven_arena_alloc(arena, first_path.size + 1);
-    if (!proven_is_ok(res.err)) return none;
-    char *out = (char*)res.value.ptr;
-    memcpy(out, first_path.ptr, first_path.size);
-    unsigned i = number - 1;
-    char letter = (char)('a' + i / 100);
-    if (ext[1] == 'A') letter = (char)(letter - 'a' + 'A');
-    out[first_path.size - 3] = letter;
-    out[first_path.size - 2] = (char)('0' + (i % 100) / 10);
-    out[first_path.size - 1] = (char)('0' + i % 10);
-    out[first_path.size] = '\0';
-    return (proven_u8str_view_t){ .ptr = (const proven_byte_t *)out, .size = first_path.size };
+static fulta_arc_err_t alz_extract(fulta_arc_t *arc, size_t index, const fulta_arc_sink_t *sink) {
+    const alz_state_t *st = arc->state;
+    const alz_item_t *it = &st->items[index];
+    const fulta_arc_entry_t *en = &arc->entries[index].pub;
+    bool enc = (en->flags & FULTA_ARC_ENTRY_ENCRYPTED) != 0;
+    if (en->flags & FULTA_ARC_ENTRY_UNSUPPORTED) return FULTA_ARC_ERR_UNSUPPORTED;
+    if (!it->has_data) return FULTA_ARC_OK;
+    if (!size_ok(it->method, en->packed_size, en->size)) return FULTA_ARC_ERR_CORRUPT;
+    /* cut data: neither a password can be checked against it nor method 1's block be completed */
+    if (en->packed_size > st->range.size - it->off && (enc || it->method == 1)) return FULTA_ARC_ERR_TRUNCATED;
+    alz_data_t d = {0};
+    const char *pw = NULL;
+    fa_budget_arm(&arc->budget);
+    fulta_arc_err_t e = enc ? unlock(arc, index, &d, &pw) : data_open(arc, index, NULL, &d);
+    if (e) return e;
+    if (pw && (d.block || en->size <= TRIAL_MAX)) { fa_password_ok(arc, pw); pw = NULL; }
+    /* one check byte cannot tell damage from a wrong password: an encrypted entry is never recovered (as EGG's) */
+    e = fa_pump(d.s, UINT64_MAX, true, en->crc32, sink, arc, !enc);
+    if (!e && pw) fa_password_ok(arc, pw);                           /* too large to try first: verified only now */
+    data_close(arc, &d);
+    return e;
 }
 
-int32_t fa_alz_volume_number(const uint8_t *data, size_t size) {
-    if (!data || size < 8 || !fa_alz_is_alz(data, size)) return -1;
-    return (int32_t)le16(data + 6);
+static void alz_close(fulta_arc_t *arc) {
+    alz_state_t *st = arc->state;
+    if (!st) return;
+    fa_release(arc->alloc, st->items);
+    fa_release(arc->alloc, st->range.pieces);
+    fa_release(arc->alloc, st);
+    arc->state = NULL;
 }
 
-bool fa_alz_volume_is_last(const uint8_t *data, size_t size) {
-    return data && size >= 4 && data[size - 4] == 'C' && data[size - 3] == 'L' && data[size - 2] == 'Z' && data[size - 1] == 0x02;
-}
-
-void fa_alz_close(fa_alz_archive_t *archive) {
-    if (!archive) return;
-    alz_state_t *s = (alz_state_t*)archive->state;
-    if (s) {
-        state_forget(s);
-        fa_release(s->alloc, s);
-    }
-    archive->state = NULL;
-}
+const fa_format_ops_t fa_alz_ops = {FULTA_ARC_FORMAT_ALZ, alz_probe, alz_open, alz_extract, alz_close, NULL, NULL};

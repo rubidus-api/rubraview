@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* cab.c - FultaArc: Microsoft Cabinet (.cab) reader. MIT.
  * Original FultaArc code written from Microsoft's published Cabinet format ([MS-CAB]) and RFC 1951 (Deflate, for
  * MSZIP); no GPL/LGPL source (libmspack, cabextract) was read or copied. A cabinet is a CFHEADER, then cFolders
@@ -6,7 +7,7 @@
  * order and slice out the file's range. Three compressions are supported: Store (type 0, raw), MSZIP (type 1, a
  * per-CFDATA "CK"+Deflate whose LZ77 window carries across blocks - handled with fa_dec_deflate_dict) and LZX
  * (type 3, src/codec/lzx.c, from the [MS-PATCH] open standard - one continuous bitstream across the folder's
- * CFDATAs) and Quantum (type 2, src/codec/quantum.c, from the sibling clean room's black-box record: adaptive tables and
+ * CFDATAs) and Quantum (type 2, src/cab/quantum.c, from the sibling clean room's black-box record: adaptive tables and
  * window span the folder, the arithmetic coder restarts per CFDATA). A cabinet SET (cfhdrNEXT_CABINET): when a file
  * continues into the next cabinet and a volume resolver is available, the next cabinets are opened by the name the
  * header declares (same directory), a folder continued across the boundary is decoded as ONE stream (its parts are

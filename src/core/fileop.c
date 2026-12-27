@@ -327,20 +327,27 @@ static bool discard(rubraview_fileop_t *op, const char *path) {
     return op->fs.recycle(op->fs.ctx, path);
 }
 
+/* RV-416: a rename refused because it is another device after all (a share of this computer's own drive, a cloned
+   disk: the volume's number is the same): it is copied, as between any two. */
+static bool other_device(rubraview_fileop_t *op) { return op->fs.error && op->fs.error(op->fs.ctx) == 17; }   /* ERROR_NOT_SAME_DEVICE */
+
 static void put_file(rubraview_fileop_t *op, size_t i, bool overwrite) {
     rubraview_fileop_item_t *it = &op->items[i];
     bool moving = op->kind == RUBRAVIEW_FILEOP_MOVE && !it->copies;
     bool same_vol = moving && op->fs.same_volume && op->fs.same_volume(op->fs.ctx, it->source, it->target);
     if (same_vol && !overwrite) {   /* a rename: atomic, never over a name */
-        if (op->fs.rename(op->fs.ctx, it->source, it->target)) { it->state = RUBRAVIEW_FILEOP_DONE; it->did = RUBRAVIEW_FILEOP_DID_MOVE; }
-        else fail(op, it, "it could not be moved");
-        return;
+        if (op->fs.rename(op->fs.ctx, it->source, it->target)) { it->state = RUBRAVIEW_FILEOP_DONE; it->did = RUBRAVIEW_FILEOP_DID_MOVE; return; }
+        if (!other_device(op)) { fail(op, it, "it could not be moved"); return; }
+        same_vol = false;
     }
     char *staged = staging_name(op, it->target);
     if (!staged) { fail(op, it, "out of memory"); return; }
-    bool ok;
-    if (same_vol) ok = op->fs.rename(op->fs.ctx, it->source, staged);   /* moved beside it, then swapped in */
-    else {
+    bool ok = false;
+    if (same_vol) {   /* moved beside it, then swapped in */
+        ok = op->fs.rename(op->fs.ctx, it->source, staged);
+        if (!ok && other_device(op)) same_vol = false;
+    }
+    if (!same_vol) {
         ok = op->fs.copy(op->fs.ctx, it->source, staged);
         if (ok && moving) {   /* the source goes only when the copy is checked and on the disk */
             ok = op->fs.same_bytes && op->fs.same_bytes(op->fs.ctx, it->source, staged) == 1 && (!op->fs.flush || op->fs.flush(op->fs.ctx, staged));
@@ -472,9 +479,8 @@ static void execute(rubraview_fileop_t *op, size_t i) {
         bool moving = op->kind == RUBRAVIEW_FILEOP_MOVE;
         bool same_vol = moving && op->fs.same_volume && op->fs.same_volume(op->fs.ctx, it->source, it->target);
         if (moving && same_vol && !it->expanded) {
-            if (op->fs.rename(op->fs.ctx, it->source, it->target)) { it->state = RUBRAVIEW_FILEOP_DONE; it->did = RUBRAVIEW_FILEOP_DID_MOVE; }
-            else fail(op, it, "the folder could not be moved");
-            return;
+            if (op->fs.rename(op->fs.ctx, it->source, it->target)) { it->state = RUBRAVIEW_FILEOP_DONE; it->did = RUBRAVIEW_FILEOP_DID_MOVE; return; }
+            if (!other_device(op)) { fail(op, it, "the folder could not be moved"); return; }
         }
         if (!it->expanded) {   /* kept beside the one there: made, its entries under the new name */
             it->expanded = true;

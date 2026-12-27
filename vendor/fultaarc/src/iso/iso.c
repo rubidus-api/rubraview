@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* iso.c - FultaArc: ISO 9660 (ECMA-119) reader, with Joliet and Rock Ridge. MIT.
  * Original FultaArc code from freely published standards; no GPL/LGPL source read or copied. The volume descriptors
  * begin at sector 16 (offset 32768); the Primary Volume Descriptor (type 1, "CD001") points at the root directory,
@@ -497,7 +498,7 @@ static fulta_arc_err_t iso_extract(fulta_arc_t *arc, size_t index, const fulta_a
     fa_stream_t *s = NULL;
     fulta_arc_err_t e = fa_stream_range(arc->alloc, &range, 0, it->size, &s);
     if (e) return e;
-    e = fa_pump(s, it->size, false, 0, sink, arc, arc->opt.keep_damaged);
+    e = fa_pump(s, it->size, false, 0, sink, arc, true);
     fa_stream_destroy(s);
     return e;
 }

@@ -1,13 +1,15 @@
+/* SPDX-License-Identifier: MIT */
 /* tar.c - FultaArc: TAR (Unix tape archive) reader - ustar, POSIX pax, GNU, v7. MIT.
  * Original FultaArc code, MIT-licensed. The format facts are the normative POSIX.1 standard ("ustar Interchange
  * Format" and "pax Interchange Format", freely published by IEEE/The Open Group); the GNU extensions (the L/K long
  * name/link typeflags, base-256 numeric fields, the "ustar  \0" magic) are public format facts also described in the
  * permissively (BSD) licensed FreeBSD tar(5) manual. No GPL/LGPL implementation - GNU tar, libarchive, star - was
- * read or copied; this reader was written only from those specifications (docs/research/formats/tar.md). A tar
+ * read or copied; this reader was written only from those specifications (tar.md). A tar
  * archive is a sequence of 512-byte blocks: each member is a 512-byte header followed by its data, NUL-padded to the
  * next 512 boundary, ending at two zero blocks or EOF. Tar stores no compression, no encryption and no per-entry
  * checksum, so this reader lists members and streams their stored bytes to the sink. No writer; read-only. See D-020. */
 #include "../core/internal.h"
+#include "tar.h"
 
 #define BLK 512
 #define NAME_MAX_META (1u << 20)   /* cap a GNU longname / pax record set before allocating (untrusted input) */
@@ -100,8 +102,11 @@ static int64_t secs_ns(int64_t t) {
     return t * INT64_C(1000000000);
 }
 
-/* Find value for `key` in a pax record block ("<len> key=value\n" entries). Returns a heap copy or NULL. */
-static char *pax_get(proven_allocator_t a, const uint8_t *rec, size_t reclen, const char *key) {
+/* Find value for `key` in a pax record block ("<len> key=value\n" entries): *out is a heap copy, or NULL when the
+ * key is absent. NOMEM when the copy cannot be made: a missing override must not pass for an absent one (the member
+ * would get its short name). */
+static fulta_arc_err_t pax_get(proven_allocator_t a, const uint8_t *rec, size_t reclen, const char *key, char **out) {
+    *out = NULL;
     size_t klen = strlen(key);
     size_t i = 0;
     while (i < reclen) {
@@ -119,15 +124,224 @@ static char *pax_get(proven_allocator_t a, const uint8_t *rec, size_t reclen, co
             const uint8_t *val = rec + j + klen + 1;
             size_t vlen = (size_t)(end - 1) - (j + klen + 1);
             char *s = fa_alloc(a, vlen + 1);
-            if (!s) return NULL;
+            if (!s) return FULTA_ARC_ERR_NOMEM;
             memcpy(s, val, vlen);
             s[vlen] = 0;
-            return s;
+            *out = s;
+            return FULTA_ARC_OK;
         }
         i = end;
     }
-    return NULL;
+    return FULTA_ARC_OK;
 }
+
+/* ---- the member parser, shared by the indexed reader (tar_open) and the forward-only stream (src/core/stream.c) --
+ * It reads the input front to back only: a header block, its meta blocks (GNU L/K, pax x/g) and then the member's
+ * data, which the caller reads through fa_tar_data or leaves for the next fa_tar_next to skip. */
+
+static void tar_pending_clear(fa_tar_parser_t *p) {
+    fa_release(p->alloc, p->long_name); p->long_name = NULL;
+    fa_release(p->alloc, p->long_link); p->long_link = NULL;
+    fa_release(p->alloc, p->pax_path); p->pax_path = NULL;
+    fa_release(p->alloc, p->pax_link); p->pax_link = NULL;
+    p->pax_has_size = false;
+    p->pax_has_mtime = false;
+}
+
+void fa_tar_parser_init(fa_tar_parser_t *p, proven_allocator_t a, const fa_tar_in_t *in) {
+    *p = (fa_tar_parser_t){.alloc = a, .in = *in};
+}
+
+void fa_tar_parser_free(fa_tar_parser_t *p) {
+    tar_pending_clear(p);
+    fa_tar_member_free(p, &p->m);
+}
+
+void fa_tar_member_free(fa_tar_parser_t *p, fa_tar_member_t *m) {
+    fa_release(p->alloc, m->name);
+    fa_release(p->alloc, m->link);
+    m->name = NULL;
+    m->link = NULL;
+}
+
+/* exactly n bytes; TRUNCATED when the input ends first */
+static fulta_arc_err_t tar_read(fa_tar_parser_t *p, void *buf, size_t n) {
+    size_t got = 0;
+    fulta_arc_err_t e = p->in.read(p->in.ctx, p->pos, buf, n, &got);
+    if (e) return e;
+    p->pos += got;
+    return got == n ? FULTA_ARC_OK : FULTA_ARC_ERR_TRUNCATED;
+}
+
+static fulta_arc_err_t tar_skip(fa_tar_parser_t *p, uint64_t n) {
+    if (!n) return FULTA_ARC_OK;
+    fulta_arc_err_t e = p->in.skip(p->in.ctx, p->pos, n);
+    if (e) return e;
+    p->pos += n;
+    return FULTA_ARC_OK;
+}
+
+fulta_arc_err_t fa_tar_data(fa_tar_parser_t *p, void *buf, size_t n, size_t *got) {
+    *got = 0;
+    if (n > p->left) n = (size_t)p->left;
+    if (!n) return FULTA_ARC_OK;
+    fulta_arc_err_t e = p->in.read(p->in.ctx, p->pos, buf, n, got);
+    p->pos += *got;
+    p->left -= *got;
+    if (!e && !*got) e = FULTA_ARC_ERR_TRUNCATED;   /* the input ended inside the member */
+    return e;
+}
+
+fulta_arc_err_t fa_tar_next(fa_tar_parser_t *p) {
+    fa_tar_member_free(p, &p->m);
+    if (p->ended) return FA_TAR_END;
+    fulta_arc_err_t e = tar_skip(p, p->left + p->pad);   /* the previous member's unread data and its padding */
+    p->left = p->pad = 0;
+    if (e) return e;
+    const uint64_t size = p->in.size;                     /* UINT64_MAX: not known (a stream) */
+    uint8_t h[BLK];
+    int zero_run = 0;
+    for (;;) {
+        if (size != UINT64_MAX && (p->pos > size || size - p->pos < BLK)) break;   /* no room for another header */
+        size_t got = 0;
+        e = p->in.read(p->in.ctx, p->pos, h, BLK, &got);
+        if (e) return size != UINT64_MAX ? FULTA_ARC_ERR_TRUNCATED : e;
+        if (got < BLK) break;                             /* a stream that ends (or ends in a partial block) */
+        p->pos += BLK;
+        if (tar_all_zero(h)) { if (++zero_run >= 2) break; continue; }
+        zero_run = 0;
+        if (!tar_checksum_ok(h)) break;                   /* a non-zero, non-checksumming block ends the archive */
+
+        uint64_t hsize;
+        if (!tar_num(h + 124, 12, &hsize)) return FULTA_ARC_ERR_CORRUPT;
+        uint8_t type = h[156];
+        uint64_t data = p->pos;
+
+        /* meta blocks (GNU L/K long name/link, pax x/g): their own data is `hsize` bytes (capped) and must fit */
+        if (type == 'L' || type == 'K' || type == 'x' || type == 'g') {
+            if (hsize > NAME_MAX_META) return FULTA_ARC_ERR_CORRUPT;
+            uint64_t pad = (hsize + 511) & ~(uint64_t)511;
+            if (size != UINT64_MAX && (data > size || pad > size - data)) return FULTA_ARC_ERR_TRUNCATED;
+            uint8_t *buf = fa_alloc(p->alloc, (size_t)hsize + 1);
+            if (!buf) return FULTA_ARC_ERR_NOMEM;
+            if ((e = tar_read(p, buf, (size_t)hsize))) { fa_release(p->alloc, buf); return FULTA_ARC_ERR_TRUNCATED; }
+            buf[hsize] = 0;
+            if (type == 'L') { fa_release(p->alloc, p->long_name); p->long_name = (char *)buf; }
+            else if (type == 'K') { fa_release(p->alloc, p->long_link); p->long_link = (char *)buf; }
+            else {                                        /* pax: path/linkpath/size/mtime override the next member */
+                char *v = NULL, *l = NULL, *sz = NULL, *m = NULL;
+                if ((e = pax_get(p->alloc, buf, (size_t)hsize, "path", &v)) ||
+                    (e = pax_get(p->alloc, buf, (size_t)hsize, "linkpath", &l)) ||
+                    (e = pax_get(p->alloc, buf, (size_t)hsize, "size", &sz)) ||
+                    (e = pax_get(p->alloc, buf, (size_t)hsize, "mtime", &m))) {
+                    fa_release(p->alloc, v); fa_release(p->alloc, l); fa_release(p->alloc, sz); fa_release(p->alloc, m);
+                    fa_release(p->alloc, buf);
+                    return e;
+                }
+                if (v) { fa_release(p->alloc, p->pax_path); p->pax_path = v; }
+                if (l) { fa_release(p->alloc, p->pax_link); p->pax_link = l; }
+                if (sz) { int64_t q = tar_dec(sz); p->pax_size = q < 0 ? 0 : (uint64_t)q; p->pax_has_size = true; fa_release(p->alloc, sz); }
+                if (m) { p->pax_mtime = tar_dec(m); p->pax_has_mtime = true; fa_release(p->alloc, m); }
+                fa_release(p->alloc, buf);
+            }
+            if ((e = tar_skip(p, pad - hsize))) return e;
+            continue;
+        }
+
+        /* an ordinary member: the real byte count is the pax `size` when present, else the header octal (pax-made
+         * >= 8 GiB files leave the header field 0 and carry the size only in the extended record). */
+        uint64_t eff = p->pax_has_size ? p->pax_size : hsize;
+        uint64_t pad = (eff > UINT64_MAX - 511) ? 0 : ((eff + 511) & ~(uint64_t)511);
+        if (pad == 0 && eff != 0) return FULTA_ARC_ERR_CORRUPT;
+        if (size != UINT64_MAX && (data > size || pad > size - data)) {   /* a truncated trailing file: list what is there */
+            pad = data <= size ? size - data : 0;
+            if (eff > pad) eff = pad;
+        }
+
+        /* its name (pax path > GNU longname > prefix+name), as stored */
+        fa_tar_member_t *m = &p->m;
+        *m = (fa_tar_member_t){0};
+        const char *name_src;
+        size_t name_len;
+        char namebuf[257];                                /* prefix(155) + '/' + name(100) + NUL */
+        if (p->pax_path) { name_src = p->pax_path; name_len = strlen(p->pax_path); }
+        else if (p->long_name) { name_src = p->long_name; name_len = strlen(p->long_name); }
+        else {
+            size_t nl = 0; while (nl < 100 && h[nl]) nl++;
+            size_t pl = 0; while (pl < 155 && h[345 + pl]) pl++;
+            if (pl) { memcpy(namebuf, h + 345, pl); namebuf[pl] = '/'; memcpy(namebuf + pl + 1, h, nl); name_len = pl + 1 + nl; }
+            else { memcpy(namebuf, h, nl); name_len = nl; }
+            namebuf[name_len] = 0;
+            name_src = namebuf;
+        }
+        m->name = fa_strndup_a(p->alloc, name_src, name_len);
+        if (!m->name) return FULTA_ARC_ERR_NOMEM;
+        m->name_len = name_len;
+        m->type = type;
+        m->is_dir = (type == '5') || (name_len && name_src[name_len - 1] == '/');
+        m->data_size = (type == '0' || type == 0 || type == '7') ? eff : 0;
+        if (type == '2' || type == '1') {                 /* symlink / hardlink target */
+            const char *link;
+            size_t ll;
+            if (p->pax_link) { link = p->pax_link; ll = strlen(link); }
+            else if (p->long_link) { link = p->long_link; ll = strlen(link); }   /* GNU 'K' (target > 100 chars) */
+            else { link = (const char *)h + 157; ll = 0; while (ll < 100 && h[157 + ll]) ll++; }   /* the header's field */
+            m->link = fa_strndup_a(p->alloc, link, ll);
+            if (!m->link) { fa_tar_member_free(p, m); return FULTA_ARC_ERR_NOMEM; }
+        }
+        uint64_t mode, mtime;
+        if (tar_num(h + 100, 8, &mode) && (mode & 07777)) m->unix_mode = (uint32_t)(mode & 0xFFFFF);
+        if (p->pax_has_mtime) { m->mtime = secs_ns(p->pax_mtime); m->has_mtime = true; }
+        else if (tar_num(h + 136, 12, &mtime)) { m->mtime = secs_ns(mtime > (uint64_t)INT64_MAX ? INT64_MAX : (int64_t)mtime); m->has_mtime = true; }
+
+        tar_pending_clear(p);                             /* the overrides are one-shot (pax 'x', GNU L/K) */
+        p->left = eff;                                    /* the data, then its padding, follow */
+        p->pad = pad - eff;
+        return FULTA_ARC_OK;
+    }
+    p->ended = true;
+    return FA_TAR_END;
+}
+
+fa_entry_t *fa_tar_add_entry(fulta_arc_t *arc, const fa_tar_member_t *m) {
+    /* a safe UTF-8 name copy for the public field */
+    char *safe = fa_strndup_a(arc->alloc, m->name, m->name_len);
+    if (!safe) return NULL;
+    if (!fa_sanitize_name(safe)) { fa_release(arc->alloc, safe); safe = NULL; }   /* unsafe (e.g. "..") -> "data" */
+    const char *use = safe && safe[0] ? safe : "data";
+    fa_entry_t *en = fa_add_entry(arc, fa_bytes((const uint8_t *)m->name, m->name_len), use, "store");
+    fa_release(arc->alloc, safe);
+    if (!en) return NULL;
+    uint64_t esize = m->data_size;
+    if (m->is_dir) en->pub.flags |= FULTA_ARC_ENTRY_DIR;
+    else if (m->type == '2') { en->pub.flags |= FULTA_ARC_ENTRY_SYMLINK; if (m->link) esize = strlen(m->link); }
+    else if (m->type == 'S') en->pub.flags |= FULTA_ARC_ENTRY_UNSUPPORTED;   /* GNU sparse: needs the sparse map */
+    en->pub.size = esize;
+    en->pub.packed_size = esize;
+    en->pub.unix_mode = m->unix_mode;
+    if (m->has_mtime) { en->pub.mtime = m->mtime; en->pub.flags |= FULTA_ARC_ENTRY_HAS_MTIME; }
+    return en;
+}
+
+/* ---- the indexed reader ------------------------------------------------------------------------------------- */
+
+/* up to n bytes at pos, fewer only at the end (a source that decodes again has no size until it has seen its end) */
+static fulta_arc_err_t src_read(void *ctx, uint64_t pos, void *buf, size_t n, size_t *got) {
+    const fulta_arc_source_t *src = ctx;
+    *got = 0;
+    if (pos >= src->size) return FULTA_ARC_OK;
+    if (src->size - pos < n) n = (size_t)(src->size - pos);
+    while (*got < n) {
+        size_t g = 0;
+        fulta_arc_err_t e = src->read_at(src->ctx, pos + *got, (uint8_t *)buf + *got, n - *got, &g);
+        if (e) return e;
+        if (!g) break;
+        *got += g;
+    }
+    if (*got < n && src->size != UINT64_MAX) return FULTA_ARC_ERR_TRUNCATED;   /* a known size that reads short */
+    return FULTA_ARC_OK;
+}
+static fulta_arc_err_t src_skip(void *ctx, uint64_t pos, uint64_t n) { (void)ctx; (void)pos; (void)n; return FULTA_ARC_OK; }
 
 static void tar_close(fulta_arc_t *arc);
 
@@ -145,143 +359,19 @@ static fulta_arc_err_t tar_open(fulta_arc_t *arc, uint64_t offset) {
     st->alloc = arc->alloc;
     arc->state = st;
 
-    char *long_name = NULL, *long_link = NULL;   /* pending GNU 'L'/'K' overrides for the next member */
-    char *pax_path = NULL, *pax_link = NULL;      /* pending pax 'x' overrides */
-    uint64_t pax_size = 0;
-    bool pax_has_size = false;
-    int64_t pax_mtime = 0;
-    bool pax_has_mtime = false;
-    char *g_path = NULL;                          /* pax 'g' global is not carried; freed if seen (rare) */
-    (void)g_path;
-    fulta_arc_err_t e = FULTA_ARC_OK;
-    uint64_t pos = 0;
-    int zero_run = 0;
-
-    for (;;) {
-        if (pos > src->size || src->size - pos < BLK) break;   /* no room for another header: end */
-        if (fa_source_read_exact(src, pos, fa_bytes_mut(h, BLK))) { e = FULTA_ARC_ERR_TRUNCATED; break; }
-        if (tar_all_zero(h)) { if (++zero_run >= 2) break; pos += BLK; continue; }
-        zero_run = 0;
-        if (!tar_checksum_ok(h)) break;                  /* a non-zero, non-checksumming block ends the archive */
-
-        uint64_t hsize;
-        if (!tar_num(h + 124, 12, &hsize)) { e = FULTA_ARC_ERR_CORRUPT; break; }
-        uint8_t type = h[156];
-        uint64_t data = pos + BLK;
-
-        /* meta blocks (GNU L/K long name/link, pax x/g): their own data is `hsize` bytes (capped) and must fit */
-        if (type == 'L' || type == 'K' || type == 'x' || type == 'g') {
-            if (hsize > NAME_MAX_META) { e = FULTA_ARC_ERR_CORRUPT; break; }
-            uint64_t pad = (hsize + 511) & ~(uint64_t)511;
-            if (data > src->size || pad > src->size - data) { e = FULTA_ARC_ERR_TRUNCATED; break; }
-            uint8_t *buf = fa_alloc(arc->alloc, (size_t)hsize + 1);
-            if (!buf) { e = FULTA_ARC_ERR_NOMEM; break; }
-            if (fa_source_read_exact(src, data, fa_bytes_mut(buf, (size_t)hsize))) { fa_release(arc->alloc, buf); e = FULTA_ARC_ERR_TRUNCATED; break; }
-            buf[hsize] = 0;
-            if (type == 'L') { fa_release(arc->alloc, long_name); long_name = (char *)buf; }
-            else if (type == 'K') { fa_release(arc->alloc, long_link); long_link = (char *)buf; }
-            else {                                       /* pax: path/linkpath/size/mtime override the next member */
-                char *p = pax_get(arc->alloc, buf, (size_t)hsize, "path");
-                if (p) { fa_release(arc->alloc, pax_path); pax_path = p; }
-                char *l = pax_get(arc->alloc, buf, (size_t)hsize, "linkpath");
-                if (l) { fa_release(arc->alloc, pax_link); pax_link = l; }
-                char *s = pax_get(arc->alloc, buf, (size_t)hsize, "size");
-                if (s) { int64_t v = tar_dec(s); pax_size = v < 0 ? 0 : (uint64_t)v; pax_has_size = true; fa_release(arc->alloc, s); }
-                char *m = pax_get(arc->alloc, buf, (size_t)hsize, "mtime");
-                if (m) { pax_mtime = tar_dec(m); pax_has_mtime = true; fa_release(arc->alloc, m); }
-                fa_release(arc->alloc, buf);
-            }
-            pos = data + pad;
-            continue;
-        }
-
-        /* an ordinary member: the real byte count is the pax `size` when present, else the header octal (pax-made
-         * ≥8 GiB files leave the header field 0 and carry the size only in the extended record). */
-        uint64_t eff = pax_has_size ? pax_size : hsize;
-        uint64_t pad = (eff > UINT64_MAX - 511) ? 0 : ((eff + 511) & ~(uint64_t)511);
-        if (pad == 0 && eff != 0) { e = FULTA_ARC_ERR_CORRUPT; break; }
-        if (data > src->size || pad > src->size - data) {   /* a truncated trailing file: list what is there */
-            pad = data <= src->size ? src->size - data : 0;
-            if (eff > pad) eff = pad;
-        }
-
-        /* assemble its name (pax path > GNU longname > prefix+name) */
-        char namebuf[257];                               /* prefix(155) + '/' + name(100) + NUL */
-        const char *name_src;
-        size_t name_len;
-        if (pax_path) { name_src = pax_path; name_len = strlen(pax_path); }
-        else if (long_name) { name_src = long_name; name_len = strlen(long_name); }
-        else {
-            size_t nl = 0; while (nl < 100 && h[nl]) nl++;
-            size_t pl = 0; while (pl < 155 && h[345 + pl]) pl++;
-            if (pl) { memcpy(namebuf, h + 345, pl); namebuf[pl] = '/'; memcpy(namebuf + pl + 1, h, nl); name_len = pl + 1 + nl; }
-            else { memcpy(namebuf, h, nl); name_len = nl; }
-            namebuf[name_len] = 0;
-            name_src = namebuf;
-        }
-
-        /* a safe UTF-8 name copy for the public field */
-        char *safe = fa_alloc(arc->alloc, name_len + 1);
-        if (!safe) { e = FULTA_ARC_ERR_NOMEM; break; }
-        memcpy(safe, name_src, name_len);
-        safe[name_len] = 0;
-        bool is_dir = (type == '5') || (name_len && safe[name_len - 1] == '/');
-        if (!fa_sanitize_name(safe)) { fa_release(arc->alloc, safe); safe = NULL; }   /* unsafe (e.g. "..") -> the "data" placeholder */
-        const char *use = safe && safe[0] ? safe : "data";
-
-        uint64_t esize = (type == '0' || type == 0 || type == '7') ? eff : 0;
-        char linkbuf[101];
-        const char *link = NULL;
-        if (type == '2' || type == '1') {               /* symlink / hardlink target */
-            if (pax_link) link = pax_link;
-            else if (long_link) link = long_link;        /* GNU 'K' (target > 100 chars) */
-            else {                                       /* the common case: in the header's linkname field */
-                size_t ll = 0; while (ll < 100 && h[157 + ll]) ll++;
-                memcpy(linkbuf, h + 157, ll); linkbuf[ll] = 0;
-                link = linkbuf;
-            }
-        }
-
-        fa_entry_t *en = fa_add_entry(arc, fa_bytes((const uint8_t *)name_src, name_len), use, "store");
+    fa_tar_in_t in = {.ctx = (void *)src, .read = src_read, .skip = src_skip, .size = src->size};
+    fa_tar_parser_t p;
+    fa_tar_parser_init(&p, arc->alloc, &in);
+    fulta_arc_err_t e;
+    while ((e = fa_tar_next(&p)) == FULTA_ARC_OK) {
+        fa_entry_t *en = fa_tar_add_entry(arc, &p.m);
         tar_item_t *it = en ? tar_add_item(st) : NULL;
-        fa_release(arc->alloc, safe);
         if (!en || !it) { e = FULTA_ARC_ERR_NOMEM; break; }
-
-        if (is_dir) {
-            en->pub.flags |= FULTA_ARC_ENTRY_DIR;
-        } else if (type == '2') {
-            en->pub.flags |= FULTA_ARC_ENTRY_SYMLINK;
-            if (link) {
-                it->link = fa_strndup_a(arc->alloc, link, strlen(link));
-                if (!it->link) { e = FULTA_ARC_ERR_NOMEM; break; }
-                esize = strlen(it->link);
-            }
-        } else if (type == 'S') {
-            en->pub.flags |= FULTA_ARC_ENTRY_UNSUPPORTED;   /* GNU sparse: layout needs the sparse map */
-        }
-        en->pub.size = esize;
-        en->pub.packed_size = esize;
-        if (!it->link) { it->off = data; it->size = esize; }   /* esize already reflects the pax size */
-
-        uint64_t mode, mtime;
-        if (tar_num(h + 100, 8, &mode) && (mode & 07777)) { en->pub.unix_mode = (uint32_t)(mode & 0xFFFFF); }
-        if (pax_has_mtime) { en->pub.mtime = secs_ns(pax_mtime); en->pub.flags |= FULTA_ARC_ENTRY_HAS_MTIME; }
-        else if (tar_num(h + 136, 12, &mtime)) { en->pub.mtime = secs_ns(mtime > (uint64_t)INT64_MAX ? INT64_MAX : (int64_t)mtime); en->pub.flags |= FULTA_ARC_ENTRY_HAS_MTIME; }
-
-        /* the overrides are one-shot (pax 'x', GNU L/K) */
-        fa_release(arc->alloc, long_name); long_name = NULL;
-        fa_release(arc->alloc, long_link); long_link = NULL;
-        fa_release(arc->alloc, pax_path); pax_path = NULL;
-        fa_release(arc->alloc, pax_link); pax_link = NULL;
-        pax_has_size = false;
-        pax_has_mtime = false;
-        pos = data + pad;
+        if (p.m.type == '2' && !p.m.is_dir && p.m.link) { it->link = p.m.link; p.m.link = NULL; }   /* taken over */
+        else { it->off = p.pos; it->size = en->pub.size; }
     }
-
-    fa_release(arc->alloc, long_name);
-    fa_release(arc->alloc, long_link);
-    fa_release(arc->alloc, pax_path);
-    fa_release(arc->alloc, pax_link);
+    fa_tar_parser_free(&p);
+    if (e == FA_TAR_END) e = FULTA_ARC_OK;
     if (e) { tar_close(arc); return e; }
     if (arc->count == 0) { tar_close(arc); return FULTA_ARC_ERR_NOT_ARCHIVE; }   /* a lone header, nothing listed */
     return FULTA_ARC_OK;
@@ -300,7 +390,7 @@ static fulta_arc_err_t tar_extract(fulta_arc_t *arc, size_t index, const fulta_a
     fa_stream_t *s = NULL;
     fulta_arc_err_t e = fa_stream_range(arc->alloc, &range, 0, it->size, &s);
     if (e) return e;
-    e = fa_pump(s, it->size, false, 0, sink, arc, arc->opt.keep_damaged);
+    e = fa_pump(s, it->size, false, 0, sink, arc, true);
     fa_stream_destroy(s);
     return e;
 }

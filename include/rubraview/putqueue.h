@@ -8,6 +8,7 @@
  */
 
 #include "rubraview/core.h"
+#include "rubraview/path.h"
 
 typedef struct rubraview_put {
     char   *dir;        /* the folder they go into */
@@ -38,5 +39,23 @@ void rubraview_put_free(rubraview_put_t *put);
 /** Which of the put's files are not in `went` (the sources that were carried out): `left[i]` for each, and how many.
     With no memory to look them up quickly it still answers. */
 size_t rubraview_put_left(const rubraview_put_t *put, const proven_u8str_view_t *went, size_t went_n, bool *left);
+
+/** RV-416 (R466.2): the files of `puts` that are being moved, added to `set`, which has room for them. */
+void rubraview_put_moving(const rubraview_put_t *puts, size_t count, rubraview_pathset_t *set);
+
+/* RV-416 (R466.3, R445.2): what went from a list and the row each had, so that an undo, or a job that could not take
+   them, puts every one back in its row. The paths are the caller's and stay. */
+typedef struct rubraview_gonelist {
+    struct rubraview_gone { proven_u8str_view_t path; size_t at; } *rows;
+    size_t count, cap;
+    size_t next;    /* where the last search ended: files come back in the order they went */
+} rubraview_gonelist_t;
+
+bool   rubraview_gonelist_add(rubraview_gonelist_t *g, proven_u8str_view_t path, size_t at);
+/** The row it had, or SIZE_MAX when it is none of them. */
+size_t rubraview_gonelist_find(rubraview_gonelist_t *g, proven_u8str_view_t path);
+/** It is in the list again. */
+void   rubraview_gonelist_back(rubraview_gonelist_t *g, proven_u8str_view_t path);
+void   rubraview_gonelist_clear(rubraview_gonelist_t *g);
 
 #endif /* RUBRAVIEW_PUTQUEUE_H */

@@ -88,3 +88,48 @@ size_t rubraview_put_left(const rubraview_put_t *put, const proven_u8str_view_t 
     if (quick) rubraview_pathset_free(&set);
     return n;
 }
+
+void rubraview_put_moving(const rubraview_put_t *puts, size_t count, rubraview_pathset_t *set) {
+    for (size_t i = 0; i < count; ++i)
+        for (size_t k = 0; puts[i].moving && k < puts[i].count; ++k)
+            (void)rubraview_pathset_put(set, proven_u8str_view_from_cstr(puts[i].paths[k]), k);
+}
+
+/* ---- RV-416: what went from a list ---- */
+
+bool rubraview_gonelist_add(rubraview_gonelist_t *g, proven_u8str_view_t path, size_t at) {
+    struct rubraview_gone *more = rubraview_grow(g->rows, &g->cap, g->count + 1, 64, sizeof *more);
+    if (!more) return false;
+    g->rows = more;
+    g->rows[g->count++] = (struct rubraview_gone){ .path = path, .at = at };
+    return true;
+}
+
+static size_t gone_index(rubraview_gonelist_t *g, proven_u8str_view_t path) {
+    for (size_t k = 0; k < g->count; ++k) {
+        size_t i = (g->next + k) % g->count;
+        if (g->rows[i].path.size == 0 || !rubraview_path_same(g->rows[i].path, path)) continue;
+        g->next = i;   /* asked of again at once, then the one after it */
+        return i;
+    }
+    return SIZE_MAX;
+}
+
+size_t rubraview_gonelist_find(rubraview_gonelist_t *g, proven_u8str_view_t path) {
+    size_t i = g && path.size ? gone_index(g, path) : SIZE_MAX;
+    return i == SIZE_MAX ? SIZE_MAX : g->rows[i].at;
+}
+
+void rubraview_gonelist_back(rubraview_gonelist_t *g, proven_u8str_view_t path) {
+    size_t i = g && path.size ? gone_index(g, path) : SIZE_MAX;
+    if (i == SIZE_MAX) return;
+    g->rows[i].path = (proven_u8str_view_t){ 0 };
+    while (g->count > 0 && g->rows[g->count - 1].path.size == 0) g->count--;
+    if (g->next >= g->count) g->next = 0;
+}
+
+void rubraview_gonelist_clear(rubraview_gonelist_t *g) {
+    if (!g) return;
+    rubraview_free(g->rows);
+    *g = (rubraview_gonelist_t){ 0 };
+}

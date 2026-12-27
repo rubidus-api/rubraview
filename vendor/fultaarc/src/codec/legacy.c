@@ -1,5 +1,6 @@
+/* SPDX-License-Identifier: MIT */
 /* legacy.c - FultaArc: PKZIP 1.x's methods - Shrink (ZIP method 1), Reduce (2-5), Implode (6). MIT.
- * Written from docs/specs/zip.md sections 6.2-6.4 (FultaArc's document of PKWARE's APPNOTE, with the open points
+ * Written from zip.md sections 6.2-6.4 (FultaArc's document of PKWARE's APPNOTE, with the open points
  * settled by black-box tests against Info-ZIP UnZip and 7-Zip, section 6.5). Each decoder is a pull stream: a step
  * decodes one code into `ob`, read() hands `ob` out. Bits are read least significant first. */
 #include "../core/internal.h"

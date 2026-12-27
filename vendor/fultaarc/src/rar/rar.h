@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 #ifndef FA_RAR_H
 #define FA_RAR_H
 

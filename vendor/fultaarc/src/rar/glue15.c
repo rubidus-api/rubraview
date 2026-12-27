@@ -1,7 +1,8 @@
-/* rar15_glue.c - FultaArc: the RAR 1.4 / 1.5 reader (src/rar/rar15/) behind FultaArc's API. MIT.
+/* SPDX-License-Identifier: MIT */
+/* glue15.c - FultaArc: the RAR 1.4 / 1.5 reader (src/rar/15/) behind FultaArc's API. MIT.
  *
- * src/rar/rar15/ is the fultaarc-cleanroom-rar15 clean room's deliverable (rar15arc and unpack15, MIT), copied
- * byte-identical from the room's final state b9fd1c0 (src/rar/rar15.sha256, tests/tools/rar15-pin.sh; D-029). This
+ * src/rar/15/ is the fultaarc-cleanroom-rar15 clean room's deliverable (rar15arc and unpack15, MIT), copied
+ * byte-identical from the room's final state b9fd1c0 (src/rar/15.sha256, tests/tools/rar-15-pin.sh; D-029). This
  * file only calls its API (rar15arc.h): it states no rule of the format of its own.
  *
  * Which archives it takes: those the room's reader opens whose entries all carry the version rar15arc.h names for
@@ -10,15 +11,15 @@
  *
  * Encryption (owner, 2026-10-22; 2026-11-24): the older format's cipher, which the rar15 room read in full, is used
  * via rar15_archive_set_password (D-030); RAR 1.5's stream cipher is decoded via the fultaarc-cleanroom-rar15-enc3
- * clean room's deliverable (src/rar/rar15_enc/rar15_cipher.c, byte-identical, D-048; provenance in
- * docs/provenance/rar15/enc3/). The older format checks a file with a 16-bit sum only (rar15arc.h), so a wrong
+ * clean room's deliverable (src/rar/15/enc/rar15_cipher.c, byte-identical, D-048; provenance in
+ * docs/provenance/rar/15/enc/). The older format checks a file with a 16-bit sum only (rar15arc.h), so a wrong
  * password is caught by that sum or by the stream failing, not as surely as by a CRC-32; RAR 1.5 checks with CRC-32.
- * Format, algorithm, derivation and provenance: docs/provenance/rar15/ (the rooms' pages, FultaArc's edition). */
+ * Format, algorithm, derivation and provenance: docs/provenance/rar/15/ (the rooms' pages, FultaArc's edition). */
 #include "../core/internal.h"
 
 #include "rar.h"
-#include "rar15/rar15arc.h"
-#include "rar15_enc/rar15_cipher.h"
+#include "15/rar15arc.h"
+#include "15/enc/rar15_cipher.h"
 
 typedef struct rar15_glue {
     proven_allocator_t alloc;   /* the archive's: the glue, its volume views and copies */
@@ -280,8 +281,9 @@ static fulta_arc_err_t rar15_extract(fulta_arc_t *arc, size_t index, const fulta
     case RAR15_E_VERSION: e = FULTA_ARC_ERR_UNSUPPORTED; break;
     default: e = FULTA_ARC_ERR_CORRUPT; break;
     }
-    bool damaged = e == FULTA_ARC_ERR_CHECKSUM || e == FULTA_ARC_ERR_CORRUPT || e == FULTA_ARC_ERR_VOLUME_MISSING;
-    if (e == FULTA_ARC_OK || (damaged && arc->opt.keep_damaged)) {
+    bool damaged = fa_is_damage(e);
+    if (damaged) fa_damage_note(&arc->damage, e, 0);
+    if (e == FULTA_ARC_OK || (damaged && arc->keep)) {
         fa_progress(arc, x.data.size);
         fulta_arc_err_t w = sink && sink->write && x.data.size ? sink->write(sink->ctx, x.data.ptr, x.data.size)
                                                                : FULTA_ARC_OK;

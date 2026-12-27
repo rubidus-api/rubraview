@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* volumes.c - FultaArc split output: one archive written as volumes of a fixed size (D-035).
  *
  * The writers (src/write/write.c) see one ordinary sink: appends and patches at logical offsets. The volume writer

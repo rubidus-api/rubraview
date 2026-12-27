@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* aes_hw.c - FultaArc: AES-NI block operations with a software fallback. MIT.
  *
  * The round-key schedule and the single-block encrypt/decrypt use the x86 AES instructions (Intel AES-NI, as in

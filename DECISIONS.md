@@ -4999,3 +4999,30 @@ Do not store credentials, private infrastructure details, personal data, private
 - Decision: (1) what a compression was asked for and cannot read ends it as failed, naming the path; no archive is left. (2) A junction is followed as before, to 64 levels, and fails past them. (3) Two folders of one name are joined; files take D-311's "name (2).ext". (4) Not fixed and written down: subtitle files made to be slow (G-20), a volume number of dozens of digits (G-32), the copies of culling and classifying on the UI thread (G-44, RV-415).
 - Alternatives: done with a warning (a warning passes unread, and the originals are gone); a question for each file (an unattended job would wait).
 - Consequences: a folder with one unreadable subfolder can no longer be compressed as it is: the user leaves it out.
+
+## D-461: Checks, Then FultaArc 0.2.2, Then RV-381; The Store After FultaArc; Books Stay Rows
+
+- Date: 2026-12-27
+- Status: Accepted (owner, 2026-12-27: "1가->나->다 2가 3 다 4. 가 5. 가" on the report giving each choice with its background, outcome and recommendation).
+- Context: 1.85.3 was out, its packaged program not yet started on Windows; FultaArc 0.2.2 had moved its folders and rewritten its ALZ reader; a Store package of 1.85.3 waited to be submitted.
+- Decision: (1) RV-416's checks, then FultaArc 0.2.2 (RV-353), then RV-381. (2) FultaArc after the checks, so that a fault has one possible cause. (3) The Store gets the version that carries FultaArc 0.2.2; 1.85.3 is not submitted. (4) RV-276 is closed as it is: books are rows, no one run of pages across them; opened again if the joins are felt. (5) The site's web fonts (inbox `20261220-023000`) go in with the next release.
+- Alternatives: 1.85.3 to the Store after a start on Windows (recommended): its users would have had the archive fixes sooner.
+- Consequences: the Store's users wait for the archive fixes of 1.85.3 until the next release.
+
+## D-462: A Share Is Never Asked On The Window's Thread By Culling, Classify Or Copy / Move To; A Film Plays On As Its Folder Changes
+
+- Date: 2026-12-27
+- Status: Accepted (the agent's, within D-461 (1); RV-416).
+- Context: 1.85.3 beside a share that had stopped answering: one number key held the window for more than thirty seconds, since the folder was made and a rename tried there first. A film being watched began again when another file came back to the list. Of 98 files of a list that could not be moved, 64 came back.
+- Decision: (1) a path on a share goes to the job at once, a rename within one share too. (2) The pages change around a film or a song that stays. (3) Every row that went from a list is kept, not the last 64. (4) A rename refused as another device's becomes a copy.
+- Alternatives: a time limit on the window's thread (a call to a share cannot be given up safely); the film opened again at its place (its tracks, speed and A-B points lost).
+- Consequences: a move within one share starts a process where it was a rename at once. Where the folder has to be listed again (several files back at once in a folder ordered by date or size) the film still begins again. Deleting a file on a share still waits for the share.
+
+## D-463: The Clipboard Is Emptied While Files Are Written Out Of An Archive
+
+- Date: 2026-12-27
+- Status: Accepted (the agent's, within D-461 (1); RV-381).
+- Context: files copied in an archive reach the clipboard when they are written out, 7.5 s for 92 MB; until then Explorer pasted what had been copied before them.
+- Decision: the clipboard is emptied when the writing out starts.
+- Alternatives: a data object giving virtual files, or the files only when asked for: Explorer asks for the clipboard's data at once and at every right click (seen 2026-11-06), so it would wait on the extraction, in its own window, each time.
+- Consequences: a writing out that is stopped leaves the clipboard empty; what was there before is not put back.

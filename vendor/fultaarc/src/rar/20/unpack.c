@@ -1,8 +1,9 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * Rubraview's RAR codec (MIT): the RAR 2.0 algorithm (unpack versions 20 and 26), LZ and audio blocks.
- * Written from docs/specs/rar-decompression.md, section 8.
+ * Written from rar-decompression.md, section 8.
  */
-#include "rc_unpack.h"
+#include "../codec/rc_unpack.h"
 #include <string.h>
 
 typedef fa_rar_unpack_status_t status_t;

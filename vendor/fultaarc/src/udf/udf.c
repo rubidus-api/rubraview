@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* udf.c - FultaArc: UDF (ECMA-167 / OSTA UDF) optical-disc filesystem reader. MIT.
  * Original FultaArc code written from the freely published standard ECMA-167 (the volume and file structure of
  * write-once and rewritable media, i.e. UDF's base) and the public OSTA UDF notes; no GPL/LGPL source (udftools,

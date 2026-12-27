@@ -196,6 +196,7 @@ enum { CARD_HOST_NONE = 0, CARD_HOST_MAIN, CARD_HOST_EDIT, CARD_HOST_BATCH, CARD
 #include "rubraview/textenc.h"
 #include "rubraview/textview.h"
 #include "rubraview/effects.h"
+#include "rubraview/putqueue.h"
 
 #define IMAGE_FILTER "*.jpg;*.jpeg;*.png;*.apng;*.webp;*.gif;*.bmp;*.tif;*.tiff;*.ico;*.avif;*.jxl;*.qoi"   /* RV-338: .qoi, ours */
 /* M5: video and sound files join the folder as pages (sound since slice 2, RV-084). */
@@ -729,8 +730,7 @@ typedef struct app_state {
     size_t                 cue_scan_dir_len;
     proven_u8str_view_t               *cue_scan_paths;
     size_t                 cue_scan_count;
-    struct { proven_u8str_view_t path; size_t at; } set_gone[64];   /* R445.2: files of this list deleted or moved, and their rows: an undo puts them back */
-    size_t                 set_gone_n;           /* all of them; the last 64 are kept */
+    rubraview_gonelist_t   set_gone;             /* R445.2: files of this list deleted or moved, and their rows: an undo puts them back */
     bool                   list_is_set;          /* the pages are a playlist or picked files, not a folder or a book */
     /* RV-276 (D-341): a book (a comic, an archive) that is a row of the list, read in the row's place */
     rubraview_fs_entry_t  *book_list;            /* the list's rows while one of its books is open or opening; NULL: none */
@@ -3406,7 +3406,7 @@ void render_frame(app_state_t *app);
 void pages_follow(app_state_t *app, const proven_u8str_view_t *gone, size_t gone_n, const proven_u8str_view_t *came, size_t came_n,
                   size_t at, bool show);
 void pages_empty(app_state_t *app);
-int32_t set_gone_at(const app_state_t *app, proven_u8str_view_t path);
+int32_t set_gone_at(app_state_t *app, proven_u8str_view_t path);
 rubraview_repeat_mode_t repeat_mode(const app_state_t *app);
 void report_startup_failure(void);
 void reset_view(app_state_t *app);
@@ -3423,6 +3423,7 @@ void secure_wipe(proven_mem_mut_t p_view);
 void picker_drag_out(app_state_t *app, size_t pressed, bool right);
 void picker_clip_put_archive(app_state_t *app, bool moving);
 bool dragout_clip_paste_into(app_state_t *app, proven_u8str_view_t dir);   /* RV-380 */
+bool dragout_clip_writing(void);   /* RV-381 */
 void dragout_clip_pasted(app_state_t *app);
 bool dragout_stop(app_state_t *app);
 bool dragout_busy(void);
@@ -3524,10 +3525,11 @@ void log_sb_to(app_state_t *app, size_t first);
 bool filejob_start(app_state_t *app, proven_u8str_view_t dir, const proven_u8str_view_t *sources, size_t n, bool moving, int basket, bool from_cut);   /* RV-258 */
 bool filejob_start_viewer(app_state_t *app, proven_u8str_view_t dir, proven_u8str_view_t path, bool moving, int32_t page, proven_u8str_view_t temp_dir);   /* RV-259 */
 bool filejob_busy(void);
+bool filejob_moving(rubraview_pathset_t *set);   /* RV-416 */
 bool filejob_put(app_state_t *app, proven_u8str_view_t dir, const proven_u8str_view_t *paths, size_t n, bool moving, int32_t folder, uint32_t batch);   /* RV-415 */
 void filejob_classify_count(size_t done, size_t failed);
 void filejob_classify_said(app_state_t *app, bool moving);
-bool page_belongs(const app_state_t *app, proven_u8str_view_t path);   /* a file there is one of the folder or list open */
+bool page_belongs(app_state_t *app, proven_u8str_view_t path);   /* a file there is one of the folder or list open */
 const char *lang_file_in_use(void);   /* RV-289 */
 void jobnotes_check(app_state_t *app);
 int32_t filejob_archive_start(app_state_t *app, const rubraview_jobwire_archive_t *a, const proven_u8str_view_t *names, const size_t *only, const uint8_t *rules);
@@ -3658,6 +3660,7 @@ void station_alts_note(const rubraview_playlist_entry_t *e);
 int32_t station_connecting_page(const app_state_t *app);
 void station_job_poll(app_state_t *app);
 void film_ahead_poll(app_state_t *app);   /* RV-261: the next film opened ahead at a steady moment */
+void media_next_drop(app_state_t *app);   /* RV-416 */
 void film_ahead_drop(app_state_t *app);   /* RV-261: let the film opened ahead go (off this thread) */
 void media_close_wait(void);             /* RV-261: the films being closed off the UI thread, waited for */
 void station_title_poll(app_state_t *app);

@@ -329,7 +329,7 @@ void clashui_draw(clashui_t *ui) {
     }
     /* the foot: what the boxes mean, the answers for all, the copy's same file */
     rubraview_pal_render_draw_text(r, ui->for_good ? TU8("Both ticked: both kept (the one coming as \"name (2)\"). Only the one coming: it replaces the one there (that one deleted for good). Otherwise: left as it is.")
-                                                   : TU8("Both ticked: both kept (the one coming as \"name (2)\"). Only the one coming: it replaces the one there (that one to the Recycle Bin). Otherwise: left as it is."),
+                                                   : TU8("Both ticked: both kept (the one coming as \"name (2)\"). Only the one coming: it replaces the one there (that one to the Recycle Bin, or gone where there is none). Otherwise: left as it is."),
                                    (rubraview_pal_rect_t){ pad, foot + 4.0 * dpi, (double)w - 2 * pad, 20.0 * dpi }, 12.0 * dpi, CW_DIM, RUBRAVIEW_TEXT_LEFT);
     for (int k = 0; k < nb; ++k) {
         int i = shown_b[k];

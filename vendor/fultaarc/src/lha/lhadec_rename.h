@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* lhadec_rename.h - FultaArc: gives the vendored lhadec library (src/lha/lhadec/, the LHA clean room's deliverable,
  * kept byte-identical) FultaArc-prefixed link symbols, so a program that links libfultaarc.a beside another LHA
  * library (lhasa also exports lha_* names) sees no clash. Force-included, through lhadec_shim.h, when lhadec's own

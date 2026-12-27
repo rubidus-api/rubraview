@@ -1,5 +1,6 @@
-/* zip.c - FultaArc: ZIP reader. MIT. Written from docs/specs/zip.md (FultaArc's format document: PKWARE's APPNOTE,
- * Info-ZIP's extra-field notes, WinZip's AES notes) and docs/specs/crypto.md. */
+/* SPDX-License-Identifier: MIT */
+/* zip.c - FultaArc: ZIP reader. MIT. Written from zip.md (FultaArc's format document: PKWARE's APPNOTE,
+ * Info-ZIP's extra-field notes, WinZip's AES notes) and crypto.md. */
 #include "../core/internal.h"
 
 #include <stdio.h>
@@ -514,7 +515,7 @@ static fulta_arc_err_t zip_extract(fulta_arc_t *arc, size_t index, const fulta_a
     } else {
         if ((e = fa_stream_range(arc->alloc, &z->range, start, csize, &s))) return e;
     }
-    uint64_t usize = it->usize;
+    uint64_t usize = it->usize, pump_size = usize;
     /* the decoders own their input: on failure they destroy it and `s` stays NULL */
     fa_stream_t *raw = s;
     s = NULL;
@@ -556,14 +557,20 @@ static fulta_arc_err_t zip_extract(fulta_arc_t *arc, size_t index, const fulta_a
         /* xz is read through its index at the end of the range: only for data not encrypted */
         fa_stream_destroy(raw);
         if (it->encrypted) { e = FULTA_ARC_ERR_UNSUPPORTED; break; }
+        arc->limits.damage = &arc->damage;              /* the xz's output is the entry: its blocks are noted */
         e = fa_dec_xz_range(&z->range, start, csize, &arc->limits, &s);
-        if (!e) e = fa_stream_limit(s, usize, &s);
+        arc->limits.damage = NULL;
+        if (!e) e = fa_stream_limit_end(s, usize, &s);  /* the xz to its end: the last block's checks, a kept defect */
+        pump_size = UINT64_MAX;                         /* the limit gives TRUNCATED or CORRUPT for a wrong size */
         break;
     default: fa_stream_destroy(raw); e = FULTA_ARC_ERR_UNSUPPORTED;
     }
     if (e) return e;
     bool has_crc = en->pub.flags & FULTA_ARC_ENTRY_HAS_CRC32;
-    e = fa_pump(s, usize, has_crc, it->crc, sink, arc, true);
+    /* ZipCrypto checks a password against one byte, so its damage cannot be told from a wrong password that passed:
+       never recovered (D-062). WinZip AES has verified its MAC by now; PKWARE AES checks 32 bits. */
+    bool zipcrypto = it->encrypted && !(it->flags & 0x40) && it->method != 99;
+    e = fa_pump(s, pump_size, has_crc, it->crc, sink, arc, !zipcrypto);
     fa_stream_destroy(s);
     return e;
 }

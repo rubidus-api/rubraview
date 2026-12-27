@@ -1,8 +1,9 @@
+/* SPDX-License-Identifier: MIT */
 /* azo.c - FultaArc: AZO decoder (EGG compression method 3), as a pull stream. MIT.
- * Written from docs/specs/azo.md: the round-3 decoding model of Rubraview's azo-blackbox clean room (worked out
+ * Written from azo.md: the round-3 decoding model of Rubraview's azo-blackbox clean room (worked out
  * from ALZip 8.6's output alone; 18,809 of 18,809 retained pairs decode). Decoding only: the AZO compression method
  * is claimed by ESTsoft's patent KR101049699B1; FultaArc never compresses AZO. */
-#include "../core/internal.h"
+#include "../../core/internal.h"
 
 #define CHUNK_MAX (64u << 20)   /* an output bound per chunk (ALZip writes at most 512 KiB) */
 

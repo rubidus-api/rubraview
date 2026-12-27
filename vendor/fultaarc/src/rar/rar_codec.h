@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 #ifndef FA_RAR_CODEC_H
 #define FA_RAR_CODEC_H
 
@@ -15,7 +16,7 @@ extern "C" {
  * RAR's decompression and decryption, as a table rar.c asks for them; rar.c
  * reads the headers itself. The program uses no UnRAR code (owner,
  * 2026-10-01: "우리는 unrar 안쓸거니까요", D-70): the table is filled by a
- * decoder of this project's own, written from docs/specs/rar-decompression.md
+ * decoder of this project's own, written from rar-decompression.md
  * and registered with fa_rar_set_codec. Until one is registered, a
  * stored, unencrypted CBR still opens; anything that needs decoding or a
  * password does not. This header is the whole contract.

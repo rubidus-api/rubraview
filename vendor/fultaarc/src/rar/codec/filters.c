@@ -1,6 +1,7 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * Rubraview's RAR codec (MIT): the filters that RAR 3 (standard VM programs) and RAR 5 apply to ranges of
- * the output. Written from docs/specs/rar-decompression.md, sections 10.4 and 12.5.
+ * the output. Written from rar-decompression.md, sections 10.4 and 12.5.
  */
 #include "rc_unpack.h"
 #include <string.h>

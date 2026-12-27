@@ -1,7 +1,8 @@
+/* SPDX-License-Identifier: MIT */
 /* fulta/arc.h - FultaArc: read ZIP, 7z, RAR (1.4-7.0), ALZ, EGG/AZO, LHA/LZH, CAB, TAR, cpio, ar, ISO 9660, UDF,
  * and compressed streams; write and edit ZIP and 7z.
  *
- * MIT licence (see LICENSE). C23. Formats and clean-room derivations are documented in docs/manual/ and
+ * MIT licence (see LICENSE). C23. Formats and clean-room derivations are documented in the manual (README.md links it) and
  * docs/provenance/.
  *
  * Reading in four steps:
@@ -30,8 +31,8 @@ extern "C" {
 #endif
 
 #define FULTA_ARC_VERSION_MAJOR 0
-#define FULTA_ARC_VERSION_MINOR 1
-#define FULTA_ARC_VERSION_PATCH 4
+#define FULTA_ARC_VERSION_MINOR 2
+#define FULTA_ARC_VERSION_PATCH 2
 
 /* ---- errors ------------------------------------------------------------------------------------------------- */
 
@@ -53,8 +54,9 @@ typedef int32_t fulta_arc_err_t;
 #define FULTA_ARC_ERR_LIMIT            0x1008  /* a configured limit (dictionary, memory, size) was exceeded */
 #define FULTA_ARC_ERR_CANCELLED        0x1009  /* the cancel callback said stop */
 #define FULTA_ARC_ERR_BAD_NAME         0x100A  /* writing: a name that may not be stored */
-#define FULTA_ARC_DAMAGED              0x100B  /* with options.keep_damaged: bytes were delivered to the sink but failed the checksum or ended early */
+#define FULTA_ARC_DAMAGED              0x100B  /* recovering (options.keep_damaged, FULTA_ARC_DAMAGE_RECOVER): bytes were delivered to the sink but the data is damaged */
 #define FULTA_ARC_ERR_EXISTS           0x100C  /* writing a split set: a later volume of the same name exists and would join it */
+#define FULTA_ARC_END                  0x100D  /* fulta_arc_stream_next: no more entries (not an error) */
 
 /* A short English description of an error code (static string). */
 const char *fulta_arc_strerror(fulta_arc_err_t err);
@@ -72,9 +74,11 @@ typedef enum fulta_arc_format {
     FULTA_ARC_FORMAT_BZIP2,    /* bzip2 stream (.bz2); the outer wrapper of tar.bz2 */
     FULTA_ARC_FORMAT_XZ,       /* xz stream (.xz); the outer wrapper of tar.xz */
     FULTA_ARC_FORMAT_ZSTD,     /* Zstandard stream (.zst); the outer wrapper of tar.zst */
-    FULTA_ARC_FORMAT_TAR,      /* Unix tape archive (.tar); ustar/POSIX pax/GNU. A gzip/bzip2/xz/zstd/compress stream
-                                  wrapping a tar opens as TAR directly (the payload is decompressed into memory, up to
-                                  1 GiB, at open; a larger wrapped payload stays a single stored entry of its type). */
+    FULTA_ARC_FORMAT_TAR,      /* Unix tape archive (.tar); ustar/POSIX pax/GNU. A gzip/bzip2/xz/zstd/lzip/compress
+                                  stream wrapping a tar opens as TAR directly: its decoded bytes are held in memory up
+                                  to 64 MiB (or max_memory, when smaller); a larger one is listed by decoding it once
+                                  and extracted by decoding it again, its entries FULTA_ARC_ENTRY_SOLID (in order: one
+                                  more pass; out of order: a pass each). fulta_arc_stream_open reads one in one pass. */
     FULTA_ARC_FORMAT_COMPRESS, /* Unix compress stream (.Z); the outer wrapper of tar.Z */
     FULTA_ARC_FORMAT_LZIP,     /* lzip stream (.lz); LZMA1 with a CRC-32 trailer; the outer wrapper of tar.lz */
     FULTA_ARC_FORMAT_AR,       /* Unix ar archive (.a static library, .deb) */
@@ -145,6 +149,22 @@ typedef struct fulta_arc_allocator {
     void *ctx;
 } fulta_arc_allocator_t;
 
+/* A caller's thread pool for parallel decoding (options.executor, RFC-0005). With one, the library starts no threads
+   of its own: the parts run on the caller's threads, and the calling thread still runs parts itself, so a slow,
+   serial or busy executor cannot stall an operation (at worst it runs as on one thread).
+   `submit` runs fn(arg) once, on some thread, now or later, and returns 0. Or it returns nonzero to refuse, and then
+   fn(arg) must never be called; the library runs that part itself. The library calls `submit` only from the thread
+   that called it, and fn may run inside `submit`.
+   An accepted fn must run some time. Closing the archive or stream waits for the parts that have started, and
+   leaves a ticket (a few dozen bytes) for each one not started yet. The ticket is freed when its fn runs, and
+   that fn then returns at once, touching nothing of the archive. Tickets come from proven_c_lib's heap, not from
+   options.allocator, since they may be freed on another thread. An fn that is never run leaks its ticket, and one small
+   record (with a semaphore) shared by the tickets of that archive or stream. */
+typedef struct fulta_arc_executor {
+    void *ctx;
+    int (*submit)(void *ctx, void (*fn)(void *arg), void *arg);
+} fulta_arc_executor_t;
+
 typedef struct fulta_arc_options {
     const char *name;                    /* the first volume's file name (for volume names); may be NULL */
     fulta_arc_volume_fn volume;          /* may be NULL: then split archives fail with VOLUME_MISSING */
@@ -178,10 +198,37 @@ typedef struct fulta_arc_options {
     /* The code page for a name that is not flagged Unicode when `codepage` is AUTO; 0 = the format's default
        (CP437 for ZIP, the OEM page for RAR). Lets a caller pick the machine's ANSI page for legacy names. */
     fulta_arc_codepage_t auto_codepage;
-    /* Keep the bytes that did decode when an entry fails its checksum or ends early: fulta_arc_extract then writes
-       what it has to the sink and returns FULTA_ARC_DAMAGED instead of a hard error. */
+    /* Keep the bytes that did decode when an entry is damaged (FULTA_ARC_ERR_CORRUPT, _TRUNCATED, _CHECKSUM or
+       _VOLUME_MISSING): fulta_arc_extract then writes what it has to the sink and returns FULTA_ARC_DAMAGED instead
+       of the error. A plain .xz or ZIP xz entry whose blocks have a defect of form (padding, sizes, LZMA2's end) is
+       then decoded to its end, and FULTA_ARC_DAMAGED comes after the last byte. Other errors (a limit, NOMEM, IO, a
+       password, UNSUPPORTED, a cancel) are returned as they are. Limits are never relaxed. This is the default of
+       fulta_arc_extract_ex, which can choose per call. */
     bool keep_damaged;
+    /* Parallel decoding (RFC-0005), for data made of parts that decode on their own: xz files of more than one
+       block (what xz 5.6 and later write by default), read by fulta_arc_stream_*, as a compressed tar, as a plain .xz
+       or as a ZIP entry of method 95; lzip files of more than one member (plzip's output) opened by
+       fulta_arc_open*; zstd files of more than one frame (pzstd's output) and bzip2 files (pbzip2's streams, or the
+       blocks of one long stream) opened by fulta_arc_open*; and BGZF gzip files (bgzip's output) opened by fulta_arc_open*.
+       A compressed tar opened by fulta_arc_open* takes the same parts. So does LZMA2 in a 7z, where 7-Zip's encoder
+       reset the dictionary (every 128 MiB at its default level, 1 MiB at -mx1).
+       0 (the default) and 1 decode on the calling thread only, as before. N >= 2 uses up to N threads in all, the
+       calling thread included; FULTA_ARC_THREADS_MAX as many as help (the processors this process may run on, at
+       most 64). The output and the errors are the same as with one thread. Workers never call the allocator,
+       the source, the sink or any callback: those stay on the calling thread. Threads are fitted to max_memory
+       (or to 1 GiB of part buffers when it is 0), and a part that does not fit decodes on the calling thread. A
+       damaged part gives the bytes that decoded before the damage and then its error, as with one thread. */
+    unsigned threads;
+    /* All-NULL (the default): the library's own threads when `threads` asks for them. Set: the parts run on the
+       caller's threads instead (see fulta_arc_executor_t). `threads` still sets how many parts are in flight, so an
+       executor is used only when `threads` is 2 or more. */
+    fulta_arc_executor_t executor;
 } fulta_arc_options_t;
+
+#define FULTA_ARC_THREADS_MAX 0xFFFFFFFFu   /* options.threads: as many as help */
+
+/* The processors this process may run on (its affinity mask where the system has one), at least 1. */
+unsigned fulta_arc_cpu_count(void);
 
 /* ---- entries ------------------------------------------------------------------------------------------------ */
 
@@ -271,11 +318,111 @@ fulta_arc_err_t fulta_arc_check_password(fulta_arc_t *arc, size_t index);
    chooses: for those, extract into a sink that stops at a limit of the caller's. */
 fulta_arc_err_t fulta_arc_extract_alloc(fulta_arc_t *arc, size_t index, void **out_data, size_t *out_size);
 
+/* As fulta_arc_extract_alloc, but at most `max_size` bytes: an entry that decodes to more fails with
+   FULTA_ARC_ERR_LIMIT once it passes the bound, and nothing is returned (*out_data NULL, *out_size 0). The bound is
+   on what is decoded, not on the size the archive declares, so it holds for an untrusted archive. */
+fulta_arc_err_t fulta_arc_extract_alloc_max(fulta_arc_t *arc, size_t index, size_t max_size, void **out_data,
+                                            size_t *out_size);
+
+/* ---- damaged entries: choose per call, decide after ------------------------------------------------------------
+ * The library finds damage after the bytes before it are in the sink (a CRC is compared at the end of its block or
+ * entry), and never asks the user itself. The front end decides after the call, from the report:
+ *
+ *     fulta_arc_damage_t d;
+ *     e = fulta_arc_extract_ex(arc, i, &sink_to_temp_file, FULTA_ARC_DAMAGE_RECOVER, &d);
+ *     if (e == FULTA_ARC_OK) rename the file into place;
+ *     else if (e == FULTA_ARC_DAMAGED) ask: keep all d.delivered bytes, keep the d.verified checked ones (truncate
+ *         the file), or delete it;
+ *     else delete the file and report e;
+ *
+ * One decode per entry, damaged or not. A front end that may write nothing before the user agrees calls
+ * fulta_arc_test first, which costs a second decode. A batch tool that refuses damage uses
+ * FULTA_ARC_DAMAGE_REFUSE: the decode stops at the damage. */
+
+typedef enum fulta_arc_damage_mode {
+    FULTA_ARC_DAMAGE_DEFAULT = 0,   /* as options.keep_damaged says */
+    FULTA_ARC_DAMAGE_REFUSE  = 1,   /* stop at the first damage and return its error */
+    FULTA_ARC_DAMAGE_RECOVER = 2    /* decode what can be decoded and return FULTA_ARC_DAMAGED */
+} fulta_arc_damage_mode_t;
+
+/* What one extraction found. Every number is the same at every options.threads. */
+typedef struct fulta_arc_damage {
+    fulta_arc_err_t error;   /* the first damage (FULTA_ARC_ERR_CORRUPT, _TRUNCATED, _CHECKSUM or _VOLUME_MISSING),
+                                whatever the call returned; FULTA_ARC_OK when none was found */
+    uint64_t verified;       /* the first `verified` bytes in the sink passed their checks. With no damage, every
+                                byte delivered. With damage: for a plain .xz of several blocks, a plain .lz of several
+                                members, a plain .zst of several frames, a plain .bz2 of several streams or a ZIP entry
+                                of method 95, the start of the first damaged block, member, frame or stream;
+                                0 for every other format, whose check covers the whole entry. */
+    uint64_t delivered;      /* bytes the sink accepted */
+} fulta_arc_damage_t;
+
+/* fulta_arc_extract with a damage mode for this one call and a report (`damage` may be NULL). The mode never relaxes
+   a limit, and lasts for this call only. Damage found where the entry starts leaves nothing to keep: its error is
+   returned in either mode. Never recovered, because their damage cannot be told from a wrong password: ZipCrypto
+   entries (ZIP, EGG) and 7z AES folders. */
+fulta_arc_err_t fulta_arc_extract_ex(fulta_arc_t *arc, size_t index, const fulta_arc_sink_t *sink,
+                                     fulta_arc_damage_mode_t mode, fulta_arc_damage_t *damage);
+
+/* Decode entry `index` as FULTA_ARC_DAMAGE_RECOVER would and discard the output: the archive tester. FULTA_ARC_OK,
+   FULTA_ARC_DAMAGED with *damage telling where, or another error as fulta_arc_extract gives it. `damage` may be
+   NULL. Test the entries of a solid archive in index order: each is then decoded once. */
+fulta_arc_err_t fulta_arc_test(fulta_arc_t *arc, size_t index, fulta_arc_damage_t *damage);
+
 /* Release a block FultaArc allocated with its default allocator (fulta_arc_extract_alloc without
    options.allocator). NULL is a no-op. */
 void fulta_arc_free(void *data);
 
 void fulta_arc_close(fulta_arc_t *arc);
+
+/* A pull source of bytes: a new or replaced file's for an edit, an archive's for a stream (fulta_arc_stream_open).
+   read() returns FULTA_ARC_OK with *got set (at most `cap`; 0 == end of data), or an error to abort. */
+typedef struct fulta_arc_reader {
+    void *ctx;
+    fulta_arc_err_t (*read)(void *ctx, void *buf, size_t cap, size_t *got);
+    uint64_t size;                    /* edits: the file's size, or UINT64_MAX when not known ahead of time */
+    int64_t mtime;                    /* edits: seconds since 1970-01-01 UTC; 0 when not known */
+    uint32_t attributes;              /* edits: Windows attributes; 0 for none */
+} fulta_arc_reader_t;
+
+/* ---- reading forward only: a pipe, a socket, a download (tar and compressed tar) ---------------------------- */
+
+/* A stream reads its input once, front to back, through `read` of a fulta_arc_reader_t (the reader's size, mtime and
+   attributes are not used): no random access, so a pipe or a socket can be read as it arrives. Each entry is
+   decoded once, and memory does not grow with the archive.
+   Read: tar (ustar, pax, GNU, v7), plain or inside gzip, bzip2, xz, zstd, lzip or compress (.Z); a wrapper around
+   anything else gives one entry of the decoded bytes (FULTA_ARC_ENTRY_UNKNOWN_SIZE; gzip's name and time when it
+   has them). Every member of a gzip or lzip file. A wrapper's own check (gzip and lzip trailers, xz block checks,
+   index and footer) is made at its end: by the read that reaches it, or by fulta_arc_stream_next before it reports
+   FULTA_ARC_END. Other formats need random access: open them with fulta_arc_open (fulta_arc_stream_open returns
+   FULTA_ARC_ERR_UNSUPPORTED for one it recognises, NOT_ARCHIVE otherwise).
+   Entries are as fulta_arc_entry gives them (names sanitized the same way). options: name, allocator,
+   max_dictionary, max_memory, cancel, progress and keep_damaged apply; volumes and passwords do not.
+   A decode error ends the stream: every later call returns it. With keep_damaged, the read that meets it returns
+   FULTA_ARC_DAMAGED once. One stream is used by one thread at a time; callbacks may not call into the stream
+   (INVALID_ARG). */
+typedef struct fulta_arc_stream fulta_arc_stream_t;
+
+fulta_arc_err_t fulta_arc_stream_open(const fulta_arc_reader_t *in, const fulta_arc_options_t *options,
+                                      fulta_arc_stream_t **out);
+/* Convenience: a file, read front to back. */
+fulta_arc_err_t fulta_arc_stream_open_file(const char *path, const fulta_arc_options_t *options,
+                                           fulta_arc_stream_t **out);
+/* TAR, or the wrapper's format (GZIP, XZ, ...) when the stream is one decoded entry. */
+fulta_arc_format_t fulta_arc_stream_format(const fulta_arc_stream_t *s);
+/* The next entry: FULTA_ARC_OK and *entry (valid until the next call), FULTA_ARC_END after the last, or an error.
+   What was not read of the previous entry is decoded and skipped. */
+fulta_arc_err_t fulta_arc_stream_next(fulta_arc_stream_t *s, const fulta_arc_entry_t **entry);
+/* The current entry's data, pulled: up to `n` bytes, *got == 0 at its end. A symlink gives its target. */
+fulta_arc_err_t fulta_arc_stream_read(fulta_arc_stream_t *s, void *buf, size_t n, size_t *got);
+/* The rest of the current entry's data, pushed into `sink`. A sink's error is returned as it is. */
+fulta_arc_err_t fulta_arc_stream_extract(fulta_arc_stream_t *s, const fulta_arc_sink_t *sink);
+/* The report of the current entry (after the last, of the last one), as fulta_arc_extract_ex gives it: the first
+   damage, the bytes given so far, and as verified either all of them or 0. All of them once the entry was read to
+   its end with no damage; for a tar entry inside a compression wrapper, only after fulta_arc_stream_next gave
+   FULTA_ARC_END, because the wrapper is checked at its end. FULTA_ARC_ERR_INVALID_ARG before the first entry. */
+fulta_arc_err_t fulta_arc_stream_damage(const fulta_arc_stream_t *s, fulta_arc_damage_t *damage);
+void fulta_arc_stream_close(fulta_arc_stream_t *s);
 
 /* ---- writing (ZIP and 7z) ----------------------------------------------------------------------------------- */
 
@@ -423,16 +570,6 @@ typedef enum fulta_arc_editable {
 } fulta_arc_editable_t;
 
 fulta_arc_editable_t fulta_arc_editable(const fulta_arc_t *arc);
-
-/* A pull source for a new or replaced file's bytes. read() returns FULTA_ARC_OK with *got set (0 == end of data),
-   or an error to abort the write. */
-typedef struct fulta_arc_reader {
-    void *ctx;
-    fulta_arc_err_t (*read)(void *ctx, void *buf, size_t cap, size_t *got);
-    uint64_t size;                    /* the file's size, or UINT64_MAX when not known ahead of time */
-    int64_t mtime;                    /* seconds since 1970-01-01 UTC; 0 when not known */
-    uint32_t attributes;              /* Windows attributes; 0 for none */
-} fulta_arc_reader_t;
 
 /* An edit in progress. Begin from an open archive; every existing entry is copied unless removed or replaced. The
    archive must stay open until fulta_arc_edit_free. Added and renamed entries take a name fulta_arc_write would

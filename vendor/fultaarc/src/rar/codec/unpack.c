@@ -1,7 +1,8 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * Rubraview's RAR codec (MIT): what the three algorithms share -- bit input (spec 7.1), canonical Huffman
  * codes and the precode (7.2, 7.3), the window, its output and the filters in it (7.4, 7.5, 10.2, 12.5) --
- * and the entry point that picks the algorithm (2.4, 3.5). Written from docs/specs/rar-decompression.md.
+ * and the entry point that picks the algorithm (2.4, 3.5). Written from rar-decompression.md.
  */
 #include "rc_unpack.h"
 #include <stdlib.h>
@@ -311,7 +312,7 @@ fa_rar_unpack_status_t rc_unpack_file(void *p, const fa_rar_unpack_params_t *prm
     if (!u || !prm || !read || !write) return FA_RAR_UNPACK_CORRUPT;
     unsigned family;
     switch (prm->method) {
-    case 15: return FA_RAR_UNPACK_UNSUPPORTED;   /* RAR 1.5: read by src/rar/rar15/ (D-029); here only when mixed */
+    case 15: return FA_RAR_UNPACK_UNSUPPORTED;   /* RAR 1.5: read by src/rar/15/ (D-029); here only when mixed */
     case 20: case 26: family = 20; break;
     case 29: family = 29; break;
     case 50: case 70: family = 50; break;

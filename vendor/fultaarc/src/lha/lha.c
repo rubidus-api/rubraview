@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* lha.c - FultaArc: LHA/LZH archive reader (.lzh, .lha; LArc .lzs, PMarc .pma; self-extractors). MIT.
  *
  * Glue only. The decoding is lhadec in src/lha/lhadec/: the deliverable of the LHA clean room
@@ -332,9 +333,7 @@ static fulta_arc_err_t lha_extract_fmt(fulta_arc_t *arc, size_t index, const ful
     if (wr.err) return wr.err;                   /* the sink's own failure, or a cancellation: never "damaged" */
     if (rd.err) return rd.err;
     fulta_arc_err_t e = lha_map(rc);
-    /* keep what decoded (fa_pump's contract): a decode-side failure becomes FULTA_ARC_DAMAGED */
-    if (e && arc->opt.keep_damaged && e != FULTA_ARC_ERR_NOMEM && e != FULTA_ARC_ERR_UNSUPPORTED) return FULTA_ARC_DAMAGED;
-    return e;
+    return fa_damage_end(arc, e);                /* keep what decoded (fa_pump's contract): damage is DAMAGED */
 }
 
 static void lha_close_fmt(fulta_arc_t *arc) {

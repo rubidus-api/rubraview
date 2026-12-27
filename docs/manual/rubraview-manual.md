@@ -7,9 +7,9 @@ A viewer for images, comic archives and (later) video, for Windows.
 A build puts everything under `dist/`:
 
 ```
-dist/rubraview-v1.85.3.exe              the viewer, as built
-dist/rubraview-v1.85.3.zip              the release bundle, zipped — the download
-dist/rubraview-v1.85.3.msi              the Windows installer
+dist/rubraview-v1.85.4.exe              the viewer, as built
+dist/rubraview-v1.85.4.zip              the release bundle, zipped — the download
+dist/rubraview-v1.85.4.msi              the Windows installer
 dist/rubraview.exe                      the viewer on its own — the other download
 ```
 
@@ -1834,7 +1834,7 @@ it); the names already there wait in **Rubraview - names already there**:
 for each, the one coming and the one there (a picture of each, the size,
 date and folder) and two ticks; a long list scrolls with its bar or the wheel. The box under **coming** and under
 **there** at the top ticks or unticks the whole column (a dash: some are ticked). Both ticked keeps both (the one coming as `name (2).jpg`), only the
-one coming replaces the one there (that one goes to the Recycle Bin), and
+one coming replaces the one there (that one goes to the Recycle Bin; where there is none, as on a network drive, it is gone), and
 otherwise it is left. **What is removed: to the Recycle Bin** switches (red) to **deleted for good**: the files
 replaced, a move's sources and a same file's source are then deleted, not recycled, and no undo brings them back. **Apply the ticks** (`Enter`), or answer all at once:
 **Overwrite all**, **Keep both, all**, **Skip all**, **Keep those there, remove
@@ -2391,7 +2391,8 @@ there), so a large file is written once; a Move here takes out of the archive
 what arrived whole. Files copied out with `Ctrl+C` stay pasteable after
 Rubraview is closed. `Ctrl+C` takes them out at once (the line under
 the picture counts; `Esc` stops it), and Explorer, another program, another
-folder or another ZIP or 7z in Rubraview then pastes them. In an archive
+folder or another ZIP or 7z in Rubraview then pastes them. Until they are out
+the clipboard is empty, so nothing copied earlier is pasted in their place. In an archive
 `Ctrl+X` copies too: a paste never changes the archive they came from. Each
 picked item lands under its own name with only its own folders below it —
 `a/b/c/` and `a/b/x.jpg` picked in `a/b` and pasted into `D:\new` become
