@@ -5026,3 +5026,12 @@ Do not store credentials, private infrastructure details, personal data, private
 - Decision: the clipboard is emptied when the writing out starts.
 - Alternatives: a data object giving virtual files, or the files only when asked for: Explorer asks for the clipboard's data at once and at every right click (seen 2026-11-06), so it would wait on the extraction, in its own window, each time.
 - Consequences: a writing out that is stopped leaves the clipboard empty; what was there before is not put back.
+
+## D-464: The Manual As A PDF, A Release Asset, In English
+
+- Date: 2026-12-27
+- Status: Accepted (owner, 2026-12-27: "pdf 매뉴얼도 다른 프로젝트들처럼 똑같은 관례로 만들어 주세요").
+- Context: the manual was one Markdown file and a web edition; the other projects' releases also carry it as a PDF and as a ZIP of its pages (doc-standard DS-G5b, DS-M7).
+- Decision: `build-manual-pdf.sh` makes both from the same source by the vendored kit, from v1.85.4; they are release assets, linked from the READMEs, the homes and the web manual, and are neither committed nor on the site.
+- Alternatives: a Korean edition too, as the others have: there is no Korean manual, and translating one is a work of its own.
+- Consequences: two more files a release (five in all); a release needs Typst and the workspace's fonts.
